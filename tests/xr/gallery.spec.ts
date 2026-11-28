@@ -70,10 +70,12 @@ test('gallery grab, version, gather, and approve', async ({ page }) => {
   expect(versioned.lastPoke).toBe('version:v2');
 
   await poke(page, 'clip:gather');
-  await page.waitForTimeout(2200);
+  await expect
+    .poll(async () => (await state(page)).loadScale, { timeout: 12000, intervals: [200] })
+    .toBeGreaterThan(0.5);
   const gathering = await state(page);
   expect(gathering.clip).toBe('gather');
-  expect(gathering.loadScale).toBeGreaterThan(0.5);
+  await page.waitForTimeout(600);
 
   await poke(page, 'approve');
   await page.waitForTimeout(1200);

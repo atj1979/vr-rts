@@ -132,7 +132,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   window.__glassreach = hook;
   renderer.setAnimationLoop((time) => {
-    const dt = prev < 0 ? 0.016 : Math.min(0.05, (time - prev) / 1000);
+    const elapsed = prev < 0 ? 0.016 : (time - prev) / 1000;
+    const dt = Math.min(0.05, elapsed);
     prev = time;
     desktop.enabled = mode === 'match';
     xr.grabEnabled = mode === 'match';
@@ -145,7 +146,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         camera.lookAt(0, 1.25, -1.25);
       }
       menu.poke(xr.pointers);
-    } else if (mode === 'gallery') gallery.frame(dt, xr, renderer.xr.isPresenting);
+    } else if (mode === 'gallery') gallery.frame(Math.min(0.5, elapsed), xr, renderer.xr.isPresenting);
     else {
       session.frame(dt);
       hud.update(session.sim, session.selected, backend);
