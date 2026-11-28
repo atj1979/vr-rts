@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ATTACHMENTS, type AttachmentMap } from '../sim/defs.ts';
 import { attachmentMap, structureTemplate, unitGeometry } from './placeholders.ts';
+import { APPROVED_COURIER_VERSION } from './approved.ts';
+import { COURIER_VERSIONS, buildCourier, type BuiltModel } from './courier/build.ts';
 
 export interface Sidecar {
   id: string;
@@ -55,10 +57,14 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
     }));
   }
   await Promise.all(entries.map(async (entry) => assets.set(entry.id, await resolveEntry(base, entry))));
+  for (const version of COURIER_VERSIONS) {
+    assets.set(`courier@${version}`, assetFromCourier(version, `courier@${version}`));
+  }
   return assets;
 }
 
 async function resolveEntry(base: string, entry: ManifestEntry): Promise<GameAsset> {
+  if (entry.id === 'courier') return assetFromCourier(APPROVED_COURIER_VERSION, 'courier');
   const sidecar = await loadSidecar(base, entry);
   let source: GameAsset['source'] = 'procedural';
   let geometry: THREE.BufferGeometry | null = isStructure(entry.id) ? null : unitGeometry(entry.id);
@@ -125,6 +131,27 @@ function fallbackSidecar(id: string): Sidecar {
     attachments,
     lods: [`${id}_lod0`, `${id}_lod1`],
     animations: ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work'],
+  };
+}
+
+function assetFromCourier(version: string, id: string): GameAsset {
+  const built: BuiltModel = buildCourier(version);
+  built.root.name = id;
+  return {
+    id,
+    source: 'procedural',
+    sidecar: {
+      id,
+      footprint: built.footprint,
+      boundingRadius: built.stats.boundingRadius,
+      attachments: built.attachments,
+      lods: ['courier_lod0', 'courier_lod1'],
+      animations: built.clips.map((clip) => clip.name),
+    },
+    geometry: null,
+    skinnedTemplate: built.root,
+    clips: built.clips,
+    structure: () => new THREE.Group(),
   };
 }
 

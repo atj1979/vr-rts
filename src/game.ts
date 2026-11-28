@@ -11,6 +11,9 @@ import { pickMap, rayToMap, type PickHit } from './input/pick.ts';
 import { XrRig } from './input/xr.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
+import { FrontMenu } from './ui/menu.ts';
+import { Gallery } from './gallery/showroom.ts';
+import './globals.ts';
 
 const _worldRay = new THREE.Ray();
 const _mapRay = new THREE.Ray();
@@ -42,6 +45,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     new THREE.MeshStandardMaterial({ color: '#191c22', roughness: 1, metalness: 0 }),
   );
   floor.rotation.x = -Math.PI / 2;
+  floor.name = 'room-floor';
   scene.add(floor);
 
   const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.04, 50);
@@ -59,12 +63,46 @@ export async function boot(root: HTMLElement): Promise<void> {
   const desktop = new DesktopControls(canvas, camera);
   const xr = new XrRig(renderer, scene, view.table, hud.vrCanvas);
   const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr);
-  hud.onAction = (id) => session.action(id);
-  hud.onMinimap = (x, z) => session.focusMap(x, z);
-  desktop.onPrimaryUp = (additive, dragged, rect) => session.primaryUp(additive, dragged, rect);
-  desktop.onSecondary = () => session.secondary();
-  desktop.onKey = (ev) => session.key(ev);
+  const gallery = new Gallery(scene, assets, canvas, camera);
+  const menu = new FrontMenu(root);
+  scene.add(menu.group);
+  const params = new URLSearchParams(location.search);
+  let mode: 'menu' | 'match' | 'gallery' = params.has('gallery') ? 'gallery' : 'menu';
+  const applyMode = (next: 'menu' | 'match' | 'gallery') => {
+    mode = next;
+    view.table.visible = next === 'match';
+    floor.visible = next !== 'gallery';
+    hud.root.style.display = next === 'match' ? '' : 'none';
+    menu.setVisible(next === 'menu');
+    gallery.setVisible(next === 'gallery');
+    desktop.enabled = next === 'match';
+    xr.grabEnabled = next === 'match';
+    scene.background = new THREE.Color(next === 'gallery' ? '#14161c' : '#12151c');
+    scene.fog = new THREE.Fog(next === 'gallery' ? '#14161c' : '#12151c', next === 'gallery' ? 8 : 7, next === 'gallery' ? 18 : 18);
+    if (next === 'menu' && !renderer.xr.isPresenting) {
+      camera.position.set(0, 1.55, 0.55);
+      camera.lookAt(0, 1.25, -1.25);
+    }
+  };
+  menu.onChoose = applyMode;
+  gallery.onMenu = () => applyMode('menu');
+  hud.onAction = (id) => {
+    if (mode === 'match') session.action(id);
+  };
+  hud.onMinimap = (x, z) => {
+    if (mode === 'match') session.focusMap(x, z);
+  };
+  desktop.onPrimaryUp = (additive, dragged, rect) => {
+    if (mode === 'match') session.primaryUp(additive, dragged, rect);
+  };
+  desktop.onSecondary = () => {
+    if (mode === 'match') session.secondary();
+  };
+  desktop.onKey = (ev) => {
+    if (mode === 'match') session.key(ev);
+  };
   desktop.bindKeys();
+  applyMode(mode);
 
   const vrButton = VRButton.createButton(renderer, { optionalFeatures: ['hand-tracking', 'local-floor'] });
   document.body.appendChild(vrButton);
@@ -86,13 +124,32 @@ export async function boot(root: HTMLElement): Promise<void> {
   });
 
   let prev = -1;
+  const hook = {
+    getState: () => {
+      if (mode === 'gallery') return gallery.getState(renderer.xr.isPresenting);
+      return { mode, presenting: renderer.xr.isPresenting };
+    },
+  };
+  window.__glassreach = hook;
   renderer.setAnimationLoop((time) => {
     const dt = prev < 0 ? 0.016 : Math.min(0.05, (time - prev) / 1000);
     prev = time;
-    if (!renderer.xr.isPresenting) desktop.update(dt);
+    desktop.enabled = mode === 'match';
+    xr.grabEnabled = mode === 'match';
+    if (mode === 'match' && !renderer.xr.isPresenting) desktop.update(dt);
     xr.update();
-    session.frame(dt);
-    hud.update(session.sim, session.selected, backend);
+    if (mode !== 'match') xr.panel.visible = false;
+    if (mode === 'menu') {
+      if (!renderer.xr.isPresenting) {
+        camera.position.set(0, 1.55, 0.55);
+        camera.lookAt(0, 1.25, -1.25);
+      }
+      menu.poke(xr.pointers);
+    } else if (mode === 'gallery') gallery.frame(dt, xr, renderer.xr.isPresenting);
+    else {
+      session.frame(dt);
+      hud.update(session.sim, session.selected, backend);
+    }
     xr.texture.needsUpdate = true;
     renderer.render(scene, camera);
   });

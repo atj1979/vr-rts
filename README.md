@@ -101,3 +101,10 @@ The Vite base is `/vr-rts/`. Do not change it unless the Pages URL changes.
 ## Asset swap
 
 See [docs/ASSETS.md](docs/ASSETS.md). Drop a `.glb` at the manifest path and the loader uses it. Until then every id is a procedural mesh with the same attachments.
+
+The Courier is a versioned procedural mesh (`courier@v1` …). The match uses the version named in `src/assets/approved.ts`. The main menu opens an asset gallery (`?gallery`) where those versions can be compared and reviewed. See [docs/ASSET_REVIEW.md](docs/ASSET_REVIEW.md).
+
+```bash
+npm run render:asset -- courier --version v4
+npm run test:xr
+```
