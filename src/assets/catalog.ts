@@ -1,0 +1,186 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ATTACHMENTS, assetCategory, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
+import { structureTemplate, unitGeometry } from './placeholders.ts';
+import { hullMaterial, teamMaterial } from '../render/materials.ts';
+import { APPROVED_COURIER_VERSION } from './approved.ts';
+import { buildCourier, COURIER_VERSIONS, type AssetStats, type BuiltModel } from './courier/build.ts';
+
+const loader = new GLTFLoader();
+
+/** Procedural builder or glTF, for the render studio and the showroom. */
+export async function loadShowcase(id: string, version?: string): Promise<BuiltModel> {
+  const parsed = parseAssetId(id, version);
+  if (parsed.base === 'courier') {
+    const which = parsed.version ?? APPROVED_COURIER_VERSION;
+    if (!COURIER_VERSIONS.includes(which)) throw new Error(`Unknown courier version ${which}`);
+    return buildCourier(which);
+  }
+  const glb = await tryGlb(parsed.base);
+  if (glb) return glb;
+  return proceduralStandIn(parsed.base);
+}
+
+export function parseAssetId(id: string, version?: string): { base: string; version: string | null } {
+  const at = id.indexOf('@');
+  if (at >= 0) return { base: id.slice(0, at), version: version || id.slice(at + 1) };
+  return { base: id, version: version ?? null };
+}
+
+async function tryGlb(id: string): Promise<BuiltModel | null> {
+  if (typeof fetch === 'undefined') return null;
+  try {
+    const base = import.meta.env.BASE_URL;
+    const res = await fetch(`${base}assets/manifest.json`);
+    if (!res.ok) return null;
+    const manifest = (await res.json()) as { assets: { id: string; glb: string }[] };
+    const entry = manifest.assets.find((item) => item.id === id);
+    if (!entry?.glb) return null;
+    const gltf = await loader.loadAsync(`${base}${entry.glb}`);
+    const root = gltf.scene;
+    root.name = id;
+    const stats = statsFromRoot(root, id, footprintOf(id));
+    return {
+      id,
+      version: 'glb',
+      root: root as THREE.Group,
+      clips: gltf.animations ?? [],
+      stats,
+      attachments: readAttachments(root, id),
+      footprint: footprintOf(id),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function proceduralStandIn(id: string): BuiltModel {
+  const root = new THREE.Group();
+  root.name = id;
+  const footprint = footprintOf(id);
+  if (assetCategory(id) === 'units') {
+    const split = splitMask(unitGeometry(id));
+    const hull = new THREE.Mesh(split.hull, hullMaterial());
+    hull.name = 'hull';
+    root.add(hull);
+    if (split.team) {
+      const team = new THREE.Mesh(split.team, teamMaterial(new THREE.Color('#e39b3a')));
+      team.name = 'team_color';
+      root.add(team);
+    }
+    const lod0 = new THREE.Group();
+    lod0.name = `${id}_lod0`;
+    while (root.children.length) lod0.add(root.children[0]);
+    const lod1 = lod0.clone(true);
+    lod1.name = `${id}_lod1`;
+    lod1.visible = false;
+    root.add(lod0, lod1);
+  } else {
+    const built = structureTemplate(id, new THREE.Color('#e39b3a'));
+    const lod0 = new THREE.Group();
+    lod0.name = `${id}_lod0`;
+    lod0.add(built);
+    const lod1 = lod0.clone(true);
+    lod1.name = `${id}_lod1`;
+    lod1.visible = false;
+    root.add(lod0, lod1);
+  }
+  const attachments = { ...(ATTACHMENTS[id] ?? ATTACHMENTS.courier) };
+  for (const name of ['muzzle', 'carry', 'selection_ring'] as const) {
+    const node = new THREE.Object3D();
+    node.name = name;
+    node.position.set(...attachments[name]);
+    root.add(node);
+  }
+  return {
+    id,
+    version: 'procedural',
+    root,
+    clips: [],
+    stats: statsFromRoot(root, id, footprint),
+    attachments,
+    footprint,
+  };
+}
+
+function splitMask(geo: THREE.BufferGeometry): { hull: THREE.BufferGeometry; team: THREE.BufferGeometry | null } {
+  const src = geo.index ? geo.toNonIndexed() : geo;
+  const position = src.getAttribute('position');
+  const normal = src.getAttribute('normal');
+  const uv = src.getAttribute('uv');
+  const mask = src.getAttribute('teamMask');
+  const buckets = [new Bucket(), new Bucket()];
+  for (let i = 0; i < position.count; i += 3) {
+    const team = mask && mask.getX(i) > 0.5 ? 1 : 0;
+    const bucket = buckets[team];
+    for (let k = 0; k < 3; k++) {
+      const v = i + k;
+      bucket.pos.push(position.getX(v), position.getY(v), position.getZ(v));
+      if (normal) bucket.nrm.push(normal.getX(v), normal.getY(v), normal.getZ(v));
+      if (uv) bucket.uv.push(uv.getX(v), uv.getY(v));
+    }
+  }
+  return {
+    hull: buckets[0].geometry(),
+    team: buckets[1].pos.length ? buckets[1].geometry() : null,
+  };
+}
+
+class Bucket {
+  pos: number[] = [];
+  nrm: number[] = [];
+  uv: number[] = [];
+  geometry(): THREE.BufferGeometry {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    if (this.nrm.length) geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    else geo.computeVertexNormals();
+    if (this.uv.length) geo.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    return geo;
+  }
+}
+
+function statsFromRoot(root: THREE.Object3D, id: string, footprint: [number, number]): AssetStats {
+  const lodTris = { lod0: 0, lod1: 0 };
+  const lodDraw = { lod0: 0, lod1: 0 };
+  let bones = 0;
+  let influences = 1;
+  root.traverse((obj) => {
+    if ((obj as THREE.Bone).isBone) bones++;
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    const lod = mesh.parent?.name.endsWith('_lod1') ? 'lod1' : 'lod0';
+    lodTris[lod] += mesh.geometry.index ? mesh.geometry.index.count / 3 : mesh.geometry.getAttribute('position').count / 3;
+    lodDraw[lod] += 1;
+    const weights = mesh.geometry.getAttribute('skinWeight');
+    if (!weights) return;
+    for (let i = 0; i < weights.count; i++) {
+      let n = 0;
+      for (let k = 0; k < weights.itemSize; k++) if (weights.getComponent(i, k) > 0.001) n++;
+      if (n > influences) influences = n;
+    }
+  });
+  const box = new THREE.Box3().setFromObject(root);
+  const sphere = new THREE.Sphere();
+  box.getBoundingSphere(sphere);
+  return {
+    triangles: lodTris,
+    drawCalls: lodDraw,
+    bones,
+    influencesPerVertex: influences,
+    textures: [],
+    boundingRadius: Number((sphere.radius || boundingRadiusOf(id)).toFixed(3)),
+    footprint,
+    animations: [],
+  };
+}
+
+function readAttachments(root: THREE.Object3D, id: string): AttachmentMap {
+  const attachments = { ...(ATTACHMENTS[id] ?? ATTACHMENTS.courier) };
+  for (const name of ['muzzle', 'carry', 'selection_ring'] as const) {
+    const node = root.getObjectByName(name);
+    if (!node) continue;
+    attachments[name] = [node.position.x, node.position.y, node.position.z];
+  }
+  return attachments;
+}

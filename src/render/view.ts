@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BUILDING_STATS, FACTIONS, MAP_H, MAP_W, UNIT_KINDS, UNIT_STATS, type UnitKind } from '../sim/defs.ts';
 import type { Simulation, Unit } from '../sim/sim.ts';
 import type { GameAsset } from '../assets/registry.ts';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { createUnitMaterial, paintTeam, setUnitTime } from './materials.ts';
 
 const MAX = 180;
@@ -98,6 +99,9 @@ export class Battlefield {
 
   setVr(vr: boolean): void {
     this.vr = vr;
+    for (const batch of this.batches.values()) {
+      for (const slot of batch.skinned) this.applyLod(slot.root);
+    }
   }
 
   worldPoint(x: number, y: number, z: number, target = new THREE.Vector3()): THREE.Vector3 {
@@ -148,7 +152,7 @@ export class Battlefield {
     this.time += dt;
     setUnitTime(this.time);
     this.syncFog();
-    this.syncUnits(selected);
+    this.syncUnits(selected, dt);
     this.syncBuildings(selected);
     this.syncNodes();
     this.syncFx(dt);
@@ -206,7 +210,7 @@ export class Battlefield {
     attr.needsUpdate = true;
   }
 
-  private syncUnits(selected: ReadonlySet<number>): void {
+  private syncUnits(selected: ReadonlySet<number>, dt: number): void {
     const buckets = new Map<UnitKind, Unit[]>();
     for (const kind of UNIT_KINDS) buckets.set(kind, []);
     for (const unit of this.sim.units) {
@@ -221,7 +225,7 @@ export class Battlefield {
       const batch = this.batches.get(kind);
       if (!batch) continue;
       const count = Math.min(list.length, MAX);
-      if (batch.asset.skinnedTemplate) this.syncSkinned(batch, list, count);
+      if (batch.asset.skinnedTemplate) this.syncSkinned(batch, list, count, dt);
       batch.mesh.count = batch.asset.skinnedTemplate ? 0 : count;
       for (let i = 0; i < count; i++) {
         const unit = list[i];
@@ -290,16 +294,19 @@ export class Battlefield {
     if (this.carries.instanceColor) this.carries.instanceColor.needsUpdate = true;
   }
 
-  private syncSkinned(batch: UnitBatch, list: Unit[], count: number): void {
+  private syncSkinned(batch: UnitBatch, list: Unit[], count: number, dt: number): void {
     const template = batch.asset.skinnedTemplate;
     if (!template) return;
-    while (batch.skinned.length < count && batch.skinned.length < 24) {
-      const root = template.clone(true);
+    const cap = 64;
+    while (batch.skinned.length < count && batch.skinned.length < cap) {
+      const root = cloneSkinned(template);
       root.traverse((obj) => {
-        const named = obj.name;
-        if (named.endsWith('_lod0')) obj.visible = !this.vr;
-        if (named.endsWith('_lod1')) obj.visible = this.vr;
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map((mat) => mat.clone()) : mesh.material.clone();
+        mesh.frustumCulled = false;
       });
+      this.applyLod(root);
       const mixer = new THREE.AnimationMixer(root);
       this.mapRoot.add(root);
       batch.skinned.push({ root, mixer, action: '' });
@@ -307,21 +314,38 @@ export class Battlefield {
     for (let i = 0; i < batch.skinned.length; i++) {
       const slot = batch.skinned[i];
       const unit = list[i];
-      slot.root.visible = i < count && i < 24;
+      slot.root.visible = i < count && i < cap;
       if (!slot.root.visible || !unit) continue;
       const y = this.sim.sampleHeight(unit.x, unit.z);
-      slot.root.position.set(unit.x, y, unit.z);
-      slot.root.rotation.y = unit.yaw;
-      paintTeam(slot.root, TEAM[unit.owner], false);
+      const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
+      const size = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * (unit.kind === 'rampart' ? 1.55 : 1.7);
+      slot.root.position.set(unit.x, y - sink * 0.45, unit.z);
+      slot.root.rotation.set(0, unit.yaw, 0);
+      slot.root.scale.setScalar(size);
+      const tint = TEAM[unit.owner].clone();
+      if (unit.flash > 0) tint.lerp(_white, Math.min(1, unit.flash / 0.14));
+      paintTeam(slot.root, tint, false);
       const clipName = unit.anim === 'walk' ? 'walk' : unit.anim;
       if (slot.action !== clipName) {
         slot.mixer.stopAllAction();
         const clip = THREE.AnimationClip.findByName(batch.asset.clips, clipName) || batch.asset.clips[0];
-        if (clip) slot.mixer.clipAction(clip).play();
+        if (clip) {
+          const action = slot.mixer.clipAction(clip);
+          action.clampWhenFinished = clipName === 'death';
+          action.setLoop(clipName === 'death' ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+          action.play();
+        }
         slot.action = clipName;
       }
-      slot.mixer.update(1 / 72);
+      slot.mixer.update(dt);
     }
+  }
+
+  private applyLod(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      if (obj.name.endsWith('_lod0')) obj.visible = !this.vr;
+      if (obj.name.endsWith('_lod1')) obj.visible = this.vr;
+    });
   }
 
   private syncBuildings(selected: ReadonlySet<number>): void {

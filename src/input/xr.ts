@@ -5,7 +5,12 @@ export interface XrPointer {
   ray: THREE.Ray;
   down: boolean;
   up: boolean;
+  pressed: boolean;
   additive: boolean;
+  grip: boolean;
+  gripDown: boolean;
+  gripUp: boolean;
+  hand: boolean;
 }
 
 interface HandJoints {
@@ -20,6 +25,8 @@ export class XrRig {
   readonly pointers: XrPointer[] = [];
   readonly panel: THREE.Mesh;
   grabbing = false;
+  /** When false, grip still reports on the pointers but does not move the table. */
+  grabEnabled = true;
   private readonly controllers: THREE.Group[] = [];
   private readonly grips: THREE.Group[] = [];
   private readonly hands: THREE.Group[] = [];
@@ -29,6 +36,7 @@ export class XrRig {
   private readonly wasGrab = [false, false];
   private readonly pinchWas = [false, false];
   private readonly selectWas = [false, false];
+  private readonly gripWas = [false, false];
   private readonly tmp = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
@@ -69,7 +77,18 @@ export class XrRig {
       this.grips.push(grip);
       this.hands.push(hand);
       this.rays.push(line);
-      this.pointers.push({ id: i, ray: new THREE.Ray(), down: false, up: false, additive: false });
+      this.pointers.push({
+        id: i,
+        ray: new THREE.Ray(),
+        down: false,
+        up: false,
+        pressed: false,
+        additive: false,
+        grip: false,
+        gripDown: false,
+        gripUp: false,
+        hand: false,
+      });
     }
   }
 
@@ -92,7 +111,12 @@ export class XrRig {
       const pointer = this.pointers[i];
       pointer.down = false;
       pointer.up = false;
+      pointer.pressed = false;
       pointer.additive = false;
+      pointer.grip = false;
+      pointer.gripDown = false;
+      pointer.gripUp = false;
+      pointer.hand = false;
       const source = session?.inputSources[i];
       const hand = source?.hand;
       const pad = source?.gamepad ?? null;
@@ -116,7 +140,14 @@ export class XrRig {
     const pressed = !!pad?.buttons[0]?.pressed;
     pointer.down = pressed && !this.selectWas[i];
     pointer.up = !pressed && this.selectWas[i];
+    pointer.pressed = pressed;
     this.selectWas[i] = pressed;
+    const grip = !!pad?.buttons[1]?.pressed;
+    pointer.grip = grip;
+    pointer.gripDown = grip && !this.gripWas[i];
+    pointer.gripUp = !grip && this.gripWas[i];
+    this.gripWas[i] = grip;
+    pointer.hand = false;
     this.curr[i].copy(pointer.ray.origin);
   }
 
@@ -136,7 +167,14 @@ export class XrRig {
     }
     pointer.down = pinch && !this.pinchWas[i];
     pointer.up = !pinch && this.pinchWas[i];
+    pointer.pressed = pinch;
+    pointer.hand = true;
     this.pinchWas[i] = pinch;
+    const grip = this.fist(i);
+    pointer.grip = grip;
+    pointer.gripDown = grip && !this.gripWas[i];
+    pointer.gripUp = !grip && this.gripWas[i];
+    this.gripWas[i] = grip;
     const wrist = joints?.['wrist'];
     if (wrist?.visible) wrist.getWorldPosition(this.curr[i]);
     else this.curr[i].copy(pointer.ray.origin);
@@ -160,6 +198,14 @@ export class XrRig {
   }
 
   private applyGrab(ids: number[]): void {
+    if (!this.grabEnabled) {
+      this.grabbing = false;
+      for (let i = 0; i < 2; i++) {
+        this.wasGrab[i] = false;
+        this.prev[i].copy(this.curr[i]);
+      }
+      return;
+    }
     this.grabbing = ids.length > 0;
     if (ids.length === 1) {
       const i = ids[0];

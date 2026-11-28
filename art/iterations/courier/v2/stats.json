@@ -1,0 +1,41 @@
+{
+  "triangles": {
+    "lod0": 1910,
+    "lod1": 482
+  },
+  "drawCalls": {
+    "lod0": 2,
+    "lod1": 2
+  },
+  "bones": 15,
+  "influencesPerVertex": 2,
+  "textures": [
+    {
+      "name": "hull",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "name": "team_color",
+      "width": 512,
+      "height": 512
+    }
+  ],
+  "boundingRadius": 0.773,
+  "footprint": [
+    1,
+    1
+  ],
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "gather",
+    "build",
+    "work",
+    "death",
+    "attack"
+  ],
+  "id": "courier",
+  "version": "v2"
+}

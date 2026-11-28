@@ -15,6 +15,8 @@ export class DesktopControls {
   private lastY = 0;
   private moved = false;
   additive = false;
+  /** Match camera and clicks. The gallery turns this off so it can use the same canvas. */
+  enabled = true;
   box: { x: number; y: number; w: number; h: number } | null = null;
   private raycaster = new THREE.Raycaster();
 
@@ -36,6 +38,7 @@ export class DesktopControls {
       this.additive = ev.shiftKey;
     });
     canvas.addEventListener('wheel', (ev) => {
+      if (!this.enabled) return;
       ev.preventDefault();
       this.dist = THREE.MathUtils.clamp(this.dist * Math.exp(ev.deltaY * 0.001), 0.7, 4.4);
     }, { passive: false });
@@ -56,6 +59,7 @@ export class DesktopControls {
   }
 
   update(dt: number): void {
+    if (!this.enabled) return;
     const speed = this.dist * 0.85;
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -81,6 +85,7 @@ export class DesktopControls {
   }
 
   private onDown(ev: PointerEvent): void {
+    if (!this.enabled) return;
     this.dragging = true;
     this.dragButton = ev.button;
     this.startX = ev.clientX;
@@ -92,6 +97,7 @@ export class DesktopControls {
   }
 
   private onMove(ev: PointerEvent): void {
+    if (!this.enabled) return;
     this.track(ev);
     if (!this.dragging) return;
     const dx = ev.clientX - this.lastX;
@@ -119,6 +125,7 @@ export class DesktopControls {
   }
 
   private onUp(ev: PointerEvent): void {
+    if (!this.enabled) return;
     if (!this.dragging || ev.button !== this.dragButton) return;
     this.dragging = false;
     if (this.dragButton === 0) {
