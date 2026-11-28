@@ -11,6 +11,8 @@ import { pickMap, rayToMap, type PickHit } from './input/pick.ts';
 import { XrRig } from './input/xr.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
+import { TrainingSession, type HarnessOptions } from './training/session.ts';
+import { effectLine } from './training/boosts.ts';
 
 const _worldRay = new THREE.Ray();
 const _mapRay = new THREE.Ray();
@@ -48,7 +50,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   const hud = new Hud(root);
   const help = document.createElement('div');
   help.className = 'help';
-  help.innerHTML = 'Left click select · drag a box · right click command<br>Arrows pan · wheel zoom · Q/E orbit · middle-drag turn<br>B/N build · C/D/F train · S stop · H hold · Space home · V reset table<br>VR: trigger select/command · grip or fist grabs the table · pinch clicks';
+  help.innerHTML = 'Left click select · drag a box · right click command<br>Arrows pan · wheel zoom · Q/E orbit · middle-drag turn<br>B/N build · C/D/F train units · T drill a selected hall<br>S stop · H hold · Space home · V reset table<br>VR: trigger select/command · grip or fist grabs the table · pinch clicks<br>In a drill: grip, pinch, or fist grabs · trigger or a fingertip pokes';
   hud.root.appendChild(help);
 
   const [backend, assets] = await Promise.all([loadNative(), loadRegistry()]);
@@ -58,8 +60,29 @@ export async function boot(root: HTMLElement): Promise<void> {
   const sfx = new Sfx();
   const desktop = new DesktopControls(canvas, camera);
   const xr = new XrRig(renderer, scene, view.table, hud.vrCanvas);
-  const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr);
+  const harness = readHarness();
+  const training = new TrainingSession(
+    scene,
+    renderer,
+    camera,
+    canvas,
+    {
+      grab: () => sfx.drillGrab(),
+      place: () => sfx.drillPlace(),
+      miss: () => sfx.drillMiss(),
+      done: () => sfx.drillDone(),
+    },
+    harness,
+  );
+  training.setBaked((id) => {
+    const asset = assets.get(id);
+    return asset?.source === 'gltf' ? asset.geometry : null;
+  });
+  const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, training, harness);
   hud.onAction = (id) => session.action(id);
+  hud.onTrain = (sceneId) => session.startTraining(sceneId);
+  hud.onTogglePause = () => session.togglePause();
+  hud.setPause(session.pauseMatch);
   hud.onMinimap = (x, z) => session.focusMap(x, z);
   desktop.onPrimaryUp = (additive, dragged, rect) => session.primaryUp(additive, dragged, rect);
   desktop.onSecondary = () => session.secondary();
@@ -89,13 +112,18 @@ export async function boot(root: HTMLElement): Promise<void> {
   renderer.setAnimationLoop((time) => {
     const dt = prev < 0 ? 0.016 : Math.min(0.05, (time - prev) / 1000);
     prev = time;
-    if (!renderer.xr.isPresenting) desktop.update(dt);
+    if (!renderer.xr.isPresenting && !session.drilling) desktop.update(dt);
     xr.update();
     session.frame(dt);
     hud.update(session.sim, session.selected, backend);
     xr.texture.needsUpdate = true;
     renderer.render(scene, camera);
   });
+
+  const hook = {
+    getState: () => session.snapshot(),
+  };
+  Object.defineProperty(window, '__glassreach', { value: hook, configurable: true });
 }
 
 class Match {
@@ -117,6 +145,8 @@ class Match {
     private readonly sfx: Sfx,
     private readonly desktop: DesktopControls,
     private readonly xr: XrRig,
+    private readonly training: TrainingSession,
+    private readonly harness: HarnessOptions,
   ) {
     const geo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(),
@@ -128,9 +158,42 @@ class Match {
     this.marquee.visible = false;
     this.marquee.frustumCulled = false;
     this.view.mapRoot.add(this.marquee);
+    this.pauseMatch = readPause();
+    this.training.onGrant = (buildingId, score, sceneId) => {
+      const grant = this.sim.applyTrainingBoost(buildingId, score, sceneId);
+      return { effect: grant.effect, tier: grant.tier };
+    };
+    this.training.onExit = () => {
+      this.view.table.visible = true;
+      this.xr.tableGrabEnabled = true;
+      this.hud.setDrill(null);
+    };
+  }
+
+  pauseMatch = true;
+  private lastToast = '';
+
+  get drilling(): boolean {
+    return this.training.active;
   }
 
   frame(dt: number): void {
+    if (this.training.active) {
+      this.view.table.visible = false;
+      this.xr.tableGrabEnabled = false;
+      this.training.update(dt);
+      if (!this.pauseMatch && this.sim.winner === null) {
+        this.ai.update(this.sim, dt);
+        this.sim.update(dt);
+        this.consumeEvents();
+      }
+      const drill = this.training.view();
+      this.hud.setDrill(drill ? `${Math.ceil(drill.remaining)}s · score ${drill.score} · ${drill.instruction}` : null);
+      this.view.update(dt, this.selected);
+      return;
+    }
+    this.view.table.visible = true;
+    this.xr.tableGrabEnabled = true;
     this.hover = this.renderer.xr.isPresenting ? this.xrHover() : this.desktopHover();
     if (!this.xr.grabbing) this.consumeXr();
     this.hud.marquee(this.desktop.box);
@@ -144,6 +207,8 @@ class Match {
   }
 
   primaryUp(additive: boolean, dragged: boolean, rect: { x: number; y: number; w: number; h: number } | null): void {
+    if (this.training.active) return;
+    if (!this.renderer.xr.isPresenting) this.hover = this.desktopHover();
     if (dragged && rect) {
       this.selectScreen(rect, additive);
       this.sfx.select();
@@ -162,6 +227,8 @@ class Match {
   }
 
   secondary(): void {
+    if (this.training.active) return;
+    if (!this.renderer.xr.isPresenting) this.hover = this.desktopHover();
     if (this.build) {
       this.build = null;
       this.view.showGhost(null, 0, 0, false);
@@ -171,6 +238,11 @@ class Match {
   }
 
   key(ev: KeyboardEvent): void {
+    if (this.training.active) {
+      if (ev.code === 'Escape') this.training.requestEnd();
+      else if (ev.code === 'Enter') this.training.requestReturn();
+      return;
+    }
     if (ev.code === 'Escape') {
       this.build = null;
       this.selected.clear();
@@ -181,6 +253,7 @@ class Match {
     else if (ev.code === 'KeyC') this.action('courier');
     else if (ev.code === 'KeyD') this.action('dart');
     else if (ev.code === 'KeyF') this.action('rampart');
+    else if (ev.code === 'KeyT') this.startTraining('any');
     else if (ev.code === 'KeyS') this.action('stop');
     else if (ev.code === 'KeyH') this.action('hold');
     else if (ev.code === 'Space') this.focusHome();
@@ -215,7 +288,7 @@ class Match {
     const stat = UNIT_STATS[kind];
     const preferred = [...this.selected].find((n) => this.sim.buildingById(n)?.kind === stat.builtAt);
     const result = this.sim.train(0, kind, preferred);
-    if (!result.ok) this.hud.toast(result.reason ?? 'Cannot train');
+    if (!result.ok) this.note(result.reason ?? 'Cannot train');
     else this.sfx.command();
   }
 
@@ -249,6 +322,7 @@ class Match {
   }
 
   private consumeXr(): void {
+    if (this.training.active) return;
     for (const pointer of this.xr.pointers) {
       const hudHit = this.panelAction(pointer.ray);
       if (pointer.down) {
@@ -273,6 +347,11 @@ class Match {
       this.xrPress.delete(pointer.id);
       this.marquee.visible = false;
       if (!done) continue;
+      const trainId = this.panelTrain(pointer.ray);
+      if (trainId) {
+        this.startTraining(trainId);
+        continue;
+      }
       if (done.hud) {
         this.action(done.hud);
         continue;
@@ -294,6 +373,13 @@ class Match {
       if (this.playerUnits().length) this.issue(hit);
       else if (!pointer.additive) this.selected.clear();
     }
+  }
+
+  private panelTrain(ray: THREE.Ray): string | null {
+    this.raycaster.ray.copy(ray);
+    const hit = this.raycaster.intersectObject(this.xr.panel, false)[0];
+    if (!hit?.uv) return null;
+    return this.hud.hitTrain(hit.uv.x, hit.uv.y);
   }
 
   private panelAction(ray: THREE.Ray): HudAction | null {
@@ -327,8 +413,12 @@ class Match {
     const cz = Math.floor(z) - Math.floor(stat.h / 2);
     const helpers = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind === 'courier');
     const result = this.sim.place(0, this.build, cx, cz, helpers);
-    if (!result.ok) this.hud.toast(result.reason ?? 'Cannot build there');
+    if (!result.ok) this.note(result.reason ?? 'Cannot build there');
     else {
+      if (result.id && this.harness.instantBuild) {
+        const built = this.sim.buildingById(result.id);
+        if (built) built.buildLeft = 0;
+      }
       this.sfx.place();
       this.build = null;
     }
@@ -426,7 +516,7 @@ class Match {
       } else if (event.type === 'attack' && event.owner === 0) this.sfx.hit();
       else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
       else if (event.type === 'underAttack') {
-        this.hud.toast('Umbra is pressing the claim');
+        this.note('Umbra is pressing the claim');
         this.sfx.alarm();
       } else if (event.type === 'buildComplete' && event.owner === 0) this.sfx.ready();
       else if (event.type === 'trainComplete' && event.owner === 0) this.sfx.ready();
@@ -458,6 +548,128 @@ class Match {
     this.focusMap(foundry.cx + 1.5, foundry.cz + 1.5);
   }
 
+  togglePause(): void {
+    this.pauseMatch = !this.pauseMatch;
+    try {
+      localStorage.setItem('glassreach.pauseMatch', this.pauseMatch ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+    this.hud.setPause(this.pauseMatch);
+  }
+
+  startTraining(sceneId: string): void {
+    if (this.training.active) return;
+    const building = this.finishedHall();
+    if (!building) {
+      this.note('Select one finished hall of your own.');
+      return;
+    }
+    if (building.boostCooldown > 0) {
+      this.note(`Crew is resting (${Math.ceil(building.boostCooldown)}s).`);
+      return;
+    }
+    this.training.enter(building.id, building.kind, sceneId);
+    this.sfx.resume();
+    this.sfx.select();
+  }
+
+  snapshot(): GlassreachState {
+    this.view.table.updateMatrixWorld(true);
+    const drill = this.training.view();
+    const mode = this.training.phase === 'play' ? 'training' : this.training.phase === 'results' ? 'results' : 'table';
+    return {
+      ready: true,
+      mode,
+      pauseMatch: this.pauseMatch,
+      simTime: this.sim.time,
+      winner: this.sim.winner,
+      selected: [...this.selected],
+      lastToast: this.lastToast,
+      buildings: this.sim.buildings.filter((b) => b.alive).map((b) => this.buildingView(b)),
+      pads: this.harness.enabled ? this.padViews() : [],
+      training: drill,
+      hands: this.training.hands(),
+      boosts: this.sim.buildings
+        .filter((b) => b.alive && b.owner === 0 && (b.boostLeft > 0 || b.boostCooldown > 0 || b.boostMag > 0))
+        .map((b) => ({
+          buildingId: b.id,
+          kind: b.kind,
+          magnitude: b.boostMag,
+          remaining: b.boostLeft,
+          stacks: b.boostStacks,
+          cooldown: b.boostCooldown,
+          effect: effectLine(b.kind, b.boostMag, b.boostStacks),
+          sceneId: b.boostScene,
+          tier: b.boostMag <= 0 ? 'none' : b.boostMag < 0.1 ? 'glint' : b.boostMag < 0.16 ? 'glow' : b.boostMag < 0.23 ? 'flare' : 'beacon',
+        })),
+    };
+  }
+
+  private finishedHall() {
+    if (this.selected.size !== 1) return null;
+    const id = [...this.selected][0];
+    const building = this.sim.buildingById(id);
+    if (!building || !building.alive || building.owner !== 0 || building.buildLeft > 0) return null;
+    return building;
+  }
+
+  private buildingView(building: { id: number; kind: BuildingKind; owner: number; cx: number; cz: number; buildLeft: number; hp: number; boostMag: number; boostLeft: number; boostStacks: number; boostCooldown: number }) {
+    const stat = BUILDING_STATS[building.kind];
+    const y = this.sim.sampleHeight(building.cx + stat.w / 2, building.cz + stat.h / 2) + 1.1;
+    const world = this.view.worldPoint(building.cx + stat.w / 2, y, building.cz + stat.h / 2);
+    return {
+      id: building.id,
+      kind: building.kind,
+      owner: building.owner,
+      cx: building.cx,
+      cz: building.cz,
+      finished: building.buildLeft <= 0,
+      hp: building.hp,
+      world: { x: world.x, y: world.y, z: world.z },
+      screen: this.project(world),
+      boostMag: building.boostMag,
+      boostLeft: building.boostLeft,
+      stacks: building.boostStacks,
+      cooldown: building.boostCooldown,
+    };
+  }
+
+  private padViews() {
+    const foundry = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    if (!foundry) return [];
+    const kinds = ['armory', 'waystation'] as const;
+    const pads = [];
+    for (const kind of kinds) {
+      const spot = this.sim.findBuildSite(0, kind, foundry.cx + 1, foundry.cz + 1);
+      if (!spot) continue;
+      const stat = BUILDING_STATS[kind];
+      const world = this.view.worldPoint(spot.x + stat.w / 2, 0.5, spot.z + stat.h / 2);
+      pads.push({
+        kind,
+        cx: spot.x,
+        cz: spot.z,
+        world: { x: world.x, y: world.y, z: world.z },
+        screen: this.project(world),
+      });
+    }
+    return pads;
+  }
+
+  private project(world: THREE.Vector3): { x: number; y: number } | null {
+    _proj.copy(world).project(this.camera);
+    if (_proj.z > 1) return null;
+    return {
+      x: (_proj.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-_proj.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  }
+
+  private note(message: string): void {
+    this.lastToast = message;
+    this.hud.toast(message);
+  }
+
   private resetTable(): void {
     this.view.table.position.set(0, 0.92, -0.45);
     this.view.table.rotation.set(0, 0, 0);
@@ -467,5 +679,89 @@ class Match {
     this.desktop.pitch = 0.96;
     this.desktop.dist = 1.7;
     this.desktop.target.set(0, 0.95, -0.45);
+  }
+}
+
+export interface GlassreachState {
+  ready: boolean;
+  mode: 'table' | 'training' | 'results';
+  pauseMatch: boolean;
+  simTime: number;
+  winner: 0 | 1 | null;
+  selected: number[];
+  lastToast: string;
+  buildings: {
+    id: number;
+    kind: string;
+    owner: number;
+    cx: number;
+    cz: number;
+    finished: boolean;
+    hp: number;
+    world: { x: number; y: number; z: number };
+    screen: { x: number; y: number } | null;
+    boostMag: number;
+    boostLeft: number;
+    stacks: number;
+    cooldown: number;
+  }[];
+  pads: {
+    kind: string;
+    cx: number;
+    cz: number;
+    world: { x: number; y: number; z: number };
+    screen: { x: number; y: number } | null;
+  }[];
+  training: {
+    buildingId: number;
+    buildingKind: string;
+    sceneId: string;
+    title: string;
+    score: number;
+    remaining: number;
+    duration: number;
+    instruction: string;
+    anchor: string;
+    effect: string;
+    tier: string;
+    props: { id: string; role: string; x: number; y: number; z: number; held: boolean; filled: boolean; primary: boolean }[];
+  } | null;
+  hands: { hand: string; x: number; y: number; z: number; grab: boolean }[];
+  boosts: {
+    buildingId: number;
+    kind: string;
+    magnitude: number;
+    remaining: number;
+    stacks: number;
+    cooldown: number;
+    effect: string;
+    sceneId: string;
+    tier: string;
+  }[];
+}
+
+declare global {
+  interface Window {
+    __glassreach?: { getState: () => GlassreachState };
+  }
+}
+
+function readHarness(): HarnessOptions {
+  const params = new URLSearchParams(location.search);
+  const enabled = params.has('harness');
+  const raw = Number(params.get('trainingSeconds'));
+  return {
+    enabled,
+    trainingSeconds: enabled && Number.isFinite(raw) ? Math.min(60, Math.max(3, raw)) : 60,
+    clockOnVr: enabled && params.has('clockOnVr'),
+    instantBuild: enabled && params.has('instantBuild'),
+  };
+}
+
+function readPause(): boolean {
+  try {
+    return localStorage.getItem('glassreach.pauseMatch') !== '0';
+  } catch {
+    return true;
   }
 }

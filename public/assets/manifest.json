@@ -5,7 +5,7 @@
     "up": "Y",
     "forward": "Z"
   },
-  "note": "A listed glb is loaded when the file exists. Missing files use the procedural placeholder with the same id.",
+  "note": "A listed glb is loaded when the file exists. Missing files use the procedural placeholder with the same id. props are training-scene pieces.",
   "assets": [
     {
       "id": "courier",
@@ -54,6 +54,120 @@
       "category": "resources",
       "glb": "assets/resources/fluxwell/fluxwell.glb",
       "sidecar": "assets/resources/fluxwell/fluxwell.json"
+    },
+    {
+      "id": "glass-ingot",
+      "category": "props",
+      "glb": "assets/props/glass-ingot/glass-ingot.glb",
+      "sidecar": "assets/props/glass-ingot/glass-ingot.json"
+    },
+    {
+      "id": "mold-cradle",
+      "category": "props",
+      "glb": "assets/props/mold-cradle/mold-cradle.glb",
+      "sidecar": "assets/props/mold-cradle/mold-cradle.json"
+    },
+    {
+      "id": "shard-billet",
+      "category": "props",
+      "glb": "assets/props/shard-billet/shard-billet.glb",
+      "sidecar": "assets/props/shard-billet/shard-billet.json"
+    },
+    {
+      "id": "furnace-mouth",
+      "category": "props",
+      "glb": "assets/props/furnace-mouth/furnace-mouth.glb",
+      "sidecar": "assets/props/furnace-mouth/furnace-mouth.json"
+    },
+    {
+      "id": "glow-blank",
+      "category": "props",
+      "glb": "assets/props/glow-blank/glow-blank.glb",
+      "sidecar": "assets/props/glow-blank/glow-blank.json"
+    },
+    {
+      "id": "quench-trough",
+      "category": "props",
+      "glb": "assets/props/quench-trough/quench-trough.glb",
+      "sidecar": "assets/props/quench-trough/quench-trough.json"
+    },
+    {
+      "id": "glass-lance",
+      "category": "props",
+      "glb": "assets/props/glass-lance/glass-lance.glb",
+      "sidecar": "assets/props/glass-lance/glass-lance.json"
+    },
+    {
+      "id": "lance-socket",
+      "category": "props",
+      "glb": "assets/props/lance-socket/lance-socket.glb",
+      "sidecar": "assets/props/lance-socket/lance-socket.json"
+    },
+    {
+      "id": "plate-hammer",
+      "category": "props",
+      "glb": "assets/props/plate-hammer/plate-hammer.glb",
+      "sidecar": "assets/props/plate-hammer/plate-hammer.json"
+    },
+    {
+      "id": "anvil-plate",
+      "category": "props",
+      "glb": "assets/props/anvil-plate/anvil-plate.glb",
+      "sidecar": "assets/props/anvil-plate/anvil-plate.json"
+    },
+    {
+      "id": "glass-shield",
+      "category": "props",
+      "glb": "assets/props/glass-shield/glass-shield.glb",
+      "sidecar": "assets/props/glass-shield/glass-shield.json"
+    },
+    {
+      "id": "shield-peg",
+      "category": "props",
+      "glb": "assets/props/shield-peg/shield-peg.glb",
+      "sidecar": "assets/props/shield-peg/shield-peg.json"
+    },
+    {
+      "id": "courier-crate",
+      "category": "props",
+      "glb": "assets/props/courier-crate/courier-crate.glb",
+      "sidecar": "assets/props/courier-crate/courier-crate.json"
+    },
+    {
+      "id": "shelf-slot",
+      "category": "props",
+      "glb": "assets/props/shelf-slot/shelf-slot.glb",
+      "sidecar": "assets/props/shelf-slot/shelf-slot.json"
+    },
+    {
+      "id": "shard-crate",
+      "category": "props",
+      "glb": "assets/props/shard-crate/shard-crate.glb",
+      "sidecar": "assets/props/shard-crate/shard-crate.json"
+    },
+    {
+      "id": "sort-bin",
+      "category": "props",
+      "glb": "assets/props/sort-bin/sort-bin.glb",
+      "sidecar": "assets/props/sort-bin/sort-bin.json"
+    },
+    {
+      "id": "flux-crate",
+      "category": "props",
+      "glb": "assets/props/flux-crate/flux-crate.glb",
+      "sidecar": "assets/props/flux-crate/flux-crate.json"
+    },
+    {
+      "id": "flux-lever",
+      "category": "props",
+      "glb": "assets/props/flux-lever/flux-lever.glb",
+      "sidecar": "assets/props/flux-lever/flux-lever.json"
+    },
+    {
+      "id": "valve-stop",
+      "category": "props",
+      "glb": "assets/props/valve-stop/valve-stop.glb",
+      "sidecar": "assets/props/valve-stop/valve-stop.json"
     }
   ]
 }

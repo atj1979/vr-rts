@@ -8,6 +8,8 @@ import {
   type BuildingKind,
 } from '../sim/defs.ts';
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
+import { scenesForBuilding } from '../training/catalog.ts';
+import { boostGlyph, effectLine } from '../training/boosts.ts';
 
 export type HudAction = 'armory' | 'waystation' | 'courier' | 'dart' | 'rampart' | 'stop' | 'hold' | 'restart';
 
@@ -24,6 +26,10 @@ export class Hud {
   readonly vrCanvas: HTMLCanvasElement;
   onAction: (id: HudAction) => void = () => {};
   onMinimap: (x: number, z: number) => void = () => {};
+  onTrain: (sceneId: string) => void = () => {};
+  onTogglePause: () => void = () => {};
+  private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
+  private trainKey = '';
   private toastEl: HTMLElement;
   private toastUntil = 0;
   private banner: HTMLElement;
@@ -45,15 +51,18 @@ export class Hud {
         </div>
         <div class="stocks" id="stocks"></div>
         <div class="backend" id="backend"></div>
+        <button type="button" id="pause-match" class="pause">Training pauses match</button>
       </header>
       <div id="toast" class="toast"></div>
       <div id="banner" class="banner hidden"></div>
       <aside class="side">
         <canvas id="minimap" width="168" height="168"></canvas>
         <div id="selection" class="selection">Nothing selected</div>
+        <div id="trainbar" class="trainbar"></div>
       </aside>
       <footer class="dock" id="dock"></footer>
       <div id="marquee" class="marquee"></div>
+      <div id="drill" class="drill hidden"></div>
     `;
     parent.appendChild(this.root);
     this.toastEl = this.root.querySelector('#toast') as HTMLElement;
@@ -65,6 +74,10 @@ export class Hud {
     this.vrCanvas.height = 512;
     this.vrCtx = this.vrCanvas.getContext('2d');
     this.buildDock();
+    this.root.querySelector('#pause-match')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.onTogglePause();
+    });
     this.minimap.addEventListener('pointerdown', (ev) => {
       const rect = this.minimap.getBoundingClientRect();
       const u = (ev.clientX - rect.left) / rect.width;
@@ -75,6 +88,24 @@ export class Hud {
 
   setVr(active: boolean): void {
     this.root.classList.toggle('vr', active);
+  }
+
+  setPause(pauseMatch: boolean): void {
+    const button = this.root.querySelector('#pause-match');
+    if (!button) return;
+    button.textContent = pauseMatch ? 'Training pauses match' : 'Training: match runs';
+    button.classList.toggle('running', !pauseMatch);
+  }
+
+  setDrill(text: string | null): void {
+    const el = this.root.querySelector('#drill');
+    if (!el) return;
+    if (!text) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    el.textContent = text;
   }
 
   toast(message: string): void {
@@ -101,12 +132,20 @@ export class Hud {
     const stock = sim.players[0];
     const crew = `${sim.crewUsed(0)}/${sim.crewMax(0)}`;
     const stocks = this.root.querySelector('#stocks') as HTMLElement;
+    const boosts = sim.buildings
+      .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
+      .map(
+        (b) =>
+          `<span class="boost"><i class="glyph ${boostGlyph(b.kind)}"></i> ${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%</span>`,
+      )
+      .join('');
     stocks.innerHTML = `
       <span><i class="shard"></i> ${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
       <span><i class="flux"></i> ${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
-      <span>Crew <b>${crew}</b></span>`;
+      <span>Crew <b>${crew}</b></span>${boosts}`;
     (this.root.querySelector('#backend') as HTMLElement).textContent = backend === 'wasm' ? 'navigator · wasm' : 'navigator · js';
     this.selectionEl.innerHTML = describeSelection(sim, selected);
+    this.syncTrain(sim, selected);
     this.drawMinimap(sim);
     this.drawWrist(sim, selected, backend);
     if (sim.winner === null) {
@@ -131,6 +170,46 @@ export class Hud {
     return null;
   }
 
+  hitTrain(u: number, v: number): string | null {
+    const x = u * this.vrCanvas.width;
+    const y = (1 - v) * this.vrCanvas.height;
+    for (const button of this.trainBoxes) {
+      if (x >= button.x && y >= button.y && x <= button.x + button.w && y <= button.y + button.h) return button.id;
+    }
+    return null;
+  }
+
+  private syncTrain(sim: Simulation, selected: ReadonlySet<number>): void {
+    const bar = this.root.querySelector('#trainbar') as HTMLElement | null;
+    if (!bar) return;
+    const building = soleHall(sim, selected);
+    const scenes = building ? scenesForBuilding(building.kind) : [];
+    const key = building ? `${building.id}:${Math.ceil(building.boostCooldown)}` : '';
+    if (key === this.trainKey) return;
+    this.trainKey = key;
+    bar.replaceChildren();
+    if (!building) return;
+    if (building.boostCooldown > 0) {
+      const note = document.createElement('p');
+      note.textContent = `Crew resting ${Math.ceil(building.boostCooldown)}s`;
+      bar.appendChild(note);
+      return;
+    }
+    const add = (id: string, label: string) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.scene = id;
+      button.textContent = label;
+      button.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.onTrain(id);
+      });
+      bar.appendChild(button);
+    };
+    add('any', 'Train');
+    for (const scene of scenes) add(scene.id, scene.title);
+  }
+
   private buildDock(): void {
     const dock = this.root.querySelector('#dock') as HTMLElement;
     const buttons: { id: HudAction; label: string; cost: string; hint: string }[] = [
@@ -146,6 +225,7 @@ export class Hud {
       const el = document.createElement('button');
       el.type = 'button';
       el.className = 'cmd';
+      el.dataset.action = button.id;
       el.innerHTML = `<span>${button.label}</span><small>${button.cost}</small><kbd>${button.hint}</kbd>`;
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -240,6 +320,12 @@ export class Hud {
       { id: 'hold', label: 'Hold' },
     ];
     this.vrButtons = [];
+    this.trainBoxes = [];
+    const hall = soleHall(sim, selected);
+    if (hall) {
+      this.drawTrainWrist(ctx, hall);
+      return;
+    }
     labels.forEach((button, index) => {
       const col = index % 2;
       const row = Math.floor(index / 2);
@@ -259,6 +345,43 @@ export class Hud {
     ctx.font = '18px system-ui, sans-serif';
     const text = describeSelection(sim, selected).replace(/<[^>]+>/g, ' ');
     ctx.fillText(text.slice(0, 42), 36, 470);
+    const live = sim.buildings.filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0);
+    if (live.length) {
+      ctx.fillStyle = '#f0c27a';
+      ctx.fillText(
+        live.map((b) => `${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%`).join(' · ').slice(0, 42),
+        36,
+        496,
+      );
+    }
+  }
+
+  private drawTrainWrist(ctx: CanvasRenderingContext2D, hall: Building): void {
+    const scenes = scenesForBuilding(hall.kind);
+    const choices = [{ id: 'any', label: 'Train' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
+    ctx.fillStyle = '#f0c27a';
+    ctx.font = '22px system-ui, sans-serif';
+    ctx.fillText(BUILDING_STATS[hall.kind].label, 36, 168);
+    if (hall.boostCooldown > 0) {
+      ctx.fillStyle = '#d5d0c6';
+      ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 36, 210);
+      return;
+    }
+    choices.forEach((choice, index) => {
+      const col = index % 2;
+      const row = Math.floor(index / 2);
+      const x = 36 + col * 230;
+      const y = 190 + row * 78;
+      this.trainBoxes.push({ id: choice.id, x, y, w: 210, h: 64 });
+      ctx.fillStyle = '#2a241c';
+      roundRect(ctx, x, y, 210, 64, 12);
+      ctx.fill();
+      ctx.strokeStyle = '#7ef0e4';
+      ctx.stroke();
+      ctx.fillStyle = '#f4efe4';
+      ctx.font = '22px system-ui, sans-serif';
+      ctx.fillText(choice.label, x + 16, y + 40);
+    });
   }
 }
 
@@ -275,14 +398,20 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
   if (units.length === 1 && !buildings.length) {
     const unit = units[0];
     const stat = UNIT_STATS[unit.kind];
-    return `<b>${stat.label}</b> · ${FACTIONS[unit.owner].short}<br>${Math.ceil(unit.hp)} / ${stat.hp} · ${stat.blurb}`;
+    return `<b>${stat.label}</b> · ${FACTIONS[unit.owner].short}<br>${Math.ceil(unit.hp)} / ${Math.ceil(unit.hpMax)} · ${stat.blurb}`;
   }
   if (buildings.length === 1 && !units.length) {
     const building = buildings[0];
     const stat = BUILDING_STATS[building.kind];
     const queue = building.queue.map((item) => UNIT_STATS[item.kind].label).join(', ');
     const progress = building.buildLeft > 0 ? `<br>Raising… ${Math.ceil(building.buildLeft)}s` : '';
-    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queue ? `<br>Queue: ${queue}` : ''}${progress}`;
+    const boost =
+      building.boostLeft > 0
+        ? `<br><i class="glyph ${boostGlyph(building.kind)}"></i> ${effectLine(building.kind, building.boostMag, building.boostStacks)} · ${Math.ceil(building.boostLeft)}s`
+        : building.boostCooldown > 0
+          ? `<br>Crew resting ${Math.ceil(building.boostCooldown)}s`
+          : '';
+    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queue ? `<br>Queue: ${queue}` : ''}${progress}${boost}`;
   }
   const counts = new Map<string, number>();
   for (const unit of units) counts.set(UNIT_STATS[unit.kind].label, (counts.get(UNIT_STATS[unit.kind].label) ?? 0) + 1);
@@ -291,6 +420,15 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return [...counts.entries()].map(([name, n]) => `${n} ${name}`).join(' · ') || 'Selection empty';
+}
+
+function soleHall(sim: Simulation, selected: ReadonlySet<number>): Building | null {
+  if (selected.size !== 1) return null;
+  const id = [...selected][0];
+  const building = sim.buildingById(id);
+  if (!building || !building.alive || building.owner !== 0 || building.buildLeft > 0) return null;
+  if (sim.unitById(id)?.alive) return null;
+  return building;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {

@@ -67,6 +67,25 @@ export class Sfx {
     [392, 349, 311, 220].forEach((f, i) => this.tone(f, 0.28, 'triangle', 0.07, undefined, i * 0.1));
   }
 
+  drillGrab(): void {
+    this.tone(520, 0.04, 'triangle', 0.05, 740);
+  }
+
+  drillPlace(): void {
+    this.tone(880, 0.06, 'sine', 0.06, 1240);
+    this.tone(1320, 0.05, 'triangle', 0.03);
+  }
+
+  drillMiss(): void {
+    this.tone(180, 0.07, 'sine', 0.04, 90);
+  }
+
+  drillDone(): void {
+    this.tone(440, 0.1, 'sine', 0.06);
+    this.tone(660, 0.14, 'triangle', 0.05, undefined, 0.06);
+    this.tone(880, 0.18, 'sine', 0.04, undefined, 0.12);
+  }
+
   private tone(freq: number, dur: number, type: OscillatorType, gain: number, slide?: number, delay = 0): void {
     if (!this.ctx || !this.master) return;
     const t = this.ctx.currentTime + delay;

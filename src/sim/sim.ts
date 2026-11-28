@@ -17,6 +17,16 @@ import {
 import { generateMap, sampleHeight, type TerrainMap } from './map.ts';
 import { smoothPath, type PathCell } from './kernels.ts';
 import { getNative, nativeGeneration } from '../wasm/native.ts';
+import {
+  dropReachFor,
+  effectLine,
+  gatherRateFor,
+  haulSpeedFor,
+  nextBoost,
+  productionRate,
+  temperFor,
+  type ResolvedBoost,
+} from '../training/boosts.ts';
 
 export interface Unit {
   id: number;
@@ -50,6 +60,12 @@ export interface Unit {
   moving: boolean;
   moveX: number;
   moveZ: number;
+  /** Building that trained this unit, or 0 for the starting crew. */
+  sourceBuilding: number;
+  /** Extra hp/damage fraction while that armory's boost is live. */
+  temper: number;
+  temperLive: boolean;
+  hpMax: number;
 }
 
 export interface Building {
@@ -66,6 +82,13 @@ export interface Building {
   rallyX: number;
   rallyZ: number;
   flash: number;
+  /** 0 when the hall has no live shift bonus. */
+  boostMag: number;
+  boostLeft: number;
+  boostStacks: number;
+  /** Match-seconds until this hall can be drilled again. */
+  boostCooldown: number;
+  boostScene: string;
 }
 
 export interface ResourceNode {
@@ -361,6 +384,37 @@ export class Simulation {
     }
   }
 
+  /**
+   * Apply a drill score to a finished building. A light score still starts the cooldown.
+   * Stacks while a previous boost is still counting down, up to a cap.
+   */
+  applyTrainingBoost(buildingId: number, score: number, sceneId: string): ResolvedBoost & { ok: boolean; reason?: string; effect: string } {
+    const building = this.buildingById(buildingId);
+    if (!building || !building.alive || building.buildLeft > 0) {
+      return {
+        ok: false,
+        reason: 'That hall is not ready.',
+        magnitude: 0,
+        stacks: 0,
+        remaining: 0,
+        cooldown: 0,
+        tier: 'none',
+        effect: 'No boost',
+      };
+    }
+    const next = nextBoost(
+      { magnitude: building.boostMag, stacks: building.boostStacks, remaining: building.boostLeft },
+      score,
+    );
+    building.boostMag = next.magnitude;
+    building.boostStacks = next.stacks;
+    building.boostLeft = next.remaining;
+    building.boostCooldown = next.cooldown;
+    building.boostScene = sceneId;
+    if (next.magnitude <= 0) this.expireTemper(building.id);
+    return { ok: true, ...next, effect: effectLine(building.kind, next.magnitude, next.stacks) };
+  }
+
   setRally(buildingId: number, x: number, z: number): void {
     const building = this.buildingById(buildingId);
     if (!building || !building.alive) return;
@@ -464,6 +518,15 @@ export class Simulation {
     for (const building of this.buildings) {
       if (!building.alive) continue;
       building.flash = Math.max(0, building.flash - dt);
+      if (building.boostCooldown > 0) building.boostCooldown = Math.max(0, building.boostCooldown - dt);
+      if (building.boostLeft > 0) {
+        building.boostLeft = Math.max(0, building.boostLeft - dt);
+        if (building.boostLeft <= 0) {
+          building.boostMag = 0;
+          building.boostStacks = 0;
+          this.expireTemper(building.id);
+        }
+      }
       if (building.buildLeft > 0) {
         const assistants = this.countAssistants(building);
         building.buildLeft -= dt * (1 + Math.min(3, assistants));
@@ -483,7 +546,8 @@ export class Simulation {
       }
       if (!building.queue.length) continue;
       const item = building.queue[0];
-      item.left -= dt;
+      const rate = productionRate(building.kind, building.boostLeft > 0 ? building.boostMag : 0);
+      item.left -= dt * rate;
       if (item.left <= 0) {
         building.queue.shift();
         this.spawnTrained(building, item.kind);
@@ -559,7 +623,7 @@ export class Simulation {
           unit.anim = 'attack';
           if (unit.attackT <= 0) {
             unit.attackT = stats.cooldown;
-            this.damage(target, stats.damage, unit);
+            this.damage(target, this.outgoingDamage(unit), unit);
             this.events.push({
               type: 'attack',
               owner: unit.owner,
@@ -625,7 +689,9 @@ export class Simulation {
     unit.path = [];
     unit.anim = 'gather';
     unit.yaw = Math.atan2(node.cx + 1 - unit.x, node.cz + 1 - unit.z);
-    unit.gatherT -= dt;
+    const drop = this.nearestDropoff(unit.owner, unit.x, unit.z);
+    const gather = drop ? gatherRateFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0) : 1;
+    unit.gatherT -= dt * gather;
     if (unit.gatherT > 0) return;
     const take = Math.min(CARRY[node.kind], node.amount);
     if (take <= 0) return;
@@ -644,7 +710,8 @@ export class Simulation {
     }
     const stat = BUILDING_STATS[drop.kind];
     const stand = this.approachPoint(drop.cx, drop.cz, stat.w, stat.h, unit.x, unit.z);
-    if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.7) {
+    const reach = dropReachFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0);
+    if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > reach) {
       this.seek(unit, stand.x, stand.z);
       return;
     }
@@ -804,7 +871,7 @@ export class Simulation {
       tzs[i] = unit.moveZ;
       sx[i] = unit.sepX;
       sz[i] = unit.sepZ;
-      speeds[i] = UNIT_STATS[unit.kind].speed;
+      speeds[i] = UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit);
     }
     const out = getNative().integrate(xs, zs, txs, tzs, sx, sz, speeds, dt);
     for (let i = 0; i < n; i++) {
@@ -849,6 +916,30 @@ export class Simulation {
     this.nativeGen = gen;
   }
 
+  private haulMultiplier(unit: Unit): number {
+    if (!unit.carry || unit.kind !== 'courier') return 1;
+    const drop = this.nearestDropoff(unit.owner, unit.x, unit.z);
+    if (!drop) return 1;
+    return haulSpeedFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0);
+  }
+
+  private outgoingDamage(unit: Unit): number {
+    const base = UNIT_STATS[unit.kind].damage;
+    if (!unit.temperLive || unit.temper <= 0) return base;
+    return base * (1 + unit.temper);
+  }
+
+  private expireTemper(buildingId: number): void {
+    for (const unit of this.units) {
+      if (!unit.alive || unit.sourceBuilding !== buildingId || !unit.temperLive) continue;
+      const ratio = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
+      unit.hpMax = UNIT_STATS[unit.kind].hp;
+      unit.hp = Math.max(1, Math.min(unit.hpMax, ratio * unit.hpMax));
+      unit.temperLive = false;
+      unit.temper = 0;
+    }
+  }
+
   private damage(target: Unit | Building, amount: number, attacker: Unit | null): void {
     if (!target.alive || this.winner !== null) return;
     target.hp -= amount;
@@ -867,6 +958,9 @@ export class Simulation {
       target.anim = 'death';
       target.order = null;
     } else {
+      this.expireTemper(target.id);
+      target.boostMag = 0;
+      target.boostLeft = 0;
       const refund = target.queue;
       for (const item of refund) {
         const stat = UNIT_STATS[item.kind];
@@ -977,6 +1071,11 @@ export class Simulation {
       rallyX: center.x,
       rallyZ,
       flash: 0,
+      boostMag: 0,
+      boostLeft: 0,
+      boostStacks: 0,
+      boostCooldown: 0,
+      boostScene: '',
     };
     this.buildings.push(building);
     return building;
@@ -1014,6 +1113,10 @@ export class Simulation {
       moving: false,
       moveX: x,
       moveZ: z,
+      sourceBuilding: 0,
+      temper: 0,
+      temperLive: false,
+      hpMax: UNIT_STATS[kind].hp,
     };
     this.units.push(unit);
     return unit;
@@ -1033,6 +1136,14 @@ export class Simulation {
       BUILDING_STATS[building.kind].h,
     );
     unit.yaw = Math.atan2(unit.x - center.x, unit.z - center.z);
+    unit.sourceBuilding = building.id;
+    const temper = temperFor(building.kind, building.boostLeft > 0 ? building.boostMag : 0);
+    if (temper > 0) {
+      unit.temper = temper;
+      unit.temperLive = true;
+      unit.hpMax = UNIT_STATS[kind].hp * (1 + temper);
+      unit.hp = unit.hpMax;
+    }
   }
 
   private pickProduction(owner: Owner, kind: BuildingKind, preferred?: number): Building | undefined {

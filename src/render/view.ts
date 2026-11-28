@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BUILDING_STATS, FACTIONS, MAP_H, MAP_W, UNIT_KINDS, UNIT_STATS, type UnitKind } from '../sim/defs.ts';
+import { BUILDING_STATS, FACTIONS, MAP_H, MAP_W, UNIT_KINDS, type UnitKind } from '../sim/defs.ts';
 import type { Simulation, Unit } from '../sim/sim.ts';
 import type { GameAsset } from '../assets/registry.ts';
 import { createUnitMaterial, paintTeam, setUnitTime } from './materials.ts';
@@ -250,8 +250,8 @@ export class Battlefield {
           this.rings.setColorAt(ring, unit.owner === 0 ? TEAM[0] : TEAM[1]);
           ring++;
         }
-        if ((selected.has(unit.id) || unit.hp < UNIT_STATS[kind].hp) && unit.alive && bar < 80) {
-          const frac = Math.max(0.05, unit.hp / UNIT_STATS[kind].hp);
+        if ((selected.has(unit.id) || unit.hp < unit.hpMax) && unit.alive && bar < 80) {
+          const frac = Math.max(0.05, unit.hp / Math.max(1, unit.hpMax));
           _pos.set(unit.x, y + 0.9, unit.z);
           _scale.set(0.7 * frac, 1, 1);
           _quat.identity();
@@ -342,6 +342,8 @@ export class Battlefield {
       group.position.set(cx + w / 2, y, cz + h / 2);
       group.scale.set(1, 0.2 + 0.8 * progress, 1);
       paintTeam(group, TEAM[owner] ?? TEAM[0], ghost);
+      const live = this.sim.buildingById(id);
+      this.paintBoost(group, live && live.boostLeft > 0 ? live.boostMag : 0, kind);
       if (selected.has(id) && this.rings.count < 96) {
         const idx = this.rings.count;
         _pos.set(cx + w / 2, y + 0.08, cz + h / 2);
@@ -433,6 +435,35 @@ export class Battlefield {
     }
     this.pingsMesh.count = pingCount;
     this.pingsMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private paintBoost(group: THREE.Group, magnitude: number, kind: string): void {
+    let glow = group.getObjectByName('boost-glow') as THREE.Mesh | undefined;
+    if (magnitude <= 0) {
+      if (glow) glow.visible = false;
+      return;
+    }
+    if (!glow) {
+      const color = kind === 'armory' ? '#c9c2ff' : kind === 'waystation' ? '#7ef0e4' : '#e39b3a';
+      glow = new THREE.Mesh(
+        new THREE.TorusGeometry(kind === 'waystation' ? 1.15 : 1.7, 0.07, 8, 28),
+        new THREE.MeshStandardMaterial({
+          color,
+          emissive: color,
+          emissiveIntensity: 1.6,
+          roughness: 0.25,
+          metalness: 0.2,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      );
+      glow.name = 'boost-glow';
+      glow.rotation.x = Math.PI / 2;
+      glow.position.y = 0.12;
+      group.add(glow);
+    }
+    glow.visible = true;
+    glow.scale.setScalar(1 + Math.sin(this.time * 4) * 0.07);
   }
 
   private makeBatch(kind: UnitKind): UnitBatch {

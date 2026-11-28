@@ -20,6 +20,8 @@ export class XrRig {
   readonly pointers: XrPointer[] = [];
   readonly panel: THREE.Mesh;
   grabbing = false;
+  /** Training scenes take grip for scene.grab and leave the table alone. */
+  tableGrabEnabled = true;
   private readonly controllers: THREE.Group[] = [];
   private readonly grips: THREE.Group[] = [];
   private readonly hands: THREE.Group[] = [];
@@ -81,7 +83,7 @@ export class XrRig {
     const presenting = this.renderer.xr.isPresenting;
     for (const line of this.rays) line.visible = presenting;
     for (const grip of this.grips) grip.visible = presenting;
-    this.panel.visible = presenting;
+    this.panel.visible = presenting && this.tableGrabEnabled;
     if (!presenting) {
       this.grabbing = false;
       return;
@@ -160,6 +162,14 @@ export class XrRig {
   }
 
   private applyGrab(ids: number[]): void {
+    if (!this.tableGrabEnabled) {
+      this.grabbing = false;
+      for (let i = 0; i < 2; i++) {
+        this.wasGrab[i] = false;
+        this.prev[i].copy(this.curr[i]);
+      }
+      return;
+    }
     this.grabbing = ids.length > 0;
     if (ids.length === 1) {
       const i = ids[0];
