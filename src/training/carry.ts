@@ -19,6 +19,8 @@ export interface HandSample {
   grabHeld: boolean;
   releaseDown: boolean;
   pokeDown: boolean;
+  startDown: boolean;
+  toggleDown: boolean;
 }
 
 export interface PropView {
@@ -71,6 +73,13 @@ export class CarryScene {
     this.root.name = meta.id;
     this.pieces.push(this.makePiece(meta.propId, meta.extraKind ? 'primary' : meta.propId, HOME, true));
     this.slots.push(this.makeSlot(meta.socketId, meta.extraKind ? 'primary' : meta.propId, SLOT, true));
+  }
+
+  /** Local-space ends of the opening action, for the example ghost. */
+  demoAnchors(): { from: THREE.Vector3; to: THREE.Vector3 } {
+    const piece = this.pieces.find((item) => item.primary) ?? this.pieces[0];
+    const slot = this.slots.find((item) => item.primary) ?? this.slots[0];
+    return { from: piece.home.clone(), to: slot.object.position.clone() };
   }
 
   update(dt: number, hands: readonly HandSample[], elapsed: number, duration: number): void {

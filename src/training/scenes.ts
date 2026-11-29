@@ -11,6 +11,7 @@ export interface TrainingScene {
   readonly score: number;
   update(dt: number, hands: readonly HandSample[], elapsed: number, duration: number): void;
   snapshot(): PropView[];
+  demoAnchors(): { from: THREE.Vector3; to: THREE.Vector3 };
   dispose(): void;
 }
 
@@ -42,6 +43,7 @@ export function createScene(id: string, ctx: SceneContext): TrainingScene {
       carry.update(dt, hands, elapsed, duration);
     },
     snapshot: () => carry.snapshot(),
+    demoAnchors: () => carry.demoAnchors(),
     dispose: () => carry.dispose(),
   };
 }

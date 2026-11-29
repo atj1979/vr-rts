@@ -65,7 +65,7 @@ The table sits about waist height. Scale is clamped so the mesa stays a tabletop
 
 Select one finished hall of your own. The side panel and, in VR, the wrist panel offer **Train** (a random scene) and the named scenes for that hall. **T** starts a random scene. Esc ends the shift early. Enter, or a poke on the amber bar, leaves the results.
 
-The drill is a one-minute first-person job. It opens on a single action: pick up the glowing piece and set it on the lit cradle. Partway through, a second cradle or a second kind of piece can appear. The first action still scores.
+The drill is a one-minute first-person job. Before the clock starts, a ghost of two hands loops the one action — pick up the glowing piece and set it on the lit cradle — under the one-line instruction. **Skip example** hides that demo; **Show example** brings it back and replays it. The choice is remembered in this browser. A large **Start** button begins the minute. Until you poke Start (or press Enter), nothing is scored and the clock stays put. Partway through the minute, a second cradle or a second kind of piece can appear. The first action still scores. The example toggle stays on the bench through the shift and the results.
 
 | Hall | Scenes |
 | --- | --- |
@@ -73,7 +73,7 @@ The drill is a one-minute first-person job. It opens on a single action: pick up
 | Armory | Fit lances, strike plates, rack shields |
 | Waystation | Shelve crates, sort bins, pump the flux valve |
 
-Grip (controller), pinch, or a fist grabs. Releasing on the cradle scores. The trigger, or an extended fingertip on a button, pokes. On the desktop, hold the left mouse button to drag a piece and release it on the cradle. The wrist panel steps aside for the drill; the timer, score, and instruction sit on the bench.
+Grip (controller), pinch, or a fist grabs. Releasing on the cradle scores. The trigger, or an extended fingertip, pokes Start, the example toggle, and Return. On the desktop, hold the left mouse button to drag a piece, and click the same buttons (or press Enter to start). Those are the named actions `scene.grab`, `scene.release`, `scene.poke`, `scene.start`, and `scene.toggleExample`. The wrist panel steps aside for the drill; the timer, score, and instruction sit on the bench.
 
 **The match pauses while you drill.** The top-bar control switches that to “match runs” if you want Umbra to keep playing in real time. The choice is remembered on this browser. Boost timers use match time, so they freeze while the match is paused.
 

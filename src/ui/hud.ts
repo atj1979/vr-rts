@@ -28,6 +28,8 @@ export class Hud {
   onMinimap: (x: number, z: number) => void = () => {};
   onTrain: (sceneId: string) => void = () => {};
   onTogglePause: () => void = () => {};
+  onSceneStart: () => void = () => {};
+  onToggleExample: () => void = () => {};
   private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
   private trainKey = '';
   private toastEl: HTMLElement;
@@ -63,6 +65,10 @@ export class Hud {
       <footer class="dock" id="dock"></footer>
       <div id="marquee" class="marquee"></div>
       <div id="drill" class="drill hidden"></div>
+      <div id="scene-chrome" class="scene-chrome hidden">
+        <button type="button" id="example-toggle">Skip example</button>
+        <button type="button" id="scene-start">Start</button>
+      </div>
     `;
     parent.appendChild(this.root);
     this.toastEl = this.root.querySelector('#toast') as HTMLElement;
@@ -74,6 +80,14 @@ export class Hud {
     this.vrCanvas.height = 512;
     this.vrCtx = this.vrCanvas.getContext('2d');
     this.buildDock();
+    this.root.querySelector('#example-toggle')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.onToggleExample();
+    });
+    this.root.querySelector('#scene-start')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.onSceneStart();
+    });
     this.root.querySelector('#pause-match')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       this.onTogglePause();
@@ -95,6 +109,20 @@ export class Hud {
     if (!button) return;
     button.textContent = pauseMatch ? 'Training pauses match' : 'Training: match runs';
     button.classList.toggle('running', !pauseMatch);
+  }
+
+  setSceneChrome(chrome: { phase: string; showExample: boolean } | null): void {
+    const root = this.root.querySelector('#scene-chrome');
+    const toggle = this.root.querySelector('#example-toggle');
+    const start = this.root.querySelector('#scene-start');
+    if (!root || !toggle || !start) return;
+    if (!chrome) {
+      root.classList.add('hidden');
+      return;
+    }
+    root.classList.remove('hidden');
+    toggle.textContent = chrome.showExample ? 'Skip example' : 'Show example';
+    start.classList.toggle('hidden', chrome.phase !== 'intro');
   }
 
   setDrill(text: string | null): void {

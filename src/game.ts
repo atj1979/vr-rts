@@ -13,6 +13,7 @@ import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
 import { TrainingSession, type HarnessOptions } from './training/session.ts';
 import { effectLine } from './training/boosts.ts';
+import { SCENE_START, SCENE_TOGGLE_EXAMPLE } from './input/actions.ts';
 
 const _worldRay = new THREE.Ray();
 const _mapRay = new THREE.Ray();
@@ -82,6 +83,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   hud.onAction = (id) => session.action(id);
   hud.onTrain = (sceneId) => session.startTraining(sceneId);
   hud.onTogglePause = () => session.togglePause();
+  hud.onSceneStart = () => session.trainingInvoke(SCENE_START);
+  hud.onToggleExample = () => session.trainingInvoke(SCENE_TOGGLE_EXAMPLE);
   hud.setPause(session.pauseMatch);
   hud.onMinimap = (x, z) => session.focusMap(x, z);
   desktop.onPrimaryUp = (additive, dragged, rect) => session.primaryUp(additive, dragged, rect);
@@ -167,6 +170,7 @@ class Match {
       this.view.table.visible = true;
       this.xr.tableGrabEnabled = true;
       this.hud.setDrill(null);
+      this.hud.setSceneChrome(null);
     };
   }
 
@@ -189,6 +193,7 @@ class Match {
       }
       const drill = this.training.view();
       this.hud.setDrill(drill ? `${Math.ceil(drill.remaining)}s · score ${drill.score} · ${drill.instruction}` : null);
+      this.hud.setSceneChrome(drill ? { phase: drill.phase, showExample: drill.showExample } : null);
       this.view.update(dt, this.selected);
       return;
     }
@@ -240,7 +245,7 @@ class Match {
   key(ev: KeyboardEvent): void {
     if (this.training.active) {
       if (ev.code === 'Escape') this.training.requestEnd();
-      else if (ev.code === 'Enter') this.training.requestReturn();
+      else this.training.pressKey(ev.code);
       return;
     }
     if (ev.code === 'Escape') {
@@ -574,10 +579,21 @@ class Match {
     this.sfx.select();
   }
 
+  trainingInvoke(action: string): void {
+    this.training.invoke(action);
+  }
+
   snapshot(): GlassreachState {
     this.view.table.updateMatrixWorld(true);
     const drill = this.training.view();
-    const mode = this.training.phase === 'play' ? 'training' : this.training.phase === 'results' ? 'results' : 'table';
+    const mode =
+      this.training.phase === 'play'
+        ? 'training'
+        : this.training.phase === 'intro'
+          ? 'intro'
+          : this.training.phase === 'results'
+            ? 'results'
+            : 'table';
     return {
       ready: true,
       mode,
@@ -684,7 +700,7 @@ class Match {
 
 export interface GlassreachState {
   ready: boolean;
-  mode: 'table' | 'training' | 'results';
+  mode: 'table' | 'intro' | 'training' | 'results';
   pauseMatch: boolean;
   simTime: number;
   winner: 0 | 1 | null;
@@ -724,6 +740,11 @@ export interface GlassreachState {
     anchor: string;
     effect: string;
     tier: string;
+    phase: string;
+    started: boolean;
+    showExample: boolean;
+    exampleVisible: boolean;
+    buttons: { id: string; label: string; x: number; y: number; z: number }[];
     props: { id: string; role: string; x: number; y: number; z: number; held: boolean; filled: boolean; primary: boolean }[];
   } | null;
   hands: { hand: string; x: number; y: number; z: number; grab: boolean }[];

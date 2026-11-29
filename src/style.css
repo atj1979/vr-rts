@@ -250,7 +250,44 @@ body > button {
 
 .drill.hidden { display: none; }
 
-#hud.vr .drill { display: none; }
+#hud.vr .drill, #hud.vr .scene-chrome { display: none; }
+
+.scene-chrome {
+  position: absolute;
+  left: 50%;
+  top: 128px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  z-index: 4;
+  pointer-events: auto;
+}
+
+.scene-chrome.hidden { display: none; }
+
+.scene-chrome button {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid #7ef0e4;
+  background: #14211f;
+  color: #f4efe4;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+#scene-start {
+  background: #e39b3a;
+  color: #1a1208;
+  border-color: #f0c27a;
+  font-size: 22px;
+  min-width: 160px;
+  padding: 14px 28px;
+}
+
+#scene-start.hidden { display: none; }
 
 .help {
   position: absolute;

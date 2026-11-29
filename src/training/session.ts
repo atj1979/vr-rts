@@ -2,13 +2,16 @@ import * as THREE from 'three';
 import {
   defaultActionMap,
   emptyProbe,
+  keyStartsDrill,
   resolveHandActions,
   type ActionMap,
+  type ControlPoint,
   type HandProbe,
 } from '../input/actions.ts';
 import type { BuildingKind } from '../sim/defs.ts';
 import { TRAINING_SECONDS } from './boosts.ts';
 import type { HandSample, PropView } from './carry.ts';
+import { ExampleDemo } from './demo.ts';
 import { createScene, pickSceneId, type TrainingScene } from './scenes.ts';
 import { disposeTree } from './props.ts';
 
@@ -40,6 +43,11 @@ export interface TrainingView {
   anchor: 'desktop' | 'vr' | 'pending';
   effect: string;
   tier: string;
+  phase: 'intro' | 'play' | 'results';
+  started: boolean;
+  showExample: boolean;
+  exampleVisible: boolean;
+  buttons: { id: string; label: string; x: number; y: number; z: number }[];
   props: PropView[];
 }
 
@@ -49,7 +57,7 @@ interface Latch {
   fist: boolean;
   poke: boolean;
   mouse: boolean[];
-  pointingAtButton: boolean;
+  pointing: ControlPoint;
 }
 
 const _forward = new THREE.Vector3();
@@ -59,12 +67,13 @@ const _pos = new THREE.Vector3();
 
 /**
  * First-person drill. The match decides whether the simulation keeps ticking.
- * Input is resolved through named actions (`scene.grab`, `scene.release`, `scene.poke`).
+ * Input is resolved through named actions (`scene.grab`, `scene.release`, `scene.poke`,
+ * `scene.start`, `scene.toggleExample`). The minute starts only on scene.start.
  */
 export class TrainingSession {
-  /** Swap this map to remap scene.grab / scene.release / scene.poke. */
+  /** Swap this map to remap scene actions, including scene.start and scene.toggleExample. */
   actions: ActionMap = defaultActionMap();
-  phase: 'idle' | 'play' | 'results' = 'idle';
+  phase: 'idle' | 'intro' | 'play' | 'results' = 'idle';
   onExit: () => void = () => {};
   onGrant: (buildingId: number, score: number, sceneId: string) => { effect: string; tier: string } = () => ({
     effect: '',
@@ -87,6 +96,11 @@ export class TrainingSession {
   private readonly handsOut: HandSample[] = [];
   private pokeTargets: THREE.Object3D[] = [];
   private returnButton: THREE.Mesh | null = null;
+  private startButton: THREE.Mesh | null = null;
+  private toggleCanvas: HTMLCanvasElement | null = null;
+  private toggleTex: THREE.CanvasTexture | null = null;
+  private demo: ExampleDemo | null = null;
+  private showExample = true;
   private panelCanvas: HTMLCanvasElement | null = null;
   private panelTex: THREE.CanvasTexture | null = null;
   private pointer = new THREE.Vector2();
@@ -125,12 +139,19 @@ export class TrainingSession {
     this.anchor = 'pending';
     this.held = 0;
     this.latches.clear();
-    this.phase = 'play';
+    this.showExample = readShowExample();
+    this.phase = 'intro';
     this.root = this.buildRoom();
     this.scene = createScene(pickSceneId(kind, requested), { baked: this.baked });
     this.root.add(this.scene.root);
+    const anchors = this.scene.demoAnchors();
+    this.demo = new ExampleDemo(this.scene.meta.propId, this.baked(this.scene.meta.propId));
+    this.demo.setPath(anchors.from, anchors.to);
+    this.demo.setVisible(this.showExample);
+    this.root.add(this.demo.root);
     this.world.add(this.root);
     this.listen(true);
+    this.paintToggle();
     this.place();
   }
 
@@ -139,6 +160,9 @@ export class TrainingSession {
     this.place();
     const hands = this.sampleHands();
     this.handsOut.splice(0, this.handsOut.length, ...hands);
+    if (hands.some((hand) => hand.startDown)) this.begin();
+    if (hands.some((hand) => hand.toggleDown)) this.toggleExample();
+    if (this.phase === 'intro') this.demo?.update(dt);
     if (this.phase === 'play') {
       const hold = this.harness.clockOnVr && this.anchor !== 'vr';
       if (!hold) this.elapsed += Math.min(0.05, Math.max(0, dt));
@@ -151,10 +175,10 @@ export class TrainingSession {
       else if (this.held < heldBefore) this.sfx.miss();
       else if (this.held > heldBefore) this.sfx.grab();
       if (this.elapsed >= this.duration) this.finish();
-    } else {
+    } else if (this.phase === 'results') {
       this.resultsT += dt;
       for (const hand of hands) {
-        if (hand.pokeDown && this.rayHits(hand.ray)) this.exit();
+        if (hand.pokeDown) this.exit();
       }
       if (this.resultsT > 8) this.exit();
     }
@@ -163,12 +187,40 @@ export class TrainingSession {
   }
 
   requestEnd(): void {
-    if (this.phase === 'play') this.finish();
+    if (this.phase === 'intro') this.exit();
+    else if (this.phase === 'play') this.finish();
     else if (this.phase === 'results') this.exit();
   }
 
   requestReturn(): void {
     if (this.phase === 'results') this.exit();
+  }
+
+  /** Keyboard bindings from the action map. Enter starts the minute. */
+  pressKey(code: string): void {
+    if (this.phase === 'intro' && keyStartsDrill(this.actions, code)) this.begin();
+    else if (this.phase === 'results' && code === 'Enter') this.exit();
+  }
+
+  /** Desktop buttons call the named action, so a remap that removes it does nothing. */
+  invoke(action: string): void {
+    if (!this.actions.bindings[action]) return;
+    if (action === 'scene.start') this.begin();
+    else if (action === 'scene.toggleExample') this.toggleExample();
+  }
+
+  begin(): void {
+    if (this.phase !== 'intro') return;
+    this.phase = 'play';
+    this.demo?.setVisible(false);
+    if (this.startButton) this.startButton.visible = false;
+  }
+
+  toggleExample(): void {
+    this.showExample = !this.showExample;
+    writeShowExample(this.showExample);
+    this.paintToggle();
+    if (this.phase === 'intro') this.demo?.setVisible(this.showExample);
   }
 
   view(): TrainingView | null {
@@ -185,6 +237,11 @@ export class TrainingSession {
       anchor: this.anchor,
       effect: this.effect,
       tier: this.tier,
+      phase: this.phase,
+      started: this.phase === 'play' || this.phase === 'results',
+      showExample: this.showExample,
+      exampleVisible: this.phase === 'intro' && this.showExample,
+      buttons: this.buttonViews(),
       props: this.scene.snapshot(),
     };
   }
@@ -220,6 +277,11 @@ export class TrainingSession {
 
   private exitQuiet(): void {
     this.listen(false);
+    if (this.demo) {
+      this.root?.remove(this.demo.root);
+      this.demo.dispose();
+      this.demo = null;
+    }
     if (this.scene) {
       this.root?.remove(this.scene.root);
       this.scene.dispose();
@@ -241,8 +303,12 @@ export class TrainingSession {
     }
     this.panelTex?.dispose();
     this.panelTex = null;
+    this.toggleTex?.dispose();
+    this.toggleTex = null;
     this.panelCanvas = null;
     this.returnButton = null;
+    this.startButton = null;
+    this.toggleCanvas = null;
     this.pokeTargets = [];
     this.handsOut.length = 0;
     this.phase = 'idle';
@@ -318,12 +384,52 @@ export class TrainingSession {
       new THREE.BoxGeometry(0.42, 0.09, 0.012),
       new THREE.MeshBasicMaterial({ map: labelTex }),
     );
-    button.position.set(0, 1.41, -0.8);
+    button.position.set(0, 1.28, -0.62);
     button.name = 'drill-return';
+    button.userData.control = 'return';
     button.visible = false;
     root.add(button);
     this.returnButton = button;
-    this.pokeTargets = [button];
+    const startCanvas = document.createElement('canvas');
+    startCanvas.width = 512;
+    startCanvas.height = 160;
+    const startCtx = startCanvas.getContext('2d');
+    if (startCtx) {
+      startCtx.fillStyle = '#e39b3a';
+      startCtx.fillRect(0, 0, 512, 160);
+      startCtx.fillStyle = '#1a1208';
+      startCtx.font = '700 84px system-ui, sans-serif';
+      startCtx.textAlign = 'center';
+      startCtx.fillText('START', 256, 108);
+    }
+    const startTex = new THREE.CanvasTexture(startCanvas);
+    startTex.colorSpace = THREE.SRGBColorSpace;
+    const start = new THREE.Mesh(
+      new THREE.BoxGeometry(0.62, 0.2, 0.02),
+      new THREE.MeshBasicMaterial({ map: startTex }),
+    );
+    start.position.set(0, 1.18, -0.42);
+    start.name = 'drill-start';
+    start.userData.control = 'start';
+    root.add(start);
+    this.startButton = start;
+    const toggleCanvas = document.createElement('canvas');
+    toggleCanvas.width = 512;
+    toggleCanvas.height = 128;
+    this.toggleCanvas = toggleCanvas;
+    const toggleTex = new THREE.CanvasTexture(toggleCanvas);
+    toggleTex.colorSpace = THREE.SRGBColorSpace;
+    this.toggleTex = toggleTex;
+    const toggle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.1, 0.016),
+      new THREE.MeshBasicMaterial({ map: toggleTex }),
+    );
+    toggle.position.set(-0.46, 1.52, -0.72);
+    toggle.name = 'drill-example';
+    toggle.userData.control = 'toggle';
+    root.add(toggle);
+    this.pokeTargets = [button, start, toggle];
+    this.paintToggle();
     const fill = new THREE.HemisphereLight('#ffe6c2', '#1a1e28', 0.85);
     root.add(fill);
     return root;
@@ -413,8 +519,8 @@ export class TrainingSession {
         aim.getWorldPosition(ray.origin);
         ray.direction.set(0, 0, -1).transformDirection(aim.matrixWorld);
       }
-      const pointingAtButton = this.rayHits(ray) || poke;
-      const probe = this.latch(key, { xrButtons, pinch, fist, poke, mouse: [], pointingAtButton });
+      const pointing = poke ? this.controlNear(ray.origin) : this.aimedControl(ray);
+      const probe = this.latch(key, { xrButtons, pinch, fist, poke, mouse: [], pointing });
       const actions = resolveHandActions(this.actions, probe);
       out.push({
         hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none',
@@ -424,6 +530,8 @@ export class TrainingSession {
         grabHeld: actions.grabHeld,
         releaseDown: actions.releaseDown,
         pokeDown: actions.pokeDown,
+        startDown: actions.startDown,
+        toggleDown: actions.toggleDown,
       });
     }
     return out;
@@ -433,7 +541,7 @@ export class TrainingSession {
     this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const ray = this.raycaster.ray.clone();
-    const pointingAtButton = this.rayHits(ray);
+    const pointing = this.aimedControl(ray);
     const position = new THREE.Vector3();
     const planePoint = new THREE.Vector3(0, 1.36, -0.5);
     this.root?.localToWorld(planePoint);
@@ -447,7 +555,7 @@ export class TrainingSession {
       fist: false,
       poke: false,
       mouse: [...this.mouse],
-      pointingAtButton,
+      pointing,
     });
     const actions = resolveHandActions(this.actions, probe);
     return [
@@ -459,6 +567,8 @@ export class TrainingSession {
         grabHeld: actions.grabHeld,
         releaseDown: actions.releaseDown,
         pokeDown: actions.pokeDown,
+        startDown: actions.startDown,
+        toggleDown: actions.toggleDown,
       },
     ];
   }
@@ -471,7 +581,7 @@ export class TrainingSession {
       fist: now.fist,
       poke: now.poke,
       mouse: [...now.mouse],
-      pointingAtButton: now.pointingAtButton,
+      pointing: now.pointing,
     });
     const probe = emptyProbe();
     probe.xrButtons = now.xrButtons;
@@ -484,8 +594,8 @@ export class TrainingSession {
     probe.prevPoke = prev?.poke ?? false;
     probe.mouse = now.mouse;
     probe.prevMouse = prev?.mouse ?? [];
-    probe.pointingAtButton = now.pointingAtButton;
-    probe.prevPointingAtButton = prev?.pointingAtButton ?? false;
+    probe.pointing = now.pointing;
+    probe.prevPointing = prev?.pointing ?? 'none';
     return probe;
   }
 
@@ -512,15 +622,64 @@ export class TrainingSession {
   }
 
   private nearButton(point: THREE.Vector3): boolean {
-    if (!this.returnButton?.visible) return false;
-    this.returnButton.getWorldPosition(_pos);
-    return _pos.distanceTo(point) < 0.06;
+    return this.controlNear(point) !== 'none';
   }
 
-  private rayHits(ray: THREE.Ray): boolean {
-    if (!this.returnButton?.visible) return false;
+  private controlNear(point: THREE.Vector3): ControlPoint {
+    let best: ControlPoint = 'none';
+    let bestD = 0.08;
+    for (const obj of this.pokeTargets) {
+      if (!obj.visible) continue;
+      obj.getWorldPosition(_pos);
+      const dist = _pos.distanceTo(point);
+      if (dist < bestD) {
+        bestD = dist;
+        best = controlId(obj);
+      }
+    }
+    return best;
+  }
+
+  private aimedControl(ray: THREE.Ray): ControlPoint {
+    const targets = this.pokeTargets.filter((obj) => obj.visible);
+    if (!targets.length) return 'none';
     this.raycaster.ray.copy(ray);
-    return this.raycaster.intersectObjects(this.pokeTargets, false).length > 0;
+    const hit = this.raycaster.intersectObjects(targets, false)[0];
+    return hit ? controlId(hit.object) : 'none';
+  }
+
+  private buttonViews(): { id: string; label: string; x: number; y: number; z: number }[] {
+    const views = [];
+    for (const obj of this.pokeTargets) {
+      if (!obj.visible) continue;
+      obj.getWorldPosition(_pos);
+      const id = controlId(obj);
+      views.push({
+        id,
+        label: id === 'toggle' ? (this.showExample ? 'Skip example' : 'Show example') : id === 'start' ? 'Start' : 'Return',
+        x: _pos.x,
+        y: _pos.y,
+        z: _pos.z,
+      });
+    }
+    return views;
+  }
+
+  private paintToggle(): void {
+    const canvas = this.toggleCanvas;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = this.showExample ? '#1d3330' : '#241c14';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#7ef0e4';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+    ctx.fillStyle = '#f4efe4';
+    ctx.font = '700 42px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(this.showExample ? 'Skip example' : 'Show example', canvas.width / 2, 78);
+    if (this.toggleTex) this.toggleTex.needsUpdate = true;
   }
 
   private drawPanel(): void {
@@ -587,4 +746,28 @@ export class TrainingSession {
     this.pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
   }
+}
+
+const EXAMPLE_KEY = 'glassreach.showExample';
+
+function readShowExample(): boolean {
+  try {
+    return localStorage.getItem(EXAMPLE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function writeShowExample(on: boolean): void {
+  try {
+    localStorage.setItem(EXAMPLE_KEY, on ? '1' : '0');
+  } catch {
+    /* private mode */
+  }
+}
+
+function controlId(obj: THREE.Object3D): ControlPoint {
+  const id = obj.userData.control;
+  if (id === 'start' || id === 'toggle' || id === 'return') return id;
+  return 'none';
 }

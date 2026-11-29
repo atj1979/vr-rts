@@ -16,6 +16,13 @@ declare global {
           sceneId: string;
           score: number;
           buildingId: number;
+          remaining: number;
+          duration: number;
+          phase: string;
+          started: boolean;
+          showExample: boolean;
+          exampleVisible: boolean;
+          buttons: { id: string; x: number; y: number; z: number }[];
           props: { role: string; primary: boolean; held: boolean; x: number; y: number; z: number }[];
         } | null;
         hands: { hand: string; x: number; y: number; z: number }[];
@@ -31,10 +38,10 @@ declare global {
  * Scoring and the boost use the same rules as a full minute.
  */
 
-const QUERY = '/vr-rts/?harness=1&trainingSeconds=7&clockOnVr=1&instantBuild=1';
+const QUERY = '/vr-rts/?harness=1&trainingSeconds=5&clockOnVr=1&instantBuild=1';
 
 test('foundry pour molds', async ({ page, xr }) => {
-  await runScene(page, xr, { kind: 'foundry', sceneId: 'foundry-pour' });
+  await runScene(page, xr, { kind: 'foundry', sceneId: 'foundry-pour', persist: true });
   await saveProof(page, 'foundry-pour');
 });
 
@@ -62,24 +69,48 @@ async function runScene(
   xr: {
     enterVR: () => Promise<unknown>;
     setGripPose: (hand: 'left' | 'right', pose: { position: number[] }) => Promise<unknown>;
+    setControllerPose: (hand: 'left' | 'right', pose: { position: number[]; quaternion?: number[] }) => Promise<unknown>;
+    pressButton: (hand: 'left' | 'right', id: string) => Promise<unknown>;
     waitForFrames: (count: number) => Promise<unknown>;
     drag: (
       hand: 'left' | 'right',
       opts: { from: number[]; to: number[]; space: 'grip'; ms: number; steps: number },
     ) => Promise<unknown>;
   },
-  job: { kind: 'foundry' | 'armory' | 'waystation'; sceneId: string; place?: boolean },
+  job: { kind: 'foundry' | 'armory' | 'waystation'; sceneId: string; place?: boolean; persist?: boolean },
 ): Promise<void> {
   const started = Date.now();
   await page.goto(QUERY);
   await page.waitForFunction(() => window.__glassreach?.getState().ready);
-  await page.waitForTimeout(400);
+  await page.evaluate(() => localStorage.removeItem('glassreach.showExample'));
+  await page.waitForTimeout(250);
   if (job.place) await placeHall(page, job.kind);
-  await selectHall(page, job.kind);
-  await page.locator(`[data-scene="${job.sceneId}"]`).click();
-  await expect.poll(async () => page.evaluate(() => window.__glassreach?.getState().mode)).toBe('training');
+  await openScene(page, job.kind, job.sceneId);
+  await page.waitForTimeout(400);
+  await assertIntroFrozen(page, true);
+  if (job.persist) {
+    await page.locator('#example-toggle').click();
+    await assertIntroFrozen(page, false);
+    const stored = await page.evaluate(() => localStorage.getItem('glassreach.showExample'));
+    expect(stored).toBe('0');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => page.evaluate(() => window.__glassreach?.getState().mode)).toBe('table');
+    await openScene(page, job.kind, job.sceneId);
+    await assertIntroFrozen(page, false);
+    await page.locator('#example-toggle').click();
+    await assertIntroFrozen(page, true);
+  }
   await xr.enterVR();
   await expect.poll(async () => page.evaluate(() => window.__glassreach?.getState().training?.anchor), { timeout: 15_000 }).toBe('vr');
+  await page.waitForTimeout(700);
+  await assertIntroFrozen(page, true);
+  await pokeControl(page, xr, 'toggle');
+  await assertIntroFrozen(page, false);
+  await pokeControl(page, xr, 'start');
+  await expect.poll(async () => page.evaluate(() => window.__glassreach?.getState().mode), { timeout: 5_000 }).toBe('training');
+  await expect
+    .poll(async () => page.evaluate(() => window.__glassreach?.getState().training?.remaining ?? 99), { timeout: 3_000 })
+    .toBeLessThan(5);
 
   const marker = [0.22, 1.72, 0.18];
   await xr.setGripPose('right', { position: marker });
@@ -90,7 +121,7 @@ async function runScene(
   const delta = [right.x - marker[0], right.y - marker[1], right.z - marker[2]];
   const toTracking = (world: number[]) => [world[0] - delta[0], world[1] - delta[1], world[2] - delta[2]];
 
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 3; i++) {
     const props = await page.evaluate(() => window.__glassreach?.getState().training?.props ?? []);
     const piece = props.find((prop) => prop.role === 'grabbable' && prop.primary && !prop.held);
     const socket = props.find((prop) => prop.role === 'socket' && prop.primary);
@@ -121,6 +152,43 @@ async function runScene(
   console.log(`${job.sceneId} proof ${seconds.toFixed(1)}s score ${state?.training?.score} boost ${boost?.magnitude}`);
   expect(seconds).toBeGreaterThan(5);
   expect(seconds).toBeLessThan(20);
+}
+
+async function openScene(page: Page, kind: string, sceneId: string): Promise<void> {
+  await selectHall(page, kind);
+  await page.locator(`[data-scene="${sceneId}"]`).click();
+  await expect.poll(async () => page.evaluate(() => window.__glassreach?.getState().mode)).toBe('intro');
+}
+
+async function assertIntroFrozen(page: Page, example: boolean): Promise<void> {
+  const state = await page.evaluate(() => window.__glassreach?.getState());
+  expect(state?.mode).toBe('intro');
+  expect(state?.training?.started).toBe(false);
+  expect(state?.training?.exampleVisible).toBe(example);
+  expect(state?.training?.showExample).toBe(example);
+  expect(state?.training?.remaining).toBe(state?.training?.duration);
+  expect(state?.training?.buttons.some((button) => button.id === 'start')).toBe(true);
+  expect(state?.training?.buttons.some((button) => button.id === 'toggle')).toBe(true);
+}
+
+async function pokeControl(
+  page: Page,
+  xr: {
+    setControllerPose: (hand: 'left' | 'right', pose: { position: number[]; quaternion?: number[] }) => Promise<unknown>;
+    pressButton: (hand: 'left' | 'right', id: string) => Promise<unknown>;
+    waitForFrames: (count: number) => Promise<unknown>;
+  },
+  id: 'start' | 'toggle',
+): Promise<void> {
+  const button = await page.evaluate((wanted) => {
+    return window.__glassreach?.getState().training?.buttons.find((item) => item.id === wanted) ?? null;
+  }, id);
+  expect(button, `missing ${id} button`).toBeTruthy();
+  if (!button) return;
+  await xr.setControllerPose('right', { position: [button.x, button.y, button.z + 0.2], quaternion: [0, 0, 0, 1] });
+  await xr.waitForFrames(2);
+  await xr.pressButton('right', 'trigger');
+  await xr.waitForFrames(2);
 }
 
 async function placeHall(page: Page, kind: 'armory' | 'waystation'): Promise<void> {
