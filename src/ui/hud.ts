@@ -192,7 +192,13 @@ export class Hud {
     el.style.height = `${rect.h}px`;
   }
 
-  update(sim: Simulation, selected: ReadonlySet<number>, backend: string, presenting = false): void {
+  update(
+    sim: Simulation,
+    selected: ReadonlySet<number>,
+    backend: string,
+    presenting = false,
+    wristHover: { u: number; v: number } | null = null,
+  ): void {
     if (performance.now() > this.toastUntil) {
       this.toastEl.classList.remove('show');
       this.toastText = '';
@@ -226,7 +232,7 @@ export class Hud {
     }
     this.syncTrain(sim, selected);
     this.drawMinimap(sim);
-    if (presenting) this.drawWrist(sim, selected, backend);
+    if (presenting) this.drawWrist(sim, selected, backend, wristHover);
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
       this.bannerShown = false;
@@ -374,11 +380,18 @@ export class Hud {
     }
   }
 
-  private drawWrist(sim: Simulation, selected: ReadonlySet<number>, backend: string): void {
+  private drawWrist(
+    sim: Simulation,
+    selected: ReadonlySet<number>,
+    backend: string,
+    hover: { u: number; v: number } | null,
+  ): void {
     const ctx = this.vrCtx;
     if (!ctx) return;
     const w = this.vrCanvas.width;
     const h = this.vrCanvas.height;
+    const hoverAction = hover ? this.hitVr(hover.u, hover.v) : null;
+    const hoverTrain = hover ? this.hitTrain(hover.u, hover.v) : null;
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = 'rgba(16, 18, 24, 0.92)';
     roundRect(ctx, 8, 8, w - 16, h - 16, 28);
@@ -408,12 +421,13 @@ export class Hud {
       ctx.font = '20px system-ui, sans-serif';
       ctx.fillText(won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.', 36, 250);
       this.vrButtons = [{ id: 'match.restart', x: 28, y: 310, w: 456, h: 64 }];
-      ctx.fillStyle = '#e39b3a';
+      ctx.fillStyle = hoverAction === 'match.restart' ? '#f6ba62' : '#e39b3a';
       roundRect(ctx, 28, 310, 456, 64, 12);
       ctx.fill();
       ctx.fillStyle = '#1a1208';
       ctx.font = '700 24px system-ui, sans-serif';
       ctx.fillText('New skirmish', 176, 350);
+      if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
       return;
     }
     const labels: { id: HudAction; label: string }[] = [
@@ -431,7 +445,7 @@ export class Hud {
     this.trainBoxes = [];
     const hall = soleHall(sim, selected);
     if (hall) {
-      this.drawTrainWrist(ctx, hall);
+      this.drawTrainWrist(ctx, hall, hoverAction, hoverTrain);
     } else {
       labels.forEach((button, index) => {
         const col = index % 2;
@@ -442,17 +456,20 @@ export class Hud {
         const w = wide ? 456 : 220;
         const yPos = wide ? 142 + 4 * 58 : y;
         if (wide && col === 1) return;
+        const hot = hoverAction === button.id;
         this.vrButtons.push({ id: button.id, x, y: yPos, w, h: 50 });
-        ctx.fillStyle = '#2a241c';
+        ctx.fillStyle = hot ? '#453726' : '#2a241c';
         roundRect(ctx, x, yPos, w, 50, 10);
         ctx.fill();
-        ctx.strokeStyle = '#e39b3a';
+        ctx.lineWidth = hot ? 4 : 2;
+        ctx.strokeStyle = hot ? '#ffffff' : '#e39b3a';
         ctx.stroke();
         ctx.fillStyle = '#f4efe4';
         ctx.font = '20px system-ui, sans-serif';
         ctx.fillText(button.label, x + 14, yPos + 32);
       });
     }
+    ctx.lineWidth = 2;
     const live = sim.buildings.filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0);
     if (live.length) {
       ctx.fillStyle = '#f0c27a';
@@ -467,9 +484,15 @@ export class Hud {
     ctx.font = '16px system-ui, sans-serif';
     const text = this.toastText || describeSelection(sim, selected).replace(/<[^>]+>/g, ' ');
     ctx.fillText(text.slice(0, 46), 28, 492);
+    if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
   }
 
-  private drawTrainWrist(ctx: CanvasRenderingContext2D, hall: Building): void {
+  private drawTrainWrist(
+    ctx: CanvasRenderingContext2D,
+    hall: Building,
+    hoverAction: HudAction | null,
+    hoverTrain: string | null,
+  ): void {
     const scenes = scenesForBuilding(hall.kind);
     const choices = [{ id: 'any', label: 'Train' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
     ctx.fillStyle = '#f0c27a';
@@ -485,11 +508,13 @@ export class Hud {
         const row = Math.floor(index / 2);
         const x = 28 + col * 236;
         const y = 160 + row * 54;
+        const hot = hoverTrain === choice.id;
         this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: 46 });
-        ctx.fillStyle = '#2a241c';
+        ctx.fillStyle = hot ? '#1f3f3c' : '#2a241c';
         roundRect(ctx, x, y, 220, 46, 10);
         ctx.fill();
-        ctx.strokeStyle = '#7ef0e4';
+        ctx.lineWidth = hot ? 4 : 2;
+        ctx.strokeStyle = hot ? '#ffffff' : '#7ef0e4';
         ctx.stroke();
         ctx.fillStyle = '#f4efe4';
         ctx.font = '18px system-ui, sans-serif';
@@ -509,11 +534,13 @@ export class Hud {
       const row = Math.floor(index / 2);
       const x = 28 + col * 236;
       const y = 274 + row * 50;
+      const hot = hoverAction === button.id;
       this.vrButtons.push({ id: button.id, x, y, w: 220, h: 42 });
-      ctx.fillStyle = '#2a241c';
+      ctx.fillStyle = hot ? '#453726' : '#2a241c';
       roundRect(ctx, x, y, 220, 42, 10);
       ctx.fill();
-      ctx.strokeStyle = '#e39b3a';
+      ctx.lineWidth = hot ? 4 : 2;
+      ctx.strokeStyle = hot ? '#ffffff' : '#e39b3a';
       ctx.stroke();
       ctx.fillStyle = '#f4efe4';
       ctx.font = '18px system-ui, sans-serif';
@@ -576,4 +603,16 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
+}
+
+function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, 7, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(126, 240, 228, 0.9)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#14211f';
+  ctx.stroke();
+  ctx.restore();
 }

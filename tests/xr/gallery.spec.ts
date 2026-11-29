@@ -10,6 +10,7 @@ interface ButtonPoint {
 interface GalleryState {
   mode: string;
   presenting: boolean;
+  selectedId: string;
   version: string | null;
   clip: string;
   lastPoke: string | null;
@@ -85,7 +86,36 @@ test('gallery grab, version, gather, and approve', async ({ page }) => {
   expect(last.verdict).toBe('approve');
   expect(last.version).toBe('v2');
   expect(last.assetId).toBe('courier');
+
+  await poke(page, 'unit:dart');
+  await page.waitForTimeout(800);
+  expect((await state(page)).version).toBe('v5');
+  expect((await state(page)).selectedId).toContain('dart');
+
+  await poke(page, 'unit:rampart');
+  await page.waitForTimeout(800);
+  expect((await state(page)).version).toBe('v5');
+  expect((await state(page)).selectedId).toContain('rampart');
+
+  await poke(page, 'unit:courier');
+  await page.waitForTimeout(800);
+  expect((await state(page)).version).toBe('v9');
+  expect((await state(page)).selectedId).toContain('courier');
   expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('desktop gallery returns to main menu via button and Esc', async ({ page }) => {
+  await page.goto('/vr-rts/?gallery', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'gallery');
+  const backBtn = page.getByTestId('gallery-menu');
+  await expect(backBtn).toBeVisible();
+  await backBtn.click();
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
+
+  await page.goto('/vr-rts/?gallery', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'gallery');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
 });
 
 async function state(page: import('@playwright/test').Page): Promise<GalleryState> {

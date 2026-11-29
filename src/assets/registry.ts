@@ -4,8 +4,17 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ATTACHMENTS, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
 import { attachmentMap, structureTemplate, unitGeometry } from './placeholders.ts';
 import { propTemplate } from '../training/props.ts';
-import { APPROVED_COURIER_VERSION } from './approved.ts';
-import { COURIER_VERSIONS, buildCourier, type BuiltModel } from './courier/build.ts';
+import { APPROVED_UNIT_VERSION, type RiggedUnitKind } from './approved.ts';
+import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
+import { buildDart, DART_VERSIONS } from './dart/build.ts';
+import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
+import type { BuiltModel } from './rigkit.ts';
+
+const RIGGED_BUILDERS: Record<RiggedUnitKind, { versions: readonly string[]; build: (v: string) => BuiltModel }> = {
+  courier: { versions: COURIER_VERSIONS, build: buildCourier },
+  dart: { versions: DART_VERSIONS, build: buildDart },
+  rampart: { versions: RAMPART_VERSIONS, build: buildRampart },
+};
 
 export interface Sidecar {
   id: string;
@@ -58,14 +67,19 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
     }));
   }
   await Promise.all(entries.map(async (entry) => assets.set(entry.id, await resolveEntry(base, entry))));
-  for (const version of COURIER_VERSIONS) {
-    assets.set(`courier@${version}`, assetFromCourier(version, `courier@${version}`));
+  for (const kind of ['courier', 'dart', 'rampart'] as const) {
+    for (const version of RIGGED_BUILDERS[kind].versions) {
+      assets.set(`${kind}@${version}`, assetFromUnit(kind, version, `${kind}@${version}`));
+    }
   }
   return assets;
 }
 
 async function resolveEntry(base: string, entry: ManifestEntry): Promise<GameAsset> {
-  if (entry.id === 'courier') return assetFromCourier(APPROVED_COURIER_VERSION, 'courier');
+  if (entry.id in RIGGED_BUILDERS) {
+    const kind = entry.id as RiggedUnitKind;
+    return assetFromUnit(kind, APPROVED_UNIT_VERSION[kind], kind);
+  }
   const sidecar = await loadSidecar(base, entry);
   const prop = entry.category === 'props';
   let source: GameAsset['source'] = 'procedural';
@@ -146,8 +160,8 @@ function fallbackSidecar(id: string): Sidecar {
   };
 }
 
-function assetFromCourier(version: string, id: string): GameAsset {
-  const built: BuiltModel = buildCourier(version);
+function assetFromUnit(kind: RiggedUnitKind, version: string, id: string): GameAsset {
+  const built: BuiltModel = RIGGED_BUILDERS[kind].build(version);
   built.root.name = id;
   return {
     id,
@@ -157,7 +171,7 @@ function assetFromCourier(version: string, id: string): GameAsset {
       footprint: built.footprint,
       boundingRadius: built.stats.boundingRadius,
       attachments: built.attachments,
-      lods: ['courier_lod0', 'courier_lod1'],
+      lods: [`${kind}_lod0`, `${kind}_lod1`],
       animations: built.clips.map((clip) => clip.name),
     },
     geometry: null,

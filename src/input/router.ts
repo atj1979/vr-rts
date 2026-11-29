@@ -37,6 +37,7 @@ export interface PointerSample {
   pokeU: number;
   pokeV: number;
   pokeTarget?: string;
+  hoveringUi?: boolean;
 }
 
 export interface DeviceSnapshot {
@@ -131,6 +132,7 @@ interface MouseTrack {
 interface RayTrack {
   active: boolean;
   moved: boolean;
+  startedOnUi: boolean;
   startOrigin: [number, number, number];
   startDir: [number, number, number];
   origin: [number, number, number];
@@ -314,6 +316,7 @@ export class InputRouter {
       track = {
         active: true,
         moved: false,
+        startedOnUi: !!hand.hoveringUi,
         startOrigin: [...hand.rayOrigin],
         startDir: [...hand.rayDir],
         origin: [...hand.rayOrigin],
@@ -324,11 +327,13 @@ export class InputRouter {
     if (track?.active && held) {
       track.origin = [...hand.rayOrigin];
       track.dir = [...hand.rayDir];
-      const a = planeHit(track.startOrigin, track.startDir);
-      const b = planeHit(track.origin, track.dir);
-      if (a && b && Math.hypot(a[0] - b[0], a[2] - b[2]) > DRAG_WORLD) track.moved = true;
-      if (hasDrag && track.moved) {
-        this.xrMarquee = { startOrigin: track.startOrigin, startDir: track.startDir, origin: track.origin, dir: track.dir };
+      if (!track.startedOnUi && !hand.hoveringUi) {
+        const a = planeHit(track.startOrigin, track.startDir);
+        const b = planeHit(track.origin, track.dir);
+        if (a && b && Math.hypot(a[0] - b[0], a[2] - b[2]) > DRAG_WORLD) track.moved = true;
+        if (hasDrag && track.moved) {
+          this.xrMarquee = { startOrigin: track.startOrigin, startDir: track.startDir, origin: track.origin, dir: track.dir };
+        }
       }
     }
     for (const binding of layer) {
@@ -477,7 +482,7 @@ function rayPointer(hand: PointerSample, track?: RayTrack): ActionPointer {
 function planeHit(origin: [number, number, number], dir: [number, number, number], y = 1): [number, number, number] | null {
   if (Math.abs(dir[1]) < 1e-4) return null;
   const t = (y - origin[1]) / dir[1];
-  if (t < 0) return null;
+  if (t < 0 || t > 18) return null;
   return [origin[0] + dir[0] * t, y, origin[2] + dir[2] * t];
 }
 

@@ -3,18 +3,32 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ATTACHMENTS, assetCategory, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
 import { structureTemplate, unitGeometry } from './placeholders.ts';
 import { hullMaterial, teamMaterial } from '../render/materials.ts';
-import { APPROVED_COURIER_VERSION } from './approved.ts';
-import { buildCourier, COURIER_VERSIONS, type AssetStats, type BuiltModel } from './courier/build.ts';
+import { APPROVED_UNIT_VERSION, type RiggedUnitKind } from './approved.ts';
+import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
+import { buildDart, DART_VERSIONS } from './dart/build.ts';
+import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
+import type { AssetStats, BuiltModel } from './rigkit.ts';
+
+export const UNIT_RIGS: Record<
+  RiggedUnitKind,
+  { versions: readonly string[]; build: (version: string) => BuiltModel }
+> = {
+  courier: { versions: COURIER_VERSIONS, build: buildCourier },
+  dart: { versions: DART_VERSIONS, build: buildDart },
+  rampart: { versions: RAMPART_VERSIONS, build: buildRampart },
+};
 
 const loader = new GLTFLoader();
 
 /** Procedural builder or glTF, for the render studio and the showroom. */
 export async function loadShowcase(id: string, version?: string): Promise<BuiltModel> {
   const parsed = parseAssetId(id, version);
-  if (parsed.base === 'courier') {
-    const which = parsed.version ?? APPROVED_COURIER_VERSION;
-    if (!COURIER_VERSIONS.includes(which)) throw new Error(`Unknown courier version ${which}`);
-    return buildCourier(which);
+  if (parsed.base in UNIT_RIGS) {
+    const kind = parsed.base as RiggedUnitKind;
+    const spec = UNIT_RIGS[kind];
+    const which = parsed.version ?? APPROVED_UNIT_VERSION[kind];
+    if (!spec.versions.includes(which)) throw new Error(`Unknown ${kind} version ${which}`);
+    return spec.build(which);
   }
   const glb = await tryGlb(parsed.base);
   if (glb) return glb;

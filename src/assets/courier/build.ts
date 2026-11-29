@@ -1,36 +1,37 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AttachmentMap } from '../../sim/defs.ts';
+import {
+  along,
+  assembleSkinnedUnit,
+  bell,
+  box,
+  cone,
+  cyl,
+  frames,
+  makeUnitMaterials,
+  poseModel,
+  posTrack,
+  quatTrack,
+  scaleTrack,
+  smooth,
+  sph,
+  taperBox,
+  torus,
+  type AssetStats,
+  type BuiltModel,
+  type Chunk as KitChunk,
+  type TextureStat,
+} from '../rigkit.ts';
 
-export interface TextureStat {
-  name: string;
-  width: number;
-  height: number;
-}
-
-export interface AssetStats {
-  triangles: { lod0: number; lod1: number };
-  drawCalls: { lod0: number; lod1: number };
-  bones: number;
-  influencesPerVertex: number;
-  textures: TextureStat[];
-  boundingRadius: number;
-  footprint: [number, number];
-  animations: string[];
-}
-
-export interface BuiltModel {
-  id: string;
-  version: string;
-  root: THREE.Group;
-  clips: THREE.AnimationClip[];
-  stats: AssetStats;
-  attachments: AttachmentMap;
-  footprint: [number, number];
-}
+export type { AssetStats, BuiltModel, TextureStat };
+export const poseCourier = poseModel;
 
 interface Profile {
   id: string;
+  tier?: number;
+  hullHex?: string;
+  metalness?: number;
+  roughness?: number;
   /** Radial segments on the stilts. */
   legSeg: number;
   /** Crucible segments (width, height). */
@@ -69,7 +70,8 @@ interface Profile {
   bob: number;
 }
 
-const TEX = 512;
+const PROF_UNUSED_TEX = 512;
+void PROF_UNUSED_TEX;
 
 const PROFILES: Record<string, Profile> = {
   v1: {
@@ -212,6 +214,201 @@ const PROFILES: Record<string, Profile> = {
     buildSwing: 1.35,
     bob: 0.028,
   },
+  v5: {
+    id: 'v5',
+    tier: 1,
+    legSeg: 9,
+    crucible: [16, 12],
+    panels: 4,
+    panelOrbit: 0.172,
+    panelDepth: 0.145,
+    panelSize: [0.026, 0.17, 0.036],
+    crucibleScale: [1.14, 0.82, 1.04],
+    conduits: 4,
+    yoke: 'basket',
+    yokeAt: [-0.46, 0.5, 0.05],
+    crystalAt: [-0.46, 0.5, 0.05],
+    crystalSize: 0.12,
+    head: 'lantern',
+    tool: 'iron',
+    feet: 'pad',
+    collar: true,
+    core: false,
+    neck: true,
+    studs: false,
+    basketLiner: true,
+    headDrop: 0.08,
+    hullDark: true,
+    hullHex: '#939eaa',
+    metalness: 0.56,
+    roughness: 0.34,
+    equator: true,
+    hoopSeg: [12, 18],
+    glassRough: 0.09,
+    seatedConduits: true,
+    lampStyle: 'core',
+    glow: 1.32,
+    walkStride: 0.74,
+    gatherDip: 0.16,
+    buildSwing: 1.35,
+    bob: 0.028,
+  },
+  v6: {
+    id: 'v6',
+    tier: 2,
+    legSeg: 9,
+    crucible: [14, 10],
+    panels: 4,
+    panelOrbit: 0.165,
+    panelDepth: 0.15,
+    panelSize: [0.024, 0.115, 0.03],
+    crucibleScale: [1.14, 0.82, 1.04],
+    conduits: 4,
+    yoke: 'basket',
+    yokeAt: [-0.46, 0.5, 0.05],
+    crystalAt: [-0.46, 0.5, 0.05],
+    crystalSize: 0.12,
+    head: 'lantern',
+    tool: 'iron',
+    feet: 'pad',
+    collar: true,
+    core: false,
+    neck: true,
+    studs: false,
+    basketLiner: true,
+    headDrop: 0.08,
+    hullDark: true,
+    hullHex: '#96a1ad',
+    metalness: 0.55,
+    roughness: 0.34,
+    equator: true,
+    hoopSeg: [10, 16],
+    glassRough: 0.09,
+    seatedConduits: true,
+    lampStyle: 'core',
+    glow: 1.34,
+    walkStride: 0.74,
+    gatherDip: 0.16,
+    buildSwing: 1.35,
+    bob: 0.028,
+  },
+  v7: {
+    id: 'v7',
+    tier: 3,
+    legSeg: 9,
+    crucible: [14, 10],
+    panels: 4,
+    panelOrbit: 0.165,
+    panelDepth: 0.15,
+    panelSize: [0.024, 0.115, 0.03],
+    crucibleScale: [1.14, 0.82, 1.04],
+    conduits: 4,
+    yoke: 'basket',
+    yokeAt: [-0.46, 0.5, 0.05],
+    crystalAt: [-0.46, 0.5, 0.05],
+    crystalSize: 0.12,
+    head: 'lantern',
+    tool: 'iron',
+    feet: 'pad',
+    collar: true,
+    core: false,
+    neck: true,
+    studs: false,
+    basketLiner: true,
+    headDrop: 0.08,
+    hullDark: true,
+    hullHex: '#98a3af',
+    metalness: 0.54,
+    roughness: 0.34,
+    equator: true,
+    hoopSeg: [10, 16],
+    glassRough: 0.09,
+    seatedConduits: true,
+    lampStyle: 'core',
+    glow: 1.36,
+    walkStride: 0.76,
+    gatherDip: 0.16,
+    buildSwing: 1.35,
+    bob: 0.028,
+  },
+  v8: {
+    id: 'v8',
+    tier: 4,
+    legSeg: 9,
+    crucible: [14, 10],
+    panels: 4,
+    panelOrbit: 0.165,
+    panelDepth: 0.15,
+    panelSize: [0.024, 0.115, 0.03],
+    crucibleScale: [1.14, 0.82, 1.04],
+    conduits: 4,
+    yoke: 'basket',
+    yokeAt: [-0.45, 0.5, 0.05],
+    crystalAt: [-0.45, 0.5, 0.05],
+    crystalSize: 0.12,
+    head: 'lantern',
+    tool: 'iron',
+    feet: 'pad',
+    collar: true,
+    core: false,
+    neck: true,
+    studs: false,
+    basketLiner: false,
+    headDrop: 0.08,
+    hullDark: true,
+    hullHex: '#9ba7b4',
+    metalness: 0.54,
+    roughness: 0.34,
+    equator: true,
+    hoopSeg: [10, 16],
+    glassRough: 0.09,
+    seatedConduits: true,
+    lampStyle: 'core',
+    glow: 1.38,
+    walkStride: 0.76,
+    gatherDip: 0.16,
+    buildSwing: 1.35,
+    bob: 0.028,
+  },
+  v9: {
+    id: 'v9',
+    tier: 5,
+    legSeg: 9,
+    crucible: [14, 10],
+    panels: 4,
+    panelOrbit: 0.165,
+    panelDepth: 0.15,
+    panelSize: [0.024, 0.115, 0.03],
+    crucibleScale: [1.14, 0.82, 1.04],
+    conduits: 4,
+    yoke: 'basket',
+    yokeAt: [-0.45, 0.5, 0.05],
+    crystalAt: [-0.45, 0.5, 0.05],
+    crystalSize: 0.12,
+    head: 'lantern',
+    tool: 'iron',
+    feet: 'pad',
+    collar: true,
+    core: false,
+    neck: true,
+    studs: false,
+    basketLiner: false,
+    headDrop: 0.08,
+    hullDark: true,
+    hullHex: '#9da9b6',
+    metalness: 0.52,
+    roughness: 0.35,
+    equator: true,
+    hoopSeg: [10, 16],
+    glassRough: 0.09,
+    seatedConduits: true,
+    lampStyle: 'core',
+    glow: 1.4,
+    walkStride: 0.78,
+    gatherDip: 0.16,
+    buildSwing: 1.35,
+    bob: 0.028,
+  },
 };
 
 export const COURIER_VERSIONS: readonly string[] = Object.keys(PROFILES);
@@ -272,13 +469,7 @@ const PARENT: Record<BoneName, BoneName | null> = {
   footR: 'kneeR',
 };
 
-interface Chunk {
-  geo: THREE.BufferGeometry;
-  bone: BoneName;
-  bone2?: BoneName;
-  weight?: number;
-  team: boolean;
-}
+type Chunk = KitChunk<BoneName>;
 
 export function buildCourier(version: string): BuiltModel {
   const profile = PROFILES[version];
@@ -286,75 +477,32 @@ export function buildCourier(version: string): BuiltModel {
   const { bones, index } = makeBones(profile);
   const lod0Parts = meshParts(profile, 0);
   const lod1Parts = meshParts(profile, 1);
-  const materials = makeMaterials(profile);
-  const root = new THREE.Group();
-  root.name = `courier@${version}`;
-  const armature = new THREE.Group();
-  armature.name = 'armature';
-  armature.add(bones[0]);
-  root.add(armature);
-  root.updateMatrixWorld(true);
-  const skeleton = new THREE.Skeleton(bones);
-  const lod0 = new THREE.Group();
-  lod0.name = 'courier_lod0';
-  const lod1 = new THREE.Group();
-  lod1.name = 'courier_lod1';
-  lod1.visible = false;
-  const hull0 = skinnedMesh(lod0Parts.filter((p) => !p.team), index, skeleton, materials.hull);
-  const team0 = skinnedMesh(lod0Parts.filter((p) => p.team), index, skeleton, materials.team);
-  const hull1 = skinnedMesh(lod1Parts.filter((p) => !p.team), index, skeleton, materials.hull);
-  const team1 = skinnedMesh(lod1Parts.filter((p) => p.team), index, skeleton, materials.team);
-  hull0.name = 'hull';
-  team0.name = 'team_color';
-  hull1.name = 'hull';
-  team1.name = 'team_color';
-  lod0.add(hull0, team0);
-  lod1.add(hull1, team1);
-  root.add(lod0, lod1);
-  const identity = new THREE.Matrix4();
-  for (const mesh of [hull0, team0, hull1, team1]) mesh.bind(skeleton, identity);
-  const attachments = placeEmpties(root, profile);
-  const clips = buildClips(profile);
-  const rest: Record<string, { p: number[]; q: number[]; s: number[] }> = {};
-  for (const bone of bones) {
-    rest[bone.name] = { p: bone.position.toArray(), q: bone.quaternion.toArray(), s: bone.scale.toArray() };
-  }
-  root.userData.rest = rest;
-  const stats = measure(hull0, team0, hull1, team1, bones.length, materials.textures);
-  stats.animations = clips.map((clip) => clip.name);
-  root.userData.stats = stats;
-  root.userData.version = version;
-  return {
+  const materials = makeUnitMaterials({
+    hullDark: profile.hullDark,
+    hullHex: profile.hullHex,
+    hullAccent: profile.tier ? '#d4a052' : undefined,
+    metalness: profile.metalness,
+    roughness: profile.roughness,
+    glassRough: profile.glassRough,
+    glow: profile.glow,
+    glassPattern: 'kiln',
+  });
+  const attachments: AttachmentMap = {
+    muzzle: [0.04, 0.55, 0.52],
+    carry: profile.crystalAt,
+    selection_ring: [0, 0.03, 0.02],
+  };
+  return assembleSkinnedUnit({
     id: 'courier',
     version,
-    root,
-    clips,
-    stats,
+    bones,
+    index,
+    lod0Parts,
+    lod1Parts,
+    materials,
+    clips: buildClips(profile),
     attachments,
-    footprint: [1, 1],
-  };
-}
-
-export function poseCourier(model: BuiltModel, clipName: string, time: number): THREE.AnimationMixer {
-  const rest = model.root.userData.rest as Record<string, { p: number[]; q: number[]; s: number[] }> | undefined;
-  model.root.traverse((obj) => {
-    const bone = obj as THREE.Bone;
-    if (!bone.isBone) return;
-    const saved = rest?.[bone.name];
-    if (!saved) return;
-    bone.position.fromArray(saved.p);
-    bone.quaternion.fromArray(saved.q);
-    bone.scale.fromArray(saved.s);
   });
-  const mixer = new THREE.AnimationMixer(model.root);
-  const clip = THREE.AnimationClip.findByName(model.clips, clipName);
-  if (!clip) throw new Error(`Missing clip ${clipName}`);
-  const action = mixer.clipAction(clip);
-  action.reset();
-  action.play();
-  mixer.setTime(time);
-  model.root.updateMatrixWorld(true);
-  return mixer;
 }
 
 function makeBones(profile: Profile): { bones: THREE.Bone[]; index: Record<BoneName, number> } {
@@ -379,150 +527,6 @@ function makeBones(profile: Profile): { bones: THREE.Bone[]; index: Record<BoneN
   return { bones, index };
 }
 
-function makeMaterials(profile: Profile): { hull: THREE.MeshStandardMaterial; team: THREE.MeshStandardMaterial; textures: TextureStat[] } {
-  const hullMap = paintHull(profile.hullDark);
-  const teamMap = paintGlass();
-  const hull = new THREE.MeshStandardMaterial({
-    name: 'hull',
-    color: hullMap ? new THREE.Color('#ffffff') : new THREE.Color('#c5ccd4'),
-    map: hullMap,
-    roughness: 0.4,
-    metalness: 0.74,
-  });
-  const team = new THREE.MeshStandardMaterial({
-    name: 'team_color',
-    color: new THREE.Color('#e39b3a'),
-    map: teamMap,
-    emissive: new THREE.Color('#e39b3a'),
-    emissiveIntensity: profile.glow,
-    roughness: profile.glassRough,
-    metalness: 0.08,
-  });
-  return {
-    hull,
-    team,
-    textures: [
-      { name: 'hull', width: TEX, height: TEX },
-      { name: 'team_color', width: TEX, height: TEX },
-    ],
-  };
-}
-
-function paintHull(dark: boolean): THREE.CanvasTexture | null {
-  const canvas = canvas2d();
-  if (!canvas) return null;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = dark ? '#6e767e' : '#c9cfd6';
-  ctx.fillRect(0, 0, TEX, TEX);
-  ctx.strokeStyle = 'rgba(90, 98, 108, 0.45)';
-  ctx.lineWidth = 1;
-  for (let y = 0; y < TEX; y += 3) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(TEX, y + Math.sin(y * 0.15) * 1.5);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = 'rgba(48, 54, 62, 0.7)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(28, 28, TEX - 56, TEX - 56);
-  ctx.strokeRect(56, 150, 200, 180);
-  ctx.strokeRect(280, 170, 160, 140);
-  ctx.fillStyle = '#8d734c';
-  for (let i = 0; i < 18; i++) {
-    const x = 48 + (i % 6) * 78;
-    const y = 70 + Math.floor(i / 6) * 140;
-    ctx.beginPath();
-    ctx.arc(x, y, 6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = 'rgba(255, 244, 220, 0.35)';
-  ctx.fillRect(0, 40, TEX, 18);
-  return finishTexture(canvas);
-}
-
-function paintGlass(): THREE.CanvasTexture | null {
-  const canvas = canvas2d();
-  if (!canvas) return null;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = '#f4f1ea';
-  ctx.fillRect(0, 0, TEX, TEX);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.lineWidth = 8;
-  for (let i = -4; i < 12; i++) {
-    ctx.beginPath();
-    ctx.moveTo(i * 48, TEX);
-    ctx.lineTo(i * 48 + 220, 0);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = 'rgba(70, 60, 48, 0.28)';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(18, 18, TEX - 36, TEX - 36);
-  const glow = ctx.createRadialGradient(TEX * 0.5, TEX * 0.45, 20, TEX * 0.5, TEX * 0.45, 220);
-  glow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-  glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, TEX, TEX);
-  return finishTexture(canvas);
-}
-
-function canvas2d(): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = TEX;
-  canvas.height = TEX;
-  return canvas;
-}
-
-function finishTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 4;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function skinnedMesh(
-  parts: Chunk[],
-  index: Record<BoneName, number>,
-  skeleton: THREE.Skeleton,
-  material: THREE.Material,
-): THREE.SkinnedMesh {
-  const geos = parts.map((part) => {
-    const tagged = tagSkin(part, index);
-    return tagged.index ? tagged.toNonIndexed() : tagged;
-  });
-  const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
-  if (!merged) throw new Error('Courier geometry failed to merge');
-  merged.computeBoundingSphere();
-  const mesh = new THREE.SkinnedMesh(merged, material);
-  mesh.frustumCulled = false;
-  mesh.skeleton = skeleton;
-  return mesh;
-}
-
-function tagSkin(part: Chunk, index: Record<BoneName, number>): THREE.BufferGeometry {
-  const geo = part.geo;
-  const count = geo.getAttribute('position').count;
-  const skinIndex = new Uint16Array(count * 4);
-  const skinWeight = new Float32Array(count * 4);
-  const a = index[part.bone];
-  const b = part.bone2 ? index[part.bone2] : 0;
-  const w = part.bone2 ? (part.weight ?? 0.75) : 1;
-  for (let i = 0; i < count; i++) {
-    skinIndex[i * 4] = a;
-    skinIndex[i * 4 + 1] = b;
-    skinWeight[i * 4] = w;
-    skinWeight[i * 4 + 1] = part.bone2 ? 1 - w : 0;
-  }
-  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
-  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
-  return geo;
-}
-
 function meshParts(profile: Profile, lod: 0 | 1): Chunk[] {
   const parts: Chunk[] = [];
   const leg = lod === 0 ? profile.legSeg : 5;
@@ -540,6 +544,28 @@ function limb(parts: Chunk[], side: -1 | 1, seg: number, profile: Profile, lod: 
   const knee: BoneName = side < 0 ? 'kneeL' : 'kneeR';
   const foot: BoneName = side < 0 ? 'footL' : 'footR';
   const x = side * 0.1;
+  const tier = profile.tier ?? 0;
+  if (tier >= 3) {
+    // Articulated armored limbs with knee greaves, ankle pistons, and splayed 2-toe kiln boots
+    if (lod === 0) {
+      parts.push({ geo: cyl(0.038, 0.048, 0.2, seg, x, 0.31, 0.012, 0.08, 0, side * 0.04), bone: hip, bone2: knee, weight: 0.72, team: false });
+      parts.push({ geo: taperBox(0.068, 0.14, 0.082, 0.15, 0.075, x + side * 0.012, 0.31, 0.022, 0.08, 0, side * 0.04), bone: hip, bone2: knee, weight: 0.72, team: false });
+      parts.push({ geo: cyl(0.032, 0.04, 0.18, seg, x, 0.13, 0.03, -0.12, 0, 0), bone: knee, bone2: foot, weight: 0.8, team: false });
+      parts.push({ geo: along([x, 0.21, -0.025], [x, 0.07, 0.015], 0.016, 6), bone: knee, bone2: foot, weight: 0.78, team: false });
+      parts.push({ geo: taperBox(0.064, 0.068, 0.082, 0.082, 0.065, x, 0.222, 0.046, -0.2, 0, 0), bone: knee, team: false });
+      parts.push({ geo: taperBox(0.078, 0.032, 0.092, 0.038, 0.11, x, 0.018, 0.055), bone: foot, team: false });
+      parts.push({ geo: taperBox(0.024, 0.02, 0.036, 0.028, 0.085, x - side * 0.026, 0.016, 0.125, 0, -side * 0.2, 0), bone: foot, team: false });
+      parts.push({ geo: taperBox(0.024, 0.02, 0.036, 0.028, 0.085, x + side * 0.026, 0.016, 0.125, 0, side * 0.2, 0), bone: foot, team: false });
+      parts.push({ geo: taperBox(0.018, 0.018, 0.028, 0.022, 0.055, x, 0.025, 0.1), bone: foot, team: true });
+      parts.push({ geo: taperBox(0.026, 0.024, 0.034, 0.03, 0.05, x, 0.018, 0), bone: foot, team: false });
+    } else {
+      parts.push({ geo: taperBox(0.062, 0.2, 0.074, 0.2, 0.065, x, 0.31, 0.01), bone: hip, team: false });
+      parts.push({ geo: taperBox(0.056, 0.18, 0.066, 0.18, 0.055, x, 0.13, 0.03), bone: knee, team: false });
+      parts.push({ geo: taperBox(0.076, 0.032, 0.088, 0.038, 0.14, x, 0.02, 0.06), bone: foot, team: false });
+      parts.push({ geo: taperBox(0.02, 0.018, 0.032, 0.022, 0.055, x, 0.025, 0.11), bone: foot, team: true });
+    }
+    return;
+  }
   if (lod === 0) {
     parts.push({ geo: cyl(0.045, 0.055, 0.2, seg, x, 0.31, 0.012, 0.08, 0, side * 0.04), bone: hip, bone2: knee, weight: 0.72, team: false });
     parts.push({ geo: cyl(0.038, 0.048, 0.18, seg, x, 0.13, 0.03, -0.12, 0, 0), bone: knee, bone2: foot, weight: 0.8, team: false });
@@ -557,8 +583,21 @@ function limb(parts: Chunk[], side: -1 | 1, seg: number, profile: Profile, lod: 
 }
 
 function body(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
+  const tier = profile.tier ?? 0;
   const [cw, ch] = lod === 0 ? profile.crucible : [6, 5];
-  parts.push({ geo: box(0.22, 0.1, 0.16, 0, 0.44, 0), bone: 'pelvis', team: false });
+  if (tier >= 2) {
+    // Chamfered pelvis saddle + hip axle bar + articulated side hip skirts
+    parts.push({ geo: taperBox(0.24, 0.095, 0.19, 0.085, 0.18, 0, 0.44, 0), bone: 'pelvis', team: false });
+    parts.push({ geo: cyl(0.032, 0.032, 0.22, lod === 0 ? 8 : 5, 0, 0.4, 0.01, 0, 0, Math.PI / 2), bone: 'pelvis', team: false });
+    if (lod === 0) {
+      for (const s of [-1, 1] as const) {
+        parts.push({ geo: taperBox(0.036, 0.08, 0.044, 0.095, 0.16, s * 0.13, 0.415, 0.01, 0, 0, s * -0.18), bone: 'pelvis', team: false });
+      }
+      parts.push({ geo: torus(0.072, 0.012, 6, 10, 0, 0.51, 0.015, Math.PI / 2, 0, 0), bone: 'spine', team: false });
+    }
+  } else {
+    parts.push({ geo: box(0.22, 0.1, 0.16, 0, 0.44, 0), bone: 'pelvis', team: false });
+  }
   parts.push({ geo: cyl(0.06, 0.08, 0.16, lod === 0 ? 8 : 5, 0, 0.54, 0.015), bone: 'spine', team: false });
   const [sx, sy, sz] = profile.crucibleScale;
   parts.push({ geo: sph(lod === 0 ? 0.155 : 0.15, cw, ch, 0, 0.7, 0.04, sx, sy, sz), bone: 'chest', team: true });
@@ -569,10 +608,21 @@ function body(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
     parts.push({ geo: cyl(0.045, 0.07, 0.16, lod === 0 ? 8 : 5, 0, 0.86, 0.03), bone: 'chest', bone2: 'head', weight: 0.55, team: true });
   }
   if (profile.collar) {
-    parts.push({ geo: torus(0.12, 0.018, lod === 0 ? 8 : 5, lod === 0 ? 14 : 8, 0, 0.84, 0.03, Math.PI / 2, 0, 0), bone: 'chest', team: false });
+    if (tier >= 1) {
+      parts.push({ geo: torus(0.118, 0.014, lod === 0 ? 7 : 5, lod === 0 ? 14 : 8, 0, 0.815, 0.035, Math.PI / 2, 0, 0), bone: 'chest', team: false });
+      if (lod === 0) {
+        parts.push({ geo: torus(0.115, 0.013, 6, 12, 0, 0.59, 0.035, Math.PI / 2, 0, 0), bone: 'chest', team: false });
+      }
+    } else {
+      parts.push({ geo: torus(0.12, 0.018, lod === 0 ? 8 : 5, lod === 0 ? 14 : 8, 0, 0.84, 0.03, Math.PI / 2, 0, 0), bone: 'chest', team: false });
+    }
   }
   if (profile.equator) {
-    parts.push({ geo: torus(0.2, 0.012, lod === 0 ? 6 : 4, lod === 0 ? 16 : 8, 0, 0.7, 0.04, Math.PI / 2, 0, 0), bone: 'chest', team: true });
+    parts.push({
+      geo: torus(tier >= 1 ? 0.184 : 0.2, tier >= 1 ? 0.015 : 0.012, lod === 0 ? 7 : 4, lod === 0 ? 16 : 8, 0, 0.7, 0.04, Math.PI / 2, 0, 0),
+      bone: 'chest',
+      team: tier >= 1 ? false : true,
+    });
   }
   if (profile.studs && lod === 0) {
     parts.push({ geo: sph(0.05, 8, 6, 0.12, 0.66, 0.02), bone: 'chest', team: false });
@@ -581,15 +631,32 @@ function body(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
   }
   const plates = lod === 0 ? profile.panels : Math.min(profile.panels, 2);
   for (let i = 0; i < plates; i++) {
-    const ang = -0.7 + (i * 1.5) / Math.max(1, plates - 1);
-    const px = Math.sin(ang) * profile.panelOrbit;
-    const pz = 0.04 + Math.cos(ang) * profile.panelDepth;
-    const [pw, ph, pd] = profile.panelSize;
-    parts.push({
-      geo: box(pw, ph, pd, px, 0.7, pz, 0, ang, 0),
-      bone: 'chest',
-      team: true,
-    });
+    if (tier >= 2 && lod === 0) {
+      // Split upper & lower contoured containment ribs hugging collar -> equator -> waist tightly
+      const ang = -1.05 + (i * 2.1) / Math.max(1, plates - 1);
+      const topPos = [Math.sin(ang) * 0.145, 0.76, 0.038 + Math.cos(ang) * 0.14];
+      const eqPos = [Math.sin(ang) * 0.178, 0.7, 0.04 + Math.cos(ang) * 0.17];
+      const botPos = [Math.sin(ang) * 0.14, 0.64, 0.038 + Math.cos(ang) * 0.135];
+      parts.push({ geo: along(topPos as [number, number, number], eqPos as [number, number, number], 0.013, 6), bone: 'chest', team: false });
+      parts.push({ geo: along(eqPos as [number, number, number], botPos as [number, number, number], 0.013, 6), bone: 'chest', team: false });
+      if (tier >= 3 && i === plates - 1) {
+        // Rear meridian dorsal spine strut flush outside rear crucible dome
+        const rzOff = tier >= 4 ? -0.025 : 0;
+        parts.push({ geo: along([0, 0.77, -0.115 + rzOff], [0, 0.7, -0.145 + rzOff], 0.014, 6), bone: 'chest', team: false });
+        parts.push({ geo: along([0, 0.7, -0.145 + rzOff], [0, 0.63, -0.11 + rzOff], 0.014, 6), bone: 'chest', team: false });
+      }
+    } else {
+      if (lod === 1 && tier >= 4) continue;
+      const ang = tier >= 1 ? -0.95 + (i * 1.9) / Math.max(1, plates - 1) : -0.7 + (i * 1.5) / Math.max(1, plates - 1);
+      const px = Math.sin(ang) * profile.panelOrbit;
+      const pz = 0.04 + Math.cos(ang) * profile.panelDepth;
+      const [pw, ph, pd] = profile.panelSize;
+      parts.push({
+        geo: tier >= 1 ? taperBox(pw * 0.85, ph, pw * 1.15, ph * 0.9, pd, px, 0.7, pz, 0, ang, 0) : box(pw, ph, pd, px, 0.7, pz, 0, ang, 0),
+        bone: 'chest',
+        team: tier >= 1 ? false : true,
+      });
+    }
   }
   const pipes = lod === 0 ? profile.conduits : 1;
   const seat = profile.seatedConduits ? profile.headDrop : 0;
@@ -619,12 +686,22 @@ function body(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
 function head(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
   const seg = lod === 0 ? 8 : 5;
   const drop = profile.headDrop;
+  const tier = profile.tier ?? 0;
   if (profile.head === 'cap') {
     parts.push({ geo: box(0.12, 0.08, 0.12, 0, 0.94 - drop, 0.02), bone: 'head', team: false });
     parts.push({ geo: sph(0.045, seg, 5, 0, 1.02 - drop, 0.03), bone: 'lamp', team: true });
     return;
   }
   parts.push({ geo: cyl(0.07, 0.09, 0.14, seg, 0, 0.96 - drop, 0.02), bone: 'head', team: false });
+  if (tier >= 2) {
+    // Directional hooded optic visor + rear heat louver cowls
+    parts.push({ geo: taperBox(0.064, 0.036, 0.11, 0.054, 0.1, 0, 0.965 - drop, 0.07, 0.12, 0, 0), bone: 'head', team: false });
+    parts.push({ geo: taperBox(0.05, 0.018, 0.082, 0.022, 0.04, 0, 0.955 - drop, 0.11, 0.1, 0, 0), bone: 'head', team: true });
+    if (lod === 0) {
+      parts.push({ geo: taperBox(0.022, 0.06, 0.03, 0.08, 0.06, -0.052, 0.96 - drop, -0.05, -0.15, -0.18, 0), bone: 'head', team: false });
+      parts.push({ geo: taperBox(0.022, 0.06, 0.03, 0.08, 0.06, 0.052, 0.96 - drop, -0.05, -0.15, 0.18, 0), bone: 'head', team: false });
+    }
+  }
   parts.push({ geo: cyl(0.045, 0.06, 0.08, seg, 0, 1.06 - drop, 0.03), bone: 'lamp', team: true });
   if (profile.head === 'lantern' && lod === 0 && profile.lampStyle === 'pane') {
     parts.push({ geo: box(0.11, 0.09, 0.02, 0, 1.05 - drop, 0.07), bone: 'lamp', team: true });
@@ -639,6 +716,7 @@ function head(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
 
 function yoke(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
   const seg = lod === 0 ? 6 : 4;
+  const tier = profile.tier ?? 0;
   if (profile.yoke === 'bar') {
     parts.push({ geo: box(0.28, 0.04, 0.06, -0.16, 0.64, -0.04), bone: 'yoke', team: false });
     parts.push({ geo: box(0.08, 0.12, 0.1, -0.28, 0.56, -0.06), bone: 'yoke', team: true });
@@ -646,10 +724,50 @@ function yoke(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
   }
   const [yx, yy, yz] = profile.yokeAt;
   if (profile.yoke === 'basket') {
+    const [hoopR, hoopT] = profile.hoopSeg;
+    if (tier >= 5) {
+      // Weld upper/lower arm struts & radial capture bracket claws to exact hoop circumference (R=0.12, ry=0.6)
+      const pt = (theta: number, r = 0.116): [number, number, number] => [
+        yx + Math.cos(0.6) * r * Math.cos(theta),
+        yy + r * Math.sin(theta),
+        yz - Math.sin(0.6) * r * Math.cos(theta),
+      ];
+      parts.push({ geo: along([-0.04, 0.66, 0.02], pt(0.55, 0.118), 0.02, seg), bone: 'yoke', team: false });
+      parts.push({ geo: along([-0.02, 0.5, 0.04], pt(-0.55, 0.118), 0.016, seg), bone: 'yoke', team: false });
+      parts.push({
+        geo: torus(lod === 0 ? 0.12 : 0.11, lod === 0 ? 0.016 : 0.024, lod === 0 ? hoopR : 4, lod === 0 ? hoopT : 6, yx, yy, yz, 0, 0.6, Math.PI / 2),
+        bone: 'yoke',
+        team: false,
+      });
+      if (lod === 0) {
+        parts.push({ geo: taperBox(0.065, 0.075, 0.075, 0.085, 0.08, -0.09, 0.65, 0.02), bone: 'yoke', team: false });
+        for (const [theta, teamFlag] of [
+          [1.55, false],
+          [3.2, false],
+          [4.85, true],
+        ] as const) {
+          const [cx, cy, cz] = pt(theta, 0.115);
+          parts.push({ geo: taperBox(0.026, 0.032, 0.032, 0.038, 0.042, cx, cy, cz, 0, 0.6, theta), bone: 'yoke', team: teamFlag });
+        }
+      }
+      parts.push({ geo: box(0.16, 0.02, 0.16, yx, yy - 0.08, yz), bone: 'load', team: true });
+      return;
+    }
     parts.push({ geo: along([-0.04, 0.66, 0.02], [yx + 0.08, yy + 0.08, yz], 0.02, seg), bone: 'yoke', team: false });
     parts.push({ geo: along([-0.02, 0.5, 0.04], [yx + 0.06, yy - 0.02, yz], 0.016, seg), bone: 'yoke', team: false });
-    const [hoopR, hoopT] = profile.hoopSeg;
-    parts.push({ geo: torus(lod === 0 ? 0.12 : 0.11, lod === 0 ? 0.02 : 0.028, lod === 0 ? hoopR : 5, lod === 0 ? hoopT : 7, yx, yy, yz, 0, 0.6, Math.PI / 2), bone: 'yoke', team: false });
+    parts.push({
+      geo: torus(lod === 0 ? 0.12 : 0.11, lod === 0 ? (tier >= 4 ? 0.016 : 0.02) : 0.024, lod === 0 ? hoopR : 4, lod === 0 ? hoopT : 6, yx, yy, yz, 0, 0.6, Math.PI / 2),
+      bone: 'yoke',
+      team: false,
+    });
+    if (tier >= 4 && lod === 0) {
+      // Shoulder yoke gimbal mount + three anchored crystal-capture bracket claws bolted to ring
+      parts.push({ geo: taperBox(0.065, 0.075, 0.075, 0.085, 0.08, -0.09, 0.65, 0.02), bone: 'yoke', team: false });
+      parts.push({ geo: taperBox(0.036, 0.04, 0.042, 0.05, 0.06, yx + 0.07, yy + 0.075, yz), bone: 'yoke', team: false });
+      parts.push({ geo: taperBox(0.024, 0.06, 0.03, 0.07, 0.028, yx, yy + 0.085, yz + 0.055, 0.4, 0.6, 0), bone: 'yoke', team: false });
+      parts.push({ geo: taperBox(0.024, 0.06, 0.03, 0.07, 0.028, yx - 0.05, yy - 0.08, yz - 0.04, -0.35, 0.6, 0), bone: 'yoke', team: false });
+      parts.push({ geo: taperBox(0.024, 0.045, 0.03, 0.055, 0.026, yx + 0.04, yy - 0.09, yz + 0.03, 0.25, 0.6, 0), bone: 'yoke', team: true });
+    }
     parts.push({ geo: box(0.16, 0.02, 0.16, yx, yy - 0.08, yz), bone: 'load', team: true });
     if (profile.basketLiner && lod === 0) parts.push({ geo: torus(0.08, 0.012, 5, 8, yx, yy, yz, Math.PI / 2, 0, 0), bone: 'yoke', team: true });
     return;
@@ -662,9 +780,21 @@ function yoke(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
 
 function tool(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
   const seg = lod === 0 ? 6 : 4;
+  const tier = profile.tier ?? 0;
   parts.push({ geo: along([0.13, 0.7, 0.12], [0.05, 0.58, 0.46], lod === 0 ? 0.016 : 0.02, seg), bone: 'tool', team: false });
   if (profile.tool === 'rod') {
     parts.push({ geo: sph(0.03, seg, 4, 0.05, 0.58, 0.46), bone: 'tool', team: true });
+    return;
+  }
+  if (tier >= 4) {
+    // Articulated tool boom sheath, wrist cuff, and dual extraction pincer jaws around glowing core blade
+    parts.push({ geo: taperBox(0.042, 0.038, 0.056, 0.048, 0.14, 0.11, 0.675, 0.21, 0.35, 0.22, 0), bone: 'tool', team: false });
+    parts.push({ geo: taperBox(0.024, 0.016, 0.046, 0.02, 0.11, 0.038, 0.558, 0.49, 0.38, 0.22, 0), bone: 'tool', team: true });
+    if (lod === 0) {
+      parts.push({ geo: cyl(0.024, 0.024, 0.038, 8, 0.062, 0.6, 0.4, 0, 0, Math.PI / 2), bone: 'tool', team: false });
+      parts.push({ geo: taperBox(0.016, 0.016, 0.024, 0.022, 0.095, 0.015, 0.562, 0.485, 0.38, 0.36, 0), bone: 'tool', team: false });
+      parts.push({ geo: taperBox(0.016, 0.016, 0.024, 0.022, 0.095, 0.062, 0.555, 0.478, 0.38, 0.08, 0), bone: 'tool', team: false });
+    }
     return;
   }
   parts.push({ geo: box(0.07, 0.012, 0.1, 0.04, 0.56, 0.5, 0.4, 0.2, 0), bone: 'tool', team: true });
@@ -686,147 +816,17 @@ function loadCrystal(parts: Chunk[], profile: Profile, lod: 0 | 1): void {
   }
 }
 
-function placeEmpties(root: THREE.Group, profile: Profile): AttachmentMap {
-  const attachments: AttachmentMap = {
-    muzzle: [0.04, 0.55, 0.52],
-    carry: profile.crystalAt,
-    selection_ring: [0, 0.03, 0.02],
-  };
-  for (const name of ['muzzle', 'carry', 'selection_ring'] as const) {
-    const node = new THREE.Object3D();
-    node.name = name;
-    const at = attachments[name];
-    node.position.set(at[0], at[1], at[2]);
-    root.add(node);
-  }
-  return attachments;
-}
-
-function measure(
-  hull0: THREE.SkinnedMesh,
-  team0: THREE.SkinnedMesh,
-  hull1: THREE.SkinnedMesh,
-  team1: THREE.SkinnedMesh,
-  bones: number,
-  textures: TextureStat[],
-): AssetStats {
-  const lod0 = triCount(hull0.geometry) + triCount(team0.geometry);
-  const lod1 = triCount(hull1.geometry) + triCount(team1.geometry);
-  const box = new THREE.Box3();
-  for (const mesh of [hull0, team0]) {
-    mesh.geometry.computeBoundingBox();
-    if (mesh.geometry.boundingBox) box.union(mesh.geometry.boundingBox);
-  }
-  const sphere = new THREE.Sphere();
-  box.getBoundingSphere(sphere);
-  return {
-    triangles: { lod0, lod1 },
-    drawCalls: { lod0: 2, lod1: 2 },
-    bones,
-    influencesPerVertex: maxInfluences(hull0.geometry, team0.geometry, hull1.geometry, team1.geometry),
-    textures,
-    boundingRadius: Number(sphere.radius.toFixed(3)),
-    footprint: [1, 1],
-    animations: [],
-  };
-}
-
-function triCount(geo: THREE.BufferGeometry): number {
-  if (geo.index) return geo.index.count / 3;
-  return geo.getAttribute('position').count / 3;
-}
-
-function maxInfluences(...geos: THREE.BufferGeometry[]): number {
-  let max = 1;
-  for (const geo of geos) {
-    const weights = geo.getAttribute('skinWeight');
-    if (!weights) continue;
-    for (let i = 0; i < weights.count; i++) {
-      let n = 0;
-      for (let k = 0; k < weights.itemSize; k++) if (weights.getComponent(i, k) > 0.001) n++;
-      if (n > max) max = n;
-    }
-  }
-  return max;
-}
-
-function box(w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
-  return place(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
-}
-
-function cyl(
-  rTop: number,
-  rBot: number,
-  height: number,
-  seg: number,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  return place(new THREE.CylinderGeometry(rTop, rBot, height, seg), x, y, z, rx, ry, rz);
-}
-
-function sph(r: number, w: number, h: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(r, w, h);
-  if (sx !== 1 || sy !== 1 || sz !== 1) geo.scale(sx, sy, sz);
-  return place(geo, x, y, z, 0, 0, 0);
-}
-
-function cone(r: number, h: number, seg: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
-  return place(new THREE.ConeGeometry(r, h, seg), x, y, z, rx, ry, rz);
-}
-
-function torus(
-  radius: number,
-  tube: number,
-  radial: number,
-  tubular: number,
-  x: number,
-  y: number,
-  z: number,
-  rx: number,
-  ry: number,
-  rz: number,
-): THREE.BufferGeometry {
-  return place(new THREE.TorusGeometry(radius, tube, radial, tubular), x, y, z, rx, ry, rz);
-}
-
-function along(from: [number, number, number], to: [number, number, number], radius: number, seg: number): THREE.BufferGeometry {
-  const a = new THREE.Vector3(...from);
-  const b = new THREE.Vector3(...to);
-  const dir = b.clone().sub(a);
-  const len = Math.max(0.001, dir.length());
-  const geo = new THREE.CylinderGeometry(radius, radius, len, seg);
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-  const mid = a.add(b).multiplyScalar(0.5);
-  geo.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
-  return geo;
-}
-
-function place(geo: THREE.BufferGeometry, x: number, y: number, z: number, rx: number, ry: number, rz: number): THREE.BufferGeometry {
-  geo.applyMatrix4(
-    new THREE.Matrix4().compose(
-      new THREE.Vector3(x, y, z),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-      new THREE.Vector3(1, 1, 1),
-    ),
-  );
-  return geo;
-}
-
 function buildClips(profile: Profile): THREE.AnimationClip[] {
+  const refine = (profile.tier ?? 0) >= 5;
   return [
     clipIdle(profile),
-    clipWalk('walk', 0.8, profile.walkStride, profile.bob),
-    clipWalk('run', 0.48, profile.walkStride * 1.35, profile.bob * 1.8),
+    clipWalk('walk', 0.8, profile.walkStride, profile.bob, refine),
+    clipWalk('run', 0.48, profile.walkStride * 1.35, profile.bob * 1.8, refine),
     clipGather(profile),
     clipBuild(profile),
     clipWork(),
-    clipDeath(),
-    clipAttack(),
+    clipDeath(refine),
+    clipAttack(refine),
   ];
 }
 
@@ -858,7 +858,7 @@ function clipIdle(profile: Profile): THREE.AnimationClip {
   ]);
 }
 
-function clipWalk(name: string, duration: number, stride: number, bob: number): THREE.AnimationClip {
+function clipWalk(name: string, duration: number, stride: number, bob: number, refine: boolean): THREE.AnimationClip {
   const times = frames(duration);
   const n = times.length;
   const hipL: Array<[number, number, number]> = [];
@@ -868,6 +868,8 @@ function clipWalk(name: string, duration: number, stride: number, bob: number): 
   const footL: Array<[number, number, number]> = [];
   const footR: Array<[number, number, number]> = [];
   const chest: Array<[number, number, number]> = [];
+  const head: Array<[number, number, number]> = [];
+  const yokeRot: Array<[number, number, number]> = [];
   const tool: Array<[number, number, number]> = [];
   const pelvis: number[] = [];
   const pelvisRot: Array<[number, number, number]> = [];
@@ -883,11 +885,13 @@ function clipWalk(name: string, duration: number, stride: number, bob: number): 
     footR.push([right.foot * stride, 0, 0]);
     const sway = Math.sin(t * Math.PI * 4);
     chest.push([0.06, -left.hip * 0.2, sway * 0.04]);
+    head.push([-0.05, left.hip * 0.14, -sway * 0.03]);
+    yokeRot.push([0, left.hip * 0.08, -sway * 0.05]);
     tool.push([0.15 + sway * 0.08, 0, 0]);
     pelvis.push(0, WORLD.pelvis[1] + Math.abs(sway) * bob, 0);
     pelvisRot.push([0, 0, left.hip * 0.08]);
   }
-  return new THREE.AnimationClip(name, duration, [
+  const tracks: THREE.KeyframeTrack[] = [
     quatTrack('hipL', times, hipL),
     quatTrack('hipR', times, hipR),
     quatTrack('kneeL', times, kneeL),
@@ -899,7 +903,9 @@ function clipWalk(name: string, duration: number, stride: number, bob: number): 
     quatTrack('pelvis', times, pelvisRot),
     posTrack('pelvis', times, pelvis),
     hiddenLoad(times),
-  ]);
+  ];
+  if (refine) tracks.push(quatTrack('head', times, head), quatTrack('yoke', times, yokeRot));
+  return new THREE.AnimationClip(name, duration, tracks);
 }
 
 /** Positive hip swings the foot toward -Z (back). Negative hip steps forward, toward +Z. */
@@ -996,7 +1002,7 @@ function clipWork(): THREE.AnimationClip {
   ]);
 }
 
-function clipDeath(): THREE.AnimationClip {
+function clipDeath(refine: boolean): THREE.AnimationClip {
   const times = frames(1.6);
   const n = times.length;
   const pelvis: number[] = [];
@@ -1009,13 +1015,23 @@ function clipDeath(): THREE.AnimationClip {
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
     const fall = smooth(t, 0.15, 0.7);
-    pelvis.push(0, WORLD.pelvis[1] - fall * 0.22, fall * 0.06);
-    chest.push([fall * 1.15, 0, fall * 0.2]);
-    kneeL.push([fall * 1.35, 0, 0]);
-    kneeR.push([fall * 1.2, 0, 0]);
-    hipL.push([fall * 0.4, 0, 0]);
-    hipR.push([fall * 0.2, 0, fall * 0.15]);
-    tool.push([fall * 0.9, 0, fall * 0.5]);
+    if (refine) {
+      pelvis.push(0, WORLD.pelvis[1] - fall * 0.25, fall * 0.04);
+      chest.push([fall * 0.58, fall * 0.24, fall * 0.46]);
+      kneeL.push([fall * 0.85, 0, 0]);
+      kneeR.push([fall * 0.95, 0, 0]);
+      hipL.push([-fall * 0.52, 0, fall * 0.3]);
+      hipR.push([-fall * 0.48, 0, -fall * 0.28]);
+      tool.push([fall * 0.6, 0, fall * 0.45]);
+    } else {
+      pelvis.push(0, WORLD.pelvis[1] - fall * 0.22, fall * 0.06);
+      chest.push([fall * 1.15, 0, fall * 0.2]);
+      kneeL.push([fall * 1.35, 0, 0]);
+      kneeR.push([fall * 1.2, 0, 0]);
+      hipL.push([fall * 0.4, 0, 0]);
+      hipR.push([fall * 0.2, 0, fall * 0.15]);
+      tool.push([fall * 0.9, 0, fall * 0.5]);
+    }
   }
   return new THREE.AnimationClip('death', 1.6, [
     posTrack('pelvis', times, pelvis),
@@ -1029,66 +1045,37 @@ function clipDeath(): THREE.AnimationClip {
   ]);
 }
 
-function clipAttack(): THREE.AnimationClip {
+function clipAttack(refine: boolean): THREE.AnimationClip {
   const times = frames(0.7);
   const n = times.length;
   const tool: Array<[number, number, number]> = [];
   const chest: Array<[number, number, number]> = [];
+  const yoke: Array<[number, number, number]> = [];
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
     const jab = Math.sin(t * Math.PI);
-    tool.push([0.2 - jab * 0.9, 0, 0]);
-    chest.push([jab * 0.25, 0, 0]);
+    if (refine) {
+      const wind = bell(t, 0, 0.38);
+      const hit = bell(t, 0.28, 0.85);
+      tool.push([-0.38 * wind + 0.72 * hit, hit * -0.28, hit * 0.25]);
+      chest.push([-wind * 0.1 + hit * 0.24, wind * 0.18 - hit * 0.34, 0]);
+      yoke.push([hit * 0.1, hit * -0.22, -hit * 0.18]);
+    } else {
+      tool.push([0.2 - jab * 0.9, 0, 0]);
+      chest.push([jab * 0.25, 0, 0]);
+    }
   }
-  return new THREE.AnimationClip('attack', 0.7, [
+  const tracks: THREE.KeyframeTrack[] = [
     quatTrack('tool', times, tool),
     quatTrack('chest', times, chest),
     hiddenLoad(times),
-  ]);
-}
-
-function frames(duration: number): number[] {
-  const steps = Math.round(duration * 30);
-  const times: number[] = [];
-  for (let i = 0; i <= steps; i++) times.push(i / 30);
-  return times;
+  ];
+  if (refine) tracks.push(quatTrack('yoke', times, yoke));
+  return new THREE.AnimationClip('attack', 0.7, tracks);
 }
 
 function hiddenLoad(times: number[]): THREE.VectorKeyframeTrack {
   const values: number[] = [];
-  for (let i = 0; i < times.length; i++) values.push(0.02, 0.02, 0.02);
+  for (let i = 0; i < times.length; i++) values.push(0.001, 0.001, 0.001);
   return scaleTrack('load', times, values);
-}
-
-function quatTrack(bone: string, times: number[], eulers: Array<[number, number, number]>): THREE.QuaternionKeyframeTrack {
-  const values: number[] = [];
-  let prev: THREE.Quaternion | null = null;
-  for (const [x, y, z] of eulers) {
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, 'XYZ'));
-    if (prev && prev.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w);
-    prev = q.clone();
-    values.push(q.x, q.y, q.z, q.w);
-  }
-  return new THREE.QuaternionKeyframeTrack(`${bone}.quaternion`, times, values);
-}
-
-function posTrack(bone: string, times: number[], values: number[]): THREE.VectorKeyframeTrack {
-  return new THREE.VectorKeyframeTrack(`${bone}.position`, times, values);
-}
-
-function scaleTrack(bone: string, times: number[], values: number[]): THREE.VectorKeyframeTrack {
-  return new THREE.VectorKeyframeTrack(`${bone}.scale`, times, values);
-}
-
-function smooth(t: number, a: number, b: number): number {
-  if (t <= a) return 0;
-  if (t >= b) return 1;
-  const u = (t - a) / (b - a);
-  return u * u * (3 - 2 * u);
-}
-
-function bell(t: number, a: number, b: number): number {
-  if (t <= a || t >= b) return 0;
-  const u = (t - a) / (b - a);
-  return Math.sin(u * Math.PI);
 }

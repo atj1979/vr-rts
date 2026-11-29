@@ -46,6 +46,9 @@ export interface GlassState {
   presenting: boolean;
   winner: number | null;
   wristButtons: { id: string; position: number[]; normal: number[] }[];
+  wristPanelDepthTest?: boolean;
+  wristPanelRenderOrder?: number;
+  wristHover?: { u: number; v: number } | null;
   menuButtons: { id: string; position: number[]; normal: number[] }[];
 }
 

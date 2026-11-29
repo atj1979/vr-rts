@@ -1,0 +1,41 @@
+{
+  "triangles": {
+    "lod0": 2376,
+    "lod1": 664
+  },
+  "drawCalls": {
+    "lod0": 2,
+    "lod1": 2
+  },
+  "bones": 13,
+  "influencesPerVertex": 2,
+  "textures": [
+    {
+      "name": "hull",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "name": "team_color",
+      "width": 512,
+      "height": 512
+    }
+  ],
+  "boundingRadius": 0.749,
+  "footprint": [
+    1,
+    1
+  ],
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "gather",
+    "build",
+    "work",
+    "death"
+  ],
+  "id": "rampart",
+  "version": "v4"
+}

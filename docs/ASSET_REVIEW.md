@@ -1,12 +1,12 @@
 # Asset review
 
-Couriers (and later, any other id) are reviewed in VR, exported as JSON, and fed into the next modelling pass. A single asset gets at most five iterations.
+Rigged units (`courier`, `dart`, `rampart`) are reviewed in VR, exported as JSON, and fed into the next modelling pass. Starting units receive 5 passes (`v1`–`v5`), and `courier` was extended through 9 passes (`v1`–`v9`).
 
 ## Gallery
 
-The main menu has **Asset gallery**. The same room opens directly at `?gallery` (the site base is `/vr-rts/`, so the deployed URL is `https://atj1979.github.io/vr-rts/?gallery`).
+The main menu has **Asset gallery**. The same room opens directly at `?gallery` (the site base is `/vr-rts/`, so the deployed URL is `https://atj1979.github.io/vr-rts/?gallery`). On desktop, click the top-left **Main menu** button or press `Esc` at any time to return to the main menu.
 
-Every unit and building stands on a pedestal at authored scale, where 1 cell = 1 meter. Courier iterations stand in a row, labelled, and the version named in `src/assets/approved.ts` is marked `match`.
+Every unit and building stands on a pedestal at authored scale, where 1 cell = 1 meter. Unit iterations (`courier` `v1`–`v9`, `dart` `v1`–`v5`, `rampart` `v1`–`v5`) stand in labeled rows beside the unit switcher, and the version named in `src/assets/approved.ts` is marked `match`.
 
 An inspect copy sits in front of the pedestals:
 
@@ -56,7 +56,7 @@ Reviews are stored in `localStorage` under `glassreach.assetReviews`.
 | --- | --- |
 | `format` | Always `glassreach.assetReviews.v1`. |
 | `assetId` | Manifest id, without `@version`. |
-| `version` | `v1` … `v5`. |
+| `version` | `v1` … `vN` (`v1`–`v9` for Courier, `v1`–`v5` for Dart and Rampart). |
 | `verdict` | `approve` or `reject`. |
 | `tags` | Zero or more preset tags. |
 | `note` | Letter-picker text. May be empty. |
@@ -68,7 +68,7 @@ On desktop, **Export** downloads that file and copies it to the clipboard. In VR
 
 1. Render the current iteration: `npm run render:asset -- <id> [--version vN]`. Output lands in `art/iterations/<id>/vN/` (stills, contact sheet, turntable, `stats.json`). `critique.md` in that folder is written after looking at the renders.
 2. The owner opens the gallery, compares `v1`…`vN` at real scale and on the inspect copy, and exports reviews.
-3. The next pass reads that JSON, plus the critique, and builds the next version. Stop at five versions, or earlier when every brief score is at least 4 and the budgets pass.
+3. The next pass reads that JSON, plus the critique, and builds the next version. Stop once every brief score is at least 4 and the budgets pass (5 passes each for Dart/Rampart; 9 total passes for Courier).
 4. `src/assets/approved.ts` is the one line that chooses which version the match loads. Older versions stay registered as `<id>@vN`.
 
 The render studio is `studio.html`. It loads a procedural builder or, if one is not registered, the manifest glTF, then the procedural stand-in.

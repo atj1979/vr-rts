@@ -150,6 +150,23 @@ frame(pinchRouter, 'default', 'battlefield', { ...emptySnapshot(), xr: [hand({ p
 const pinched = frame(pinchRouter, 'default', 'battlefield', { ...emptySnapshot(), xr: [hand({ pinch: false, pinchUp: true })] });
 check(pinched.pulses.some((pulse) => pulse.action === 'pointer.use'), 'pinch click uses the pointer');
 
+const uiRouter = new InputRouter();
+frame(uiRouter, 'default', 'battlefield', {
+  ...emptySnapshot(),
+  xr: [hand({ pinch: true, pinchDown: true, hoveringUi: true, rayOrigin: [0, 1.4, -0.4], rayDir: [0, -0.4, -0.9] })],
+});
+const uiHold = frame(uiRouter, 'default', 'battlefield', {
+  ...emptySnapshot(),
+  xr: [hand({ pinch: true, hoveringUi: true, rayOrigin: [0.08, 1.44, -0.4], rayDir: [0.12, -0.35, -0.92] })],
+});
+check(!uiHold.xrMarquee, 'wrist UI hover drag does not start an xr marquee box');
+const uiRelease = frame(uiRouter, 'default', 'battlefield', {
+  ...emptySnapshot(),
+  xr: [hand({ pinch: false, pinchUp: true, hoveringUi: true, rayOrigin: [0.08, 1.44, -0.4], rayDir: [0.12, -0.35, -0.92] })],
+});
+check(uiRelease.pulses.some((pulse) => pulse.action === 'pointer.use'), 'wrist UI pinch release fires pointer.use even with hand drift');
+check(!uiRelease.pulses.some((pulse) => pulse.action === 'select.box'), 'wrist UI pinch release does not fire select.box');
+
 const sceneRouter = new InputRouter();
 const gripHold = frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ grip: true, gripDown: true })] });
 check(gripHold.holding.some((pulse) => pulse.action === 'scene.grab'), 'scene grip hold grabs');
