@@ -248,15 +248,15 @@ class Match {
     if (!presenting) this.desktop.updateCamera();
     this.hover = presenting ? this.xrHover(snapshot) : this.desktopHover();
     this.updateGhost();
-    if (this.sim.winner === null) {
+    if (this.sim.winner === null && !this.menu.open) {
       this.ai.update(this.sim, dt);
       this.sim.update(dt);
       this.consumeEvents();
     }
     this.view.update(dt, this.selected);
-    this.hud.update(this.sim, this.selected, this.backend);
+    this.hud.update(this.sim, this.selected, this.backend, presenting);
     if (this.menu.open) this.menu.draw();
-    this.xr.texture.needsUpdate = true;
+    if (presenting) this.xr.texture.needsUpdate = true;
   }
 
   state(): unknown {
@@ -610,10 +610,17 @@ class Match {
   }
 
   private xrHover(snapshot: DeviceSnapshot): PickHit | null {
+    const wrist = activeProfile().wrist;
     let best: PickHit | null = null;
+    let bestPrimary = false;
     for (const pointer of snapshot.xr) {
       const hit = this.pickRay(pointer.rayOrigin, pointer.rayDir);
-      if (hit && (!best || hit.t < best.t)) best = hit;
+      if (!hit) continue;
+      const primary = pointer.hand !== wrist;
+      if (!best || (primary && !bestPrimary) || (primary === bestPrimary && hit.t < best.t)) {
+        best = hit;
+        bestPrimary = primary;
+      }
     }
     return best;
   }

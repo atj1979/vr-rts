@@ -44,6 +44,11 @@ export class Hud {
   private vrButtons: ButtonBox[] = [];
   private vrCtx: CanvasRenderingContext2D | null;
   private bannerShown = false;
+  private lastStocksHtml = '';
+  private lastSelectionHtml = '';
+  private lastBackendText = '';
+  private minimapFogSerial = -1;
+  private minimapBase: ImageData | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -125,22 +130,33 @@ export class Hud {
     el.style.height = `${rect.h}px`;
   }
 
-  update(sim: Simulation, selected: ReadonlySet<number>, backend: string): void {
+  update(sim: Simulation, selected: ReadonlySet<number>, backend: string, presenting = false): void {
     if (performance.now() > this.toastUntil) {
       this.toastEl.classList.remove('show');
       this.toastText = '';
     }
     const stock = sim.players[0];
     const crew = `${sim.crewUsed(0)}/${sim.crewMax(0)}`;
-    const stocks = this.root.querySelector('#stocks') as HTMLElement;
-    stocks.innerHTML = `
+    const stocksHtml = `
       <span><i class="shard"></i> ${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
       <span><i class="flux"></i> ${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
       <span>Crew <b>${crew}</b></span>`;
-    (this.root.querySelector('#backend') as HTMLElement).textContent = backend === 'wasm' ? 'navigator · wasm' : 'navigator · js';
-    this.selectionEl.innerHTML = describeSelection(sim, selected);
+    if (stocksHtml !== this.lastStocksHtml) {
+      this.lastStocksHtml = stocksHtml;
+      (this.root.querySelector('#stocks') as HTMLElement).innerHTML = stocksHtml;
+    }
+    const backendText = backend === 'wasm' ? 'navigator · wasm' : 'navigator · js';
+    if (backendText !== this.lastBackendText) {
+      this.lastBackendText = backendText;
+      (this.root.querySelector('#backend') as HTMLElement).textContent = backendText;
+    }
+    const selectionHtml = describeSelection(sim, selected);
+    if (selectionHtml !== this.lastSelectionHtml) {
+      this.lastSelectionHtml = selectionHtml;
+      this.selectionEl.innerHTML = selectionHtml;
+    }
     this.drawMinimap(sim);
-    this.drawWrist(sim, selected, backend);
+    if (presenting) this.drawWrist(sim, selected, backend);
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
       this.bannerShown = false;
@@ -198,31 +214,35 @@ export class Hud {
     const ctx = this.minimap.getContext('2d');
     if (!ctx) return;
     const w = this.minimap.width;
-    const fog = sim.fog[0];
-    const img = ctx.createImageData(w, w);
-    for (let y = 0; y < w; y++) {
-      for (let x = 0; x < w; x++) {
-        const gx = Math.min(MAP_W - 1, Math.floor((x / w) * MAP_W));
-        const gz = Math.min(MAP_H - 1, Math.floor((y / w) * MAP_H));
-        const state = fog[gz * MAP_W + gx];
-        const o = (y * w + x) * 4;
-        if (state === 0) {
-          img.data[o] = 12;
-          img.data[o + 1] = 14;
-          img.data[o + 2] = 20;
-        } else if (state === 1) {
-          img.data[o] = 48;
-          img.data[o + 1] = 52;
-          img.data[o + 2] = 46;
-        } else {
-          img.data[o] = 186;
-          img.data[o + 1] = 170;
-          img.data[o + 2] = 130;
+    if (!this.minimapBase || this.minimapFogSerial !== sim.fogSerial) {
+      this.minimapFogSerial = sim.fogSerial;
+      const fog = sim.fog[0];
+      const img = this.minimapBase ?? ctx.createImageData(w, w);
+      for (let y = 0; y < w; y++) {
+        for (let x = 0; x < w; x++) {
+          const gx = Math.min(MAP_W - 1, Math.floor((x / w) * MAP_W));
+          const gz = Math.min(MAP_H - 1, Math.floor((y / w) * MAP_H));
+          const state = fog[gz * MAP_W + gx];
+          const o = (y * w + x) * 4;
+          if (state === 0) {
+            img.data[o] = 12;
+            img.data[o + 1] = 14;
+            img.data[o + 2] = 20;
+          } else if (state === 1) {
+            img.data[o] = 48;
+            img.data[o + 1] = 52;
+            img.data[o + 2] = 46;
+          } else {
+            img.data[o] = 186;
+            img.data[o + 1] = 170;
+            img.data[o + 2] = 130;
+          }
+          img.data[o + 3] = 255;
         }
-        img.data[o + 3] = 255;
       }
+      this.minimapBase = img;
     }
-    ctx.putImageData(img, 0, 0);
+    ctx.putImageData(this.minimapBase, 0, 0);
     const dot = (x: number, z: number, color: string, r: number) => {
       ctx.fillStyle = color;
       ctx.fillRect((x / MAP_W) * w - r, (z / MAP_H) * w - r, r * 2, r * 2);
@@ -269,6 +289,23 @@ export class Hud {
     ctx.fillStyle = '#9aa3ad';
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText(backend === 'wasm' ? 'wasm navigator' : 'js navigator', 320, 124);
+    if (sim.winner !== null) {
+      const won = sim.winner === 0;
+      ctx.fillStyle = won ? '#e39b3a' : '#ff8f8f';
+      ctx.font = '700 30px system-ui, sans-serif';
+      ctx.fillText(won ? 'The mesa is yours' : 'Foundry shattered', 36, 210);
+      ctx.fillStyle = '#c9d0d6';
+      ctx.font = '20px system-ui, sans-serif';
+      ctx.fillText(won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.', 36, 250);
+      this.vrButtons = [{ id: 'match.restart', x: 28, y: 310, w: 456, h: 64 }];
+      ctx.fillStyle = '#e39b3a';
+      roundRect(ctx, 28, 310, 456, 64, 12);
+      ctx.fill();
+      ctx.fillStyle = '#1a1208';
+      ctx.font = '700 24px system-ui, sans-serif';
+      ctx.fillText('New skirmish', 176, 350);
+      return;
+    }
     const labels: { id: HudAction; label: string }[] = [
       { id: 'build.armory', label: 'Armory' },
       { id: 'build.waystation', label: 'Waystation' },

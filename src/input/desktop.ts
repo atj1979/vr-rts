@@ -45,6 +45,7 @@ export class DesktopControls {
     window.addEventListener('pointerup', (ev) => this.onPointerUp(ev));
     window.addEventListener('keydown', (ev) => this.onKeyDown(ev));
     window.addEventListener('keyup', (ev) => this.onKeyUp(ev));
+    window.addEventListener('blur', () => this.clearAll());
     canvas.addEventListener('wheel', (ev) => {
       if (!this.enabled) return;
       ev.preventDefault();
@@ -54,6 +55,7 @@ export class DesktopControls {
 
   sample(): Pick<DeviceSnapshot, 'keyboard' | 'mouse'> {
     if (!this.enabled) {
+      this.clearAll();
       this.pressed = [];
       this.released = [];
       this.dx = 0;
@@ -194,6 +196,15 @@ export class DesktopControls {
     this.ctrl = ev.ctrlKey;
     this.alt = ev.altKey;
     this.meta = ev.metaKey;
+  }
+
+  private clearAll(): void {
+    this.down.clear();
+    this.shift = false;
+    this.ctrl = false;
+    this.alt = false;
+    this.meta = false;
+    this.buttons = { left: false, right: false, middle: false };
   }
 
   private track(ev: PointerEvent): void {

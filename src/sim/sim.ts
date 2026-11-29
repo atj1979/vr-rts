@@ -175,8 +175,6 @@ export class Simulation {
     if (this.winner !== null) return;
     const step = Math.min(Math.max(dt, 0), 0.05);
     this.time += step;
-    this.syncGrid();
-    this.flushPaths(8);
     this.computeSeparation();
     this.updateBuildings(step);
     for (const unit of this.units) {
@@ -189,6 +187,7 @@ export class Simulation {
       this.stepUnit(unit, step);
     }
     this.syncGrid();
+    this.flushPaths(8);
     this.applyMotion(step);
     this.updateFog(false);
     this.checkWin();
@@ -364,8 +363,8 @@ export class Simulation {
   setRally(buildingId: number, x: number, z: number): void {
     const building = this.buildingById(buildingId);
     if (!building || !building.alive) return;
-    building.rallyX = x;
-    building.rallyZ = z;
+    building.rallyX = Math.max(0.5, Math.min(MAP_W - 0.5, x));
+    building.rallyZ = Math.max(0.5, Math.min(MAP_H - 0.5, z));
   }
 
   findBuildSite(owner: Owner, kind: BuildingKind, preferX: number, preferZ: number): { x: number; z: number } | null {
@@ -670,7 +669,7 @@ export class Simulation {
       unit.path = [];
       unit.pathI = 0;
     }
-    if (!unit.path.length && !unit.needsPath) unit.needsPath = true;
+    if (!unit.path.length && !unit.needsPath && unit.repathCd <= 0) unit.needsPath = true;
     if (unit.path.length) this.follow(unit);
     else unit.anim = 'idle';
   }
@@ -712,12 +711,14 @@ export class Simulation {
         for (const unit of group) {
           unit.needsPath = false;
           unit.path = [];
+          unit.repathCd = 0.6;
         }
         continue;
       }
+      if (used >= budget) break;
       const comma = key.indexOf(',');
       const gx = Number(key.slice(0, comma));
-      const gz = Number(key.slice(comma + 1));
+      const gz = Number(key.slice(1 + comma));
       const dirs = group.length >= 3 ? getNative().flowField(gx, gz) : null;
       for (const unit of group) {
         if (used >= budget) break;
@@ -726,10 +727,12 @@ export class Simulation {
         const start = this.nearestWalkable(Math.floor(unit.x), Math.floor(unit.z));
         if (!start) {
           unit.path = [];
+          unit.repathCd = 0.6;
           continue;
         }
         const packed = dirs ? getNative().traceFlow(dirs, start.x, start.z) : getNative().findPath(start.x, start.z, gx, gz);
         this.applyPackedPath(unit, packed, gx, gz);
+        if (unit.path.length) this.follow(unit);
       }
     }
   }
@@ -738,12 +741,14 @@ export class Simulation {
     const count = packed.length >> 1;
     if (count === 0) {
       unit.path = [];
+      unit.repathCd = 0.6;
       return;
     }
     const endX = packed[(count - 1) * 2];
     const endZ = packed[(count - 1) * 2 + 1];
     if (endX !== gx || endZ !== gz) {
       unit.path = [];
+      unit.repathCd = 0.6;
       return;
     }
     const raw: PathCell[] = [];
@@ -833,9 +838,10 @@ export class Simulation {
           unit.stuckT = 0;
         }
       } else unit.stuckT = 0;
+      const movedDist = Math.hypot(nx - unit.x, nz - unit.z);
       unit.x = nx;
       unit.z = nz;
-      unit.yaw = yaw;
+      if (movedDist > 1e-5) unit.yaw = yaw;
       unit.anim = 'walk';
       unit.moving = false;
     }
@@ -1020,19 +1026,27 @@ export class Simulation {
   }
 
   private spawnTrained(building: Building, kind: UnitKind): void {
-    const spot =
-      this.nearestWalkable(Math.floor(building.rallyX), Math.floor(building.rallyZ)) ??
-      this.adjacentCells(building.cx, building.cz, BUILDING_STATS[building.kind].w, BUILDING_STATS[building.kind].h)[0] ??
-      { x: building.cx, z: building.cz };
+    const stat = BUILDING_STATS[building.kind];
+    const ring = this.adjacentCells(building.cx, building.cz, stat.w, stat.h);
+    ring.sort(
+      (a, b) =>
+        (a.x + 0.5 - building.rallyX) ** 2 +
+        (a.z + 0.5 - building.rallyZ) ** 2 -
+        ((b.x + 0.5 - building.rallyX) ** 2 + (b.z + 0.5 - building.rallyZ) ** 2),
+    );
+    const spot = ring[0] ?? { x: building.cx, z: building.cz };
     const salt = (this.spawnSalt++ % 7) * 0.04;
     const unit = this.addUnit(building.owner, kind, spot.x + 0.35 + salt, spot.z + 0.35);
-    const center = this.centerOf(
-      building.cx,
-      building.cz,
-      BUILDING_STATS[building.kind].w,
-      BUILDING_STATS[building.kind].h,
-    );
+    const center = this.centerOf(building.cx, building.cz, stat.w, stat.h);
     unit.yaw = Math.atan2(unit.x - center.x, unit.z - center.z);
+    if (Math.hypot(building.rallyX - unit.x, building.rallyZ - unit.z) > 1.8) {
+      this.command(building.owner, [unit.id], {
+        type: 'move',
+        x: building.rallyX,
+        z: building.rallyZ,
+        attackMove: kind !== 'courier',
+      });
+    }
   }
 
   private pickProduction(owner: Owner, kind: BuildingKind, preferred?: number): Building | undefined {
@@ -1212,6 +1226,7 @@ export class Simulation {
     unit.needsPath = false;
     unit.pathGoalX = Number.NaN;
     unit.pathGoalZ = Number.NaN;
+    unit.repathCd = 0;
     unit.stuckT = 0;
   }
 

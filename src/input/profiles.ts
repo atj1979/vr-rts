@@ -131,8 +131,13 @@ export function bindingsFor(profile: ControlProfile, context: ContextId, action:
   return profile.layers[context].filter((binding) => binding.action === action);
 }
 
-export function primaryHint(profile: ControlProfile, context: ContextId, action: string): string {
+export function primaryHint(profile: ControlProfile, context: ContextId, action: string, preferXr = false): string {
   const found = bindingsFor(profile, context, action);
+  if (preferXr) {
+    const xr = found.find((binding) => binding.input.kind === 'controller' || binding.input.kind === 'gesture' || binding.input.kind === 'axis');
+    const chosen = xr ?? found[0];
+    return chosen ? inputLabel(chosen.input) : '—';
+  }
   const key = found.find((binding) => binding.input.kind === 'key' && binding.input.gesture === 'press');
   const chosen = key ?? found[0];
   return chosen ? inputLabel(chosen.input) : '—';

@@ -344,7 +344,11 @@ export class Gallery {
       quaternion: this.inspect.quaternion.clone(),
       scale: this.inspect.scale.x,
     };
-    while (this.inspect.children.length) this.inspect.remove(this.inspect.children[0]);
+    while (this.inspect.children.length) {
+      const child = this.inspect.children[0];
+      this.inspect.remove(child);
+      disposeMaterials(child);
+    }
     const model = this.makeModel(asset);
     model.name = 'inspect-model';
     model.userData.poke = 'inspect';
@@ -423,12 +427,13 @@ export class Gallery {
       return;
     }
     if (id === 'approve' || id === 'reject') {
-      const version = versionOf(this.selectedId);
-      if (!version) return;
+      const asset = this.assets.get(this.selectedId);
+      const version = versionOf(this.selectedId) ?? asset?.source ?? 'procedural';
+      const baseId = baseOf(this.selectedId);
       this.reviews = [
         ...this.reviews,
         {
-          assetId: 'courier',
+          assetId: baseId,
           version,
           verdict: id,
           tags: [...this.draftTags],
@@ -545,10 +550,12 @@ export class Gallery {
 
   private swapMap(mesh: THREE.Mesh, canvas: HTMLCanvasElement): void {
     const mat = mesh.material as THREE.MeshBasicMaterial;
+    const prev = mat.map;
     const next = new THREE.CanvasTexture(canvas);
     next.colorSpace = THREE.SRGBColorSpace;
     mat.map = next;
     mat.needsUpdate = true;
+    prev?.dispose();
   }
 
   private refreshButtonGlow(): void {
@@ -572,7 +579,6 @@ export class Gallery {
       if (pointer.down) {
         const hit = this.cast(pointer.ray);
         if (hit && hit.id !== 'inspect') this.act(hit.id, hit.uv);
-        else if (hit?.id === 'inspect' && pointer.hand) this.gripHeld[index] = true;
       }
       if (grab && (this.nearInspect(pointer.ray.origin) || this.cast(pointer.ray)?.id === 'inspect')) {
         holding.push(index);
@@ -707,9 +713,61 @@ function versionOf(id: string): string | null {
   return at >= 0 ? id.slice(at + 1) : null;
 }
 
+function baseOf(id: string): string {
+  const at = id.indexOf('@');
+  return at >= 0 ? id.slice(0, at) : id;
+}
+
+function disposeMaterials(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) mat.dispose();
+  });
+}
+
 function readStats(asset: GameAsset | undefined): AssetStats | null {
-  const stats = asset?.skinnedTemplate?.userData.stats as AssetStats | undefined;
-  return stats ?? null;
+  if (!asset) return null;
+  const cached = asset.skinnedTemplate?.userData.stats as AssetStats | undefined;
+  if (cached) return cached;
+  if (asset.geometry) {
+    const tris = asset.geometry.index
+      ? asset.geometry.index.count / 3
+      : asset.geometry.getAttribute('position').count / 3;
+    return {
+      triangles: { lod0: tris, lod1: tris },
+      drawCalls: { lod0: 1, lod1: 1 },
+      bones: 0,
+      influencesPerVertex: 1,
+      textures: [],
+      boundingRadius: asset.sidecar.boundingRadius,
+      footprint: asset.sidecar.footprint,
+      animations: asset.sidecar.animations,
+    };
+  }
+  const built = asset.structure(TEAM.lumen);
+  let tris = 0;
+  let draws = 0;
+  built.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    tris += mesh.geometry.index ? mesh.geometry.index.count / 3 : mesh.geometry.getAttribute('position').count / 3;
+    draws += 1;
+    mesh.geometry.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) mat.dispose();
+  });
+  return {
+    triangles: { lod0: tris, lod1: tris },
+    drawCalls: { lod0: draws, lod1: draws },
+    bones: 0,
+    influencesPerVertex: 1,
+    textures: [],
+    boundingRadius: asset.sidecar.boundingRadius,
+    footprint: asset.sidecar.footprint,
+    animations: asset.sidecar.animations,
+  };
 }
 
 function textSprite(label: string): THREE.Sprite {

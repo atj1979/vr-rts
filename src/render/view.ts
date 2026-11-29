@@ -15,12 +15,21 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _color = new THREE.Color();
 const _white = new THREE.Color('#ffffff');
 
+interface SkinnedSlot {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  action: string;
+  lastOwner: number;
+  lastFlash: boolean;
+}
+
 interface UnitBatch {
   kind: UnitKind;
   mesh: THREE.InstancedMesh;
   anim: THREE.InstancedBufferAttribute;
   team: THREE.InstancedBufferAttribute;
-  skinned: { root: THREE.Object3D; mixer: THREE.AnimationMixer; action: string }[];
+  skinnedById: Map<number, SkinnedSlot>;
+  skinnedPool: SkinnedSlot[];
   asset: GameAsset;
 }
 
@@ -88,11 +97,31 @@ export class Battlefield {
   bind(sim: Simulation): void {
     this.sim = sim;
     this.fogSeen = -1;
+    this.bolts = [];
+    this.pings = [];
+    this.boltsMesh.count = 0;
+    this.pingsMesh.count = 0;
+    this.rings.count = 0;
+    this.bars.count = 0;
+    this.carries.count = 0;
+    for (const batch of this.batches.values()) {
+      for (const slot of batch.skinnedById.values()) {
+        slot.mixer.stopAllAction();
+        slot.action = '';
+        slot.root.visible = false;
+        batch.skinnedPool.push(slot);
+      }
+      batch.skinnedById.clear();
+    }
     this.rebuildMap();
-    for (const group of this.buildings.values()) this.mapRoot.remove(group);
+    for (const group of this.buildings.values()) {
+      this.mapRoot.remove(group);
+      disposeObject(group);
+    }
     this.buildings.clear();
     if (this.ghost) {
       this.mapRoot.remove(this.ghost);
+      disposeObject(this.ghost);
       this.ghost = null;
     }
   }
@@ -100,7 +129,8 @@ export class Battlefield {
   setVr(vr: boolean): void {
     this.vr = vr;
     for (const batch of this.batches.values()) {
-      for (const slot of batch.skinned) this.applyLod(slot.root);
+      for (const slot of batch.skinnedById.values()) this.applyLod(slot.root);
+      for (const slot of batch.skinnedPool) this.applyLod(slot.root);
     }
   }
 
@@ -124,7 +154,10 @@ export class Battlefield {
     }
     const asset = this.assets.get(kind);
     if (!this.ghost || this.ghost.name !== kind) {
-      if (this.ghost) this.mapRoot.remove(this.ghost);
+      if (this.ghost) {
+        this.mapRoot.remove(this.ghost);
+        disposeObject(this.ghost);
+      }
       this.ghost = asset ? asset.structure(TEAM[0]) : new THREE.Group();
       this.ghost.name = kind;
       this.ghost.traverse((obj) => {
@@ -160,9 +193,18 @@ export class Battlefield {
 
   private rebuildMap(): void {
     const oldTerrain = this.mapRoot.getObjectByName('terrain');
-    if (oldTerrain) this.mapRoot.remove(oldTerrain);
-    if (this.fogMesh) this.mapRoot.remove(this.fogMesh);
-    for (const mesh of this.nodeMeshes.values()) this.mapRoot.remove(mesh);
+    if (oldTerrain) {
+      this.mapRoot.remove(oldTerrain);
+      disposeObject(oldTerrain, true);
+    }
+    if (this.fogMesh) {
+      this.mapRoot.remove(this.fogMesh);
+      disposeObject(this.fogMesh);
+    }
+    for (const mesh of this.nodeMeshes.values()) {
+      this.mapRoot.remove(mesh);
+      disposeObject(mesh);
+    }
     this.nodeMeshes.clear();
 
     this.mapRoot.add(buildTerrain(this.sim));
@@ -264,9 +306,10 @@ export class Battlefield {
           this.bars.setColorAt(bar, _color.setRGB(1 - frac, frac, 0.25));
           bar++;
         }
-        if (unit.carry && carry < 80) {
+        if (unit.alive && unit.carry && carry < 80) {
           const at = batch.asset.sidecar.attachments.carry;
-          _pos.set(at[0], at[1], at[2]).applyQuaternion(_quat.setFromAxisAngle(_up, unit.yaw));
+          const unitScale = unit.kind === 'rampart' ? 1.55 : 1.7;
+          _pos.set(at[0] * unitScale, at[1] * unitScale, at[2] * unitScale).applyQuaternion(_quat.setFromAxisAngle(_up, unit.yaw));
           _pos.x += unit.x;
           _pos.y += y;
           _pos.z += unit.z;
@@ -298,34 +341,53 @@ export class Battlefield {
     const template = batch.asset.skinnedTemplate;
     if (!template) return;
     const cap = 64;
-    while (batch.skinned.length < count && batch.skinned.length < cap) {
-      const root = cloneSkinned(template);
-      root.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.material = Array.isArray(mesh.material) ? mesh.material.map((mat) => mat.clone()) : mesh.material.clone();
-        mesh.frustumCulled = false;
-      });
-      this.applyLod(root);
-      const mixer = new THREE.AnimationMixer(root);
-      this.mapRoot.add(root);
-      batch.skinned.push({ root, mixer, action: '' });
+    const activeCount = Math.min(count, cap);
+    const wanted = new Set<number>();
+    for (let i = 0; i < activeCount; i++) wanted.add(list[i].id);
+    for (const [id, slot] of batch.skinnedById) {
+      if (wanted.has(id)) continue;
+      slot.mixer.stopAllAction();
+      slot.action = '';
+      slot.root.visible = false;
+      batch.skinnedById.delete(id);
+      batch.skinnedPool.push(slot);
     }
-    for (let i = 0; i < batch.skinned.length; i++) {
-      const slot = batch.skinned[i];
+    for (let i = 0; i < activeCount; i++) {
       const unit = list[i];
-      slot.root.visible = i < count && i < cap;
-      if (!slot.root.visible || !unit) continue;
+      let slot = batch.skinnedById.get(unit.id);
+      if (!slot) {
+        slot = batch.skinnedPool.pop();
+        if (!slot) {
+          const root = cloneSkinned(template);
+          root.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            mesh.material = Array.isArray(mesh.material) ? mesh.material.map((mat) => mat.clone()) : mesh.material.clone();
+            mesh.frustumCulled = false;
+          });
+          this.applyLod(root);
+          const mixer = new THREE.AnimationMixer(root);
+          this.mapRoot.add(root);
+          slot = { root, mixer, action: '', lastOwner: -1, lastFlash: false };
+        }
+        batch.skinnedById.set(unit.id, slot);
+      }
+      slot.root.visible = true;
       const y = this.sim.sampleHeight(unit.x, unit.z);
       const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
       const size = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * (unit.kind === 'rampart' ? 1.55 : 1.7);
       slot.root.position.set(unit.x, y - sink * 0.45, unit.z);
       slot.root.rotation.set(0, unit.yaw, 0);
       slot.root.scale.setScalar(size);
-      const tint = TEAM[unit.owner].clone();
-      if (unit.flash > 0) tint.lerp(_white, Math.min(1, unit.flash / 0.14));
-      paintTeam(slot.root, tint, false);
-      const clipName = unit.anim === 'walk' ? 'walk' : unit.anim;
+      const flashing = unit.flash > 0;
+      if (slot.lastOwner !== unit.owner || flashing || slot.lastFlash) {
+        _color.copy(TEAM[unit.owner]);
+        if (flashing) _color.lerp(_white, Math.min(1, unit.flash / 0.14));
+        paintTeam(slot.root, _color, false);
+        slot.lastOwner = unit.owner;
+        slot.lastFlash = flashing;
+      }
+      const clipName = unit.anim;
       if (slot.action !== clipName) {
         slot.mixer.stopAllAction();
         const clip = THREE.AnimationClip.findByName(batch.asset.clips, clipName) || batch.asset.clips[0];
@@ -365,7 +427,11 @@ export class Battlefield {
       const y = this.sim.sampleHeight(cx + w / 2, cz + h / 2);
       group.position.set(cx + w / 2, y, cz + h / 2);
       group.scale.set(1, 0.2 + 0.8 * progress, 1);
-      paintTeam(group, TEAM[owner] ?? TEAM[0], ghost);
+      if (group.userData.lastOwner !== owner || group.userData.lastGhost !== ghost) {
+        paintTeam(group, TEAM[owner] ?? TEAM[0], ghost);
+        group.userData.lastOwner = owner;
+        group.userData.lastGhost = ghost;
+      }
       if (selected.has(id) && this.rings.count < 96) {
         const idx = this.rings.count;
         _pos.set(cx + w / 2, y + 0.08, cz + h / 2);
@@ -398,6 +464,7 @@ export class Battlefield {
     for (const [id, group] of this.buildings) {
       if (wanted.has(id)) continue;
       this.mapRoot.remove(group);
+      disposeObject(group);
       this.buildings.delete(id);
     }
   }
@@ -483,7 +550,8 @@ export class Battlefield {
       mesh,
       anim,
       team,
-      skinned: [],
+      skinnedById: new Map(),
+      skinnedPool: [],
       asset: asset ?? {
         id: kind,
         source: 'procedural',
@@ -652,4 +720,18 @@ function gridTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function disposeObject(root: THREE.Object3D, disposeMaps = false): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      if (disposeMaps) (mat as THREE.MeshStandardMaterial).map?.dispose();
+      mat.dispose();
+    }
+  });
 }

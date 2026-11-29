@@ -46,6 +46,7 @@ export class ControlsMenu {
   conflict: { action: string; input: InputSource; others: string[] } | null = null;
   message = '';
   scroll = 0;
+  presenting = false;
   onChange: () => void = () => {};
   private readonly root: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
@@ -103,8 +104,10 @@ export class ControlsMenu {
   }
 
   setPresenting(presenting: boolean): void {
+    this.presenting = presenting;
     this.root.classList.toggle('vr-hidden', presenting);
     this.mesh.visible = presenting && this.open;
+    this.signature = '';
   }
 
   toggle(): void {
@@ -383,7 +386,7 @@ function layout(profile: ControlProfile, menu: ControlsMenu): MenuWidget[] {
   const maxScroll = Math.max(0, actions.length - 8);
   menu.scroll = Math.min(menu.scroll, maxScroll);
   actions.slice(menu.scroll, menu.scroll + 8).forEach((action, index) => {
-    const hint = primaryHint(profile, menu.editContext, action.id);
+    const hint = primaryHint(profile, menu.editContext, action.id, menu.presenting);
     widgets.push({
       id: `bind:${action.id}`,
       label: `${action.label}  ·  ${hint}`.slice(0, 48),
@@ -400,6 +403,7 @@ function layout(profile: ControlProfile, menu: ControlsMenu): MenuWidget[] {
     { id: 'new-profile', label: 'New', x: 144, y: 530, w: 110, h: 36 },
     { id: 'export', label: 'Export', x: 264, y: 530, w: 110, h: 36 },
   );
+  if (!profile.builtin) widgets.push({ id: 'delete-profile', label: 'Delete', x: 384, y: 530, w: 110, h: 36 });
   if (menu.capturing) widgets.push({ id: 'cancel-capture', label: 'Cancel', x: 520, y: 530, w: 120, h: 36 });
   if (menu.conflict) {
     widgets.push(

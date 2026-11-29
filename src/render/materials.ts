@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 
-const compiled: { uniforms: { uTime: { value: number } } }[] = [];
+interface CompiledShader {
+  mat: WeakRef<THREE.Material>;
+  uniforms: { uTime: { value: number } };
+}
+
+const compiled: CompiledShader[] = [];
 
 /** Lit unit material. White vertices in `teamMask` take the per-instance team color. */
 export function createUnitMaterial(): THREE.MeshStandardMaterial {
@@ -14,7 +19,15 @@ export function createUnitMaterial(): THREE.MeshStandardMaterial {
   material.customProgramCacheKey = () => 'glassreach-unit-v1';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = { value: 0 };
-    compiled.push(shader as unknown as { uniforms: { uTime: { value: number } } });
+    const entry: CompiledShader = {
+      mat: new WeakRef(material),
+      uniforms: shader.uniforms as { uTime: { value: number } },
+    };
+    compiled.push(entry);
+    material.addEventListener('dispose', () => {
+      const idx = compiled.indexOf(entry);
+      if (idx >= 0) compiled.splice(idx, 1);
+    });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -64,7 +77,14 @@ totalEmissiveRadiance += vTeamColor * vTeamMask * 0.32;`,
 }
 
 export function setUnitTime(time: number): void {
-  for (const shader of compiled) shader.uniforms.uTime.value = time;
+  for (let i = compiled.length - 1; i >= 0; i--) {
+    const entry = compiled[i];
+    if (!entry.mat.deref()) {
+      compiled.splice(i, 1);
+      continue;
+    }
+    entry.uniforms.uTime.value = time;
+  }
 }
 
 export function hullMaterial(): THREE.MeshStandardMaterial {

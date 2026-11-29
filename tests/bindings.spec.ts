@@ -7,6 +7,7 @@ import {
   getControls,
   importControlsJson,
   inputKey,
+  primaryHint,
   setActiveProfile,
 } from '../src/input/profiles.ts';
 import { emptySnapshot, InputRouter, type DeviceSnapshot, type PointerSample } from '../src/input/router.ts';
@@ -58,7 +59,7 @@ function hand(partial: Partial<PointerSample> = {}): PointerSample {
   };
 }
 
-function frame(router: InputRouter, profileId: string, context: 'battlefield' | 'placement' | 'menu', snapshot: DeviceSnapshot) {
+function frame(router: InputRouter, profileId: string, context: 'battlefield' | 'placement' | 'menu' | 'scene', snapshot: DeviceSnapshot) {
   const profile = builtinProfiles().find((item) => item.id === profileId) ?? builtinProfiles()[0];
   return router.update(snapshot, profile, context);
 }
@@ -148,6 +149,20 @@ const pinchRouter = new InputRouter();
 frame(pinchRouter, 'default', 'battlefield', { ...emptySnapshot(), xr: [hand({ pinch: true, pinchDown: true })] });
 const pinched = frame(pinchRouter, 'default', 'battlefield', { ...emptySnapshot(), xr: [hand({ pinch: false, pinchUp: true })] });
 check(pinched.pulses.some((pulse) => pulse.action === 'pointer.use'), 'pinch click uses the pointer');
+
+const sceneRouter = new InputRouter();
+const gripHold = frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ grip: true, gripDown: true })] });
+check(gripHold.holding.some((pulse) => pulse.action === 'scene.grab'), 'scene grip hold grabs');
+check(!gripHold.pulses.some((pulse) => pulse.action === 'scene.release'), 'scene.release does not fire on grip press');
+const gripDrop = frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ grip: false, gripUp: true })] });
+check(gripDrop.pulses.some((pulse) => pulse.action === 'scene.release'), 'scene.release fires on grip release');
+
+frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ pinch: true, pinchDown: true, rayOrigin: [0, 1.4, -0.4], rayDir: [0, -1, 0] })] });
+const pinchDrag = frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ pinch: true, rayOrigin: [0.3, 1.4, -0.4], rayDir: [0, -1, 0] })] });
+check(pinchDrag.holding.some((pulse) => pulse.action === 'scene.grab'), 'scene pinch hold grabs while moving');
+const pinchDrop = frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ pinch: false, pinchUp: true, rayOrigin: [0.3, 1.4, -0.4], rayDir: [0, -1, 0] })] });
+check(pinchDrop.pulses.some((pulse) => pulse.action === 'scene.release'), 'scene.release fires on pinch release even after moving');
+check(primaryHint(builtinProfiles()[0], 'battlefield', 'camera.pan.forward', true).includes('stick'), 'VR hint prefers XR binding');
 
 const saved = exportControlsJson();
 setActiveProfile('left-handed');

@@ -131,25 +131,24 @@ function carveCorridor(
   z1: number,
 ): void {
   if (reachable(blocked, x0, z0, x1, z1)) return;
+  const h0 = heights[z0 * (MAP_W + 1) + x0];
+  const h1 = heights[z1 * (MAP_W + 1) + x1];
   const steps = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
   for (let i = 0; i <= steps; i++) {
     const t = steps === 0 ? 0 : i / steps;
     const x = Math.round(x0 + (x1 - x0) * t);
     const z = Math.round(z0 + (z1 - z0) * t);
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const cx = x + dx;
-        const cz = z + dz;
-        if (cx < 0 || cz < 0 || cx >= MAP_W || cz >= MAP_H) continue;
-        const h = heights[cz * (MAP_W + 1) + cx];
-        heights[cz * (MAP_W + 1) + cx] = h;
-        heights[cz * (MAP_W + 1) + cx + 1] = h;
-        heights[(cz + 1) * (MAP_W + 1) + cx] = h;
-        heights[(cz + 1) * (MAP_W + 1) + cx + 1] = h;
-        blocked[cz * MAP_W + cx] = 0;
+    const h = h0 + (h1 - h0) * t;
+    for (let dz = -1; dz <= 2; dz++) {
+      for (let dx = -1; dx <= 2; dx++) {
+        const vx = x + dx;
+        const vz = z + dz;
+        if (vx < 0 || vz < 0 || vx > MAP_W || vz > MAP_H) continue;
+        heights[vz * (MAP_W + 1) + vx] = h;
       }
     }
   }
+  recomputeBlocked(heights, blocked);
 }
 
 function reachable(blocked: Uint8Array, x0: number, z0: number, x1: number, z1: number): boolean {

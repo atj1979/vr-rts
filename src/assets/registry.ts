@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ATTACHMENTS, type AttachmentMap } from '../sim/defs.ts';
+import { ATTACHMENTS, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
 import { attachmentMap, structureTemplate, unitGeometry } from './placeholders.ts';
 import { APPROVED_COURIER_VERSION } from './approved.ts';
 import { COURIER_VERSIONS, buildCourier, type BuiltModel } from './courier/build.ts';
@@ -126,8 +126,8 @@ function fallbackSidecar(id: string): Sidecar {
   const attachments = attachmentMap(id);
   return {
     id,
-    footprint: id === 'foundry' || id === 'armory' ? [3, 3] : id === 'waystation' || id === 'shardglass' || id === 'fluxwell' ? [2, 2] : [1, 1],
-    boundingRadius: attachments === ATTACHMENTS.rampart ? 0.48 : 0.4,
+    footprint: footprintOf(id),
+    boundingRadius: boundingRadiusOf(id),
     attachments,
     lods: [`${id}_lod0`, `${id}_lod1`],
     animations: ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work'],
@@ -165,22 +165,35 @@ function bakeStatic(root: THREE.Object3D): THREE.BufferGeometry | null {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.geometry) return;
-    const geo = mesh.geometry.clone();
-    geo.applyMatrix4(mesh.matrixWorld);
-    const count = geo.getAttribute('position').count;
+    const raw = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    raw.applyMatrix4(mesh.matrixWorld);
+    if (!raw.getAttribute('normal')) raw.computeVertexNormals();
+    const count = raw.getAttribute('position').count;
     const mask = new Float32Array(count);
     const part = new Float32Array(count);
     const matName = materialName(mesh.material);
     const team = matName === 'team_color' ? 1 : 0;
     mask.fill(team);
-    geo.setAttribute('teamMask', new THREE.BufferAttribute(mask, 1));
-    geo.setAttribute('partId', new THREE.BufferAttribute(part, 1));
-    parts.push(geo);
+    raw.setAttribute('teamMask', new THREE.BufferAttribute(mask, 1));
+    raw.setAttribute('partId', new THREE.BufferAttribute(part, 1));
+    parts.push(raw);
   });
   if (!parts.length) return null;
   if (parts.length === 1) {
     parts[0].computeBoundingSphere();
     return parts[0];
+  }
+  const hasUv = parts.some((geo) => !!geo.getAttribute('uv'));
+  for (const geo of parts) {
+    if (hasUv && !geo.getAttribute('uv')) {
+      const count = geo.getAttribute('position').count;
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    for (const name of Object.keys(geo.attributes)) {
+      if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'teamMask' && name !== 'partId') {
+        geo.deleteAttribute(name);
+      }
+    }
   }
   const merged = mergeGeometries(parts, false);
   merged?.computeBoundingSphere();

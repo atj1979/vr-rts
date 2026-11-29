@@ -94,32 +94,41 @@ function buildingHit(
 }
 
 function marchGround(sim: Simulation, ray: THREE.Ray): PickHit | null {
-  let prevY = ray.origin.y;
-  let prevT = 0;
-  for (let t = 0.15; t < 90; t += 0.3) {
+  const span = rayBoxSpan(ray, -1, -2, -1, MAP_W + 1, 6, MAP_H + 1);
+  if (!span) return null;
+  const startT = Math.max(0.05, span[0] - 0.1);
+  const endT = span[1] + 0.1;
+  let prevT = startT;
+  const sx = ray.origin.x + ray.direction.x * startT;
+  const sy = ray.origin.y + ray.direction.y * startT;
+  const sz = ray.origin.z + ray.direction.z * startT;
+  let prevDiff = sy - sim.sampleHeight(clamp(sx, 0, MAP_W), clamp(sz, 0, MAP_H));
+  for (let t = startT + 0.25; t <= endT; t += 0.25) {
     const x = ray.origin.x + ray.direction.x * t;
     const y = ray.origin.y + ray.direction.y * t;
     const z = ray.origin.z + ray.direction.z * t;
-    if (x < -1 || z < -1 || x > MAP_W + 1 || z > MAP_H + 1) {
-      if (t > 4) break;
-      prevY = y;
-      prevT = t;
-      continue;
-    }
     const h = sim.sampleHeight(clamp(x, 0, MAP_W), clamp(z, 0, MAP_H));
-    if (prevY >= h && y <= h) {
-      const span = prevY - y || 1;
-      const u = (prevY - h) / span;
+    const diff = y - h;
+    if (prevDiff >= 0 && diff <= 0) {
+      const spanDiff = prevDiff - diff || 1;
+      const u = prevDiff / spanDiff;
       const hitT = prevT + (t - prevT) * u;
+      const hx = ray.origin.x + ray.direction.x * hitT;
+      const hz = ray.origin.z + ray.direction.z * hitT;
+      if (hx < -1 || hz < -1 || hx > MAP_W + 1 || hz > MAP_H + 1) {
+        prevDiff = diff;
+        prevT = t;
+        continue;
+      }
       return {
         kind: 'ground',
         t: hitT,
-        x: ray.origin.x + ray.direction.x * hitT,
-        z: ray.origin.z + ray.direction.z * hitT,
-        y: h,
+        x: hx,
+        z: hz,
+        y: sim.sampleHeight(clamp(hx, 0, MAP_W), clamp(hz, 0, MAP_H)),
       };
     }
-    prevY = y;
+    prevDiff = diff;
     prevT = t;
   }
   return null;
@@ -140,7 +149,7 @@ function raySphere(ray: THREE.Ray, cx: number, cy: number, cz: number, radius: n
   return t1 > 0.02 ? t1 : null;
 }
 
-function rayAabb(
+function rayBoxSpan(
   ray: THREE.Ray,
   x0: number,
   y0: number,
@@ -148,7 +157,7 @@ function rayAabb(
   x1: number,
   y1: number,
   z1: number,
-): number | null {
+): [number, number] | null {
   const inv = (v: number) => (Math.abs(v) < 1e-8 ? 1e8 * Math.sign(v || 1) : 1 / v);
   const ix = inv(ray.direction.x);
   const iy = inv(ray.direction.y);
@@ -167,8 +176,24 @@ function rayAabb(
   if (tzmin > tzmax) [tzmin, tzmax] = [tzmax, tzmin];
   if (tmin > tzmax || tzmin > tmax) return null;
   if (tzmin > tmin) tmin = tzmin;
-  if (tmin > 0.02) return tmin;
-  return tmax > 0.02 ? tmax : null;
+  if (tzmax < tmax) tmax = tzmax;
+  if (tmax <= 0.02) return null;
+  return [tmin, tmax];
+}
+
+function rayAabb(
+  ray: THREE.Ray,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+): number | null {
+  const span = rayBoxSpan(ray, x0, y0, z0, x1, y1, z1);
+  if (!span) return null;
+  if (span[0] > 0.02) return span[0];
+  return span[1] > 0.02 ? span[1] : null;
 }
 
 function clamp(v: number, lo: number, hi: number): number {

@@ -20,6 +20,7 @@ export function findPathCells(blocked: Uint8Array, w: number, h: number, sx: num
   const size = w * h;
   const gScore = new Int32Array(size);
   const came = new Int32Array(size);
+  const closed = new Uint8Array(size);
   gScore.fill(0x7fffffff);
   came.fill(-1);
   const startI = sz * w + sx;
@@ -41,6 +42,8 @@ export function findPathCells(blocked: Uint8Array, w: number, h: number, sx: num
   const limit = size * 4;
   while (heapI.length && expansions < limit) {
     const curI = pop(heapI, heapF);
+    if (closed[curI] !== 0) continue;
+    closed[curI] = 1;
     const curG = gScore[curI];
     if (curI === goalI) break;
     expansions++;
@@ -88,6 +91,7 @@ export function flowField(blocked: Uint8Array, w: number, h: number, gx: number,
   out.fill(255);
   if (gx < 0 || gz < 0 || gx >= w || gz >= h || blocked[gz * w + gx] !== 0) return out;
   const cost = new Int32Array(size);
+  const closed = new Uint8Array(size);
   cost.fill(0x7fffffff);
   const goalI = gz * w + gx;
   cost[goalI] = 0;
@@ -95,6 +99,8 @@ export function flowField(blocked: Uint8Array, w: number, h: number, gx: number,
   const heapF: number[] = [0];
   while (heapI.length) {
     const curI = pop(heapI, heapF);
+    if (closed[curI] !== 0) continue;
+    closed[curI] = 1;
     const curG = cost[curI];
     const cx = curI % w;
     const cz = (curI / w) | 0;
@@ -216,7 +222,11 @@ export function separate(xs: Float32Array, zs: Float32Array, radii: Float32Array
       const oz = zs[i] - zs[j];
       const d = Math.hypot(ox, oz);
       const min = radii[i] + radii[j];
-      if (d > 0.0001 && d < min) {
+      if (d <= 0.0001) {
+        const ang = ((i * 7 + j * 13) & 15) * 0.39269908;
+        sx += Math.cos(ang);
+        sz += Math.sin(ang);
+      } else if (d < min) {
         const push = (min - d) / min;
         sx += (ox / d) * push;
         sz += (oz / d) * push;

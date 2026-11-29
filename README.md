@@ -20,7 +20,7 @@ npm run preview
 npm run test:xr
 ```
 
-`npm run test:xr` runs the Playwright + IWER control suite (desktop, controllers, hands, wrist panel, remap) and records a WebM for each group under `tests/xr/output/`.
+`npm run test:xr` runs the Playwright + IWER control suite (desktop, controllers, hands, wrist panel, remap) and records a WebM for each group under `tests/xr/artifacts/`.
 
 `npm test` and `npm run build` both compile the AssemblyScript navigator before the simulation checks and the Vite bundle. The GitHub Actions runner does not need a separate toolchain install.
 

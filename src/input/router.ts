@@ -300,6 +300,11 @@ export class InputRouter {
     const down = which === 'trigger' ? hand.triggerDown : hand.pinchDown;
     const up = which === 'trigger' ? hand.triggerUp : hand.pinchUp;
     const held = which === 'trigger' ? hand.trigger : hand.pinch;
+    const hasDrag = layer.some((binding) =>
+      which === 'trigger'
+        ? binding.input.kind === 'controller' && binding.input.control === 'trigger' && binding.input.gesture === 'drag' && handOk(binding.input.hand, hand.hand)
+        : binding.input.kind === 'gesture' && binding.input.gesture === 'pinch' && binding.input.phase === 'drag' && handOk(binding.input.hand, hand.hand),
+    );
     let track = this.rays.get(key);
     if (down) {
       track = {
@@ -318,7 +323,7 @@ export class InputRouter {
       const a = planeHit(track.startOrigin, track.startDir);
       const b = planeHit(track.origin, track.dir);
       if (a && b && Math.hypot(a[0] - b[0], a[2] - b[2]) > DRAG_WORLD) track.moved = true;
-      if (track.moved) {
+      if (hasDrag && track.moved) {
         this.xrMarquee = { startOrigin: track.startOrigin, startDir: track.startDir, origin: track.origin, dir: track.dir };
       }
     }
@@ -326,12 +331,19 @@ export class InputRouter {
       const matches = which === 'trigger'
         ? binding.input.kind === 'controller' && binding.input.control === 'trigger' && handOk(binding.input.hand, hand.hand)
         : binding.input.kind === 'gesture' && binding.input.gesture === 'pinch' && handOk(binding.input.hand, hand.hand);
-      if (!matches || !track) continue;
+      if (!matches) continue;
       const gesture = binding.input.kind === 'controller' ? binding.input.gesture : binding.input.kind === 'gesture' ? binding.input.phase : 'click';
-      const drag = gesture === 'drag';
       const pointer = rayPointer(hand, track);
+      if (gesture === 'hold') {
+        if (held) this.hold(frame, binding.action, { hand: hand.hand, index: hand.index, pointer });
+        continue;
+      }
+      if (!track) continue;
+      const drag = gesture === 'drag';
       if (up && track.active && drag && track.moved && this.instant(binding.action)) this.press(frame, binding.action, { hand: hand.hand, index: hand.index, pointer });
-      if (up && track.active && !drag && !track.moved && this.instant(binding.action)) this.press(frame, binding.action, { hand: hand.hand, index: hand.index, pointer });
+      if (up && track.active && !drag && (!hasDrag || !track.moved) && this.instant(binding.action)) {
+        this.press(frame, binding.action, { hand: hand.hand, index: hand.index, pointer });
+      }
     }
     if (up && track) track.active = false;
   }
@@ -342,8 +354,9 @@ export class InputRouter {
     const control = binding.input.control;
     const held = control === 'grip' ? hand.grip : control === 'primary' ? hand.primary : hand.secondary;
     const down = control === 'grip' ? hand.gripDown : control === 'primary' ? hand.primaryDown : hand.secondaryDown;
-    if (binding.input.gesture === 'hold' && held) this.hold(frame, binding.action, { hand: hand.hand, index: hand.index });
-    if (binding.input.gesture === 'click' && down && this.instant(binding.action)) {
+    const edge = control === 'grip' ? hand.gripUp : down;
+    if (binding.input.gesture === 'hold' && held) this.hold(frame, binding.action, { hand: hand.hand, index: hand.index, pointer: rayPointer(hand) });
+    if (binding.input.gesture === 'click' && edge && this.instant(binding.action)) {
       this.press(frame, binding.action, { hand: hand.hand, index: hand.index, pointer: rayPointer(hand) });
     }
   }
@@ -352,8 +365,8 @@ export class InputRouter {
     if (binding.input.kind !== 'gesture') return;
     if (!handOk(binding.input.hand, hand.hand)) return;
     if (binding.input.gesture === 'fist') {
-      if (binding.input.phase === 'hold' && hand.fist) this.hold(frame, binding.action, { hand: hand.hand, index: hand.index });
-      if (binding.input.phase === 'click' && hand.fistDown) this.press(frame, binding.action, { hand: hand.hand, index: hand.index });
+      if (binding.input.phase === 'hold' && hand.fist) this.hold(frame, binding.action, { hand: hand.hand, index: hand.index, pointer: rayPointer(hand) });
+      if (binding.input.phase === 'click' && hand.fistDown) this.press(frame, binding.action, { hand: hand.hand, index: hand.index, pointer: rayPointer(hand) });
     }
     if (binding.input.gesture === 'poke' && binding.input.phase === 'click' && hand.pokeDown) {
       this.press(frame, binding.action, {
