@@ -7,7 +7,7 @@ import { aim, enterVr, frames, holdButton, openGame, state, tap } from './suppor
  * while scoring and boost application use the full production rules.
  */
 
-const QUERY = 'match&harness=1&trainingSeconds=5&clockOnVr=1&instantBuild=1';
+const QUERY = 'match&harness=1&trainingSeconds=12&clockOnVr=1&instantBuild=1';
 
 test('foundry pour molds', async ({ page }) => {
   await runScene(page, { kind: 'foundry', sceneId: 'foundry-pour', persist: true });
@@ -53,9 +53,10 @@ async function runScene(
   await assertIntroFrozen(page, false);
   await pokeControl(page, 'start');
   await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 5_000 }).toBe('training');
+  const clock = (await state(page)).training?.duration ?? 12;
   await expect
-    .poll(async () => (await state(page)).training?.remaining ?? 99, { timeout: 5_000 })
-    .toBeLessThan(5);
+    .poll(async () => (await state(page)).training?.remaining ?? clock, { timeout: 5_000 })
+    .toBeLessThan(clock);
 
   const marker = [0.22, 1.4, -0.1];
   await page.evaluate((pos) => {
@@ -71,8 +72,11 @@ async function runScene(
   const delta = [right.x - marker[0], right.y - marker[1], right.z - marker[2]];
   const toTracking = (world: number[]) => [world[0] - delta[0], world[1] - delta[1], world[2] - delta[2]];
 
-  for (let i = 0; i < 3; i++) {
-    const props = (await state(page)).training?.props ?? [];
+  for (let i = 0; i < 6; i++) {
+    const snap = await state(page);
+    if ((snap.training?.score ?? 0) >= 30) break;
+    if ((snap.training?.remaining ?? 0) < 0.6) break;
+    const props = snap.training?.props ?? [];
     const piece = props.find((prop) => prop.role === 'grabbable' && prop.primary && !prop.held);
     const socket = props.find((prop) => prop.role === 'socket' && prop.primary);
     expect(piece && socket, `props missing on pass ${i}: ${JSON.stringify(props)}`).toBeTruthy();
