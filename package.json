@@ -9,7 +9,7 @@
     "dev": "npm run build:wasm && vite",
     "build": "npm run build:wasm && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "npm run build:wasm && node --experimental-strip-types tests/sim.spec.ts && node --experimental-strip-types tests/courier.spec.ts",
+    "test": "npm run build:wasm && node --experimental-strip-types tests/sim.spec.ts && node --experimental-strip-types tests/courier.spec.ts && node --experimental-strip-types tests/bindings.spec.ts",
     "render:asset": "node --experimental-strip-types tools/render-asset.ts",
     "test:xr": "npm run build:wasm && playwright test -c tests/xr/playwright.config.ts"
   },

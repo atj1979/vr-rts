@@ -1,0 +1,176 @@
+import { listActions, registerAction } from '../src/input/actions.ts';
+import {
+  activeProfile,
+  builtinProfiles,
+  exportControlsJson,
+  findConflicts,
+  getControls,
+  importControlsJson,
+  inputKey,
+  setActiveProfile,
+} from '../src/input/profiles.ts';
+import { emptySnapshot, InputRouter, type DeviceSnapshot, type PointerSample } from '../src/input/router.ts';
+
+let failed = 0;
+
+function check(cond: boolean, message: string): void {
+  if (!cond) {
+    failed++;
+    console.error('FAIL', message);
+  }
+}
+
+function hand(partial: Partial<PointerSample> = {}): PointerSample {
+  return {
+    index: 0,
+    hand: 'right',
+    rayOrigin: [0, 1.4, -0.4],
+    rayDir: [0, -1, 0],
+    position: [0, 1.4, -0.4],
+    quaternion: [0, 0, 0, 1],
+    trigger: false,
+    triggerDown: false,
+    triggerUp: false,
+    grip: false,
+    gripDown: false,
+    gripUp: false,
+    primary: false,
+    primaryDown: false,
+    primaryUp: false,
+    secondary: false,
+    secondaryDown: false,
+    secondaryUp: false,
+    stickX: 0,
+    stickY: 0,
+    pinch: false,
+    pinchDown: false,
+    pinchUp: false,
+    fist: false,
+    fistDown: false,
+    fistUp: false,
+    poke: false,
+    pokeDown: false,
+    pokeUp: false,
+    pokeSurface: null,
+    pokeU: 0,
+    pokeV: 0,
+    ...partial,
+  };
+}
+
+function frame(router: InputRouter, profileId: string, context: 'battlefield' | 'placement' | 'menu', snapshot: DeviceSnapshot) {
+  const profile = builtinProfiles().find((item) => item.id === profileId) ?? builtinProfiles()[0];
+  return router.update(snapshot, profile, context);
+}
+
+function withMouse(router: InputRouter, profileId: string, context: 'battlefield' | 'placement' | 'menu', mouse: Partial<DeviceSnapshot['mouse']>, keyboard: Partial<DeviceSnapshot['keyboard']> = {}) {
+  const base = emptySnapshot();
+  return frame(router, profileId, context, {
+    ...base,
+    keyboard: { ...base.keyboard, ...keyboard },
+    mouse: { ...base.mouse, ...mouse },
+  });
+}
+
+const ids = new Set(listActions().map((action) => action.id));
+for (const profile of builtinProfiles()) {
+  for (const layer of Object.values(profile.layers)) {
+    for (const binding of layer) check(ids.has(binding.action), `${profile.id} binds a registered action (${binding.action})`);
+  }
+}
+
+const required = ['select', 'select.add', 'select.box', 'command', 'pointer.use', 'order.stop', 'order.hold', 'build.armory', 'build.waystation', 'build.confirm', 'build.cancel', 'train.courier', 'train.dart', 'train.rampart', 'group.save.1', 'group.recall.1', 'camera.pan.forward', 'camera.orbit.left', 'camera.zoom.in', 'camera.home', 'camera.reset', 'table.grab', 'table.scale', 'menu.toggle', 'ui.poke'];
+const battlefield = builtinProfiles()[0].layers.battlefield;
+for (const id of required) {
+  check(battlefield.some((binding) => binding.action === id) || id === 'build.confirm' || id === 'build.cancel', `default battlefield covers ${id}`);
+}
+check(builtinProfiles()[0].layers.placement.some((binding) => binding.action === 'build.confirm'), 'placement confirms');
+check(builtinProfiles()[0].layers.placement.some((binding) => binding.action === 'build.cancel' && binding.input.kind === 'controller'), 'placement cancels from a face button');
+check(builtinProfiles()[0].layers.menu.some((binding) => binding.action === 'menu.close'), 'menu closes from the menu layer');
+check(!builtinProfiles()[0].layers.menu.some((binding) => binding.action === 'order.stop'), 'menu layer does not stop units');
+
+const left = builtinProfiles().find((profile) => profile.id === 'left-handed');
+check(left?.wrist === 'right', 'left-handed profile wears the panel on the right wrist');
+check(left?.layers.battlefield.some((binding) => binding.action === 'camera.pan.forward' && binding.input.kind === 'axis' && binding.input.hand === 'right'), 'left-handed pan sits on the right stick');
+const hands = builtinProfiles().find((profile) => profile.id === 'hand-tracking');
+check(!hands?.layers.battlefield.some((binding) => binding.input.kind === 'controller'), 'hand-tracking profile has no controller buttons');
+check(!!hands?.layers.battlefield.some((binding) => binding.action === 'pointer.use' && binding.input.kind === 'gesture' && binding.input.gesture === 'pinch' && binding.input.hand === 'right'), 'hand-tracking pinch on the right hand points');
+check(!!hands?.layers.battlefield.some((binding) => binding.action === 'select.add' && binding.input.kind === 'gesture' && binding.input.hand === 'left'), 'hand-tracking pinch on the left hand adds');
+
+const router = new InputRouter();
+const pressed = withMouse(router, 'default', 'battlefield', {}, { down: ['KeyB'], pressed: ['KeyB'] });
+check(pressed.pulses.some((pulse) => pulse.action === 'build.armory'), 'B starts an Armory');
+const blocked = withMouse(router, 'default', 'menu', {}, { down: ['KeyB'], pressed: ['KeyB'] });
+check(!blocked.pulses.some((pulse) => pulse.action === 'build.armory'), 'B does nothing while the menu layer is active');
+
+const click = new InputRouter();
+withMouse(click, 'default', 'battlefield', { x: 10, y: 10, left: true, leftDown: true });
+const clicked = withMouse(click, 'default', 'battlefield', { x: 12, y: 11, left: false, leftUp: true });
+check(clicked.pulses.some((pulse) => pulse.action === 'select'), 'left click selects');
+check(!clicked.pulses.some((pulse) => pulse.action === 'select.box'), 'a click is not a box');
+
+const drag = new InputRouter();
+withMouse(drag, 'default', 'battlefield', { x: 0, y: 0, left: true, leftDown: true });
+const dragging = withMouse(drag, 'default', 'battlefield', { x: 40, y: 30, left: true });
+check(!!dragging.marquee && dragging.marquee.w > 10, 'a left drag previews the box');
+const boxed = withMouse(drag, 'default', 'battlefield', { x: 48, y: 36, left: false, leftUp: true });
+check(boxed.pulses.some((pulse) => pulse.action === 'select.box'), 'left drag box-selects');
+check(!boxed.pulses.some((pulse) => pulse.action === 'select'), 'a drag does not also click');
+
+const add = new InputRouter();
+withMouse(add, 'default', 'battlefield', { x: 4, y: 4, left: true, leftDown: true }, { shift: true });
+const added = withMouse(add, 'default', 'battlefield', { x: 5, y: 4, leftUp: true }, { shift: true });
+check(added.pulses.some((pulse) => pulse.action === 'select.add'), 'shift click adds');
+const shifted = withMouse(add, 'default', 'battlefield', {}, { down: ['ShiftLeft'], shift: true });
+check(shifted.holding.some((pulse) => pulse.action === 'select.modifier'), 'holding shift is the additive modifier');
+
+const place = new InputRouter();
+const base = emptySnapshot();
+const confirm = frame(place, 'default', 'placement', { ...base, xr: [hand({ trigger: false, triggerUp: true })] });
+// trigger click is an up edge after a down. Seed the gesture first.
+const placeRouter = new InputRouter();
+frame(placeRouter, 'default', 'placement', { ...emptySnapshot(), xr: [hand({ trigger: true, triggerDown: true })] });
+const confirmed = frame(placeRouter, 'default', 'placement', { ...emptySnapshot(), xr: [hand({ trigger: false, triggerUp: true })] });
+check(confirmed.pulses.some((pulse) => pulse.action === 'build.confirm'), 'trigger click confirms placement');
+check(!confirmed.pulses.some((pulse) => pulse.action === 'pointer.use'), 'placement layer does not run the battlefield pointer');
+void confirm;
+
+const cancelRouter = new InputRouter();
+const cancelled = frame(cancelRouter, 'default', 'placement', { ...emptySnapshot(), xr: [hand({ secondary: true, secondaryDown: true })] });
+check(cancelled.pulses.some((pulse) => pulse.action === 'build.cancel'), 'B/Y cancels placement');
+
+const grabRouter = new InputRouter();
+const grabbing = frame(grabRouter, 'default', 'battlefield', { ...emptySnapshot(), xr: [hand({ grip: true, index: 0, hand: 'left' }), hand({ grip: true, index: 1, hand: 'right' })] });
+check(grabbing.holding.filter((pulse) => pulse.action === 'table.grab').length === 2, 'both grips grab');
+check(grabbing.holding.filter((pulse) => pulse.action === 'table.scale').length === 2, 'both grips scale');
+
+const pinchRouter = new InputRouter();
+frame(pinchRouter, 'default', 'battlefield', { ...emptySnapshot(), xr: [hand({ pinch: true, pinchDown: true })] });
+const pinched = frame(pinchRouter, 'default', 'battlefield', { ...emptySnapshot(), xr: [hand({ pinch: false, pinchUp: true })] });
+check(pinched.pulses.some((pulse) => pulse.action === 'pointer.use'), 'pinch click uses the pointer');
+
+const saved = exportControlsJson();
+setActiveProfile('left-handed');
+check(activeProfile().id === 'left-handed', 'the active profile switches');
+const custom = getControls();
+check(custom.profiles.some((profile) => profile.id === 'left-handed'), 'store lists the left-handed profile');
+const roundTrip = importControlsJson(saved);
+check(roundTrip.ok, 'profiles import from JSON');
+check(activeProfile().id === 'default', 'import restores the active profile');
+
+const conflict = findConflicts(builtinProfiles()[0].layers.battlefield, { kind: 'key', code: 'KeyB', gesture: 'press' }, 'order.stop');
+check(conflict.some((binding) => binding.action === 'build.armory'), 'rebinding B onto Stop reports the Armory conflict');
+check(inputKey({ kind: 'key', code: 'KeyB', gesture: 'press' }) !== inputKey({ kind: 'key', code: 'KeyB', gesture: 'hold' }), 'hold and press are different bindings');
+
+registerAction(
+  { id: 'train.drill', label: 'Drill', group: 'Train', kind: 'instant', contexts: ['battlefield'] },
+  [{ context: 'battlefield', input: { kind: 'key', code: 'KeyP', gesture: 'press' } }],
+);
+check(listActions().some((action) => action.id === 'train.drill'), 'a mode can register an action');
+check(getControls().profiles[0].layers.battlefield.some((binding) => binding.action === 'train.drill'), 'the registered default binding is merged');
+
+if (failed) {
+  console.error(`${failed} binding check(s) failed`);
+  process.exit(1);
+}
+console.log('binding checks passed');

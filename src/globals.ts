@@ -1,5 +1,6 @@
 export interface GlassreachHook {
   getState: () => unknown;
+  project?: (x: number, y: number, z: number) => { x: number; y: number } | null;
 }
 
 export interface IwerController {

@@ -1,21 +1,30 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export default defineConfig({
   testDir: '.',
-  timeout: 180000,
+  testMatch: '*.spec.ts',
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  timeout: 90_000,
   outputDir: path.join(root, 'tests/xr/artifacts'),
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:5174',
-    headless: true,
     viewport: { width: 1280, height: 720 },
     video: { mode: 'on', size: { width: 1280, height: 720 } },
     launchOptions: {
-      args: ['--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
+      args: [
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-webgl',
+        '--ignore-gpu-blocklist',
+        '--enable-unsafe-swiftshader',
+      ],
     },
   },
   webServer: {
@@ -23,6 +32,7 @@ export default defineConfig({
     cwd: root,
     url: 'http://127.0.0.1:5174/vr-rts/',
     reuseExistingServer: !process.env.CI,
-    timeout: 120000,
+    timeout: 120_000,
   },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });
