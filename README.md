@@ -17,7 +17,10 @@ Open `http://localhost:5173/vr-rts/` (the Vite `base` is `/vr-rts/`, matching Gi
 npm test
 npm run build
 npm run preview
+npm run test:xr
 ```
+
+`npm run test:xr` runs the Playwright + IWER control suite (desktop, controllers, hands, wrist panel, remap) and records a WebM for each group under `tests/xr/output/`.
 
 `npm test` and `npm run build` both compile the AssemblyScript navigator before the simulation checks and the Vite bundle. The GitHub Actions runner does not need a separate toolchain install.
 
@@ -42,9 +45,10 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Shift + right drag | Pan |
 | Space | Look at your Foundry |
 | V | Reset the table and camera |
+| M, or Esc when not placing | Open the controls menu |
 | Minimap click | Move the camera |
 
-The bottom dock has the same build and train orders.
+The bottom dock has the same build and train orders. **Controls** remaps every action. Profiles are Default, Left-handed, Hand-tracking, and any Custom copies you save in the browser. The full binding list is [docs/CONTROLS.md](docs/CONTROLS.md).
 
 ## VR controls
 
@@ -54,10 +58,16 @@ Enter VR with the on-page button. The session asks for `local-floor` and optiona
 | --- | --- |
 | Point + trigger | Select, box-select if you drag, or command the current selection |
 | Grip (either hand) | Grab the table. One hand slides and yaws it. Two hands also scale it. |
-| Fist (hand tracking) | Same grab as grip. Close the middle, ring, and pinky toward the wrist. |
+| Fist (hand tracking) | Same grab as grip. All four fingertips in, index included. |
 | Pinch (hand tracking) | Same as the trigger: thumb to index tip. |
-| A / B or X / Y | Add to the selection |
-| Wrist panel | Resources, crew, and the build / train / stop buttons. Point the other hand at it and pull the trigger. |
+| Poke | Index tip on a wrist or menu button |
+| A / B or X / Y | Add the unit you are pointing at. While placing, either face button cancels. |
+| Left stick | Pan the table |
+| Right stick | Orbit and zoom the table |
+| Wrist panel | Resources, crew, build, train, stop, hold, menu, and cancel. Point and click, or poke. |
+| M, Esc, or the wrist Menu button | Controls. In the headset the remap panel floats in front of the table. |
+
+Left-handed swaps the sticks and wears the panel on the right wrist. Hand-tracking drops the controller buttons and uses pinch, fist, and poke. Both are profiles in the controls menu.
 
 The table sits about waist height. Scale is clamped so the mesa stays a tabletop, not a room.
 

@@ -112,6 +112,36 @@ for (let i = 0; i < jsSep.length; i++) sep = Math.max(sep, Math.abs(jsSep[i] - w
 check(sep < 1e-4, 'wasm separation matches JS within f32 error');
 useJsBackend();
 
+const broke = new Simulation(1979);
+broke.players[0].shard = 10;
+broke.players[0].flux = 0;
+const brokeTrain = broke.train(0, 'courier');
+check(!brokeTrain.ok && brokeTrain.reason === 'Not enough resources.', 'training with empty stocks says not enough resources');
+
+const padSim = new Simulation(1979);
+const pad = padSim.findBuildSite(0, 'waystation', 8, 8);
+check(!!pad, 'a waystation pad exists beside the foundry');
+if (pad) {
+  padSim.players[0].shard = 0;
+  padSim.players[0].flux = 0;
+  const denied = padSim.place(0, 'waystation', pad.x, pad.z);
+  check(!denied.ok && denied.reason === 'Not enough resources.', 'placement with empty stocks says not enough resources');
+}
+
+const crew = new Simulation(1979);
+crew.players[0].shard = 8000;
+crew.players[0].flux = 8000;
+const cap = crew.crewMax(0);
+let guard = 0;
+while (crew.crewUsed(0) + 1 <= cap && guard < 20) {
+  guard += 1;
+  const queued = crew.train(0, 'courier');
+  check(queued.ok, 'courier trains while the crew allotment has room');
+  for (let step = 0; step < 160; step++) crew.update(0.05);
+}
+const capped = crew.train(0, 'courier');
+check(!capped.ok && (capped.reason ?? '').includes('Crew'), 'the crew cap is reported when the allotment is full');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

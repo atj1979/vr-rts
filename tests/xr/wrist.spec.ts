@@ -1,0 +1,71 @@
+import { expect, test } from '@playwright/test';
+import { aim, enterVr, frames, openGame, playerUnits, state, tap, tapUnit } from './support.ts';
+
+test('wrist panel buttons and placement cancel', async ({ page }) => {
+  await openGame(page, true);
+  await enterVr(page);
+  let snap = await state(page);
+  const unit = playerUnits(snap)[0];
+  await tapUnit(page, unit.id);
+  expect((await state(page)).selection).toContain(unit.id);
+
+  await pokeWrist(page, 'order.stop');
+  snap = await state(page);
+  expect(playerUnits(snap).find((item) => item.id === unit.id)?.order).toBeNull();
+
+  await pokeWrist(page, 'order.hold');
+  expect(playerUnits(await state(page)).find((item) => item.id === unit.id)?.hold).toBe(true);
+
+  const stations = (await state(page)).buildings.filter((building) => building.owner === 0 && building.kind === 'waystation').length;
+  await page.keyboard.press('n');
+  await frames(page, 2);
+  expect((await state(page)).build).toBe('waystation');
+  await pokeWrist(page, 'build.cancel');
+  snap = await state(page);
+  expect(snap.build).toBeNull();
+  expect(snap.buildings.filter((building) => building.owner === 0 && building.kind === 'waystation').length).toBe(stations);
+
+  const trainBefore = (await state(page)).resources.shard;
+  await pokeWrist(page, 'train.courier');
+  snap = await state(page);
+  const foundry = snap.buildings.find((building) => building.owner === 0 && building.kind === 'foundry');
+  expect(foundry?.queue.includes('courier') || snap.resources.shard < trainBefore || snap.toasts.length > 0).toBe(true);
+
+  await pokeWrist(page, 'menu.toggle');
+  snap = await state(page);
+  expect(snap.menu.open).toBe(true);
+  expect(snap.context).toBe('menu');
+  const order = playerUnits(snap).find((item) => item.id === unit.id)?.hold;
+  await page.keyboard.press('s');
+  await frames(page, 2);
+  expect(playerUnits(await state(page)).find((item) => item.id === unit.id)?.hold).toBe(order);
+  await pokeMenu(page, 'close');
+  expect((await state(page)).menu.open).toBe(false);
+});
+
+async function pokeWrist(page: import('@playwright/test').Page, id: string): Promise<void> {
+  const snap = await state(page);
+  const button = snap.wristButtons.find((item) => item.id === id);
+  expect(button, id).toBeTruthy();
+  const eye = {
+    x: button!.position[0] + button!.normal[0] * 0.16,
+    y: button!.position[1] + button!.normal[1] * 0.16,
+    z: button!.position[2] + button!.normal[2] * 0.16,
+  };
+  const target = { x: button!.position[0], y: button!.position[1], z: button!.position[2] };
+  await aim(page, 'right', target, eye);
+  await tap(page, 'right', 'trigger');
+}
+
+async function pokeMenu(page: import('@playwright/test').Page, id: string): Promise<void> {
+  const snap = await state(page);
+  const button = snap.menuButtons.find((item) => item.id === id);
+  expect(button, id).toBeTruthy();
+  const eye = {
+    x: button!.position[0] + button!.normal[0] * 0.2,
+    y: button!.position[1] + button!.normal[1] * 0.2,
+    z: button!.position[2] + button!.normal[2] * 0.2,
+  };
+  await aim(page, 'right', { x: button!.position[0], y: button!.position[1], z: button!.position[2] }, eye);
+  await tap(page, 'right', 'trigger');
+}

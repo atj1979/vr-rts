@@ -41,15 +41,15 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: XR gallery proof
+      - name: XR control and gallery proofs
         run: npm run test:xr
 
-      - name: Upload XR proof
+      - name: Upload XR videos
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: xr-proof
-          path: tests/xr/artifacts
+          name: xr-control-videos
+          path: tests/xr/artifacts/**/*.webm
           if-no-files-found: warn
 
       - name: Upload Pages artifact

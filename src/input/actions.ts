@@ -1,0 +1,114 @@
+import { addDefaultBinding, type InputSource } from './profiles.ts';
+
+/** Where a binding layer applies. The active layer swaps with the mode. */
+export type ContextId = 'battlefield' | 'placement' | 'menu' | 'scene';
+
+export type ActionKind = 'instant' | 'hold';
+
+export interface ActionDefinition {
+  id: string;
+  label: string;
+  group: string;
+  kind: ActionKind;
+  /** Contexts where the action is offered in the remap list. */
+  contexts: ContextId[];
+}
+
+export interface ActionDefaults {
+  context: ContextId;
+  input: InputSource;
+  /** Builtin profile ids. Omit to add the binding on every builtin profile. */
+  profiles?: string[];
+}
+
+const registry = new Map<string, ActionDefinition>();
+
+/**
+ * Register a game function. Bindings and the remap UI pick it up immediately.
+ * Another mode (for example a training scene) can call this at startup and
+ * `onAction` to handle the pulse. Pass `defaults` to seed builtin profiles
+ * when that action is not already bound in the layer.
+ */
+export function registerAction(def: ActionDefinition, defaults?: ActionDefaults[]): void {
+  registry.set(def.id, def);
+  for (const entry of defaults ?? []) {
+    addDefaultBinding(entry.context, { action: def.id, input: entry.input }, entry.profiles);
+  }
+}
+
+export function getAction(id: string): ActionDefinition | undefined {
+  return registry.get(id);
+}
+
+export function listActions(): ActionDefinition[] {
+  return [...registry.values()];
+}
+
+function define(def: ActionDefinition): void {
+  registry.set(def.id, def);
+}
+
+const play: ContextId[] = ['battlefield', 'placement'];
+const all: ContextId[] = ['battlefield', 'placement', 'menu'];
+
+define({ id: 'select', label: 'Select', group: 'Pointer', kind: 'instant', contexts: ['battlefield'] });
+define({ id: 'select.add', label: 'Add to selection', group: 'Pointer', kind: 'instant', contexts: ['battlefield'] });
+define({ id: 'select.box', label: 'Box-select', group: 'Pointer', kind: 'instant', contexts: ['battlefield'] });
+define({ id: 'select.box.add', label: 'Box-select (add)', group: 'Pointer', kind: 'instant', contexts: ['battlefield'] });
+define({ id: 'select.clear', label: 'Clear selection', group: 'Pointer', kind: 'instant', contexts: ['battlefield'] });
+define({ id: 'select.modifier', label: 'Additive modifier', group: 'Pointer', kind: 'hold', contexts: ['battlefield'] });
+define({ id: 'command', label: 'Command', group: 'Pointer', kind: 'instant', contexts: ['battlefield'] });
+define({ id: 'pointer.use', label: 'Point (select or command)', group: 'Pointer', kind: 'instant', contexts: ['battlefield'] });
+define({ id: 'ui.poke', label: 'Poke a panel', group: 'Pointer', kind: 'instant', contexts: all });
+
+define({ id: 'order.stop', label: 'Stop', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.hold', label: 'Hold', group: 'Orders', kind: 'instant', contexts: play });
+
+define({ id: 'build.armory', label: 'Place Armory', group: 'Build', kind: 'instant', contexts: play });
+define({ id: 'build.waystation', label: 'Place Waystation', group: 'Build', kind: 'instant', contexts: play });
+define({ id: 'build.confirm', label: 'Confirm placement', group: 'Build', kind: 'instant', contexts: ['placement'] });
+define({ id: 'build.cancel', label: 'Cancel placement', group: 'Build', kind: 'instant', contexts: ['placement'] });
+
+define({ id: 'train.courier', label: 'Train Courier', group: 'Train', kind: 'instant', contexts: play });
+define({ id: 'train.dart', label: 'Train Dart', group: 'Train', kind: 'instant', contexts: play });
+define({ id: 'train.rampart', label: 'Train Rampart', group: 'Train', kind: 'instant', contexts: play });
+
+for (const n of [1, 2, 3] as const) {
+  define({ id: `group.save.${n}`, label: `Save control group ${n}`, group: 'Groups', kind: 'instant', contexts: play });
+  define({ id: `group.recall.${n}`, label: `Recall control group ${n}`, group: 'Groups', kind: 'instant', contexts: play });
+}
+
+define({ id: 'camera.pan.forward', label: 'Pan forward', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.pan.back', label: 'Pan back', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.pan.left', label: 'Pan left', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.pan.right', label: 'Pan right', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.pan.pointer', label: 'Drag-pan', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.orbit.left', label: 'Orbit left', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.orbit.right', label: 'Orbit right', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.orbit.pointer', label: 'Drag-orbit', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.zoom.in', label: 'Zoom in', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.zoom.out', label: 'Zoom out', group: 'Camera', kind: 'hold', contexts: play });
+define({ id: 'camera.home', label: 'Look at Foundry', group: 'Camera', kind: 'instant', contexts: play });
+define({ id: 'camera.reset', label: 'Reset view', group: 'Camera', kind: 'instant', contexts: play });
+define({ id: 'camera.focus', label: 'Focus minimap point', group: 'Camera', kind: 'instant', contexts: play });
+
+define({ id: 'table.grab', label: 'Grab table', group: 'Table', kind: 'hold', contexts: play });
+define({ id: 'table.scale', label: 'Scale table', group: 'Table', kind: 'hold', contexts: play });
+
+define({ id: 'menu.toggle', label: 'Open menu', group: 'Menu', kind: 'instant', contexts: ['battlefield', 'placement'] });
+define({ id: 'menu.close', label: 'Close menu', group: 'Menu', kind: 'instant', contexts: ['menu'] });
+define({ id: 'menu.point', label: 'Point at menu', group: 'Menu', kind: 'instant', contexts: ['menu'] });
+define({ id: 'match.restart', label: 'New skirmish', group: 'Menu', kind: 'instant', contexts: ['menu'] });
+
+/** Training scenes (PR #2) register these ids. Do not read raw buttons for them. */
+export const SCENE_GRAB = 'scene.grab';
+export const SCENE_RELEASE = 'scene.release';
+export const SCENE_POKE = 'scene.poke';
+export const SCENE_START = 'scene.start';
+export const SCENE_TOGGLE_EXAMPLE = 'scene.toggleExample';
+
+define({ id: SCENE_GRAB, label: 'Scene grab', group: 'Scene', kind: 'hold', contexts: ['scene'] });
+define({ id: SCENE_RELEASE, label: 'Scene release', group: 'Scene', kind: 'instant', contexts: ['scene'] });
+define({ id: SCENE_POKE, label: 'Scene poke', group: 'Scene', kind: 'instant', contexts: ['scene'] });
+define({ id: SCENE_START, label: 'Start scene', group: 'Scene', kind: 'instant', contexts: ['battlefield', 'scene'] });
+define({ id: SCENE_TOGGLE_EXAMPLE, label: 'Toggle example', group: 'Scene', kind: 'instant', contexts: ['scene'] });

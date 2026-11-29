@@ -2,15 +2,29 @@ import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { BUILDING_STATS, UNIT_STATS, type BuildingKind, type UnitKind } from './sim/defs.ts';
 import { Opponent } from './sim/ai.ts';
-import { Simulation } from './sim/sim.ts';
+import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
 import { loadNative } from './wasm/native.ts';
 import { Sfx } from './audio/sfx.ts';
 import { DesktopControls } from './input/desktop.ts';
 import { pickMap, rayToMap, type PickHit } from './input/pick.ts';
 import { XrRig } from './input/xr.ts';
+import {
+  activeProfile,
+  dispatchPulses,
+  emitAction,
+  getControls,
+  InputRouter,
+  onAction,
+  primaryHint,
+  type ActionPulse,
+  type ContextId,
+  type ActionFrame,
+  type DeviceSnapshot,
+} from './input/index.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
+import { ControlsMenu } from './ui/controls-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Gallery } from './gallery/showroom.ts';
 import './globals.ts';
@@ -18,6 +32,12 @@ import './globals.ts';
 const _worldRay = new THREE.Ray();
 const _mapRay = new THREE.Ray();
 const _proj = new THREE.Vector3();
+const _rayOrigin = new THREE.Vector3();
+const _rayDir = new THREE.Vector3();
+const _yaw = new THREE.Quaternion();
+const _up = new THREE.Vector3(0, 1, 0);
+
+const DOCK: HudAction[] = ['build.armory', 'build.waystation', 'train.courier', 'train.dart', 'train.rampart', 'order.stop', 'order.hold'];
 
 export async function boot(root: HTMLElement): Promise<void> {
   const canvas = document.createElement('canvas');
@@ -52,7 +72,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   const hud = new Hud(root);
   const help = document.createElement('div');
   help.className = 'help';
-  help.innerHTML = 'Left click select · drag a box · right click command<br>Arrows pan · wheel zoom · Q/E orbit · middle-drag turn<br>B/N build · C/D/F train · S stop · H hold · Space home · V reset table<br>VR: trigger select/command · grip or fist grabs the table · pinch clicks';
+  help.innerHTML = 'Left click select · drag a box · right click command<br>Arrows pan · wheel zoom · Q/E orbit · middle-drag turn<br>B/N build · C/D/F train · S stop · H hold · Space home · V reset<br>M or Esc opens controls · VR trigger selects or commands · grip or fist grabs';
   hud.root.appendChild(help);
 
   const [backend, assets] = await Promise.all([loadNative(), loadRegistry()]);
@@ -62,46 +82,41 @@ export async function boot(root: HTMLElement): Promise<void> {
   const sfx = new Sfx();
   const desktop = new DesktopControls(canvas, camera);
   const xr = new XrRig(renderer, scene, view.table, hud.vrCanvas);
-  const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr);
+  const controls = new ControlsMenu(scene, hud.root);
+  xr.setMenuMesh(controls.mesh);
+  const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend);
+  controls.onChange = () => session.refreshHints();
   const gallery = new Gallery(scene, assets, canvas, camera);
-  const menu = new FrontMenu(root);
-  scene.add(menu.group);
+  const front = new FrontMenu(root);
+  scene.add(front.group);
   const params = new URLSearchParams(location.search);
-  let mode: 'menu' | 'match' | 'gallery' = params.has('gallery') ? 'gallery' : 'menu';
+  let mode: 'menu' | 'match' | 'gallery' = params.has('gallery') ? 'gallery' : params.has('match') ? 'match' : 'menu';
   const applyMode = (next: 'menu' | 'match' | 'gallery') => {
     mode = next;
     view.table.visible = next === 'match';
     floor.visible = next !== 'gallery';
     hud.root.style.display = next === 'match' ? '' : 'none';
-    menu.setVisible(next === 'menu');
+    front.setVisible(next === 'menu');
     gallery.setVisible(next === 'gallery');
     desktop.enabled = next === 'match';
     xr.grabEnabled = next === 'match';
     scene.background = new THREE.Color(next === 'gallery' ? '#14161c' : '#12151c');
-    scene.fog = new THREE.Fog(next === 'gallery' ? '#14161c' : '#12151c', next === 'gallery' ? 8 : 7, next === 'gallery' ? 18 : 18);
+    scene.fog = new THREE.Fog(next === 'gallery' ? '#14161c' : '#12151c', next === 'gallery' ? 8 : 7, 18);
     if (next === 'menu' && !renderer.xr.isPresenting) {
       camera.position.set(0, 1.55, 0.55);
       camera.lookAt(0, 1.25, -1.25);
     }
   };
-  menu.onChoose = applyMode;
+  front.onChoose = applyMode;
   gallery.onMenu = () => applyMode('menu');
   hud.onAction = (id) => {
-    if (mode === 'match') session.action(id);
+    if (mode === 'match') emitAction(id);
   };
   hud.onMinimap = (x, z) => {
-    if (mode === 'match') session.focusMap(x, z);
+    if (mode !== 'match' || session.context() === 'menu') return;
+    emitAction('camera.focus', { x, z });
   };
-  desktop.onPrimaryUp = (additive, dragged, rect) => {
-    if (mode === 'match') session.primaryUp(additive, dragged, rect);
-  };
-  desktop.onSecondary = () => {
-    if (mode === 'match') session.secondary();
-  };
-  desktop.onKey = (ev) => {
-    if (mode === 'match') session.key(ev);
-  };
-  desktop.bindKeys();
+  session.refreshHints();
   applyMode(mode);
 
   const vrButton = VRButton.createButton(renderer, { optionalFeatures: ['hand-tracking', 'local-floor'] });
@@ -109,13 +124,15 @@ export async function boot(root: HTMLElement): Promise<void> {
   renderer.xr.addEventListener('sessionstart', () => {
     hud.setVr(true);
     view.setVr(true);
+    controls.setPresenting(true);
     sfx.resume();
   });
   renderer.xr.addEventListener('sessionend', () => {
     hud.setVr(false);
     view.setVr(false);
+    controls.setPresenting(false);
   });
-  window.addEventListener('pointerdown', () => sfx.resume(), { once: false });
+  window.addEventListener('pointerdown', () => sfx.resume());
   window.addEventListener('resize', () => {
     if (renderer.xr.isPresenting) return;
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -123,35 +140,33 @@ export async function boot(root: HTMLElement): Promise<void> {
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  let prev = -1;
-  const hook = {
+  window.__glassreach = {
     getState: () => {
       if (mode === 'gallery') return gallery.getState(renderer.xr.isPresenting);
-      return { mode, presenting: renderer.xr.isPresenting };
+      if (mode !== 'match') return { mode, presenting: renderer.xr.isPresenting };
+      return { mode: 'match', ...(session.state() as Record<string, unknown>) };
     },
+    project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
   };
-  window.__glassreach = hook;
+
+  let prev = -1;
   renderer.setAnimationLoop((time) => {
-    const elapsed = prev < 0 ? 0.016 : (time - prev) / 1000;
-    const dt = Math.min(0.05, elapsed);
+    const dt = prev < 0 ? 0.016 : Math.min(0.05, (time - prev) / 1000);
     prev = time;
-    desktop.enabled = mode === 'match';
-    xr.grabEnabled = mode === 'match';
-    if (mode === 'match' && !renderer.xr.isPresenting) desktop.update(dt);
-    xr.update();
-    if (mode !== 'match') xr.panel.visible = false;
-    if (mode === 'menu') {
-      if (!renderer.xr.isPresenting) {
-        camera.position.set(0, 1.55, 0.55);
-        camera.lookAt(0, 1.25, -1.25);
-      }
-      menu.poke(xr.pointers);
-    } else if (mode === 'gallery') gallery.frame(Math.min(0.5, elapsed), xr, renderer.xr.isPresenting);
+    if (mode === 'match') session.frame(dt);
     else {
-      session.frame(dt);
-      hud.update(session.sim, session.selected, backend);
+      desktop.enabled = false;
+      xr.grabEnabled = false;
+      xr.sample();
+      xr.panel.visible = false;
+      if (mode === 'menu') {
+        if (!renderer.xr.isPresenting) {
+          camera.position.set(0, 1.55, 0.55);
+          camera.lookAt(0, 1.25, -1.25);
+        }
+        front.poke(xr.pointers);
+      } else gallery.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
-    xr.texture.needsUpdate = true;
     renderer.render(scene, camera);
   });
 }
@@ -161,9 +176,14 @@ class Match {
   build: BuildingKind | null = null;
   hover: PickHit | null = null;
   private groups: number[][] = [[], [], []];
-  private xrPress = new Map<number, { x: number; z: number; hud: HudAction | null; moved: boolean }>();
-  private raycaster = new THREE.Raycaster();
-  private marquee: THREE.LineLoop;
+  private notes: string[] = [];
+  private dt = 0.016;
+  private modifier = false;
+  private pointers: DeviceSnapshot['xr'] = [];
+  private readonly grabIds = new Set<number>();
+  private readonly scaleIds = new Set<number>();
+  private readonly router = new InputRouter();
+  private readonly marquee: THREE.LineLoop;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -175,23 +195,58 @@ class Match {
     private readonly sfx: Sfx,
     private readonly desktop: DesktopControls,
     private readonly xr: XrRig,
+    private readonly menu: ControlsMenu,
+    private readonly backend: string,
   ) {
     const geo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-      new THREE.Vector3(),
-      new THREE.Vector3(),
+      new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(),
     ]);
     this.marquee = new THREE.LineLoop(geo, new THREE.LineBasicMaterial({ color: 0xf0c27a }));
     this.marquee.visible = false;
     this.marquee.frustumCulled = false;
     this.view.mapRoot.add(this.marquee);
+    this.bindActions();
+  }
+
+  context(): ContextId {
+    if (this.menu.open || this.sim.winner !== null) return 'menu';
+    if (this.build) return 'placement';
+    return 'battlefield';
+  }
+
+  refreshHints(): void {
+    const profile = activeProfile();
+    const hints: Partial<Record<HudAction, string>> = {};
+    for (const id of DOCK) hints[id] = primaryHint(profile, 'battlefield', id);
+    this.hud.setHints(hints);
   }
 
   frame(dt: number): void {
-    this.hover = this.renderer.xr.isPresenting ? this.xrHover() : this.desktopHover();
-    if (!this.xr.grabbing) this.consumeXr();
-    this.hud.marquee(this.desktop.box);
+    this.dt = dt;
+    const presenting = this.renderer.xr.isPresenting;
+    const profile = activeProfile();
+    this.xr.setWrist(profile.wrist);
+    const sampled = this.desktop.sample();
+    const snapshot: DeviceSnapshot = { presenting, ...sampled, xr: this.xr.sample() };
+    this.pointers = snapshot.xr;
+    if (this.menu.capturing) {
+      this.capture(snapshot);
+      this.xr.applyGrab([], []);
+      this.hud.marquee(null);
+      this.marquee.visible = false;
+    } else {
+      const frame = this.router.update(snapshot, profile, this.context());
+      this.modifier = false;
+      this.grabIds.clear();
+      this.scaleIds.clear();
+      dispatchPulses(frame.holding);
+      this.xr.applyGrab([...this.grabIds], [...this.scaleIds]);
+      dispatchPulses(frame.pulses);
+      this.hud.marquee(this.context() === 'menu' ? null : frame.marquee);
+      this.previewBox(frame);
+    }
+    if (!presenting) this.desktop.updateCamera();
+    this.hover = presenting ? this.xrHover(snapshot) : this.desktopHover();
     this.updateGhost();
     if (this.sim.winner === null) {
       this.ai.update(this.sim, dt);
@@ -199,19 +254,201 @@ class Match {
       this.consumeEvents();
     }
     this.view.update(dt, this.selected);
+    this.hud.update(this.sim, this.selected, this.backend);
+    if (this.menu.open) this.menu.draw();
+    this.xr.texture.needsUpdate = true;
   }
 
-  primaryUp(additive: boolean, dragged: boolean, rect: { x: number; y: number; w: number; h: number } | null): void {
-    if (dragged && rect) {
-      this.selectScreen(rect, additive);
-      this.sfx.select();
+  state(): unknown {
+    const profile = activeProfile();
+    const store = getControls();
+    return {
+      selection: [...this.selected],
+      orders: this.sim.units.filter((unit) => unit.alive).map((unit) => ({
+        id: unit.id,
+        kind: unit.kind,
+        owner: unit.owner,
+        x: unit.x,
+        z: unit.z,
+        hold: unit.hold,
+        order: publicOrder(unit.order),
+        screen: this.screenOf(unit.x, this.sim.sampleHeight(unit.x, unit.z) + 0.4, unit.z),
+      })),
+      buildings: this.sim.buildings.filter((building) => building.alive).map((building) => {
+        const stat = BUILDING_STATS[building.kind];
+        return {
+          id: building.id,
+          kind: building.kind,
+          owner: building.owner,
+          cx: building.cx,
+          cz: building.cz,
+          buildLeft: building.buildLeft,
+          queue: building.queue.map((item) => item.kind),
+          screen: this.screenOf(building.cx + stat.w / 2, 1, building.cz + stat.h / 2),
+        };
+      }),
+      groups: this.groups.map((group) => [...group]),
+      table: {
+        position: this.view.table.position.toArray(),
+        quaternion: this.view.table.quaternion.toArray(),
+        scale: this.view.table.scale.toArray(),
+      },
+      camera: {
+        target: this.desktop.target.toArray(),
+        yaw: this.desktop.yaw,
+        pitch: this.desktop.pitch,
+        dist: this.desktop.dist,
+      },
+      resources: {
+        shard: this.sim.players[0].shard,
+        flux: this.sim.players[0].flux,
+        crewUsed: this.sim.crewUsed(0),
+        crewMax: this.sim.crewMax(0),
+      },
+      profile: { id: profile.id, name: profile.name, wrist: profile.wrist },
+      profiles: store.profiles.map((item) => ({ id: item.id, name: item.name, wrist: item.wrist })),
+      context: this.context(),
+      bindings: profile.layers,
+      build: this.build,
+      toast: this.hud.toastText || null,
+      toasts: [...this.notes],
+      menu: {
+        open: this.menu.open,
+        capturing: this.menu.capturing,
+        action: this.menu.captureAction,
+        conflict: this.menu.conflict ? this.menu.conflict.others : null,
+        message: this.menu.message,
+        editContext: this.menu.editContext,
+      },
+      presenting: this.renderer.xr.isPresenting,
+      pointers: this.pointers.map((pointer) => ({
+        hand: pointer.hand,
+        index: pointer.index,
+        trigger: pointer.trigger,
+        primary: pointer.primary,
+        secondary: pointer.secondary,
+        grip: pointer.grip,
+        pinch: pointer.pinch,
+        fist: pointer.fist,
+        rayOrigin: pointer.rayOrigin,
+        rayDir: pointer.rayDir,
+      })),
+      winner: this.sim.winner,
+      wristButtons: this.renderer.xr.isPresenting
+        ? this.xr.wristCenters(this.hud.wristButtons.map((button) => ({ ...button })), this.hud.vrCanvas.width, this.hud.vrCanvas.height)
+        : [],
+      menuButtons: this.menu.centers(),
+    };
+  }
+
+  private bindActions(): void {
+    const play = (id: string, run: (pulse: ActionPulse) => void) => onAction(id, (pulse) => {
+      if (this.context() === 'menu') return;
+      run(pulse);
+    });
+    play('select', (pulse) => this.selectAt(pulse, false));
+    play('select.add', (pulse) => this.selectAt(pulse, true));
+    play('select.clear', () => this.selected.clear());
+    play('select.box', (pulse) => this.boxAt(pulse, this.modifier));
+    play('select.box.add', (pulse) => this.boxAt(pulse, true));
+    play('select.modifier', () => { this.modifier = true; });
+    play('command', (pulse) => { if (!this.grabbed(pulse)) this.issue(this.pick(pulse)); });
+    play('pointer.use', (pulse) => this.pointerUse(pulse));
+    play('order.stop', () => { this.sim.stop(0, this.playerUnits()); this.sfx.command(); });
+    play('order.hold', () => { this.sim.hold(0, this.playerUnits()); this.sfx.command(); });
+    play('build.armory', () => this.toggleBuild('armory'));
+    play('build.waystation', () => this.toggleBuild('waystation'));
+    play('build.confirm', (pulse) => this.confirmBuild(pulse));
+    play('build.cancel', () => this.cancelBuild());
+    play('train.courier', () => this.train('courier'));
+    play('train.dart', () => this.train('dart'));
+    play('train.rampart', () => this.train('rampart'));
+    for (let index = 0; index < 3; index++) {
+      play(`group.save.${index + 1}`, () => { this.groups[index] = [...this.selected]; this.sfx.select(); });
+      play(`group.recall.${index + 1}`, () => {
+        this.selected = new Set(this.groups[index].filter((id) => this.alive(id)));
+        this.sfx.select();
+      });
+    }
+    onAction('camera.pan.forward', (pulse) => this.viewMove(pulse, 1, 0));
+    onAction('camera.pan.back', (pulse) => this.viewMove(pulse, -1, 0));
+    onAction('camera.pan.left', (pulse) => this.viewMove(pulse, 0, -1));
+    onAction('camera.pan.right', (pulse) => this.viewMove(pulse, 0, 1));
+    onAction('camera.orbit.left', (pulse) => this.viewOrbit(pulse, 1));
+    onAction('camera.orbit.right', (pulse) => this.viewOrbit(pulse, -1));
+    onAction('camera.zoom.in', (pulse) => this.viewZoom(pulse, -1));
+    onAction('camera.zoom.out', (pulse) => this.viewZoom(pulse, 1));
+    onAction('camera.pan.pointer', (pulse) => {
+      if (this.context() === 'menu') return;
+      if (this.renderer.xr.isPresenting) this.slideTable(-(pulse.dx ?? 0) * 0.001, (pulse.dy ?? 0) * 0.001);
+      else this.desktop.slide(pulse.dx ?? 0, pulse.dy ?? 0);
+    });
+    onAction('camera.orbit.pointer', (pulse) => {
+      if (this.context() === 'menu') return;
+      if (this.renderer.xr.isPresenting) this.yawTable(-(pulse.dx ?? 0) * 0.005);
+      else this.desktop.orbit(-(pulse.dx ?? 0) * 0.005, (pulse.dy ?? 0) * 0.005);
+    });
+    onAction('camera.home', () => { if (this.context() !== 'menu') this.focusHome(); });
+    onAction('camera.reset', () => { if (this.context() !== 'menu') this.resetTable(); });
+    onAction('camera.focus', (pulse) => { if (this.context() !== 'menu') this.focusMap(pulse.x ?? 0, pulse.z ?? 0); });
+    onAction('table.grab', (pulse) => { if (pulse.index !== undefined) this.grabIds.add(pulse.index); });
+    onAction('table.scale', (pulse) => { if (pulse.index !== undefined) this.scaleIds.add(pulse.index); });
+    onAction('menu.toggle', () => this.menu.toggle());
+    onAction('menu.close', () => this.menu.close());
+    onAction('menu.point', (pulse) => this.menuPoint(pulse));
+    onAction('ui.poke', (pulse) => this.poke(pulse));
+    onAction('match.restart', () => this.restart());
+  }
+
+  private previewBox(frame: ActionFrame): void {
+    const box = frame.xrMarquee;
+    if (!box || this.context() === 'menu') {
+      this.marquee.visible = false;
       return;
     }
-    const hit = this.hover;
-    if (this.build) {
-      if (hit && (hit.kind === 'ground' || hit.kind === 'node' || hit.kind === 'unit')) this.tryPlace(hit.x, hit.z);
+    const start = this.pickRay(box.startOrigin, box.startDir);
+    const end = this.pickRay(box.origin, box.dir);
+    if (!start || !end) {
+      this.marquee.visible = false;
       return;
     }
+    const y = 0.2;
+    const pos = this.marquee.geometry.getAttribute('position') as THREE.BufferAttribute;
+    pos.setXYZ(0, start.x, y, start.z);
+    pos.setXYZ(1, end.x, y, start.z);
+    pos.setXYZ(2, end.x, y, end.z);
+    pos.setXYZ(3, start.x, y, end.z);
+    pos.needsUpdate = true;
+    this.marquee.visible = true;
+  }
+
+  private capture(snapshot: DeviceSnapshot): void {
+    if (!this.menu.armed) {
+      if (buttonsDown(snapshot)) return;
+      this.menu.armed = true;
+    }
+    const edge = this.router.detectEdge(snapshot);
+    if (!edge) return;
+    if (edge.kind === 'key' && edge.code === 'Escape') {
+      this.menu.cancelCapture();
+      return;
+    }
+    if (edge.kind === 'gesture' && edge.gesture === 'poke') {
+      const hand = snapshot.xr.find((item) => item.pokeDown);
+      if (hand?.pokeSurface === 'menu') {
+        const id = this.menu.hitUv(hand.pokeU, hand.pokeV);
+        if (id) {
+          this.menu.activate(id);
+          return;
+        }
+      }
+    }
+    this.menu.offer(edge);
+  }
+
+  private selectAt(pulse: ActionPulse, additive: boolean): void {
+    if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
+    const hit = this.pick(pulse);
     if (hit && (hit.kind === 'unit' || hit.kind === 'building')) {
       this.pickEntity(hit.id, additive);
       return;
@@ -219,66 +456,140 @@ class Match {
     if (!additive) this.selected.clear();
   }
 
-  secondary(): void {
-    if (this.build) {
-      this.build = null;
-      this.view.showGhost(null, 0, 0, false);
-      return;
-    }
-    this.issue(this.hover);
-  }
-
-  key(ev: KeyboardEvent): void {
-    if (ev.code === 'Escape') {
-      this.build = null;
-      this.selected.clear();
-      return;
-    }
-    if (ev.code === 'KeyB') this.action('armory');
-    else if (ev.code === 'KeyN') this.action('waystation');
-    else if (ev.code === 'KeyC') this.action('courier');
-    else if (ev.code === 'KeyD') this.action('dart');
-    else if (ev.code === 'KeyF') this.action('rampart');
-    else if (ev.code === 'KeyS') this.action('stop');
-    else if (ev.code === 'KeyH') this.action('hold');
-    else if (ev.code === 'Space') this.focusHome();
-    else if (ev.code === 'KeyV') this.resetTable();
-    else if (ev.code.startsWith('Digit')) {
-      const index = Number(ev.code.slice(5)) - 1;
-      if (index < 0 || index > 2) return;
-      if (ev.ctrlKey) this.groups[index] = [...this.selected];
-      else this.selected = new Set(this.groups[index].filter((id) => this.alive(id)));
-    }
-  }
-
-  action(id: HudAction): void {
-    if (id === 'restart') {
-      this.restart();
-      return;
-    }
-    if (id === 'armory' || id === 'waystation') {
-      this.build = this.build === id ? null : id;
+  private boxAt(pulse: ActionPulse, additive: boolean): void {
+    if (this.grabbed(pulse)) return;
+    const rect = pulse.pointer?.rect;
+    if (rect && !pulse.pointer?.rayOrigin) {
+      this.selectScreen(rect, additive);
       this.sfx.select();
       return;
     }
-    if (id === 'stop') {
-      this.sim.stop(0, this.playerUnits());
+    const start = this.pickRay(pulse.pointer?.startRayOrigin, pulse.pointer?.startRayDir);
+    const end = this.pickRay(pulse.pointer?.rayOrigin, pulse.pointer?.rayDir);
+    if (!start || !end) return;
+    this.selectMap(start.x, start.z, end.x, end.z, additive);
+    this.sfx.select();
+  }
+
+  private pointerUse(pulse: ActionPulse): void {
+    if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
+    const hit = this.pick(pulse);
+    if (hit && (hit.kind === 'unit' || hit.kind === 'building') && this.owns(hit)) {
+      this.pickEntity(hit.id, this.modifier);
       return;
     }
-    if (id === 'hold') {
-      this.sim.hold(0, this.playerUnits());
-      return;
-    }
-    const kind = id as UnitKind;
+    if (this.playerUnits().length) this.issue(hit);
+    else if (!this.modifier) this.selected.clear();
+  }
+
+  private confirmBuild(pulse: ActionPulse): void {
+    if (this.consumeUi(pulse)) return;
+    const hit = this.pick(pulse);
+    if (hit) this.tryPlace(hit.x, hit.z);
+  }
+
+  private cancelBuild(): void {
+    this.build = null;
+    this.view.showGhost(null, 0, 0, false);
+  }
+
+  private toggleBuild(kind: BuildingKind): void {
+    this.build = this.build === kind ? null : kind;
+    this.sfx.select();
+  }
+
+  private train(kind: UnitKind): void {
     const stat = UNIT_STATS[kind];
-    const preferred = [...this.selected].find((n) => this.sim.buildingById(n)?.kind === stat.builtAt);
+    const preferred = [...this.selected].find((id) => this.sim.buildingById(id)?.kind === stat.builtAt);
     const result = this.sim.train(0, kind, preferred);
-    if (!result.ok) this.hud.toast(result.reason ?? 'Cannot train');
+    if (!result.ok) this.note(result.reason ?? 'Cannot train');
     else this.sfx.command();
   }
 
-  focusMap(x: number, z: number): void {
-    this.desktop.target.copy(this.view.worldPoint(x, 0.3, z));
+  private menuPoint(pulse: ActionPulse): void {
+    if (!pulse.pointer?.rayOrigin || !pulse.pointer.rayDir) return;
+    const ray = rayFrom(pulse.pointer.rayOrigin, pulse.pointer.rayDir);
+    const id = this.menu.raycast(ray);
+    if (id) {
+      this.menu.activate(id);
+      return;
+    }
+    const uv = this.xr.raycastWrist(ray);
+    if (!uv) return;
+    const action = this.hud.hitVr(uv.u, uv.v);
+    if (action) emitAction(action);
+  }
+
+  private poke(pulse: ActionPulse): void {
+    const pointer = pulse.pointer;
+    if (!pointer || pointer.u === undefined || pointer.v === undefined) return;
+    if (pointer.surface === 'menu') {
+      const id = this.menu.hitUv(pointer.u, pointer.v);
+      if (id) this.menu.activate(id);
+      return;
+    }
+    if (pointer.surface === 'wrist') {
+      const action = this.hud.hitVr(pointer.u, pointer.v);
+      if (action) emitAction(action);
+    }
+  }
+
+  private consumeUi(pulse: ActionPulse): boolean {
+    if (!pulse.pointer?.rayOrigin || !pulse.pointer.rayDir) return false;
+    const ray = rayFrom(pulse.pointer.rayOrigin, pulse.pointer.rayDir);
+    if (this.menu.open) {
+      const id = this.menu.raycast(ray);
+      if (id) {
+        this.menu.activate(id);
+        return true;
+      }
+    }
+    const uv = this.xr.raycastWrist(ray);
+    if (!uv) return false;
+    const action = this.hud.hitVr(uv.u, uv.v);
+    if (!action) return false;
+    emitAction(action);
+    return true;
+  }
+
+  private viewMove(pulse: ActionPulse, forward: number, strafe: number): void {
+    if (this.context() === 'menu') return;
+    const scale = pulse.value ?? 1;
+    if (this.renderer.xr.isPresenting) {
+      this.slideTable(strafe * 0.45 * this.dt * scale, -forward * 0.45 * this.dt * scale);
+      return;
+    }
+    this.desktop.pan(forward * scale, strafe * scale, this.dt);
+  }
+
+  private viewOrbit(pulse: ActionPulse, direction: number): void {
+    if (this.context() === 'menu') return;
+    const amount = direction * (pulse.value ?? 1) * this.dt * 0.8;
+    if (this.renderer.xr.isPresenting) this.yawTable(amount);
+    else this.desktop.orbit(amount, 0);
+  }
+
+  private viewZoom(pulse: ActionPulse, sign: number): void {
+    if (this.context() === 'menu') return;
+    const raw = pulse.value ?? 1;
+    const magnitude = raw > 2 ? raw * 0.001 : raw * this.dt * 0.85;
+    if (this.renderer.xr.isPresenting) {
+      const next = THREE.MathUtils.clamp(this.view.table.scale.x * Math.exp(sign * magnitude), 0.012, 0.09);
+      this.view.table.scale.setScalar(next);
+      return;
+    }
+    this.desktop.zoom(Math.exp(sign * magnitude));
+  }
+
+  private slideTable(x: number, z: number): void {
+    this.view.table.position.x += x;
+    this.view.table.position.z += z;
+  }
+
+  private yawTable(yaw: number): void {
+    if (Math.abs(yaw) < 1e-6) return;
+    _yaw.setFromAxisAngle(_up, yaw);
+    this.view.table.quaternion.premultiply(_yaw);
   }
 
   private restart(): void {
@@ -287,6 +598,8 @@ class Match {
     this.view.bind(this.sim);
     this.selected.clear();
     this.build = null;
+    this.groups = [[], [], []];
+    this.menu.close();
     this.sfx.select();
   }
 
@@ -296,78 +609,31 @@ class Match {
     return pickMap(this.sim, _mapRay);
   }
 
-  private xrHover(): PickHit | null {
+  private xrHover(snapshot: DeviceSnapshot): PickHit | null {
     let best: PickHit | null = null;
-    for (const pointer of this.xr.pointers) {
-      rayToMap(pointer.ray, this.view.mapRoot, _mapRay);
-      const hit = pickMap(this.sim, _mapRay);
+    for (const pointer of snapshot.xr) {
+      const hit = this.pickRay(pointer.rayOrigin, pointer.rayDir);
       if (hit && (!best || hit.t < best.t)) best = hit;
     }
     return best;
   }
 
-  private consumeXr(): void {
-    for (const pointer of this.xr.pointers) {
-      const hudHit = this.panelAction(pointer.ray);
-      if (pointer.down) {
-        const hit = this.hitFrom(pointer.ray);
-        this.xrPress.set(pointer.id, {
-          x: hit?.x ?? 0,
-          z: hit?.z ?? 0,
-          hud: hudHit,
-          moved: false,
-        });
-      }
-      const press = this.xrPress.get(pointer.id);
-      if (press && !press.hud) {
-        const hit = this.hitFrom(pointer.ray);
-        if (hit && Math.hypot(hit.x - press.x, hit.z - press.z) > 0.75) {
-          press.moved = true;
-          this.showMapMarquee(press.x, press.z, hit.x, hit.z);
-        }
-      }
-      if (!pointer.up) continue;
-      const done = this.xrPress.get(pointer.id);
-      this.xrPress.delete(pointer.id);
-      this.marquee.visible = false;
-      if (!done) continue;
-      if (done.hud) {
-        this.action(done.hud);
-        continue;
-      }
-      const hit = this.hitFrom(pointer.ray);
-      if (done.moved && hit) {
-        this.selectMap(done.x, done.z, hit.x, hit.z, pointer.additive);
-        this.sfx.select();
-        continue;
-      }
-      if (this.build && hit) {
-        this.tryPlace(hit.x, hit.z);
-        continue;
-      }
-      if (hit && (hit.kind === 'unit' || hit.kind === 'building') && this.owns(hit)) {
-        this.pickEntity(hit.id, pointer.additive);
-        continue;
-      }
-      if (this.playerUnits().length) this.issue(hit);
-      else if (!pointer.additive) this.selected.clear();
-    }
+  private pick(pulse: ActionPulse): PickHit | null {
+    if (pulse.pointer?.rayOrigin && pulse.pointer.rayDir) return this.pickRay(pulse.pointer.rayOrigin, pulse.pointer.rayDir);
+    return this.desktopHover();
   }
 
-  private panelAction(ray: THREE.Ray): HudAction | null {
-    this.raycaster.ray.copy(ray);
-    const hit = this.raycaster.intersectObject(this.xr.panel, false)[0];
-    if (!hit?.uv) return null;
-    return this.hud.hitVr(hit.uv.x, hit.uv.y);
-  }
-
-  private hitFrom(ray: THREE.Ray): PickHit | null {
-    rayToMap(ray, this.view.mapRoot, _mapRay);
+  private pickRay(origin: [number, number, number] | undefined, dir: [number, number, number] | undefined): PickHit | null {
+    if (!origin || !dir) return null;
+    _rayOrigin.set(origin[0], origin[1], origin[2]);
+    _rayDir.set(dir[0], dir[1], dir[2]);
+    _worldRay.set(_rayOrigin, _rayDir);
+    rayToMap(_worldRay, this.view.mapRoot, _mapRay);
     return pickMap(this.sim, _mapRay);
   }
 
   private updateGhost(): void {
-    if (!this.build || !this.hover) {
+    if (!this.build || !this.hover || this.context() === 'menu') {
       this.view.showGhost(null, 0, 0, false);
       return;
     }
@@ -385,7 +651,7 @@ class Match {
     const cz = Math.floor(z) - Math.floor(stat.h / 2);
     const helpers = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind === 'courier');
     const result = this.sim.place(0, this.build, cx, cz, helpers);
-    if (!result.ok) this.hud.toast(result.reason ?? 'Cannot build there');
+    if (!result.ok) this.note(result.reason ?? 'Cannot build there');
     else {
       this.sfx.place();
       this.build = null;
@@ -463,17 +729,13 @@ class Match {
       if (!unit.alive || unit.owner !== 0) continue;
       if (unit.x >= minX && unit.x <= maxX && unit.z >= minZ && unit.z <= maxZ) this.selected.add(unit.id);
     }
-  }
-
-  private showMapMarquee(x0: number, z0: number, x1: number, z1: number): void {
-    const y = 0.2;
-    const pos = this.marquee.geometry.getAttribute('position') as THREE.BufferAttribute;
-    pos.setXYZ(0, x0, y, z0);
-    pos.setXYZ(1, x1, y, z0);
-    pos.setXYZ(2, x1, y, z1);
-    pos.setXYZ(3, x0, y, z1);
-    pos.needsUpdate = true;
-    this.marquee.visible = true;
+    for (const building of this.sim.buildings) {
+      if (!building.alive || building.owner !== 0) continue;
+      const stat = BUILDING_STATS[building.kind];
+      const cx = building.cx + stat.w / 2;
+      const cz = building.cz + stat.h / 2;
+      if (cx >= minX && cx <= maxX && cz >= minZ && cz <= maxZ) this.selected.add(building.id);
+    }
   }
 
   private consumeEvents(): void {
@@ -484,7 +746,7 @@ class Match {
       } else if (event.type === 'attack' && event.owner === 0) this.sfx.hit();
       else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
       else if (event.type === 'underAttack') {
-        this.hud.toast('Umbra is pressing the claim');
+        this.note('Umbra is pressing the claim');
         this.sfx.alarm();
       } else if (event.type === 'buildComplete' && event.owner === 0) this.sfx.ready();
       else if (event.type === 'trainComplete' && event.owner === 0) this.sfx.ready();
@@ -510,10 +772,18 @@ class Match {
     return !!this.sim.unitById(id)?.alive || !!this.sim.buildingById(id)?.alive;
   }
 
+  private grabbed(pulse: ActionPulse): boolean {
+    return pulse.index !== undefined && this.grabIds.has(pulse.index);
+  }
+
   private focusHome(): void {
-    const foundry = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    const foundry = this.sim.buildings.find((building) => building.alive && building.owner === 0 && building.kind === 'foundry');
     if (!foundry) return;
     this.focusMap(foundry.cx + 1.5, foundry.cz + 1.5);
+  }
+
+  private focusMap(x: number, z: number): void {
+    this.desktop.target.copy(this.view.worldPoint(x, 0.3, z));
   }
 
   private resetTable(): void {
@@ -526,4 +796,46 @@ class Match {
     this.desktop.dist = 1.7;
     this.desktop.target.set(0, 0.95, -0.45);
   }
+
+  screenPoint(x: number, y: number, z: number): { x: number; y: number } | null {
+    return this.screenOf(x, y, z);
+  }
+
+  private screenOf(x: number, y: number, z: number): { x: number; y: number } | null {
+    if (this.renderer.xr.isPresenting) return null;
+    this.view.table.updateWorldMatrix(true, true);
+    this.view.worldPoint(x, y, z, _proj);
+    _proj.project(this.camera);
+    if (_proj.z > 1) return null;
+    return {
+      x: (_proj.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-_proj.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  }
+
+  private note(message: string): void {
+    this.hud.toast(message);
+    this.notes.push(message);
+    if (this.notes.length > 8) this.notes.shift();
+  }
 }
+
+function publicOrder(order: Order | null): Record<string, unknown> | null {
+  if (!order) return null;
+  if (order.type === 'attack') return { type: 'attack', targetId: order.targetId };
+  if (order.type === 'move') return { type: 'move', x: order.x, z: order.z, attackMove: order.attackMove };
+  if (order.type === 'gather') return { type: 'gather', nodeId: order.nodeId };
+  return { type: 'build', buildingId: order.buildingId };
+}
+
+function rayFrom(origin: [number, number, number], dir: [number, number, number]): THREE.Ray {
+  _rayOrigin.set(origin[0], origin[1], origin[2]);
+  _rayDir.set(dir[0], dir[1], dir[2]);
+  return _worldRay.set(_rayOrigin, _rayDir);
+}
+
+function buttonsDown(snapshot: DeviceSnapshot): boolean {
+  if (snapshot.mouse.left || snapshot.mouse.right || snapshot.mouse.middle) return true;
+  return snapshot.xr.some((hand) => hand.trigger || hand.grip || hand.primary || hand.secondary || hand.pinch || hand.fist || hand.poke);
+}
+

@@ -1,0 +1,205 @@
+import { expect, test } from '@playwright/test';
+import { frames, openGame, playerUnits, state } from './support.ts';
+
+test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
+  await openGame(page);
+  const start = await state(page);
+  const units = playerUnits(start);
+  expect(units.length).toBeGreaterThan(1);
+  const first = units[0];
+  const second = units[1];
+  expect(first.screen).toBeTruthy();
+  await page.mouse.click(first.screen!.x, first.screen!.y);
+  await frames(page, 2);
+  let snap = await state(page);
+  expect(snap.selection).toEqual([first.id]);
+
+  await page.keyboard.down('Shift');
+  await page.mouse.click(second.screen!.x, second.screen!.y);
+  await frames(page, 2);
+  await page.keyboard.up('Shift');
+  snap = await state(page);
+  expect(snap.selection.sort()).toEqual([first.id, second.id].sort());
+
+  const screens = [
+    ...playerUnits(snap).map((unit) => unit.screen),
+    ...snap.buildings.filter((building) => building.owner === 0).map((building) => building.screen),
+  ].filter((point): point is { x: number; y: number } => !!point);
+  const minX = Math.min(...screens.map((point) => point.x)) - 24;
+  const minY = Math.min(...screens.map((point) => point.y)) - 24;
+  const maxX = Math.max(...screens.map((point) => point.x)) + 24;
+  const maxY = Math.max(...screens.map((point) => point.y)) + 24;
+  await page.mouse.move(minX, minY);
+  await page.mouse.down();
+  await page.mouse.move(maxX, maxY, { steps: 6 });
+  await page.mouse.up();
+  await frames(page, 2);
+  snap = await state(page);
+  expect(snap.selection.length).toBeGreaterThanOrEqual(units.length);
+  expect(snap.buildings.some((building) => building.owner === 0 && snap.selection.includes(building.id))).toBe(true);
+
+  const ground = await project(page, 14, 0.4, 14);
+  await page.mouse.click(ground.x, ground.y, { button: 'right' });
+  await frames(page, 2);
+  snap = await state(page);
+  const moved = playerUnits(snap).filter((unit) => snap.selection.includes(unit.id) && unit.order?.type === 'move');
+  expect(moved.length).toBeGreaterThan(0);
+
+  await page.keyboard.press('s');
+  await frames(page, 2);
+  snap = await state(page);
+  expect(playerUnits(snap).filter((unit) => snap.selection.includes(unit.id)).every((unit) => unit.order === null)).toBe(true);
+  await page.keyboard.press('h');
+  await frames(page, 2);
+  snap = await state(page);
+  expect(playerUnits(snap).some((unit) => snap.selection.includes(unit.id) && unit.hold)).toBe(true);
+
+  const remembered = [...snap.selection];
+  await page.keyboard.down('Control');
+  await page.keyboard.down('1');
+  await frames(page, 2);
+  await page.keyboard.up('1');
+  await page.keyboard.up('Control');
+  await page.mouse.click(20, 240);
+  await frames(page, 2);
+  expect((await state(page)).selection).toEqual([]);
+  await page.keyboard.press('1');
+  await frames(page, 2);
+  expect((await state(page)).selection.sort()).toEqual(remembered.sort());
+
+  const beforePan = (await state(page)).camera.target[2];
+  await page.keyboard.down('ArrowUp');
+  await frames(page, 8);
+  await page.keyboard.up('ArrowUp');
+  expect((await state(page)).camera.target[2]).not.toBeCloseTo(beforePan, 2);
+
+  const beforeYaw = (await state(page)).camera.yaw;
+  await page.keyboard.down('q');
+  await frames(page, 8);
+  await page.keyboard.up('q');
+  expect((await state(page)).camera.yaw).toBeGreaterThan(beforeYaw);
+
+  const beforeDist = (await state(page)).camera.dist;
+  await page.mouse.move(480, 360);
+  await page.mouse.wheel(0, -120);
+  await frames(page, 2);
+  expect((await state(page)).camera.dist).toBeLessThan(beforeDist);
+
+  await page.mouse.move(500, 320);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(560, 360, { steps: 4 });
+  await page.mouse.up({ button: 'middle' });
+  await frames(page, 2);
+  expect((await state(page)).camera.yaw).not.toBeCloseTo(beforeYaw, 3);
+
+  const beforeSlide = (await state(page)).camera.target[0];
+  await page.keyboard.down('Shift');
+  await page.mouse.move(480, 360);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(560, 400, { steps: 4 });
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.up('Shift');
+  await frames(page, 2);
+  expect((await state(page)).camera.target[0]).not.toBeCloseTo(beforeSlide, 2);
+
+  await page.keyboard.press('v');
+  await frames(page, 2);
+  snap = await state(page);
+  expect(snap.camera.dist).toBeCloseTo(1.7, 1);
+  expect(snap.table.scale[0]).toBeCloseTo(0.04, 3);
+
+  await page.keyboard.press(' ');
+  await frames(page, 2);
+  const home = (await state(page)).camera.target;
+  const foundry = snap.buildings.find((building) => building.owner === 0 && building.kind === 'foundry');
+  expect(foundry).toBeTruthy();
+  expect(Math.hypot(home[0], home[2] + 0.45)).toBeLessThan(1.5);
+
+  const mini = page.getByTestId('minimap');
+  const box = await mini.boundingBox();
+  expect(box).toBeTruthy();
+  const aimed = (await state(page)).camera.target.slice();
+  await page.mouse.click(box!.x + box!.width * 0.8, box!.y + box!.height * 0.8);
+  await frames(page, 2);
+  expect((await state(page)).camera.target[0]).not.toBeCloseTo(aimed[0], 2);
+
+  await page.keyboard.press('b');
+  await frames(page, 1);
+  expect((await state(page)).build).toBe('armory');
+  await page.keyboard.press('Escape');
+  await frames(page, 1);
+  expect((await state(page)).build).toBeNull();
+  await page.keyboard.press('n');
+  await frames(page, 1);
+  expect((await state(page)).build).toBe('waystation');
+  await page.mouse.click(480, 360, { button: 'right' });
+  await frames(page, 2);
+  expect((await state(page)).build).toBeNull();
+
+  await page.keyboard.press('v');
+  await frames(page, 2);
+  await page.keyboard.press('n');
+  await frames(page, 2);
+  expect((await state(page)).build).toBe('waystation');
+  const anchor = playerUnits(await state(page))[0].screen!;
+  await page.mouse.click(anchor.x + 80, anchor.y + 30);
+  await frames(page, 3);
+  snap = await state(page);
+  expect(snap.buildings.some((building) => building.owner === 0 && building.kind === 'waystation') || snap.toasts.length > 0).toBe(true);
+  await page.keyboard.press('b');
+  await frames(page, 2);
+  const foundryScreen = (await state(page)).buildings.find((building) => building.owner === 0 && building.kind === 'foundry')?.screen;
+  expect(foundryScreen).toBeTruthy();
+  await page.mouse.click(foundryScreen!.x, foundryScreen!.y);
+  await frames(page, 2);
+  expect((await state(page)).toasts.length).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await frames(page, 1);
+  expect((await state(page)).build).toBeNull();
+
+  await page.getByTestId('dock-train.courier').click();
+  await frames(page, 2);
+  snap = await state(page);
+  const foundryAfter = snap.buildings.find((building) => building.owner === 0 && building.kind === 'foundry');
+  expect(foundryAfter?.queue.includes('courier') || snap.toasts.some((toast) => /resource|crew|queue|foundry/i.test(toast))).toBe(true);
+
+  await page.keyboard.press('1');
+  await frames(page, 1);
+  const recalledSnap = await state(page);
+  const recalled = playerUnits(recalledSnap).find((unit) => unit.screen);
+  expect(recalled?.screen, JSON.stringify({ selection: recalledSnap.selection, groups: recalledSnap.groups })).toBeTruthy();
+  const clickAt = { x: recalled!.screen!.x + 90, y: recalled!.screen!.y + 20 };
+  const top = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName ?? 'none', clickAt);
+  await page.mouse.click(clickAt.x, clickAt.y, { button: 'right' });
+  await frames(page, 2);
+  const commanded = await state(page);
+  expect(playerUnits(commanded).some((unit) => unit.order?.type === 'move'), JSON.stringify({
+    top,
+    clickAt,
+    selection: commanded.selection,
+    build: commanded.build,
+    context: commanded.context,
+    orders: playerUnits(commanded).map((unit) => ({ id: unit.id, order: unit.order, hold: unit.hold })),
+  })).toBe(true);
+  await page.getByTestId('open-controls').click();
+  await frames(page, 1);
+  const duringMenu = await state(page);
+  expect(duringMenu.menu.open).toBe(true);
+  const orderBefore = playerUnits(duringMenu).find((unit) => unit.order?.type === 'move')?.order;
+  expect(orderBefore).toBeTruthy();
+  await page.keyboard.press('s');
+  await frames(page, 2);
+  const whileOpen = await state(page);
+  expect(playerUnits(whileOpen).some((unit) => unit.order?.type === 'move')).toBe(true);
+  await page.getByTestId('menu-close').click();
+  await frames(page, 1);
+  expect((await state(page)).context).toBe('battlefield');
+});
+
+async function project(page: import('@playwright/test').Page, x: number, y: number, z: number): Promise<{ x: number; y: number }> {
+  const point = await page.evaluate(({ x: mx, y: my, z: mz }) => (
+    window as unknown as { __glassreach: { project: (px: number, py: number, pz: number) => { x: number; y: number } | null } }
+  ).__glassreach.project(mx, my, mz), { x, y, z });
+  expect(point, `project ${x},${z}`).toBeTruthy();
+  return point!;
+}
