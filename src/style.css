@@ -424,3 +424,39 @@ body > button {
   color: #f4efe4;
   border: 1px solid rgba(227, 155, 58, 0.7);
 }
+
+.gallery-chrome {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.gallery-chrome.hidden { display: none; }
+
+.gallery-chrome button {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid rgba(227, 155, 58, 0.75);
+  background: rgba(20, 22, 28, 0.92);
+  color: #f4efe4;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.gallery-chrome button:hover { background: #2d251a; }
+
+.gallery-hint {
+  padding: 7px 10px;
+  background: rgba(16, 18, 24, 0.78);
+  border: 1px solid rgba(126, 207, 196, 0.35);
+  color: #d5d0c6;
+  font-size: 12px;
+}

@@ -1,0 +1,708 @@
+import * as THREE from 'three';
+import type { AttachmentMap } from '../../sim/defs.ts';
+import {
+  along,
+  assembleSkinnedUnit,
+  bell,
+  box,
+  cyl,
+  frames,
+  makeSkeleton,
+  makeUnitMaterials,
+  posTrack,
+  quatTrack,
+  scaleTrack,
+  smooth,
+  sph,
+  taperBox,
+  torus,
+  type BuiltModel,
+  type Chunk as KitChunk,
+} from '../rigkit.ts';
+
+interface RampartProfile {
+  id: string;
+  tier: number;
+  hullDark: boolean;
+  hullHex?: string;
+  metalness?: number;
+  roughness?: number;
+  glassRough: number;
+  glow: number;
+  shoulderW: number;
+  shieldW: number;
+  shieldH: number;
+  shieldAngle: number;
+  stride: number;
+  bob: number;
+}
+
+const PROFILES: Record<string, RampartProfile> = {
+  v1: {
+    id: 'v1',
+    tier: 0,
+    hullDark: true,
+    glassRough: 0.12,
+    glow: 1.0,
+    shoulderW: 0.64,
+    shieldW: 0.3,
+    shieldH: 0.44,
+    shieldAngle: 0.22,
+    stride: 0.5,
+    bob: 0.018,
+  },
+  v2: {
+    id: 'v2',
+    tier: 1,
+    hullDark: true,
+    hullHex: '#929ba6',
+    metalness: 0.56,
+    roughness: 0.36,
+    glassRough: 0.1,
+    glow: 1.32,
+    shoulderW: 0.62,
+    shieldW: 0.32,
+    shieldH: 0.46,
+    shieldAngle: 0.26,
+    stride: 0.56,
+    bob: 0.02,
+  },
+  v3: {
+    id: 'v3',
+    tier: 2,
+    hullDark: true,
+    hullHex: '#96a0ac',
+    metalness: 0.54,
+    roughness: 0.34,
+    glassRough: 0.09,
+    glow: 1.36,
+    shoulderW: 0.62,
+    shieldW: 0.32,
+    shieldH: 0.46,
+    shieldAngle: 0.28,
+    stride: 0.58,
+    bob: 0.022,
+  },
+  v4: {
+    id: 'v4',
+    tier: 3,
+    hullDark: true,
+    hullHex: '#9ba5b1',
+    metalness: 0.52,
+    roughness: 0.34,
+    glassRough: 0.09,
+    glow: 1.38,
+    shoulderW: 0.62,
+    shieldW: 0.325,
+    shieldH: 0.465,
+    shieldAngle: 0.29,
+    stride: 0.58,
+    bob: 0.022,
+  },
+  v5: {
+    id: 'v5',
+    tier: 4,
+    hullDark: true,
+    hullHex: '#9ea8b4',
+    metalness: 0.52,
+    roughness: 0.35,
+    glassRough: 0.09,
+    glow: 1.4,
+    shoulderW: 0.62,
+    shieldW: 0.325,
+    shieldH: 0.465,
+    shieldAngle: 0.29,
+    stride: 0.58,
+    bob: 0.022,
+  },
+};
+
+export const RAMPART_VERSIONS: readonly string[] = Object.keys(PROFILES);
+
+const BONE_NAMES = [
+  'root',
+  'pelvis',
+  'chest',
+  'head',
+  'core',
+  'shieldL',
+  'shieldR',
+  'hipL',
+  'kneeL',
+  'footL',
+  'hipR',
+  'kneeR',
+  'footR',
+] as const;
+
+type BoneName = (typeof BONE_NAMES)[number];
+type Chunk = KitChunk<BoneName>;
+
+const WORLD: Record<BoneName, [number, number, number]> = {
+  root: [0, 0, 0],
+  pelvis: [0, 0.34, 0],
+  chest: [0, 0.54, 0.02],
+  head: [0, 0.78, 0.08],
+  core: [0, 0.54, 0.14],
+  shieldL: [-0.28, 0.5, 0.18],
+  shieldR: [0.28, 0.5, 0.18],
+  hipL: [-0.22, 0.34, 0],
+  kneeL: [-0.23, 0.18, 0.03],
+  footL: [-0.23, 0.04, 0.05],
+  hipR: [0.22, 0.34, 0],
+  kneeR: [0.23, 0.18, 0.03],
+  footR: [0.23, 0.04, 0.05],
+};
+
+const PARENT: Record<BoneName, BoneName | null> = {
+  root: null,
+  pelvis: 'root',
+  chest: 'pelvis',
+  head: 'chest',
+  core: 'chest',
+  shieldL: 'chest',
+  shieldR: 'chest',
+  hipL: 'pelvis',
+  kneeL: 'hipL',
+  footL: 'kneeL',
+  hipR: 'pelvis',
+  kneeR: 'hipR',
+  footR: 'kneeR',
+};
+
+export function buildRampart(version: string): BuiltModel {
+  const profile = PROFILES[version];
+  if (!profile) throw new Error(`Unknown rampart version ${version}`);
+  const { bones, index } = makeSkeleton(BONE_NAMES, PARENT, WORLD);
+  const lod0Parts = meshParts(profile, 0);
+  const lod1Parts = meshParts(profile, 1);
+  const materials = makeUnitMaterials({
+    hullDark: profile.hullDark,
+    hullHex: profile.hullHex,
+    hullAccent: '#d4a052',
+    metalness: profile.metalness,
+    roughness: profile.roughness,
+    glassRough: profile.glassRough,
+    glow: profile.glow,
+    glassPattern: 'lattice',
+  });
+  const attachments: AttachmentMap = {
+    muzzle: [0, 0.54, 0.62],
+    carry: [0, 0.58, -0.06],
+    selection_ring: [0, 0.03, 0],
+  };
+  return assembleSkinnedUnit({
+    id: 'rampart',
+    version,
+    bones,
+    index,
+    lod0Parts,
+    lod1Parts,
+    materials,
+    clips: buildClips(profile),
+    attachments,
+  });
+}
+
+function meshParts(profile: RampartProfile, lod: 0 | 1): Chunk[] {
+  const parts: Chunk[] = [];
+  leg(parts, -1, profile, lod);
+  leg(parts, 1, profile, lod);
+  hull(parts, profile, lod);
+  shields(parts, profile, lod);
+  return parts;
+}
+
+function leg(parts: Chunk[], side: -1 | 1, profile: RampartProfile, lod: 0 | 1): void {
+  const hip: BoneName = side < 0 ? 'hipL' : 'hipR';
+  const knee: BoneName = side < 0 ? 'kneeL' : 'kneeR';
+  const foot: BoneName = side < 0 ? 'footL' : 'footR';
+  const x = side * 0.225;
+  if (profile.tier === 0) {
+    const seg = lod === 0 ? 10 : 5;
+    parts.push({ geo: cyl(0.08, 0.09, 0.18, seg, x, 0.26, 0.01), bone: hip, bone2: knee, weight: 0.72, team: false });
+    parts.push({ geo: cyl(0.07, 0.085, 0.16, seg, x, 0.11, 0.04), bone: knee, bone2: foot, weight: 0.78, team: false });
+    parts.push({ geo: box(0.18, 0.07, 0.25, x, 0.035, 0.05), bone: foot, team: false });
+    parts.push({ geo: box(0.12, 0.03, 0.07, x, 0.045, 0.18), bone: foot, team: true });
+    if (lod === 0) {
+      parts.push({ geo: cyl(0.085, 0.085, 0.14, 8, x, 0.18, 0.03, 0, 0, Math.PI / 2), bone: knee, team: false });
+      parts.push({ geo: cyl(0.09, 0.09, 0.06, 8, x, 0.34, 0, 0, 0, Math.PI / 2), bone: hip, team: false });
+      parts.push({ geo: sph(0.075, 8, 6, x, 0.19, 0.08), bone: knee, team: false });
+      parts.push({ geo: torus(0.082, 0.015, 6, 10, x, 0.27, 0.01, Math.PI / 2, 0, 0), bone: hip, team: false });
+      parts.push({ geo: box(0.14, 0.14, 0.12, x, 0.2, 0.09), bone: knee, team: false });
+    }
+    return;
+  }
+  const seg = lod === 0 ? 12 : 5;
+  parts.push({ geo: cyl(0.072, 0.086, 0.18, seg, x, 0.26, 0.01), bone: hip, bone2: knee, weight: 0.72, team: false });
+  parts.push({ geo: cyl(0.064, 0.078, 0.17, seg, x, 0.115, 0.04), bone: knee, bone2: foot, weight: 0.78, team: false });
+  parts.push({ geo: taperBox(0.15, 0.052, 0.18, 0.068, 0.18, x, 0.034, 0.025), bone: foot, team: false });
+  parts.push({ geo: taperBox(0.07, 0.036, 0.11, 0.05, 0.11, x, 0.028, 0.125), bone: foot, team: false });
+  parts.push({ geo: taperBox(0.038, 0.024, 0.064, 0.032, 0.07, x, 0.042, 0.11), bone: foot, team: true });
+  if (lod === 0) {
+    parts.push({ geo: cyl(0.078, 0.078, 0.13, 10, x, 0.18, 0.03, 0, 0, Math.PI / 2), bone: knee, team: false });
+    parts.push({ geo: cyl(0.082, 0.082, 0.055, 10, x, 0.34, 0, 0, 0, Math.PI / 2), bone: hip, team: false });
+    parts.push({ geo: torus(0.086, 0.014, 6, 12, x, 0.25, 0.01, Math.PI / 2, 0, 0), bone: hip, team: false });
+    parts.push({ geo: along([x, 0.2, -0.05], [x, 0.07, -0.015], 0.022, 8), bone: knee, bone2: foot, weight: 0.78, team: false });
+    parts.push({ geo: taperBox(0.13, 0.12, 0.16, 0.14, 0.1, x, 0.195, 0.095, -0.18, 0, 0), bone: knee, team: false });
+    parts.push({ geo: taperBox(0.042, 0.028, 0.056, 0.036, 0.09, x - side * 0.052, 0.022, 0.11, 0, -side * 0.28, 0), bone: foot, team: false });
+    parts.push({ geo: taperBox(0.042, 0.028, 0.056, 0.036, 0.09, x + side * 0.052, 0.022, 0.11, 0, side * 0.28, 0), bone: foot, team: false });
+  } else {
+    parts.push({ geo: cyl(0.074, 0.074, 0.12, 6, x, 0.18, 0.03, 0, 0, Math.PI / 2), bone: knee, team: false });
+    parts.push({ geo: taperBox(0.12, 0.1, 0.15, 0.12, 0.09, x, 0.19, 0.085, -0.15, 0, 0), bone: knee, team: false });
+  }
+}
+
+function hull(parts: Chunk[], profile: RampartProfile, lod: 0 | 1): void {
+  if (profile.tier === 0) {
+    const seg = lod === 0 ? 12 : 6;
+    parts.push({ geo: box(0.56, 0.14, 0.34, 0, 0.34, 0), bone: 'pelvis', team: false });
+    parts.push({ geo: box(profile.shoulderW, 0.32, 0.44, 0, 0.56, 0), bone: 'chest', team: false });
+    if (lod === 0) {
+      parts.push({ geo: sph(0.28, 10, 7, 0, 0.62, -0.02, 1.15, 0.62, 0.9), bone: 'chest', team: false });
+      parts.push({ geo: torus(0.2, 0.02, 6, 12, 0, 0.72, -0.01, Math.PI / 2, 0, 0), bone: 'chest', team: false });
+    }
+    for (const side of [-1, 1] as const) {
+      parts.push({ geo: cyl(0.05, 0.065, 0.26, lod === 0 ? 10 : 5, side * 0.22, 0.78, -0.14, -0.22, 0, side * -0.1), bone: 'chest', team: false });
+      parts.push({ geo: sph(0.045, lod === 0 ? 10 : 6, lod === 0 ? 8 : 5, side * 0.23, 0.89, -0.17), bone: 'chest', team: true });
+      if (lod === 0) {
+        parts.push({ geo: cyl(0.08, 0.1, 0.14, 10, side * 0.3, 0.64, 0.02, 0, 0, side * -0.4), bone: 'chest', team: false });
+      }
+    }
+    parts.push({ geo: cyl(0.14, 0.15, 0.26, seg, 0, 0.54, 0.14, 0, 0, 0), bone: 'core', team: true });
+    parts.push({ geo: sph(0.12, seg, 8, 0, 0.56, 0.22, 1.1, 1.0, 0.75), bone: 'core', team: true });
+    if (lod === 0) {
+      parts.push({ geo: torus(0.16, 0.018, 8, 16, 0, 0.54, 0.2, 0, 0, 0), bone: 'chest', team: false });
+      parts.push({ geo: along([-0.24, 0.56, -0.06], [0.24, 0.56, -0.06], 0.04, 8), bone: 'chest', team: true });
+    }
+    parts.push({ geo: box(0.32, 0.13, 0.22, 0, 0.78, 0.08), bone: 'head', team: false });
+    parts.push({ geo: box(0.24, 0.045, 0.05, 0, 0.78, 0.18), bone: 'head', team: true });
+    return;
+  }
+  const seg = lod === 0 ? 12 : 6;
+  // Faceted heavy pelvis & chamfered fortress torso
+  parts.push({ geo: taperBox(0.5, 0.12, 0.44, 0.11, 0.32, 0, 0.34, 0), bone: 'pelvis', team: false });
+  parts.push({ geo: taperBox(0.56, 0.28, 0.48, 0.26, 0.38, 0, 0.55, 0), bone: 'chest', team: false });
+  if (lod === 0) {
+    parts.push({ geo: taperBox(0.42, 0.09, 0.52, 0.12, 0.32, 0, 0.7, 0.01, 0.12, 0, 0), bone: 'chest', team: false });
+  }
+  // Chamfered rear reactor module with manifold bridges and twin heat-radiator louvers
+  if (profile.tier >= 3) {
+    parts.push({ geo: taperBox(0.46, 0.24, 0.36, 0.19, 0.16, 0, 0.54, -0.22), bone: 'chest', team: false });
+    if (lod === 0 || profile.tier < 4) {
+      parts.push({ geo: taperBox(0.32, 0.08, 0.26, 0.06, 0.1, 0, 0.66, -0.18, 0.22, 0, 0), bone: 'chest', team: false });
+    }
+    const ventZ = profile.tier >= 4 ? -0.278 : -0.285;
+    for (const s of [-1, 1] as const) {
+      parts.push({ geo: taperBox(0.055, 0.12, 0.048, 0.1, 0.036, s * 0.09, 0.54, ventZ), bone: 'chest', team: true });
+      if (lod === 0) {
+        parts.push({ geo: taperBox(0.075, 0.15, 0.062, 0.13, 0.05, s * 0.09, 0.54, -0.275), bone: 'chest', team: false });
+        parts.push({ geo: along([s * 0.13, 0.61, -0.19], [s * 0.19, 0.72, -0.14], 0.036, 8), bone: 'chest', team: false });
+        if (profile.tier >= 4) {
+          parts.push({ geo: taperBox(0.076, 0.018, 0.068, 0.018, 0.02, s * 0.09, 0.57, -0.296), bone: 'chest', team: false });
+          parts.push({ geo: taperBox(0.076, 0.018, 0.068, 0.018, 0.02, s * 0.09, 0.51, -0.296), bone: 'chest', team: false });
+        }
+      } else if (profile.tier < 4) {
+        parts.push({ geo: taperBox(0.075, 0.15, 0.062, 0.13, 0.05, s * 0.09, 0.54, -0.275), bone: 'chest', team: false });
+        parts.push({ geo: along([s * 0.13, 0.61, -0.19], [s * 0.19, 0.72, -0.14], 0.036, 5), bone: 'chest', team: false });
+      }
+    }
+  } else {
+    parts.push({ geo: taperBox(0.44, 0.24, 0.32, 0.2, 0.16, 0, 0.55, -0.22), bone: 'chest', team: false });
+    parts.push({ geo: taperBox(0.22, 0.04, 0.18, 0.032, 0.04, 0, 0.57, -0.295), bone: 'chest', team: true });
+  }
+  for (const side of [-1, 1] as const) {
+    if (profile.tier >= 2) {
+      // Sculpted layered bastion pauldrons tapering outward & backward with thin recessed vent channels
+      parts.push({ geo: taperBox(0.11, 0.14, 0.18, 0.2, 0.3, side * 0.3, 0.62, 0, 0.12, side * -0.14, side * -0.32), bone: 'chest', team: false });
+      parts.push({ geo: taperBox(0.08, 0.055, 0.13, 0.08, 0.22, side * 0.31, 0.71, -0.02, 0.14, side * -0.12, side * -0.28), bone: 'chest', team: false });
+      parts.push({ geo: taperBox(0.048, 0.016, 0.062, 0.016, 0.19, side * 0.305, 0.732, 0.01, 0.14, side * -0.12, side * -0.28), bone: 'chest', team: true });
+    } else {
+      parts.push({ geo: taperBox(0.17, 0.18, 0.19, 0.2, 0.28, side * 0.31, 0.62, 0, 0.1, side * -0.1, side * -0.25), bone: 'chest', team: false });
+      parts.push({ geo: taperBox(0.11, 0.025, 0.12, 0.025, 0.22, side * 0.31, 0.72, 0.01, 0.1, side * -0.1, side * -0.25), bone: 'chest', team: true });
+    }
+    parts.push({ geo: cyl(0.045, 0.062, 0.25, seg, side * 0.19, 0.79, -0.15, -0.22, 0, side * -0.12), bone: 'chest', team: false });
+    parts.push({ geo: cyl(0.036, 0.036, 0.03, seg, side * 0.205, 0.91, -0.18, -0.22, 0, side * -0.12), bone: 'chest', team: true });
+    if (lod === 0) {
+      parts.push({ geo: torus(0.054, 0.01, 6, 12, side * 0.19, 0.8, -0.15, Math.PI / 2 - 0.22, 0, side * -0.12), bone: 'chest', team: false });
+      parts.push({ geo: sph(0.068, 8, 6, side * 0.27, 0.56, 0.02), bone: 'chest', team: false });
+    }
+  }
+  // Caged furnace hearth core sunken cleanly inside armored chest cowl
+  parts.push({ geo: cyl(0.105, 0.12, 0.19, seg, 0, 0.525, 0.125, 0, 0, 0), bone: 'core', team: true });
+  if (lod === 0) {
+    parts.push({ geo: sph(0.084, 10, 8, 0, 0.53, 0.185, 1.0, 0.84, 0.45), bone: 'core', team: true });
+    if (profile.tier < 2) {
+      parts.push({ geo: torus(0.145, 0.016, 6, 14, 0, 0.55, 0.22, 0, 0, 0), bone: 'chest', team: false });
+    } else if (profile.tier === 2) {
+      parts.push({ geo: torus(0.11, 0.014, 6, 12, 0, 0.54, 0.21, 0, 0, 0), bone: 'chest', team: false });
+    } else {
+      // Heavy chest hearth brow & neck turret ring framing core below upper deck
+      parts.push({ geo: taperBox(0.24, 0.044, 0.28, 0.052, 0.08, 0, 0.625, 0.22, 0.24, 0, 0), bone: 'chest', team: false });
+      parts.push({ geo: cyl(0.135, 0.15, 0.04, 10, 0, 0.72, 0.07), bone: 'chest', team: false });
+    }
+    parts.push({ geo: taperBox(0.28, 0.032, 0.26, 0.032, 0.04, 0, 0.585, 0.235), bone: 'chest', team: false });
+    parts.push({ geo: taperBox(0.28, 0.032, 0.26, 0.032, 0.04, 0, 0.485, 0.235), bone: 'chest', team: false });
+    parts.push({ geo: taperBox(0.04, 0.18, 0.04, 0.18, 0.045, -0.11, 0.535, 0.23), bone: 'chest', team: false });
+    parts.push({ geo: taperBox(0.04, 0.18, 0.04, 0.18, 0.045, 0.11, 0.535, 0.23), bone: 'chest', team: false });
+  }
+  // Hooded turret helm + recessed slit visor
+  parts.push({ geo: taperBox(0.2, 0.085, 0.28, 0.11, 0.24, 0, 0.77, 0.07, 0.08, 0, 0), bone: 'head', team: false });
+  if (lod === 0) {
+    parts.push({ geo: taperBox(0.22, 0.032, 0.26, 0.04, 0.18, 0, 0.815, 0.07, 0.1, 0, 0), bone: 'head', team: false });
+    if (profile.tier >= 3) {
+      parts.push({ geo: taperBox(0.042, 0.06, 0.056, 0.078, 0.14, -0.145, 0.77, 0.06, 0.08, -0.15, 0), bone: 'head', team: false });
+      parts.push({ geo: taperBox(0.042, 0.06, 0.056, 0.078, 0.14, 0.145, 0.77, 0.06, 0.08, 0.15, 0), bone: 'head', team: false });
+    }
+  }
+  parts.push({ geo: taperBox(0.15, 0.036, 0.19, 0.038, 0.06, 0, 0.765, 0.165), bone: 'head', team: true });
+}
+
+function shields(parts: Chunk[], profile: RampartProfile, lod: 0 | 1): void {
+  for (const side of [-1, 1] as const) {
+    const bone: BoneName = side < 0 ? 'shieldL' : 'shieldR';
+    const sx = side * 0.295;
+    if (profile.tier === 0) {
+      parts.push({
+        geo: along([side * 0.26, 0.54, 0.04], [sx, 0.5, 0.24], 0.05, lod === 0 ? 8 : 5),
+        bone,
+        team: false,
+      });
+      parts.push({
+        geo: box(profile.shieldW, profile.shieldH, 0.075, sx, 0.48, 0.3, 0.06, -side * profile.shieldAngle, 0),
+        bone,
+        team: false,
+      });
+      parts.push({
+        geo: box(profile.shieldW * 0.55, profile.shieldH * 0.65, 0.03, sx, 0.49, 0.335, 0.06, -side * profile.shieldAngle, 0),
+        bone,
+        team: true,
+      });
+      if (lod === 0) {
+        parts.push({
+          geo: cyl(0.06, 0.06, 0.14, 12, sx, 0.36, 0.34, Math.PI / 2, -side * profile.shieldAngle, 0),
+          bone,
+          team: false,
+        });
+        parts.push({
+          geo: cyl(0.05, 0.05, 0.14, 10, sx, 0.64, 0.32, Math.PI / 2, -side * profile.shieldAngle, 0),
+          bone,
+          team: false,
+        });
+        parts.push({
+          geo: sph(0.065, 10, 8, sx, 0.5, 0.34, 0.9, 1.3, 0.6),
+          bone,
+          team: true,
+        });
+      }
+      continue;
+    }
+    const ry = -side * profile.shieldAngle;
+    const rx = 0.08;
+    // Heavy hydraulic ram arm + upper shoulder linkage
+    parts.push({
+      geo: along([side * 0.27, 0.56, 0.02], [sx, 0.5, 0.24], 0.044, lod === 0 ? 7 : 5),
+      bone,
+      team: false,
+    });
+    if (profile.tier >= 2) {
+      // Transform shield components cleanly in shield-local frame so bezels and inlays never drift
+      const shieldPart = (geo: THREE.BufferGeometry, team: boolean): void => {
+        geo.applyMatrix4(
+          new THREE.Matrix4().compose(
+            new THREE.Vector3(sx, 0.495, 0.305),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0)),
+            new THREE.Vector3(1, 1, 1),
+          ),
+        );
+        parts.push({ geo, bone, team });
+      };
+      if (lod === 0) {
+        shieldPart(taperBox(profile.shieldW * 0.84, 0.11, profile.shieldW, 0.13, 0.08, 0, 0.145, -0.015, -0.12, 0, 0), false);
+        shieldPart(taperBox(profile.shieldW * 0.92, profile.shieldH * 0.54, profile.shieldW, profile.shieldH * 0.56, 0.08, 0, 0, 0), false);
+        shieldPart(taperBox(profile.shieldW * 0.8, 0.11, profile.shieldW * 0.96, 0.13, 0.085, 0, -0.15, 0, 0.14, 0, 0), false);
+        // Split crisp viewport + chevron slits rather than bulky rectangular tile
+        shieldPart(
+          taperBox(
+            profile.shieldW * 0.48,
+            profile.tier >= 4 ? 0.028 : 0.036,
+            profile.shieldW * 0.56,
+            profile.tier >= 4 ? 0.032 : 0.042,
+            0.022,
+            0,
+            profile.tier >= 4 ? 0.075 : 0.065,
+            profile.tier >= 4 ? 0.033 : 0.036,
+          ),
+          true,
+        );
+        shieldPart(taperBox(profile.shieldW * 0.22, 0.12, profile.shieldW * 0.28, 0.14, 0.024, 0, -0.035, 0.036), true);
+        shieldPart(taperBox(profile.shieldW * 0.68, 0.022, profile.shieldW * 0.72, 0.022, 0.048, 0, 0.205, -0.012, -0.12, 0, 0), true);
+        shieldPart(taperBox(0.052, profile.shieldH * 0.78, 0.064, profile.shieldH * 0.8, 0.042, side * profile.shieldW * 0.42, 0, 0.015), false);
+        if (profile.tier >= 3) {
+          shieldPart(taperBox(0.026, 0.14, 0.034, 0.16, 0.032, -0.052, -0.025, 0.036), false);
+          shieldPart(taperBox(0.026, 0.14, 0.034, 0.16, 0.032, 0.052, -0.025, 0.036), false);
+          shieldPart(taperBox(profile.shieldW * 0.62, 0.022, profile.shieldW * 0.68, 0.024, 0.032, 0, -0.105, 0.036), false);
+        } else {
+          shieldPart(torus(0.062, 0.012, 6, 12, 0, -0.01, 0.036, 0, 0, 0), false);
+        }
+      } else {
+        shieldPart(taperBox(profile.shieldW * 0.88, profile.shieldH, profile.shieldW, profile.shieldH, 0.08, 0, 0, 0), false);
+        shieldPart(taperBox(profile.shieldW * 0.48, profile.shieldH * 0.52, profile.shieldW * 0.56, profile.shieldH * 0.56, 0.028, 0, 0, 0.034), true);
+      }
+      continue;
+    }
+    if (lod === 0) {
+      // Beveled 3-piece faceted Aegis bastion shield (upper brow, main plate, lower plow)
+      parts.push({
+        geo: taperBox(profile.shieldW * 0.84, 0.11, profile.shieldW, 0.13, 0.08, sx, 0.64, 0.295, rx - 0.12, ry, 0),
+        bone,
+        team: false,
+      });
+      parts.push({
+        geo: taperBox(profile.shieldW * 0.92, profile.shieldH * 0.54, profile.shieldW, profile.shieldH * 0.56, 0.08, sx, 0.49, 0.305, rx, ry, 0),
+        bone,
+        team: false,
+      });
+      parts.push({
+        geo: taperBox(profile.shieldW * 0.8, 0.11, profile.shieldW * 0.96, 0.13, 0.085, sx, 0.34, 0.295, rx + 0.14, ry, 0),
+        bone,
+        team: false,
+      });
+      parts.push({
+        geo: taperBox(profile.shieldW * 0.42, profile.shieldH * 0.48, profile.shieldW * 0.5, profile.shieldH * 0.54, 0.032, sx, 0.495, 0.338, rx, ry, 0),
+        bone,
+        team: true,
+      });
+      parts.push({
+        geo: taperBox(profile.shieldW * 0.72, 0.024, profile.shieldW * 0.76, 0.024, 0.052, sx, 0.695, 0.29, rx - 0.12, ry, 0),
+        bone,
+        team: true,
+      });
+      parts.push({
+        geo: taperBox(0.055, profile.shieldH * 0.78, 0.068, profile.shieldH * 0.8, 0.042, sx + side * profile.shieldW * 0.38, 0.49, 0.32, rx, ry, 0),
+        bone,
+        team: false,
+      });
+      parts.push({
+        geo: torus(0.068, 0.013, 6, 10, sx, 0.5, 0.34, rx, ry, 0),
+        bone,
+        team: false,
+      });
+    } else {
+      parts.push({
+        geo: taperBox(profile.shieldW * 0.88, profile.shieldH, profile.shieldW, profile.shieldH, 0.08, sx, 0.49, 0.3, rx, ry, 0),
+        bone,
+        team: false,
+      });
+      parts.push({
+        geo: taperBox(profile.shieldW * 0.5, profile.shieldH * 0.62, profile.shieldW * 0.58, profile.shieldH * 0.66, 0.03, sx, 0.495, 0.335, rx, ry, 0),
+        bone,
+        team: true,
+      });
+    }
+  }
+}
+
+function buildClips(profile: RampartProfile): THREE.AnimationClip[] {
+  return [
+    clipIdle(profile),
+    clipWalk('walk', 0.96, profile.stride, profile.bob),
+    clipWalk('run', 0.68, profile.stride * 1.25, profile.bob * 1.35),
+    clipAttack(profile),
+    clipGather(),
+    clipBuild(),
+    clipWork(),
+    clipDeath(profile),
+  ];
+}
+
+function clipIdle(profile: RampartProfile): THREE.AnimationClip {
+  const times = frames(2);
+  const n = times.length;
+  const chest: Array<[number, number, number]> = [];
+  const shieldL: Array<[number, number, number]> = [];
+  const shieldR: Array<[number, number, number]> = [];
+  const pelvis: number[] = [];
+  const core: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const s = Math.sin((i / (n - 1)) * Math.PI * 2);
+    chest.push([s * 0.03, 0, 0]);
+    shieldL.push([0, s * 0.04, 0]);
+    shieldR.push([0, -s * 0.04, 0]);
+    pelvis.push(0, WORLD.pelvis[1] + s * profile.bob * 0.4, 0);
+    const k = 1 + s * 0.08;
+    core.push(k, k, k);
+  }
+  return new THREE.AnimationClip('idle', 2, [
+    quatTrack('chest', times, chest),
+    quatTrack('shieldL', times, shieldL),
+    quatTrack('shieldR', times, shieldR),
+    posTrack('pelvis', times, pelvis),
+    scaleTrack('core', times, core),
+  ]);
+}
+
+function clipWalk(name: string, duration: number, stride: number, bob: number): THREE.AnimationClip {
+  const times = frames(duration);
+  const n = times.length;
+  const hipL: Array<[number, number, number]> = [];
+  const hipR: Array<[number, number, number]> = [];
+  const kneeL: Array<[number, number, number]> = [];
+  const kneeR: Array<[number, number, number]> = [];
+  const footL: Array<[number, number, number]> = [];
+  const footR: Array<[number, number, number]> = [];
+  const chest: Array<[number, number, number]> = [];
+  const pelvis: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const l = strideAt(t, 0);
+    const r = strideAt(t, 0.5);
+    hipL.push([l.hip * stride, 0, 0]);
+    hipR.push([r.hip * stride, 0, 0]);
+    kneeL.push([l.knee, 0, 0]);
+    kneeR.push([r.knee, 0, 0]);
+    footL.push([l.foot * stride, 0, 0]);
+    footR.push([r.foot * stride, 0, 0]);
+    const sway = Math.sin(t * Math.PI * 2);
+    chest.push([0.05, -sway * 0.08, sway * 0.06]);
+    pelvis.push(0, WORLD.pelvis[1] + Math.abs(Math.sin(t * Math.PI * 2)) * bob, 0);
+  }
+  return new THREE.AnimationClip(name, duration, [
+    quatTrack('hipL', times, hipL),
+    quatTrack('hipR', times, hipR),
+    quatTrack('kneeL', times, kneeL),
+    quatTrack('kneeR', times, kneeR),
+    quatTrack('footL', times, footL),
+    quatTrack('footR', times, footR),
+    quatTrack('chest', times, chest),
+    posTrack('pelvis', times, pelvis),
+  ]);
+}
+
+function strideAt(t: number, phase: number): { hip: number; knee: number; foot: number } {
+  const s = Math.sin((t + phase) * Math.PI * 2);
+  return { hip: -s, knee: Math.max(0, -s) * 0.75, foot: s * 0.25 };
+}
+
+function clipAttack(profile: RampartProfile): THREE.AnimationClip {
+  const times = frames(0.9);
+  const n = times.length;
+  const pelvis: number[] = [];
+  const chest: Array<[number, number, number]> = [];
+  const shieldL: Array<[number, number, number]> = [];
+  const shieldR: Array<[number, number, number]> = [];
+  const shieldRPos: number[] = [];
+  const core: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const wind = bell(t, 0, 0.42);
+    const smash = bell(t, 0.32, 0.82);
+    if (profile.tier === 0) {
+      chest.push([-wind * 0.14 + smash * 0.24, -wind * 0.2 + smash * 0.26, 0]);
+      shieldL.push([0, wind * 0.25 - smash * 0.15, 0]);
+      shieldR.push([-smash * 0.3, -wind * 0.25 + smash * 0.35, 0]);
+    } else if (profile.tier === 1) {
+      pelvis.push(0, WORLD.pelvis[1] - smash * 0.045, smash * 0.07 - wind * 0.03);
+      chest.push([-wind * 0.12 + smash * 0.24, -wind * 0.22 + smash * 0.36, 0]);
+      shieldL.push([-smash * 0.08, wind * 0.2 - smash * 0.24, 0]);
+      shieldR.push([-smash * 0.24, -wind * 0.28 + smash * 0.38, -smash * 0.12]);
+      shieldRPos.push(
+        WORLD.shieldR[0] - WORLD.chest[0] - smash * 0.06,
+        WORLD.shieldR[1] - WORLD.chest[1],
+        WORLD.shieldR[2] - WORLD.chest[2] + smash * 0.15 - wind * 0.04,
+      );
+    } else {
+      // Negative chest Y rotates +X right shoulder forward into a forceful bastion ram
+      pelvis.push(0, WORLD.pelvis[1] - smash * 0.055, smash * 0.09 - wind * 0.04);
+      chest.push([-wind * 0.14 + smash * 0.26, wind * 0.26 - smash * 0.42, smash * 0.08]);
+      shieldL.push([wind * 0.1, wind * 0.18 - smash * 0.32, 0]);
+      shieldR.push([smash * 0.14, wind * 0.22 - smash * 0.4, -smash * 0.16]);
+      shieldRPos.push(
+        WORLD.shieldR[0] - WORLD.chest[0] - smash * 0.09,
+        WORLD.shieldR[1] - WORLD.chest[1] + smash * 0.03,
+        WORLD.shieldR[2] - WORLD.chest[2] + smash * 0.19 - wind * 0.06,
+      );
+    }
+    const s = 1 + smash * 0.38;
+    core.push(s, s, s);
+  }
+  const tracks: THREE.KeyframeTrack[] = [
+    quatTrack('chest', times, chest),
+    quatTrack('shieldL', times, shieldL),
+    quatTrack('shieldR', times, shieldR),
+    scaleTrack('core', times, core),
+  ];
+  if (profile.tier >= 1) {
+    tracks.push(posTrack('pelvis', times, pelvis), posTrack('shieldR', times, shieldRPos));
+  }
+  return new THREE.AnimationClip('attack', 0.9, tracks);
+}
+
+function clipGather(): THREE.AnimationClip {
+  const times = frames(2.4);
+  const n = times.length;
+  const chest: Array<[number, number, number]> = [];
+  for (let i = 0; i < n; i++) chest.push([0.04, Math.sin((i / (n - 1)) * Math.PI * 2) * 0.08, 0]);
+  return new THREE.AnimationClip('gather', 2.4, [quatTrack('chest', times, chest)]);
+}
+
+function clipBuild(): THREE.AnimationClip {
+  const times = frames(1);
+  const n = times.length;
+  const shieldR: Array<[number, number, number]> = [];
+  for (let i = 0; i < n; i++) shieldR.push([Math.sin((i / (n - 1)) * Math.PI * 2) * 0.25, 0, 0]);
+  return new THREE.AnimationClip('build', 1, [quatTrack('shieldR', times, shieldR)]);
+}
+
+function clipWork(): THREE.AnimationClip {
+  const times = frames(1.4);
+  const n = times.length;
+  const chest: Array<[number, number, number]> = [];
+  for (let i = 0; i < n; i++) chest.push([0, Math.sin((i / (n - 1)) * Math.PI * 2) * 0.12, 0]);
+  return new THREE.AnimationClip('work', 1.4, [quatTrack('chest', times, chest)]);
+}
+
+function clipDeath(profile: RampartProfile): THREE.AnimationClip {
+  const times = frames(1.6);
+  const n = times.length;
+  const pelvis: number[] = [];
+  const chest: Array<[number, number, number]> = [];
+  const shieldL: Array<[number, number, number]> = [];
+  const shieldR: Array<[number, number, number]> = [];
+  const hipL: Array<[number, number, number]> = [];
+  const hipR: Array<[number, number, number]> = [];
+  const kneeL: Array<[number, number, number]> = [];
+  const kneeR: Array<[number, number, number]> = [];
+  for (let i = 0; i < n; i++) {
+    const fall = smooth(i / (n - 1), 0.1, 0.72);
+    if (profile.tier === 0) {
+      pelvis.push(0, WORLD.pelvis[1] - fall * 0.22, fall * 0.06);
+      chest.push([fall * 0.85, 0, fall * 0.15]);
+      shieldL.push([0, 0, fall * 0.45]);
+      shieldR.push([0, 0, -fall * 0.45]);
+      kneeL.push([fall * 1.0, 0, 0]);
+      kneeR.push([fall * 1.0, 0, 0]);
+    } else {
+      pelvis.push(0, WORLD.pelvis[1] - fall * (profile.tier >= 3 ? 0.245 : 0.22), fall * 0.04);
+      chest.push([fall * (profile.tier >= 3 ? 0.64 : 0.5), fall * 0.16, fall * (profile.tier >= 2 ? 0.28 : 0.32)]);
+      shieldL.push([-fall * 0.22, -fall * 0.35, fall * 0.38]);
+      shieldR.push([fall * 0.18, fall * 0.42, -fall * (profile.tier >= 2 ? 0.62 : 0.55)]);
+      hipL.push([-fall * 0.65, 0, fall * 0.38]);
+      hipR.push([-fall * 0.65, 0, -fall * 0.38]);
+      kneeL.push([fall * 0.95, 0, 0]);
+      kneeR.push([fall * 0.95, 0, 0]);
+    }
+  }
+  const tracks: THREE.KeyframeTrack[] = [
+    posTrack('pelvis', times, pelvis),
+    quatTrack('chest', times, chest),
+    quatTrack('shieldL', times, shieldL),
+    quatTrack('shieldR', times, shieldR),
+    quatTrack('kneeL', times, kneeL),
+    quatTrack('kneeR', times, kneeR),
+  ];
+  if (profile.tier >= 1) {
+    tracks.push(quatTrack('hipL', times, hipL), quatTrack('hipR', times, hipR));
+  }
+  return new THREE.AnimationClip('death', 1.6, tracks);
+}

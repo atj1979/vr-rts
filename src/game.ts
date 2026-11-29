@@ -111,6 +111,14 @@ export async function boot(root: HTMLElement): Promise<void> {
   const gallery = new Gallery(scene, assets, canvas, camera);
   const front = new FrontMenu(root);
   scene.add(front.group);
+  const galleryChrome = document.createElement('div');
+  galleryChrome.id = 'gallery-chrome';
+  galleryChrome.className = 'gallery-chrome hidden';
+  galleryChrome.innerHTML = `<button type="button" id="gallery-menu" data-testid="gallery-menu">Main menu</button><span class="gallery-hint">Esc · drag copy · wheel zoom · drag space to orbit</span>`;
+  root.appendChild(galleryChrome);
+  const syncGalleryChrome = () => {
+    galleryChrome.classList.toggle('hidden', mode !== 'gallery' || renderer.xr.isPresenting);
+  };
   const params = new URLSearchParams(location.search);
   let mode: 'menu' | 'match' | 'gallery' = params.has('gallery')
     ? 'gallery'
@@ -128,6 +136,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     desktop.enabled = next === 'match';
     xr.grabEnabled = next === 'match' && !inDrill;
     xr.panelEnabled = next === 'match' && !inDrill;
+    syncGalleryChrome();
     scene.background = new THREE.Color(next === 'gallery' ? '#14161c' : '#12151c');
     scene.fog = new THREE.Fog(next === 'gallery' ? '#14161c' : '#12151c', next === 'gallery' ? 8 : 7, 18);
     if (next === 'menu' && !renderer.xr.isPresenting) {
@@ -137,6 +146,18 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   front.onChoose = applyMode;
   gallery.onMenu = () => applyMode('menu');
+  const galleryMenuBtn = galleryChrome.querySelector('#gallery-menu');
+  galleryMenuBtn?.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+  galleryMenuBtn?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    applyMode('menu');
+  });
+  window.addEventListener('keydown', (ev) => {
+    if (mode === 'gallery' && ev.code === 'Escape') {
+      ev.preventDefault();
+      applyMode('menu');
+    }
+  });
   hud.onAction = (id) => {
     if (mode === 'match') emitAction(id);
   };
@@ -165,12 +186,14 @@ export async function boot(root: HTMLElement): Promise<void> {
     hud.setVr(true);
     view.setVr(true);
     controls.setPresenting(true);
+    syncGalleryChrome();
     sfx.resume();
   });
   renderer.xr.addEventListener('sessionend', () => {
     hud.setVr(false);
     view.setVr(false);
     controls.setPresenting(false);
+    syncGalleryChrome();
   });
   window.addEventListener('pointerdown', () => sfx.resume());
   window.addEventListener('resize', () => {
@@ -338,7 +361,7 @@ class Match {
       this.consumeEvents();
     }
     this.view.update(dt, this.selected);
-    this.hud.update(this.sim, this.selected, this.backend, presenting);
+    this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist);
     if (this.menu.open) this.menu.draw();
     if (presenting) this.xr.texture.needsUpdate = true;
   }
@@ -461,6 +484,9 @@ class Match {
       wristButtons: this.renderer.xr.isPresenting && !this.training.active
         ? this.xr.wristCenters(this.hud.wristButtons.map((button) => ({ ...button })), this.hud.vrCanvas.width, this.hud.vrCanvas.height)
         : [],
+      wristPanelDepthTest: (this.xr.panel.material as THREE.MeshBasicMaterial).depthTest,
+      wristPanelRenderOrder: this.xr.panel.renderOrder,
+      wristHover: this.xr.hoverWrist,
       menuButtons: this.menu.centers(),
     };
   }
@@ -669,8 +695,17 @@ class Match {
   }
 
   private consumeUi(pulse: ActionPulse): boolean {
-    if (!pulse.pointer?.rayOrigin || !pulse.pointer.rayDir) return false;
-    const ray = rayFrom(pulse.pointer.rayOrigin, pulse.pointer.rayDir);
+    const pointer = pulse.pointer;
+    if (!pointer?.rayOrigin || !pointer.rayDir) return false;
+    if (this.hitUiRay(pointer.rayOrigin, pointer.rayDir)) return true;
+    if (pointer.startRayOrigin && pointer.startRayDir) {
+      return this.hitUiRay(pointer.startRayOrigin, pointer.startRayDir);
+    }
+    return false;
+  }
+
+  private hitUiRay(origin: [number, number, number], dir: [number, number, number]): boolean {
+    const ray = rayFrom(origin, dir);
     if (this.menu.open) {
       const id = this.menu.raycast(ray);
       if (id) {

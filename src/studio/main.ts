@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { FACTIONS } from '../sim/defs.ts';
 import { paintTeam } from '../render/materials.ts';
 import { loadShowcase } from '../assets/catalog.ts';
-import { poseCourier, type AssetStats, type BuiltModel } from '../assets/courier/build.ts';
+import type { BuiltModel } from '../assets/courier/build.ts';
+import { poseModel } from '../assets/rigkit.ts';
 
 export interface ShotSpec {
   file: string;
@@ -18,7 +19,7 @@ export interface ShotSpec {
 
 interface StudioApi {
   ready: boolean;
-  stats: AssetStats & { id: string; version: string };
+  stats: BuiltModel['stats'] & { id: string; version: string };
   plan: () => { id: string; version: string; shots: ShotSpec[] };
   capture: (shot: ShotSpec) => string;
   contactSheet: () => Promise<string>;
@@ -121,7 +122,7 @@ async function main(): Promise<void> {
     scene.background = new THREE.Color(shot.lighting === 'studio' && !gameplay ? '#cfc8bc' : '#12151c');
     showLod(model, shot.lod);
     paintTeam(model.root, TEAM[shot.team], false);
-    if (model.clips.length && shot.clip) poseCourier(model, shot.clip, shot.time);
+    if (model.clips.length && shot.clip) poseModel(model, shot.clip, shot.time);
     const angle = ANGLES.find((item) => item.id === shot.angle) ?? ANGLES[0];
     camera.fov = gameplay ? 50 : 38;
     camera.position.set(angle.position[0], angle.position[1], angle.position[2]);
@@ -176,6 +177,7 @@ function planShots(model: BuiltModel): ShotSpec[] {
       { clip: 'gather', time: 1.85, team: 'umbra' },
       { clip: 'build', time: 0.92, team: 'lumen' },
       { clip: 'work', time: 0.35, team: 'lumen' },
+      { clip: 'attack', time: 0.35, team: 'lumen' },
       { clip: 'death', time: 1.2, team: 'lumen' },
     ];
     for (const anim of anims) {

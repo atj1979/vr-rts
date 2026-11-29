@@ -28,7 +28,7 @@ interface ButtonEdge {
 
 const PINCH_DISTANCE = 0.03;
 const FIST_DISTANCE = 0.105;
-const POKE_DEPTH = 0.018;
+const POKE_DEPTH = 0.028;
 
 /**
  * Samples controller buttons, hand joints, and panel contact.
@@ -45,6 +45,8 @@ export class XrRig {
   private readonly grips: THREE.Group[] = [];
   private readonly hands: THREE.Group[] = [];
   private readonly rays: THREE.Line[] = [];
+  private readonly hitDots: THREE.Mesh[] = [];
+  private readonly handDots: { wrist: THREE.Mesh; thumb: THREE.Mesh; index: THREE.Mesh }[] = [];
   private readonly prev = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly curr = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly prevYaw = [0, 0];
@@ -69,6 +71,7 @@ export class XrRig {
   private uiMeshes: { id: 'wrist' | 'menu'; mesh: THREE.Mesh }[] = [];
   private sceneButtons: THREE.Object3D[] = [];
   private wrist: WristHand = 'left';
+  hoverWrist: { u: number; v: number } | null = null;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -79,16 +82,29 @@ export class XrRig {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     this.panel = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.26, 0.34),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, side: THREE.DoubleSide }),
+      new THREE.PlaneGeometry(0.22, 0.24),
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        alphaTest: 0.05,
+        depthTest: true,
+        depthWrite: true,
+        side: THREE.DoubleSide,
+      }),
     );
     this.panel.name = 'wrist-panel';
-    this.panel.renderOrder = 10;
+    this.panel.renderOrder = 1;
     this.panel.visible = false;
     scene.add(this.panel);
     this.uiMeshes.push({ id: 'wrist', mesh: this.panel });
     const gripMat = new THREE.MeshStandardMaterial({ color: '#d9c7a4', roughness: 0.45, metalness: 0.35 });
+    const handMat = new THREE.MeshStandardMaterial({ color: '#e8d8ba', roughness: 0.4, metalness: 0.2, emissive: '#e39b3a', emissiveIntensity: 0.2 });
+    const tipMat = new THREE.MeshBasicMaterial({ color: '#7ef0e4' });
+    const dotMat = new THREE.MeshBasicMaterial({ color: '#f0c27a' });
     const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+    const jointGeo = new THREE.SphereGeometry(0.01, 10, 8);
+    const wristGeo = new THREE.SphereGeometry(0.02, 10, 8);
+    const dotGeo = new THREE.SphereGeometry(0.008, 10, 8);
     for (let i = 0; i < 2; i++) {
       const controller = renderer.xr.getController(i);
       const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: i === 0 ? 0xf0c27a : 0x9ad7ff }));
@@ -103,10 +119,21 @@ export class XrRig {
       scene.add(grip);
       const hand = renderer.xr.getHand(i);
       scene.add(hand);
+      const wristDot = new THREE.Mesh(wristGeo, handMat);
+      const thumbDot = new THREE.Mesh(jointGeo, handMat);
+      const indexDot = new THREE.Mesh(jointGeo, tipMat);
+      const hitDot = new THREE.Mesh(dotGeo, dotMat);
+      wristDot.visible = false;
+      thumbDot.visible = false;
+      indexDot.visible = false;
+      hitDot.visible = false;
+      scene.add(wristDot, thumbDot, indexDot, hitDot);
       this.controllers.push(controller);
       this.grips.push(grip);
       this.hands.push(hand);
       this.rays.push(line);
+      this.hitDots.push(hitDot);
+      this.handDots.push({ wrist: wristDot, thumb: thumbDot, index: indexDot });
       this.pointers.push({
         id: i,
         ray: new THREE.Ray(),
@@ -141,8 +168,17 @@ export class XrRig {
 
   sample(): PointerSample[] {
     const presenting = this.renderer.xr.isPresenting;
+    this.hoverWrist = null;
     for (const line of this.rays) line.visible = presenting;
     for (const grip of this.grips) grip.visible = presenting;
+    if (!presenting) {
+      for (const dot of this.hitDots) dot.visible = false;
+      for (const h of this.handDots) {
+        h.wrist.visible = false;
+        h.thumb.visible = false;
+        h.index.visible = false;
+      }
+    }
     this.panel.visible = presenting && this.panelEnabled;
     if (!presenting) return [];
     this.placePanel();
@@ -150,7 +186,15 @@ export class XrRig {
     const samples: PointerSample[] = [];
     for (let i = 0; i < 2; i++) {
       const source = session?.inputSources[i];
-      if (!source) continue;
+      if (!source) {
+        this.grips[i].visible = false;
+        this.rays[i].visible = false;
+        this.hitDots[i].visible = false;
+        this.handDots[i].wrist.visible = false;
+        this.handDots[i].thumb.visible = false;
+        this.handDots[i].index.visible = false;
+        continue;
+      }
       const sample = this.sampleSource(i, source);
       samples.push(sample);
       this.publishPointer(sample);
@@ -241,6 +285,8 @@ export class XrRig {
     const dir = new THREE.Vector3(0, 0, -1).transformDirection(controller.matrixWorld);
     const usingHand = !!source.hand;
     const pad = source.gamepad;
+    const dots = this.handDots[i];
+    this.grips[i].visible = !usingHand;
     let pinch = false;
     let fist = false;
     let tip: THREE.Vector3 | null = null;
@@ -258,6 +304,18 @@ export class XrRig {
       if (index?.visible) tip = index.getWorldPosition(new THREE.Vector3());
       const thumb = joints?.['thumb-tip'];
       const wrist = joints?.['wrist'];
+      if (wrist?.visible) {
+        wrist.getWorldPosition(dots.wrist.position);
+        dots.wrist.visible = true;
+      } else dots.wrist.visible = false;
+      if (thumb?.visible) {
+        thumb.getWorldPosition(dots.thumb.position);
+        dots.thumb.visible = true;
+      } else dots.thumb.visible = false;
+      if (tip) {
+        dots.index.position.copy(tip);
+        dots.index.visible = true;
+      } else dots.index.visible = false;
       if (pinch && tip && thumb?.visible) {
         thumb.getWorldPosition(this.tmpB);
         this.grabPos.copy(tip).add(this.tmpB).multiplyScalar(0.5);
@@ -267,6 +325,9 @@ export class XrRig {
         this.grabPos.copy(tip);
       }
     } else {
+      dots.wrist.visible = false;
+      dots.thumb.visible = false;
+      dots.index.visible = false;
       this.grips[i].updateWorldMatrix(true, false);
       this.tmpB.setFromMatrixPosition(this.grips[i].matrixWorld);
       if (this.tmpB.lengthSq() > 1e-6) this.grabPos.copy(this.tmpB);
@@ -276,7 +337,20 @@ export class XrRig {
     const primary = !usingHand && !!pad?.buttons[4]?.pressed;
     const secondary = !usingHand && !!pad?.buttons[5]?.pressed;
     const stick = readStick(pad);
+    const handed: PointerSample['hand'] = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
     const poke = usingHand && !fist && !pinch ? this.pokeContact(tip) : null;
+    if (poke?.surface === 'wrist' && handed !== this.wrist) {
+      this.hoverWrist = { u: poke.u, v: poke.v };
+    }
+    const uiRay = this.raycastUi(origin, dir, handed !== this.wrist);
+    this.rays[i].scale.z = uiRay ? uiRay.distance : 2.2;
+    if (uiRay) {
+      this.hitDots[i].position.copy(uiRay.point);
+      this.hitDots[i].visible = true;
+      if (uiRay.surface === 'wrist' && !this.hoverWrist) this.hoverWrist = { u: uiRay.u, v: uiRay.v };
+    } else {
+      this.hitDots[i].visible = false;
+    }
     const triggerEdge = edge(trigger, this.triggerWas, i);
     const gripEdge = edge(grip, this.gripWas, i);
     const primaryEdge = edge(primary, this.primaryWas, i);
@@ -287,13 +361,13 @@ export class XrRig {
     this.curr[i].copy(origin);
     this.forward.set(0, 0, -1).applyQuaternion(controller.quaternion);
     this.currYaw[i] = Math.atan2(this.forward.x, this.forward.z);
-    const handed: PointerSample['hand'] = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
     return {
       index: i,
       hand: handed,
       usingHand,
       rayOrigin: [origin.x, origin.y, origin.z],
       rayDir: [dir.x, dir.y, dir.z],
+      hoveringUi: !!uiRay,
       position: [this.grabPos.x, this.grabPos.y, this.grabPos.z],
       quaternion: [controller.quaternion.x, controller.quaternion.y, controller.quaternion.z, controller.quaternion.w],
       trigger,
@@ -390,8 +464,37 @@ export class XrRig {
     };
   }
 
+  private raycastUi(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    allowWrist: boolean,
+  ): { surface: 'wrist' | 'menu' | 'scene'; distance: number; point: THREE.Vector3; u: number; v: number } | null {
+    this.raycaster.ray.set(origin, dir);
+    let best: { surface: 'wrist' | 'menu' | 'scene'; distance: number; point: THREE.Vector3; u: number; v: number } | null = null;
+    for (const entry of this.uiMeshes) {
+      if (!entry.mesh.visible) continue;
+      if (entry.id === 'wrist' && !allowWrist) continue;
+      entry.mesh.updateWorldMatrix(true, false);
+      const hit = this.raycaster.intersectObject(entry.mesh, false)[0];
+      if (!hit?.uv || hit.distance > 2.2) continue;
+      if (!best || hit.distance < best.distance) {
+        best = { surface: entry.id, distance: hit.distance, point: hit.point.clone(), u: hit.uv.x, v: hit.uv.y };
+      }
+    }
+    const buttons = this.sceneButtons.filter((button) => button.visible);
+    if (buttons.length) {
+      for (const button of buttons) button.updateWorldMatrix(true, true);
+      const hit = this.raycaster.intersectObjects(buttons, true)[0];
+      if (hit && hit.distance <= 2.2 && (!best || hit.distance < best.distance)) {
+        best = { surface: 'scene', distance: hit.distance, point: hit.point.clone(), u: 0.5, v: 0.5 };
+      }
+    }
+    return best;
+  }
+
   private raycastMesh(mesh: THREE.Mesh, ray: THREE.Ray): { u: number; v: number } | null {
     if (!mesh.visible) return null;
+    mesh.updateWorldMatrix(true, false);
     this.raycaster.ray.copy(ray);
     const hit = this.raycaster.intersectObject(mesh, false)[0];
     if (!hit?.uv) return null;
@@ -401,16 +504,34 @@ export class XrRig {
   private placePanel(): void {
     const session = this.renderer.xr.getSession();
     let index = -1;
+    let usingHand = false;
     session?.inputSources.forEach((source, i) => {
-      if (source.handedness === this.wrist) index = i;
+      if (source.handedness === this.wrist) {
+        index = i;
+        usingHand = !!source.hand;
+      }
     });
     if (index < 0) index = this.wrist === 'left' ? 0 : 1;
-    const anchor = this.controllers[index] ?? this.controllers[0];
+    const wristJoint = usingHand ? this.jointMap(index)?.['wrist'] : undefined;
+    if (wristJoint) wristJoint.updateWorldMatrix(true, false);
+    const gripAnchor = this.grips[index];
+    let hasGrip = false;
+    if (!usingHand && gripAnchor) {
+      gripAnchor.updateWorldMatrix(true, false);
+      this.tmp.setFromMatrixPosition(gripAnchor.matrixWorld);
+      hasGrip = this.tmp.lengthSq() > 1e-6;
+    }
+    const anchor =
+      (wristJoint?.visible ? wristJoint : null) ??
+      (hasGrip ? gripAnchor : null) ??
+      this.controllers[index] ??
+      this.controllers[0];
     if (!anchor) return;
+    anchor.updateWorldMatrix(true, false);
     if (this.panel.parent !== anchor) anchor.add(this.panel);
     const sign = this.wrist === 'left' ? 1 : -1;
-    this.panel.position.set(0.05 * sign, 0.04, 0.07);
-    this.panel.rotation.set(-1.05, 0.45 * sign, 0.2 * sign);
+    this.panel.position.set(0.06 * sign, 0.055, usingHand ? 0.02 : 0.03);
+    this.panel.rotation.set(-1.05, 0.42 * sign, 0.18 * sign);
     this.panel.updateWorldMatrix(true, true);
   }
 

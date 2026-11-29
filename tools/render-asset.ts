@@ -1,5 +1,7 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -64,18 +66,42 @@ async function main(): Promise<void> {
     }
     const contact = await page.evaluate(async () => (await window.__studio?.contactSheet()) ?? '');
     await writeFile(path.join(folder, 'contact.png'), decodePng(contact));
-    const frames = await page.evaluate(() => window.__studio?.turntable() ?? []);
-    const frameDir = path.join(folder, '.frames');
-    await mkdir(frameDir, { recursive: true });
-    for (let i = 0; i < frames.length; i++) {
-      await writeFile(path.join(frameDir, `frame_${String(i).padStart(2, '0')}.png`), decodePng(frames[i]));
+    const turntable = await page.evaluate(async () => {
+      const urls = window.__studio?.turntable() ?? [];
+      const jpegs: string[] = [];
+      for (const url of urls) {
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('Failed to decode turntable frame'));
+          img.src = url;
+        });
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        c.getContext('2d')?.drawImage(img, 0, 0);
+        jpegs.push(c.toDataURL('image/jpeg', 0.92));
+      }
+      return { pngs: urls, jpegs };
+    });
+    const bin = findFfmpeg();
+    if (bin === 'ffmpeg') {
+      const frameDir = path.join(folder, '.frames');
+      await mkdir(frameDir, { recursive: true });
+      for (let i = 0; i < turntable.pngs.length; i++) {
+        await writeFile(path.join(frameDir, `frame_${String(i).padStart(2, '0')}.png`), decodePng(turntable.pngs[i]));
+      }
+      await encodeWebm(bin, frameDir, path.join(folder, 'turntable.webm'), turntable.pngs.length);
+      await rm(frameDir, { recursive: true, force: true });
+    } else {
+      await rm(path.join(folder, '.frames'), { recursive: true, force: true });
+      await encodeWebmMjpeg(bin, folder, turntable.jpegs.map(decodePng), path.join(folder, 'turntable.webm'));
     }
-    await encodeWebm(frameDir, path.join(folder, 'turntable.webm'), frames.length);
-    await rm(frameDir, { recursive: true, force: true });
     await writeFile(path.join(folder, 'stats.json'), `${JSON.stringify(plan.stats, null, 2)}\n`);
     console.log(`Wrote ${folder}`);
   } finally {
     await browser.close();
+    server.httpServer?.closeAllConnections?.();
     await server.close();
   }
 }
@@ -86,30 +112,83 @@ function decodePng(dataUrl: string): Buffer {
   return Buffer.from(dataUrl.slice(comma + 1), 'base64');
 }
 
-function encodeWebm(frameDir: string, dest: string, count: number): Promise<void> {
-  if (count < 2) return Promise.resolve();
+function findFfmpeg(): string {
+  const probe = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+  if (probe.status === 0) return 'ffmpeg';
+  const cacheDir =
+    process.platform === 'win32'
+      ? path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'), 'ms-playwright')
+      : process.platform === 'darwin'
+        ? path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright')
+        : path.join(os.homedir(), '.cache', 'ms-playwright');
+  if (existsSync(cacheDir)) {
+    const dirs = readdirSync(cacheDir).filter((name) => name.startsWith('ffmpeg-')).sort().reverse();
+    for (const dir of dirs) {
+      const candidates =
+        process.platform === 'win32'
+          ? ['ffmpeg-win64.exe', 'ffmpeg.exe']
+          : [process.arch === 'arm64' ? 'ffmpeg-linux-arm64' : 'ffmpeg-linux', 'ffmpeg-mac', 'ffmpeg'];
+      for (const bin of candidates) {
+        const full = path.join(cacheDir, dir, bin);
+        if (existsSync(full)) return full;
+      }
+    }
+  }
+  return 'ffmpeg';
+}
+
+function runFfmpeg(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      'ffmpeg',
-      [
-        '-y',
-        '-framerate',
-        '12',
-        '-i',
-        path.join(frameDir, 'frame_%02d.png'),
-        '-c:v',
-        'libvpx-vp9',
-        '-pix_fmt',
-        'yuv420p',
-        '-b:v',
-        '600k',
-        dest,
-      ],
-      { stdio: 'inherit' },
-    );
+    const child = spawn(bin, args, { stdio: 'inherit' });
     child.on('error', reject);
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}`))));
   });
+}
+
+function encodeWebm(bin: string, frameDir: string, dest: string, count: number): Promise<void> {
+  if (count < 2) return Promise.resolve();
+  return runFfmpeg(bin, [
+    '-y',
+    '-framerate',
+    '12',
+    '-i',
+    path.join(frameDir, 'frame_%02d.png'),
+    '-c:v',
+    'libvpx-vp9',
+    '-pix_fmt',
+    'yuv420p',
+    '-b:v',
+    '600k',
+    dest,
+  ]);
+}
+
+async function encodeWebmMjpeg(bin: string, folder: string, frames: Buffer[], dest: string): Promise<void> {
+  if (frames.length < 2) return;
+  const streamPath = path.join(folder, '.turntable.mjpeg');
+  await writeFile(streamPath, Buffer.concat(frames));
+  try {
+    await runFfmpeg(bin, [
+      '-y',
+      '-f',
+      'image2pipe',
+      '-framerate',
+      '12',
+      '-c:v',
+      'mjpeg',
+      '-i',
+      streamPath,
+      '-c:v',
+      'libvpx-vp9',
+      '-pix_fmt',
+      'yuv420p',
+      '-b:v',
+      '600k',
+      dest,
+    ]);
+  } finally {
+    await rm(streamPath, { force: true });
+  }
 }
 
 declare global {

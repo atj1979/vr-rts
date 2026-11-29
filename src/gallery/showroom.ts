@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { FACTIONS } from '../sim/defs.ts';
 import type { GameAsset } from '../assets/registry.ts';
-import type { AssetStats } from '../assets/courier/build.ts';
-import { APPROVED_COURIER_VERSION } from '../assets/approved.ts';
+import { APPROVED_UNIT_VERSION, type RiggedUnitKind } from '../assets/approved.ts';
+import { UNIT_RIGS } from '../assets/catalog.ts';
 import { COURIER_VERSIONS } from '../assets/courier/build.ts';
+import { DART_VERSIONS } from '../assets/dart/build.ts';
+import { RAMPART_VERSIONS } from '../assets/rampart/build.ts';
+import type { AssetStats } from '../assets/rigkit.ts';
 import { paintTeam } from '../render/materials.ts';
 import type { XrRig } from '../input/xr.ts';
 import {
@@ -68,7 +71,7 @@ export class Gallery {
   private readonly raycaster = new THREE.Raycaster();
   private inspect = new THREE.Group();
   private inspectMixer: THREE.AnimationMixer | null = null;
-  private selectedId = `courier@${APPROVED_COURIER_VERSION}`;
+  private selectedId = `courier@${APPROVED_UNIT_VERSION.courier}`;
   private clip = 'idle';
   private team: 'lumen' | 'umbra' = 'lumen';
   private lod: 0 | 1 = 0;
@@ -186,22 +189,37 @@ export class Gallery {
   }
 
   private buildExhibits(): void {
-    const featured = COURIER_VERSIONS.map((version) => this.assets.get(`courier@${version}`)).filter((asset): asset is GameAsset => !!asset);
-    featured.forEach((asset, index) => {
-      const x = -1.35 + index * 0.9;
-      this.addExhibit(asset, versionOf(asset.id), x, -2.05, 0.62);
-    });
-    const others = ['dart', 'rampart', 'foundry', 'armory', 'waystation', 'shardglass', 'fluxwell'];
+    const rows: { kind: RiggedUnitKind; versions: readonly string[]; z: number; pedestal: number }[] = [
+      { kind: 'courier', versions: COURIER_VERSIONS, z: -2.05, pedestal: 0.62 },
+      { kind: 'dart', versions: DART_VERSIONS, z: -3.2, pedestal: 0.52 },
+      { kind: 'rampart', versions: RAMPART_VERSIONS, z: -4.4, pedestal: 0.45 },
+    ];
+    for (const row of rows) {
+      row.versions.forEach((version, index) => {
+        const asset = this.assets.get(`${row.kind}@${version}`);
+        if (!asset) return;
+        const x = (index - (row.versions.length - 1) / 2) * 0.9;
+        this.addExhibit(asset, version, row.kind, x, row.z, row.pedestal);
+      });
+    }
+    const others = ['foundry', 'armory', 'waystation', 'shardglass', 'fluxwell'];
     others.forEach((id, index) => {
       const asset = this.assets.get(id);
       if (!asset) return;
-      const x = -6.4 + index * 2.15;
+      const x = -4.3 + index * 2.15;
       const tall = id === 'foundry' || id === 'armory';
-      this.addExhibit(asset, null, x, -4.4, tall ? 0.2 : 0.45);
+      this.addExhibit(asset, null, null, x, -6.0, tall ? 0.2 : 0.45);
     });
   }
 
-  private addExhibit(asset: GameAsset, version: string | null, x: number, z: number, pedestalH: number): void {
+  private addExhibit(
+    asset: GameAsset,
+    version: string | null,
+    unitKind: RiggedUnitKind | null,
+    x: number,
+    z: number,
+    pedestalH: number,
+  ): void {
     const anchor = new THREE.Group();
     anchor.position.set(x, 0, z);
     const pedestal = new THREE.Mesh(
@@ -214,7 +232,8 @@ export class Gallery {
     model.position.y = pedestalH;
     model.userData.poke = `select:${asset.id}`;
     anchor.add(model);
-    const caption = version ? (version === APPROVED_COURIER_VERSION ? `${version} · match` : version) : asset.id;
+    const approved = unitKind ? APPROVED_UNIT_VERSION[unitKind] : null;
+    const caption = version ? (version === approved ? `${unitKind} ${version} · match` : `${unitKind} ${version}`) : asset.id;
     const sprite = textSprite(caption);
     sprite.position.y = pedestalH + 1.15;
     anchor.add(sprite);
@@ -224,13 +243,31 @@ export class Gallery {
   }
 
   private buildControls(): void {
-    const column = (ids: { id: string; label: string }[], x: number, y0: number) => {
-      ids.forEach((item, index) => this.addButton(item.id, item.label, x, y0 - index * 0.072, -1.08));
+    const column = (ids: { id: string; label: string }[], x: number, y0: number, step = 0.072) => {
+      ids.forEach((item, index) => this.addButton(item.id, item.label, x, y0 - index * step, -1.08));
     };
     column(
-      COURIER_VERSIONS.map((version) => ({ id: `version:${version}`, label: version === APPROVED_COURIER_VERSION ? `${version} match` : version })),
-      -1.12,
+      [
+        { id: 'unit:courier', label: 'Courier' },
+        { id: 'unit:dart', label: 'Dart' },
+        { id: 'unit:rampart', label: 'Rampart' },
+      ],
+      -1.36,
       1.48,
+      0.08,
+    );
+    const maxVersions = Math.max(COURIER_VERSIONS.length, DART_VERSIONS.length, RAMPART_VERSIONS.length);
+    column(
+      Array.from({ length: maxVersions }, (_, i) => {
+        const version = `v${i + 1}`;
+        return {
+          id: `version:${version}`,
+          label: version === APPROVED_UNIT_VERSION.courier ? `${version} match` : version,
+        };
+      }),
+      -1.12,
+      1.56,
+      0.068,
     );
     column(
       ['idle', 'walk', 'run', 'gather', 'build', 'work', 'death', 'attack'].map((clip) => ({ id: `clip:${clip}`, label: clip })),
@@ -261,6 +298,7 @@ export class Gallery {
     this.noteMesh.position.set(0.55, 0.95, -1.08);
     this.noteMesh.userData.poke = 'letters';
     this.group.add(this.noteMesh);
+    this.syncVersionButtons();
     this.paintPanels();
   }
 
@@ -357,9 +395,20 @@ export class Gallery {
     this.inspect.quaternion.copy(pose.quaternion);
     this.inspect.scale.setScalar(pose.scale || 1);
     this.inspectMixer = asset.clips.length ? new THREE.AnimationMixer(model) : null;
+    this.syncVersionButtons();
     this.playClip(this.clip);
     this.applyLook();
     this.paintPanels();
+  }
+
+  private syncVersionButtons(): void {
+    const base = baseOf(this.selectedId);
+    const versions = base in UNIT_RIGS ? UNIT_RIGS[base as RiggedUnitKind].versions : [];
+    for (const button of this.buttons) {
+      if (!button.id.startsWith('version:')) continue;
+      const version = button.id.slice('version:'.length);
+      button.mesh.visible = versions.includes(version);
+    }
   }
 
   private playClip(name: string): void {
@@ -394,8 +443,15 @@ export class Gallery {
 
   private act(id: string, uv?: THREE.Vector2): void {
     this.lastPoke = id;
+    if (id.startsWith('unit:')) {
+      const kind = id.slice('unit:'.length) as RiggedUnitKind;
+      this.mountInspect(`${kind}@${APPROVED_UNIT_VERSION[kind]}`);
+      return;
+    }
     if (id.startsWith('version:')) {
-      this.mountInspect(`courier@${id.slice('version:'.length)}`);
+      const base = baseOf(this.selectedId);
+      const kind: RiggedUnitKind = base === 'dart' || base === 'rampart' ? base : 'courier';
+      this.mountInspect(`${kind}@${id.slice('version:'.length)}`);
       return;
     }
     if (id.startsWith('select:')) {
@@ -559,9 +615,11 @@ export class Gallery {
   }
 
   private refreshButtonGlow(): void {
+    const base = baseOf(this.selectedId);
     for (const button of this.buttons) {
       const mat = button.mesh.material as THREE.MeshStandardMaterial;
       const on =
+        button.id === `unit:${base}` ||
         button.id === `version:${versionOf(this.selectedId)}` ||
         button.id === `clip:${this.clip}` ||
         (button.id.startsWith('tag:') && this.draftTags.has(button.id.slice(4))) ||
@@ -627,6 +685,7 @@ export class Gallery {
     for (const exhibit of this.exhibits) roots.push(exhibit.anchor);
     const hits = this.raycaster.intersectObjects(roots, true);
     for (const hit of hits) {
+      if (!hit.object.visible) continue;
       let obj: THREE.Object3D | null = hit.object;
       while (obj) {
         if (typeof obj.userData.poke === 'string') return { id: obj.userData.poke, uv: hit.uv };
