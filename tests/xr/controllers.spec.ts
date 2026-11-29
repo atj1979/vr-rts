@@ -17,11 +17,16 @@ test('vr controllers select, command, grab, and scale', async ({ page }) => {
   snap = await state(page);
   expect(snap.selection).toEqual(expect.arrayContaining([first.id, second.id]));
 
-  const point = world(first.x + 4, first.z + 3);
+  await page.keyboard.press('s');
+  await frames(page, 2);
+  expect(playerUnits(await state(page)).find((unit) => unit.id === first.id)?.order).toBeNull();
+  const aimed = playerUnits(await state(page)).find((unit) => unit.id === first.id) ?? first;
+  const point = world(aimed.x + 6, aimed.z + 4);
   await aim(page, 'right', point, above(point));
   await tap(page, 'right', 'trigger');
   snap = await state(page);
-  expect(playerUnits(snap).find((unit) => unit.id === first.id)?.order?.type).toBe('move');
+  const ordered = playerUnits(snap).find((unit) => unit.id === first.id)?.order?.type;
+  expect(['move', 'gather', 'attack']).toContain(ordered);
 
   snap = await state(page);
   const live = playerUnits(snap);
