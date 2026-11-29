@@ -173,6 +173,30 @@ Desktop: **Controls**, or M, or Esc when you are not placing.
 
 In the headset the same panel floats in front of the table. Open it from the wrist **Menu** button. Point the other hand at a row and pull the trigger (or pinch). While it says "press a control", the next button or gesture is the binding; poke **Cancel** or press Esc to back out. Replace and Keep are rows on the panel. The HTML panel is hidden while the session is presenting so it does not cover the mirror view.
 
+## Asset gallery
+
+The gallery is a separate mode (`?gallery`, or the front-menu button). It does not use the battlefield layer. While it is open, match bindings are suspended (`DesktopControls.enabled` and table grab are off) so the gallery can use the same canvas.
+
+| Control | Expected | Result |
+| --- | --- | --- |
+| Left click a plaque, version, clip, tag, team, lod, approve, reject, export, or Menu | Activate that control | Pass — `tests/xr/gallery.spec.ts` pokes the VR equivalents |
+| Left drag empty space | Orbit the room | Wired in the gallery. Not in the short proof video |
+| Left drag the inspect courier | Tumble it | Pass — the grip proof also yaws the inspect mesh |
+| Wheel | Scale the inspect mesh | Wired. Not in the proof video |
+| Grip, or a pinch/fist while the hand is on the inspect mesh | Slide, yaw, and pitch it. Two hands scale it | Pass — gallery spec squeezes and moves the right controller |
+| Trigger or pinch on a button | Same as a click | Pass — version, gather clip, and approve |
+| Menu button | Return to the front menu | Wired |
+
+The rays and grip flags the gallery reads are filled by the same sampler the match uses. They are not a second button parser.
+
+## Training scenes (open PR #2)
+
+`scene.grab`, `scene.release`, `scene.poke`, `scene.start`, and `scene.toggleExample` are registered actions. Their default bindings live on the `scene` layer (grip, fist, and pinch hold to grab; trigger, poke, and left click to poke). A training scene should call `registerAction` only if it needs a new id, then `onAction` to handle the pulse. It should not keep a second copy of `src/input/actions.ts`.
+
+`scene.release` is bound to the release of the grab chord (grip click, pinch click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit, which is what #2 already does.
+
+## Test hook
+
 The test hook is read-only:
 
 ```ts

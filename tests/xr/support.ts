@@ -183,11 +183,13 @@ export async function tapUnit(page: Page, id: number, button = 'trigger', source
       await wait(3);
       return;
     }
-    const point = place();
     const controller = device.controllers.right;
-    controller.position.set(point.x, point.y + 0.3, point.z);
     controller.quaternion.set(down[0], down[1], down[2], down[3]);
-    await wait(2);
+    const point = place();
+    controller.position.set(point.x, point.y + 0.3, point.z);
+    await wait(1);
+    const again = place();
+    controller.position.set(again.x, again.y + 0.3, again.z);
     controller.updateButtonValue(control, 1);
     await wait(3);
     controller.updateButtonValue(control, 0);

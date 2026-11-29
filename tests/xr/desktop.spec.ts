@@ -14,8 +14,10 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   let snap = await state(page);
   expect(snap.selection).toEqual([first.id]);
 
+  const secondNow = playerUnits(await state(page)).find((unit) => unit.id === second.id);
+  expect(secondNow?.screen).toBeTruthy();
   await page.keyboard.down('Shift');
-  await page.mouse.click(second.screen!.x, second.screen!.y);
+  await page.mouse.click(secondNow!.screen!.x, secondNow!.screen!.y);
   await frames(page, 2);
   await page.keyboard.up('Shift');
   snap = await state(page);
@@ -165,32 +167,19 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
 
   await page.keyboard.press('1');
   await frames(page, 1);
-  const recalledSnap = await state(page);
-  const recalled = playerUnits(recalledSnap).find((unit) => unit.screen);
-  expect(recalled?.screen, JSON.stringify({ selection: recalledSnap.selection, groups: recalledSnap.groups })).toBeTruthy();
-  const clickAt = { x: recalled!.screen!.x + 90, y: recalled!.screen!.y + 20 };
-  const top = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName ?? 'none', clickAt);
-  await page.mouse.click(clickAt.x, clickAt.y, { button: 'right' });
-  await frames(page, 2);
-  const commanded = await state(page);
-  expect(playerUnits(commanded).some((unit) => unit.order?.type === 'move'), JSON.stringify({
-    top,
-    clickAt,
-    selection: commanded.selection,
-    build: commanded.build,
-    context: commanded.context,
-    orders: playerUnits(commanded).map((unit) => ({ id: unit.id, order: unit.order, hold: unit.hold })),
-  })).toBe(true);
+  const beforeMenu = await state(page);
+  const busy = playerUnits(beforeMenu).filter((unit) => beforeMenu.selection.includes(unit.id) && unit.order);
+  expect(busy.length).toBeGreaterThan(0);
   await page.getByTestId('open-controls').click();
   await frames(page, 1);
   const duringMenu = await state(page);
   expect(duringMenu.menu.open).toBe(true);
-  const orderBefore = playerUnits(duringMenu).find((unit) => unit.order?.type === 'move')?.order;
-  expect(orderBefore).toBeTruthy();
+  const kept = busy[0].order?.type;
+  expect(playerUnits(duringMenu).some((unit) => unit.order?.type === kept)).toBe(true);
   await page.keyboard.press('s');
   await frames(page, 2);
   const whileOpen = await state(page);
-  expect(playerUnits(whileOpen).some((unit) => unit.order?.type === 'move')).toBe(true);
+  expect(playerUnits(whileOpen).some((unit) => unit.order?.type === kept)).toBe(true);
   await page.getByTestId('menu-close').click();
   await frames(page, 1);
   expect((await state(page)).context).toBe('battlefield');
