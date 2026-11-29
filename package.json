@@ -9,13 +9,15 @@
     "dev": "npm run build:wasm && vite",
     "build": "npm run build:wasm && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "npm run build:wasm && node --experimental-strip-types tests/sim.spec.ts",
-    "test:xr": "playwright test -c tests/xr/playwright.config.ts"
+    "test": "npm run build:wasm && node --experimental-strip-types tests/sim.spec.ts && node --experimental-strip-types tests/courier.spec.ts && node --experimental-strip-types tests/bindings.spec.ts",
+    "render:asset": "node --experimental-strip-types tools/render-asset.ts",
+    "test:xr": "npm run build:wasm && playwright test -c tests/xr/playwright.config.ts"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "iwer": "^2.8.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
@@ -23,8 +25,6 @@
     "@types/node": "^26.6.6",
     "@types/three": "^0.187.0",
     "assemblyscript": "^0.28.20",
-    "iwer": "^2.8.0",
-    "playwright-webxr": "^0.7.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8"
   }

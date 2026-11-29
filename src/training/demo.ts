@@ -12,6 +12,7 @@ export class ExampleDemo {
   private readonly piece: THREE.Group;
   private readonly from = new THREE.Vector3();
   private readonly to = new THREE.Vector3();
+  private readonly tmpPos = new THREE.Vector3();
   private clock = 0;
   private readonly period = 3.4;
 
@@ -46,11 +47,11 @@ export class ExampleDemo {
     const u = this.clock / this.period;
     const carry = smooth(u, 0.22, 0.68);
     const closed = smooth(u, 0.12, 0.24) * (1 - smooth(u, 0.7, 0.82));
-    const pos = this.from.clone().lerp(this.to, carry);
-    pos.y += Math.sin(carry * Math.PI) * 0.08;
-    this.right.position.copy(pos);
+    this.tmpPos.lerpVectors(this.from, this.to, carry);
+    this.tmpPos.y += Math.sin(carry * Math.PI) * 0.08;
+    this.right.position.copy(this.tmpPos);
     this.right.position.x += 0.04;
-    this.left.position.copy(pos);
+    this.left.position.copy(this.tmpPos);
     this.left.position.x -= 0.12;
     this.left.position.y += 0.02;
     curl(this.right, closed);
@@ -58,7 +59,7 @@ export class ExampleDemo {
     const showPiece = u < 0.84;
     this.piece.visible = showPiece;
     if (showPiece) {
-      this.piece.position.copy(pos);
+      this.piece.position.copy(this.tmpPos);
       this.piece.position.y -= 0.06;
     }
   }

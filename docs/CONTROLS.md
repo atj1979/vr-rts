@@ -1,0 +1,207 @@
+# Glassreach controls
+
+Every game function is a named **action**. Devices never drive the match directly: a keyboard key, mouse gesture, controller button, stick axis, or hand gesture is a **binding**, and the active **profile** plus the active **context** decides which action that input runs.
+
+The contexts are:
+
+| Context | When it is active |
+| --- | --- |
+| `battlefield` | Playing, nothing is being placed, the menu is closed |
+| `placement` | An Armory or Waystation ghost is up |
+| `menu` | The controls menu is open, or the match is over |
+
+Switching profile or context replaces the whole binding set. Layers do not fall through.
+
+## Audit
+
+"Before" is the behavior on `main` before this change. The result column is what the automated checks cover now.
+
+| Control | Expected | Before | Fix | Result |
+| --- | --- | --- | --- | --- |
+| Left click | Select the unit or building under the cursor. Empty ground clears the selection. | Worked, but the handler read the mouse button itself. | Binding `select` / `select.add`. | Pass — `tests/xr/desktop.spec.ts` |
+| Shift + click | Add or remove that entity. | Worked only if Shift was still down on the sample frame. | Shift is its own hold binding, `select.modifier`, and Shift+click is `select.add`. | Pass — desktop spec |
+| Left drag | Box-select your units and buildings. | Desktop included buildings. | Same behavior, action `select.box`. | Pass — desktop spec |
+| Right click | Move, attack, gather, or assist. | Worked. | Action `command`. | Pass — desktop spec |
+| B / N | Start or leave Armory / Waystation placement. | Worked. | Actions `build.armory`, `build.waystation`. | Pass — desktop spec |
+| Left click while placing | Confirm the pad. | Worked on desktop. | Placement layer binds left click to `build.confirm`. | Pass — desktop spec |
+| Right click or Esc while placing | Cancel the ghost. | Worked on desktop. Esc on the battlefield also cleared the selection, which the table did not ask for. | Placement layer: right click and Esc are `build.cancel`. Battlefield Esc opens the menu. | Pass — desktop spec |
+| C / D / F and the dock | Train Courier, Dart, Rampart. Failures must be visible. | Keys and dock called `train` and toasted on desktop. | Actions `train.courier`, `train.dart`, `train.rampart`. Dock buttons emit those actions. | Pass — desktop spec |
+| S / H | Stop, or hold. | Worked, including while a future menu would have wanted them ignored. | Actions `order.stop`, `order.hold`. The menu layer does not bind them. | Pass — desktop spec |
+| 1–3 / Ctrl+1–3 | Recall or save a control group. | Worked for groups 1–3. | Actions `group.recall.N` and `group.save.N`. | Pass — desktop spec |
+| Arrow keys | Pan. | Worked. Left and right did not call `preventDefault`. | Hold actions `camera.pan.*`. All four arrows are prevented. | Pass — desktop spec |
+| Q / E | Orbit. | Worked. | Hold actions `camera.orbit.left` / `right`. | Pass — desktop spec |
+| Mouse wheel | Zoom. | Worked. | `camera.zoom.in` / `out`. | Pass — desktop spec |
+| Middle drag | Turn the camera. | Worked. Shift+Alt+left drag also turned the camera and stole a box-select. | That chord is gone. Middle drag is `camera.orbit.pointer`. | Pass — desktop spec |
+| Shift + right drag | Pan. | Worked. | `camera.pan.pointer`. | Pass — desktop spec |
+| Space | Look at your Foundry. | Worked. | `camera.home`. | Pass — desktop spec |
+| V | Reset the table and the desktop camera. | Worked. | `camera.reset`. | Pass — desktop spec |
+| Minimap click | Move the desktop camera. | Worked, and would also work with a menu open. | `camera.focus`. Ignored while the menu context is active. | Pass — desktop spec |
+| Bottom dock | Same build, train, stop, and hold orders. | Worked. | Buttons emit the same actions as the keys. Hints follow the active profile. | Pass — desktop spec |
+| VR trigger click | Select your unit, or command the selection. | Worked when the ray hit. | Action `pointer.use`. | Pass — `tests/xr/controllers.spec.ts` |
+| VR trigger drag | Box-select. | Missed buildings. | `select.box` over units and buildings. | Pass — controllers spec |
+| A/X or B/Y | Add the aimed entity. | Only counted while the face button was still down on the trigger-release frame, so a tap did nothing by itself. | A face-button click is `select.add`. Holding one is `select.modifier` for the next trigger. | Pass — controllers spec |
+| Grip, one hand | Slide and yaw the table. | Slide only. Yaw was missing. | `table.grab` applies the hand's translation and yaw. | Pass — controllers spec |
+| Grip, two hands | Slide, yaw, and scale. | Scale worked. | `table.grab` plus `table.scale` on both hands. | Pass — controllers spec |
+| Fist | Same as grip. | Ignored whenever the hand source also exposed a gamepad, which Quest and the emulator both do. A point pose (index out, other fingers in) was also treated as a fist. | Hands are sampled from joints whenever `inputSource.hand` is set. A fist requires the index to be curled too. | Pass — `tests/xr/hands.spec.ts` |
+| Pinch | Same as the trigger. | Same gamepad bug. A curled point pose also suppressed the pinch. | Gesture binding `pinch`. A pinch button wins over a fist. | Pass — hands spec |
+| Index poke on a wrist button | Activate that button. | Not implemented. | Gesture `poke` → `ui.poke`. | Pass — hands spec |
+| Wrist point + trigger | Build, train, stop, hold. | The panel was easy to miss, and failure toasts were `display: none` in VR. | Double-sided panel, actions painted on the wrist, toast text drawn on the panel. | Pass — `tests/xr/wrist.spec.ts` |
+| VR placement confirm | Trigger on the mesa confirms. | Trigger confirmed, including when you were trying to hit a wrist button. | `build.confirm` runs the wrist button when the ray hits the panel, otherwise places. | Pass — controllers and wrist specs |
+| VR placement cancel | A distinct cancel. | None. | B/Y and A/X click, the wrist Cancel button, and Esc. | Pass — controllers spec (B) and wrist spec (Cancel) |
+| Control groups | Save and recall. | Desktop only, and not remappable. | Named actions. Default bindings stay on 1–3. They can be moved onto a controller in the menu. | Pass — desktop spec |
+| Not enough resources | A visible reason. | Toasted on desktop. Hidden in VR. | The sim still returns `Not enough resources.` The HUD and the wrist panel both show `note()`. | Pass — `tests/sim.spec.ts` for the reason string; desktop spec for a placement toast on the HUD |
+| Crew cap | A visible reason. | Same toast hole in VR. The message existed (`Crew limit — an Armory or Waystation raises it.`). | Same `note()` path. Filling the cap is covered without waiting out train times. | Pass — `tests/sim.spec.ts` |
+| Input while a menu is open | Battlefield actions wait. | There was no menu. The end-of-match banner did not block the world. | Menu context. Esc / M / the Controls button / the wrist Menu button open it. Stop, select, and the rest do not run. The end-of-match banner uses the same context. | Pass — desktop spec and wrist spec |
+| Left-handed use | Panel on the other wrist, sticks swapped. | The panel was always on the left controller. | Profile `left-handed` sets `wrist: "right"` and mirrors stick hands. | Pass — `tests/bindings.spec.ts` and `tests/xr/remap.spec.ts` |
+| Sticks | Pan, orbit, and zoom from the thumbsticks. | Unbound. In the headset those actions move the table, because the view is your head. | Default: left stick pans, right stick orbits and zooms. | Pass — controllers spec (left stick pans the table) |
+
+## Binding schema
+
+Stored in `localStorage` under `glassreach.controls.v1`. Export writes the same JSON.
+
+```ts
+interface ControlsFile {
+  version: 1;
+  activeProfileId: string;
+  profiles: ControlProfile[];
+}
+
+interface ControlProfile {
+  id: string;             // "default" | "left-handed" | "hand-tracking" | "custom-N"
+  name: string;
+  builtin: boolean;
+  wrist: "left" | "right"; // which wrist wears the panel
+  resetTo: string;        // builtin id used by Reset
+  layers: {
+    battlefield: Binding[];
+    placement: Binding[];
+    menu: Binding[];
+  };
+}
+
+interface Binding {
+  action: string;         // action id, for example "order.stop"
+  input: InputSource;
+}
+```
+
+`InputSource` is one of:
+
+| kind | Fields | Meaning |
+| --- | --- | --- |
+| `key` | `code` (`KeyboardEvent.code`), `gesture` `press` or `hold`, optional `ctrl` `shift` `alt` `meta` | A key. Omitted modifiers mean they must be up. |
+| `mouse` | `button` `left` `right` or `middle`, `gesture` `click` or `drag`, optional `shift` `ctrl` `alt` | Click is a press and release without leaving a 5px box. Drag is past that box. |
+| `wheel` | `direction` `up` or `down` | One notch. The pulse `value` is the raw `deltaY`. |
+| `controller` | `hand` `left` `right` or `either`, `control` `trigger` `grip` `primary` (`A`/`X`) or `secondary` (`B`/`Y`), `gesture` `click` `hold` or `drag` | WebXR `xr-standard` buttons. |
+| `axis` | `hand` `left` or `right`, `axis` `stickX` or `stickY`, `sign` `1` or `-1` | Held while `stick * sign` is past 0.45. Pulse `value` is that deflection. |
+| `gesture` | `hand`, `gesture` `pinch` `fist` or `poke`, `phase` `click` `hold` or `drag` | Hand tracking. Pinch is thumb to index, or the hand's select button. Fist is all four fingertips in. Poke is the index tip on a panel. |
+
+Two actions may share one input on purpose. Grip hold is both `table.grab` and `table.scale`; scale runs only while both hands are grabbing. Rebinding an input that another action already uses opens a conflict: **Replace** moves it, **Keep** leaves the old one.
+
+### Default profile, battlefield (also the keys that stay in placement)
+
+| Action | Input |
+| --- | --- |
+| `select` | Left click |
+| `select.add` | Shift + left click, A/X click, B/Y click |
+| `select.box` | Left drag, trigger drag, pinch drag |
+| `select.box.add` | Shift + left drag |
+| `select.modifier` | Shift hold, A/X hold, B/Y hold |
+| `command` | Right click |
+| `pointer.use` | Trigger click, pinch click |
+| `ui.poke` | Poke |
+| `build.armory` / `build.waystation` | B / N |
+| `train.courier` / `train.dart` / `train.rampart` | C / D / F |
+| `order.stop` / `order.hold` | S / H |
+| `group.save.1`–`3` | Ctrl + 1–3 |
+| `group.recall.1`–`3` | 1–3 |
+| `camera.pan.forward` `back` `left` `right` | Arrow keys, and the left stick |
+| `camera.orbit.left` / `right` | Q / E, and the right stick X |
+| `camera.orbit.pointer` | Middle drag |
+| `camera.pan.pointer` | Shift + right drag |
+| `camera.zoom.in` / `out` | Wheel, and the right stick Y |
+| `camera.home` / `camera.reset` | Space / V |
+| `camera.focus` | Minimap (no device binding; the widget emits it) |
+| `table.grab` / `table.scale` | Grip hold and fist hold |
+| `menu.toggle` | M, and Esc while not placing |
+
+Placement replaces the pointer verbs with `build.confirm` (left click, trigger click, pinch click) and `build.cancel` (right click, Esc, A/X click, B/Y click). The menu layer is only close, point, and poke: Esc, M, B/Y click, trigger click, pinch click, poke.
+
+### Other builtin profiles
+
+- **Left-handed.** Same bindings with left and right swapped, and the panel on the right wrist. Face buttons stay on `either` hand because both controllers have them.
+- **Hand-tracking.** Keyboard and mouse stay. Controller buttons and sticks are removed. Right-hand pinch click is `pointer.use`, left-hand pinch click is `select.add`, either-hand pinch drag is `select.box`, fist hold grabs and scales, poke hits panels.
+
+Custom profiles are copies. Reset restores that profile's `resetTo` builtin. New profiles are named Custom 1, Custom 2, …
+
+## Registering an action from another mode
+
+A training scene can add its own verb without editing the matcher. Call this while the page is starting, before or after the player opens the menu:
+
+```ts
+import { onAction, registerAction } from './input/index.ts';
+
+registerAction(
+  {
+    id: 'train.drill',
+    label: 'Start drill',
+    group: 'Train',
+    kind: 'instant', // or "hold"
+    contexts: ['battlefield'],
+  },
+  [{ context: 'battlefield', input: { kind: 'key', code: 'KeyT', gesture: 'press' } }],
+);
+
+onAction('train.drill', () => {
+  // your scene
+});
+```
+
+`kind: "hold"` is invoked every frame while the binding is down. `kind: "instant"` is a single press. The optional defaults are inserted into builtin profiles that do not already bind that action, so a saved profile is not overwritten. The new row shows up in the remap list.
+
+`emitAction('train.drill')` runs it from a button. The pulse may carry `hand`, `index`, `value`, `dx`, `dy`, `x`, `z`, and `pointer` (screen point, drag rect, or an XR ray).
+
+## Remapping
+
+Desktop: **Controls**, or M, or Esc when you are not placing.
+
+1. Pick the profile (Prev / Next). New profile clones the current one.
+2. Pick the layer tab: battlefield, placement, or menu. You are editing that layer, not necessarily the one the match is in.
+3. Click the action, then press the new key, mouse button, controller button, stick direction, pinch, fist, or poke. Esc cancels the capture.
+4. If that input already does something else, the panel names it. Replace moves the input. Keep leaves the old binding and does not add yours.
+5. Reset restores the builtin that profile was made from. Export downloads `glassreach-controls.json`. Import reads that file back.
+
+In the headset the same panel floats in front of the table. Open it from the wrist **Menu** button. Point the other hand at a row and pull the trigger (or pinch). While it says "press a control", the next button or gesture is the binding; poke **Cancel** or press Esc to back out. Replace and Keep are rows on the panel. The HTML panel is hidden while the session is presenting so it does not cover the mirror view.
+
+## Asset gallery
+
+The gallery is a separate mode (`?gallery`, or the front-menu button). It does not use the battlefield layer. While it is open, match bindings are suspended (`DesktopControls.enabled` and table grab are off) so the gallery can use the same canvas.
+
+| Control | Expected | Result |
+| --- | --- | --- |
+| Left click a plaque, version, clip, tag, team, lod, approve, reject, export, or Menu | Activate that control | Pass — `tests/xr/gallery.spec.ts` pokes the VR equivalents |
+| Left drag empty space | Orbit the room | Wired in the gallery. Not in the short proof video |
+| Left drag the inspect courier | Tumble it | Pass — the grip proof also yaws the inspect mesh |
+| Wheel | Scale the inspect mesh | Wired. Not in the proof video |
+| Grip, or a pinch/fist while the hand is on the inspect mesh | Slide, yaw, and pitch it. Two hands scale it | Pass — gallery spec squeezes and moves the right controller |
+| Trigger or pinch on a button | Same as a click | Pass — version, gather clip, and approve |
+| Menu button | Return to the front menu | Wired |
+
+The rays and grip flags the gallery reads are filled by the same sampler the match uses. They are not a second button parser.
+
+## Training scenes (open PR #2)
+
+`scene.grab`, `scene.release`, `scene.poke`, `scene.start`, and `scene.toggleExample` are registered actions. Their default bindings live on the `scene` layer (grip, fist, and pinch hold to grab; trigger, poke, and left click to poke). A training scene should call `registerAction` only if it needs a new id, then `onAction` to handle the pulse. It should not keep a second copy of `src/input/actions.ts`.
+
+`scene.release` is bound to the release of the grab chord (grip click, pinch click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit, which is what #2 already does.
+
+## Test hook
+
+The test hook is read-only:
+
+```ts
+window.__glassreach.getState()
+window.__glassreach.project(x, y, z) // desktop screen point of a map position
+```
+
+`getState()` includes the selection, unit orders, buildings, control groups, table transform, desktop camera, resources, the active profile, every profile name, the context, the active profile's bindings, the placement ghost, the toast history, the menu capture state, and (while presenting) the wrist and menu button positions.

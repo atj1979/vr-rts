@@ -17,7 +17,10 @@ Open `http://localhost:5173/vr-rts/` (the Vite `base` is `/vr-rts/`, matching Gi
 npm test
 npm run build
 npm run preview
+npm run test:xr
 ```
+
+`npm run test:xr` runs the Playwright + IWER control suite (desktop, controllers, hands, wrist panel, remap) and records a WebM for each group under `tests/xr/artifacts/`.
 
 `npm test` and `npm run build` both compile the AssemblyScript navigator before the simulation checks and the Vite bundle. The GitHub Actions runner does not need a separate toolchain install.
 
@@ -33,6 +36,7 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Right click | Move, attack-move, gather, or assist a construction. Combat units attack-move. Couriers gather from a node. |
 | B / N | Place an Armory or a Waystation. Left click confirms, right click or Esc cancels. |
 | C / D / F | Train Courier, Dart, Rampart from a finished Foundry or Armory |
+| T | Train a selected hall in a timed drill |
 | S / H | Stop, or hold (no chase) |
 | 1–3 / Ctrl+1–3 | Recall or save a control group |
 | Arrow keys | Pan |
@@ -42,9 +46,10 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Shift + right drag | Pan |
 | Space | Look at your Foundry |
 | V | Reset the table and camera |
+| M, or Esc when not placing | Open the controls menu |
 | Minimap click | Move the camera |
 
-The bottom dock has the same build and train orders.
+The bottom dock has the same build and train orders. **Controls** remaps every action. Profiles are Default, Left-handed, Hand-tracking, and any Custom copies you save in the browser. The full binding list is [docs/CONTROLS.md](docs/CONTROLS.md).
 
 ## VR controls
 
@@ -54,10 +59,16 @@ Enter VR with the on-page button. The session asks for `local-floor` and optiona
 | --- | --- |
 | Point + trigger | Select, box-select if you drag, or command the current selection |
 | Grip (either hand) | Grab the table. One hand slides and yaws it. Two hands also scale it. |
-| Fist (hand tracking) | Same grab as grip. Close the middle, ring, and pinky toward the wrist. |
+| Fist (hand tracking) | Same grab as grip. All four fingertips in, index included. |
 | Pinch (hand tracking) | Same as the trigger: thumb to index tip. |
-| A / B or X / Y | Add to the selection |
-| Wrist panel | Resources, crew, and the build / train / stop buttons. Point the other hand at it and pull the trigger. |
+| Poke | Index tip on a wrist or menu button |
+| A / B or X / Y | Add the unit you are pointing at. While placing, either face button cancels. |
+| Left stick | Pan the table |
+| Right stick | Orbit and zoom the table |
+| Wrist panel | Resources, crew, build, train, stop, hold, menu, and cancel. Point and click, or poke. |
+| M, Esc, or the wrist Menu button | Controls. In the headset the remap panel floats in front of the table. |
+
+Left-handed swaps the sticks and wears the panel on the right wrist. Hand-tracking drops the controller buttons and uses pinch, fist, and poke. Both are profiles in the controls menu.
 
 The table sits about waist height. Scale is clamped so the mesa stays a tabletop, not a room.
 
@@ -73,7 +84,7 @@ The drill is a one-minute first-person job. Before the clock starts, a ghost of 
 | Armory | Fit lances, strike plates, rack shields |
 | Waystation | Shelve crates, sort bins, pump the flux valve |
 
-Grip (controller), pinch, or a fist grabs. Releasing on the cradle scores. The trigger, or an extended fingertip, pokes Start, the example toggle, and Return. On the desktop, hold the left mouse button to drag a piece, and click the same buttons (or press Enter to start). Those are the named actions `scene.grab`, `scene.release`, `scene.poke`, `scene.start`, and `scene.toggleExample`. The wrist panel steps aside for the drill; the timer, score, and instruction sit on the bench.
+Grip (controller), pinch, or a fist grabs. Releasing on the cradle scores. The trigger, or an extended fingertip, pokes Start, the example toggle, and Return. On the desktop, hold the left mouse button to drag a piece, and click the same buttons (or press Enter to start). Those are the named actions `scene.grab`, `scene.release`, `scene.poke`, `scene.start`, `scene.toggleExample`, and `scene.exit`. The wrist panel steps aside for the drill; the timer, score, and instruction sit on the bench.
 
 **The match pauses while you drill.** The top-bar control switches that to “match runs” if you want Umbra to keep playing in real time. The choice is remembered on this browser. Boost timers use match time, so they freeze while the match is paused.
 
@@ -127,3 +138,10 @@ The Vite base is `/vr-rts/`. Do not change it unless the Pages URL changes.
 ## Asset swap
 
 See [docs/ASSETS.md](docs/ASSETS.md). Drop a `.glb` at the manifest path and the loader uses it. Until then every id is a procedural mesh with the same attachments.
+
+The Courier is a versioned procedural mesh (`courier@v1` …). The match uses the version named in `src/assets/approved.ts`. The main menu opens an asset gallery (`?gallery`) where those versions can be compared and reviewed. See [docs/ASSET_REVIEW.md](docs/ASSET_REVIEW.md).
+
+```bash
+npm run render:asset -- courier --version v4
+npm run test:xr
+```

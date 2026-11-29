@@ -1,25 +1,38 @@
-import { defineConfig } from '@playwright/test';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, devices } from '@playwright/test';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export default defineConfig({
   testDir: '.',
-  timeout: 90_000,
-  outputDir: 'results',
+  testMatch: '*.spec.ts',
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  retries: 0,
+  timeout: 90_000,
+  outputDir: path.join(root, 'tests/xr/artifacts'),
+  reporter: [['list']],
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: 'http://127.0.0.1:5174',
     viewport: { width: 1280, height: 720 },
     video: { mode: 'on', size: { width: 1280, height: 720 } },
-    headless: true,
     launchOptions: {
-      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+      args: [
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-webgl',
+        '--ignore-gpu-blocklist',
+        '--enable-unsafe-swiftshader',
+      ],
     },
   },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 5173',
-    url: 'http://127.0.0.1:5173/vr-rts/',
+    command: 'npx vite --host 127.0.0.1 --port 5174 --strictPort',
+    cwd: root,
+    url: 'http://127.0.0.1:5174/vr-rts/',
     reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
+    timeout: 120_000,
   },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

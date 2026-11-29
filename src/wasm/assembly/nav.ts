@@ -109,6 +109,7 @@ export function findPath(sx: i32, sz: i32, gx: i32, gz: i32): Int32Array {
   const size = gridW * gridH;
   const gScore = new Int32Array(size);
   const came = new Int32Array(size);
+  const closed = new Uint8Array(size);
   for (let i = 0; i < size; i++) {
     gScore[i] = 0x7fffffff;
     came[i] = -1;
@@ -116,7 +117,7 @@ export function findPath(sx: i32, sz: i32, gx: i32, gz: i32): Int32Array {
   const startI = sz * gridW + sx;
   const goalI = gz * gridW + gx;
   gScore[startI] = 0;
-  const cap = size * 2;
+  const cap = size * 8;
   const heapI = new Int32Array(cap);
   const heapF = new Int32Array(cap);
   let count: i32 = 0;
@@ -129,6 +130,8 @@ export function findPath(sx: i32, sz: i32, gx: i32, gz: i32): Int32Array {
   while (count > 0 && expansions < limit) {
     const curI = pop(heapI, heapF, count);
     count--;
+    if (closed[curI] != 0) continue;
+    closed[curI] = 1;
     const curG = gScore[curI];
     if (curI == goalI) break;
     expansions++;
@@ -143,10 +146,9 @@ export function findPath(sx: i32, sz: i32, gx: i32, gz: i32): Int32Array {
       }
       const ni = nz * gridW + nx;
       const ng = curG + dirCost(d);
-      if (ng < gScore[ni]) {
+      if (ng < gScore[ni] && count < cap) {
         gScore[ni] = ng;
         came[ni] = curI;
-        if (count >= cap) break;
         heapI[count] = ni;
         heapF[count] = ng + heuristic(nx, nz, gx, gz);
         count++;
@@ -182,10 +184,11 @@ export function flowField(gx: i32, gz: i32): Uint8Array {
   for (let i = 0; i < size; i++) out[i] = 255;
   if (!inb(gx, gz) || blockedAt(gx, gz)) return out;
   const cost = new Int32Array(size);
+  const closed = new Uint8Array(size);
   for (let i = 0; i < size; i++) cost[i] = 0x7fffffff;
   const goalI = gz * gridW + gx;
   cost[goalI] = 0;
-  const cap = size * 2;
+  const cap = size * 8;
   const heapI = new Int32Array(cap);
   const heapF = new Int32Array(cap);
   let count: i32 = 1;
@@ -194,6 +197,8 @@ export function flowField(gx: i32, gz: i32): Uint8Array {
   while (count > 0) {
     const curI = pop(heapI, heapF, count);
     count--;
+    if (closed[curI] != 0) continue;
+    closed[curI] = 1;
     const curG = cost[curI];
     const cx = curI % gridW;
     const cz = curI / gridW;
@@ -206,9 +211,8 @@ export function flowField(gx: i32, gz: i32): Uint8Array {
       }
       const ni = nz * gridW + nx;
       const ng = curG + dirCost(d);
-      if (ng < cost[ni]) {
+      if (ng < cost[ni] && count < cap) {
         cost[ni] = ng;
-        if (count >= cap) break;
         heapI[count] = ni;
         heapF[count] = ng;
         count++;
@@ -313,7 +317,11 @@ export function separate(xs: Float32Array, zs: Float32Array, radii: Float32Array
       const oz = zs[i] - zs[j];
       const d = Mathf.sqrt(ox * ox + oz * oz);
       const min = radii[i] + radii[j];
-      if (d > 0.0001 && d < min) {
+      if (d <= 0.0001) {
+        const ang = f32((i * 7 + j * 13) & 15) * f32(0.39269908);
+        sx += Mathf.cos(ang);
+        sz += Mathf.sin(ang);
+      } else if (d < min) {
         const push = (min - d) / min;
         sx += (ox / d) * push;
         sz += (oz / d) * push;

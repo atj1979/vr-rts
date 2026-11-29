@@ -82,6 +82,7 @@ export class Opponent {
 
   private assault(sim: Simulation): void {
     const fighters = [...this.alive(sim, 'dart'), ...this.alive(sim, 'rampart')];
+    if (this.marching && fighters.length === 0) this.marching = false;
     if (!this.marching && (fighters.length >= 6 || (sim.time > 150 && fighters.length >= 4))) this.marching = true;
     if (!this.marching) return;
     const foundry = sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
@@ -106,7 +107,7 @@ export class Opponent {
     }
     if (!threat) return;
     const guards = [...this.alive(sim, 'dart'), ...this.alive(sim, 'rampart')]
-      .filter((u) => !u.order || u.order.type === 'move')
+      .filter((u) => Math.hypot(u.x - cx, u.z - cz) < 20 && (!u.order || u.order.type === 'move'))
       .map((u) => u.id);
     if (guards.length) sim.command(1, guards, { type: 'attack', targetId: threat.id });
   }

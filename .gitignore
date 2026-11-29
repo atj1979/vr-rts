@@ -5,8 +5,9 @@ dist
 .vite
 *.log
 src/wasm/pkg/
-tests/xr/results/
-tests/xr/artifacts/
 test-results/
 playwright-report/
 blob-report/
+tests/xr/artifacts/
+tests/xr/output/
+tests/xr/results/

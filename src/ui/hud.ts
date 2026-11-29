@@ -11,7 +11,17 @@ import type { Building, Simulation, Unit } from '../sim/sim.ts';
 import { scenesForBuilding } from '../training/catalog.ts';
 import { boostGlyph, effectLine } from '../training/boosts.ts';
 
-export type HudAction = 'armory' | 'waystation' | 'courier' | 'dart' | 'rampart' | 'stop' | 'hold' | 'restart';
+export type HudAction =
+  | 'build.armory'
+  | 'build.waystation'
+  | 'train.courier'
+  | 'train.dart'
+  | 'train.rampart'
+  | 'order.stop'
+  | 'order.hold'
+  | 'build.cancel'
+  | 'menu.toggle'
+  | 'match.restart';
 
 interface ButtonBox {
   id: HudAction;
@@ -30,6 +40,8 @@ export class Hud {
   onTogglePause: () => void = () => {};
   onSceneStart: () => void = () => {};
   onToggleExample: () => void = () => {};
+  hints: Partial<Record<HudAction, string>> = {};
+  toastText = '';
   private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
   private trainKey = '';
   private toastEl: HTMLElement;
@@ -40,6 +52,11 @@ export class Hud {
   private vrButtons: ButtonBox[] = [];
   private vrCtx: CanvasRenderingContext2D | null;
   private bannerShown = false;
+  private lastStocksHtml = '';
+  private lastSelectionHtml = '';
+  private lastBackendText = '';
+  private minimapFogSerial = -1;
+  private minimapBase: ImageData | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -52,6 +69,7 @@ export class Hud {
           <div class="subtitle">Lumen Foundry</div>
         </div>
         <div class="stocks" id="stocks"></div>
+        <button type="button" id="open-controls" data-testid="open-controls">Controls</button>
         <div class="backend" id="backend"></div>
         <button type="button" id="pause-match" class="pause">Training pauses match</button>
       </header>
@@ -75,6 +93,7 @@ export class Hud {
     this.banner = this.root.querySelector('#banner') as HTMLElement;
     this.selectionEl = this.root.querySelector('#selection') as HTMLElement;
     this.minimap = this.root.querySelector('#minimap') as HTMLCanvasElement;
+    this.minimap.dataset.testid = 'minimap';
     this.vrCanvas = document.createElement('canvas');
     this.vrCanvas.width = 512;
     this.vrCanvas.height = 512;
@@ -82,15 +101,23 @@ export class Hud {
     this.buildDock();
     this.root.querySelector('#example-toggle')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
       this.onToggleExample();
     });
     this.root.querySelector('#scene-start')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
       this.onSceneStart();
     });
     this.root.querySelector('#pause-match')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
       this.onTogglePause();
+    });
+    this.root.querySelector('#open-controls')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      this.onAction('menu.toggle');
     });
     this.minimap.addEventListener('pointerdown', (ev) => {
       const rect = this.minimap.getBoundingClientRect();
@@ -137,9 +164,19 @@ export class Hud {
   }
 
   toast(message: string): void {
+    this.toastText = message;
     this.toastEl.textContent = message;
     this.toastEl.classList.add('show');
     this.toastUntil = performance.now() + 2200;
+  }
+
+  setHints(hints: Partial<Record<HudAction, string>>): void {
+    this.hints = hints;
+    this.root.querySelectorAll<HTMLButtonElement>('.cmd').forEach((button) => {
+      const id = button.dataset.action as HudAction | undefined;
+      const kbd = button.querySelector('kbd');
+      if (id && kbd && hints[id]) kbd.textContent = hints[id];
+    });
   }
 
   marquee(rect: { x: number; y: number; w: number; h: number } | null): void {
@@ -155,11 +192,13 @@ export class Hud {
     el.style.height = `${rect.h}px`;
   }
 
-  update(sim: Simulation, selected: ReadonlySet<number>, backend: string): void {
-    if (performance.now() > this.toastUntil) this.toastEl.classList.remove('show');
+  update(sim: Simulation, selected: ReadonlySet<number>, backend: string, presenting = false): void {
+    if (performance.now() > this.toastUntil) {
+      this.toastEl.classList.remove('show');
+      this.toastText = '';
+    }
     const stock = sim.players[0];
     const crew = `${sim.crewUsed(0)}/${sim.crewMax(0)}`;
-    const stocks = this.root.querySelector('#stocks') as HTMLElement;
     const boosts = sim.buildings
       .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
       .map(
@@ -167,15 +206,27 @@ export class Hud {
           `<span class="boost"><i class="glyph ${boostGlyph(b.kind)}"></i> ${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%</span>`,
       )
       .join('');
-    stocks.innerHTML = `
+    const stocksHtml = `
       <span><i class="shard"></i> ${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
       <span><i class="flux"></i> ${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
       <span>Crew <b>${crew}</b></span>${boosts}`;
-    (this.root.querySelector('#backend') as HTMLElement).textContent = backend === 'wasm' ? 'navigator · wasm' : 'navigator · js';
-    this.selectionEl.innerHTML = describeSelection(sim, selected);
+    if (stocksHtml !== this.lastStocksHtml) {
+      this.lastStocksHtml = stocksHtml;
+      (this.root.querySelector('#stocks') as HTMLElement).innerHTML = stocksHtml;
+    }
+    const backendText = backend === 'wasm' ? 'navigator · wasm' : 'navigator · js';
+    if (backendText !== this.lastBackendText) {
+      this.lastBackendText = backendText;
+      (this.root.querySelector('#backend') as HTMLElement).textContent = backendText;
+    }
+    const selectionHtml = describeSelection(sim, selected);
+    if (selectionHtml !== this.lastSelectionHtml) {
+      this.lastSelectionHtml = selectionHtml;
+      this.selectionEl.innerHTML = selectionHtml;
+    }
     this.syncTrain(sim, selected);
     this.drawMinimap(sim);
-    this.drawWrist(sim, selected, backend);
+    if (presenting) this.drawWrist(sim, selected, backend);
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
       this.bannerShown = false;
@@ -185,8 +236,12 @@ export class Hud {
     this.bannerShown = true;
     this.banner.classList.remove('hidden');
     const won = sim.winner === 0;
-    this.banner.innerHTML = `<h2>${won ? 'The mesa is yours' : 'Foundry shattered'}</h2><p>${won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.'}</p><button type="button" data-action="restart">New skirmish</button>`;
-    this.banner.querySelector('button')?.addEventListener('click', () => this.onAction('restart'), { once: true });
+    this.banner.innerHTML = `<h2>${won ? 'The mesa is yours' : 'Foundry shattered'}</h2><p>${won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.'}</p><button type="button" data-testid="restart" data-action="match.restart">New skirmish</button>`;
+    this.banner.querySelector('button')?.addEventListener('click', () => this.onAction('match.restart'), { once: true });
+  }
+
+  get wristButtons(): readonly ButtonBox[] {
+    return this.vrButtons;
   }
 
   hitVr(u: number, v: number): HudAction | null {
@@ -241,20 +296,22 @@ export class Hud {
   private buildDock(): void {
     const dock = this.root.querySelector('#dock') as HTMLElement;
     const buttons: { id: HudAction; label: string; cost: string; hint: string }[] = [
-      { id: 'armory', label: 'Armory', cost: `${BUILDING_STATS.armory.shard} / ${BUILDING_STATS.armory.flux}`, hint: 'B' },
-      { id: 'waystation', label: 'Waystation', cost: `${BUILDING_STATS.waystation.shard}`, hint: 'N' },
-      { id: 'courier', label: 'Courier', cost: `${UNIT_STATS.courier.shard}`, hint: 'C' },
-      { id: 'dart', label: 'Dart', cost: `${UNIT_STATS.dart.shard} / ${UNIT_STATS.dart.flux}`, hint: 'D' },
-      { id: 'rampart', label: 'Rampart', cost: `${UNIT_STATS.rampart.shard} / ${UNIT_STATS.rampart.flux}`, hint: 'F' },
-      { id: 'stop', label: 'Stop', cost: 'clear orders', hint: 'S' },
-      { id: 'hold', label: 'Hold', cost: 'stand ground', hint: 'H' },
+      { id: 'build.armory', label: 'Armory', cost: `${BUILDING_STATS.armory.shard} / ${BUILDING_STATS.armory.flux}`, hint: 'B' },
+      { id: 'build.waystation', label: 'Waystation', cost: `${BUILDING_STATS.waystation.shard}`, hint: 'N' },
+      { id: 'train.courier', label: 'Courier', cost: `${UNIT_STATS.courier.shard}`, hint: 'C' },
+      { id: 'train.dart', label: 'Dart', cost: `${UNIT_STATS.dart.shard} / ${UNIT_STATS.dart.flux}`, hint: 'D' },
+      { id: 'train.rampart', label: 'Rampart', cost: `${UNIT_STATS.rampart.shard} / ${UNIT_STATS.rampart.flux}`, hint: 'F' },
+      { id: 'order.stop', label: 'Stop', cost: 'clear orders', hint: 'S' },
+      { id: 'order.hold', label: 'Hold', cost: 'stand ground', hint: 'H' },
     ];
     for (const button of buttons) {
       const el = document.createElement('button');
       el.type = 'button';
       el.className = 'cmd';
       el.dataset.action = button.id;
+      el.dataset.testid = `dock-${button.id}`;
       el.innerHTML = `<span>${button.label}</span><small>${button.cost}</small><kbd>${button.hint}</kbd>`;
+      el.addEventListener('pointerdown', (ev) => ev.preventDefault());
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
         this.onAction(button.id);
@@ -267,31 +324,35 @@ export class Hud {
     const ctx = this.minimap.getContext('2d');
     if (!ctx) return;
     const w = this.minimap.width;
-    const fog = sim.fog[0];
-    const img = ctx.createImageData(w, w);
-    for (let y = 0; y < w; y++) {
-      for (let x = 0; x < w; x++) {
-        const gx = Math.min(MAP_W - 1, Math.floor((x / w) * MAP_W));
-        const gz = Math.min(MAP_H - 1, Math.floor((y / w) * MAP_H));
-        const state = fog[gz * MAP_W + gx];
-        const o = (y * w + x) * 4;
-        if (state === 0) {
-          img.data[o] = 12;
-          img.data[o + 1] = 14;
-          img.data[o + 2] = 20;
-        } else if (state === 1) {
-          img.data[o] = 48;
-          img.data[o + 1] = 52;
-          img.data[o + 2] = 46;
-        } else {
-          img.data[o] = 186;
-          img.data[o + 1] = 170;
-          img.data[o + 2] = 130;
+    if (!this.minimapBase || this.minimapFogSerial !== sim.fogSerial) {
+      this.minimapFogSerial = sim.fogSerial;
+      const fog = sim.fog[0];
+      const img = this.minimapBase ?? ctx.createImageData(w, w);
+      for (let y = 0; y < w; y++) {
+        for (let x = 0; x < w; x++) {
+          const gx = Math.min(MAP_W - 1, Math.floor((x / w) * MAP_W));
+          const gz = Math.min(MAP_H - 1, Math.floor((y / w) * MAP_H));
+          const state = fog[gz * MAP_W + gx];
+          const o = (y * w + x) * 4;
+          if (state === 0) {
+            img.data[o] = 12;
+            img.data[o + 1] = 14;
+            img.data[o + 2] = 20;
+          } else if (state === 1) {
+            img.data[o] = 48;
+            img.data[o + 1] = 52;
+            img.data[o + 2] = 46;
+          } else {
+            img.data[o] = 186;
+            img.data[o + 1] = 170;
+            img.data[o + 2] = 130;
+          }
+          img.data[o + 3] = 255;
         }
-        img.data[o + 3] = 255;
       }
+      this.minimapBase = img;
     }
-    ctx.putImageData(img, 0, 0);
+    ctx.putImageData(this.minimapBase, 0, 0);
     const dot = (x: number, z: number, color: string, r: number) => {
       ctx.fillStyle = color;
       ctx.fillRect((x / MAP_W) * w - r, (z / MAP_H) * w - r, r * 2, r * 2);
@@ -338,77 +399,125 @@ export class Hud {
     ctx.fillStyle = '#9aa3ad';
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText(backend === 'wasm' ? 'wasm navigator' : 'js navigator', 320, 124);
+    if (sim.winner !== null) {
+      const won = sim.winner === 0;
+      ctx.fillStyle = won ? '#e39b3a' : '#ff8f8f';
+      ctx.font = '700 30px system-ui, sans-serif';
+      ctx.fillText(won ? 'The mesa is yours' : 'Foundry shattered', 36, 210);
+      ctx.fillStyle = '#c9d0d6';
+      ctx.font = '20px system-ui, sans-serif';
+      ctx.fillText(won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.', 36, 250);
+      this.vrButtons = [{ id: 'match.restart', x: 28, y: 310, w: 456, h: 64 }];
+      ctx.fillStyle = '#e39b3a';
+      roundRect(ctx, 28, 310, 456, 64, 12);
+      ctx.fill();
+      ctx.fillStyle = '#1a1208';
+      ctx.font = '700 24px system-ui, sans-serif';
+      ctx.fillText('New skirmish', 176, 350);
+      return;
+    }
     const labels: { id: HudAction; label: string }[] = [
-      { id: 'armory', label: 'Armory' },
-      { id: 'waystation', label: 'Waystation' },
-      { id: 'courier', label: 'Courier' },
-      { id: 'dart', label: 'Dart' },
-      { id: 'rampart', label: 'Rampart' },
-      { id: 'stop', label: 'Stop' },
-      { id: 'hold', label: 'Hold' },
+      { id: 'build.armory', label: 'Armory' },
+      { id: 'build.waystation', label: 'Waystation' },
+      { id: 'train.courier', label: 'Courier' },
+      { id: 'train.dart', label: 'Dart' },
+      { id: 'train.rampart', label: 'Rampart' },
+      { id: 'order.stop', label: 'Stop' },
+      { id: 'order.hold', label: 'Hold' },
+      { id: 'menu.toggle', label: 'Menu' },
+      { id: 'build.cancel', label: 'Cancel' },
     ];
     this.vrButtons = [];
     this.trainBoxes = [];
     const hall = soleHall(sim, selected);
     if (hall) {
       this.drawTrainWrist(ctx, hall);
-      return;
+    } else {
+      labels.forEach((button, index) => {
+        const col = index % 2;
+        const row = Math.floor(index / 2);
+        const x = 28 + col * 236;
+        const y = 142 + row * 58;
+        const wide = button.id === 'build.cancel';
+        const w = wide ? 456 : 220;
+        const yPos = wide ? 142 + 4 * 58 : y;
+        if (wide && col === 1) return;
+        this.vrButtons.push({ id: button.id, x, y: yPos, w, h: 50 });
+        ctx.fillStyle = '#2a241c';
+        roundRect(ctx, x, yPos, w, 50, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#e39b3a';
+        ctx.stroke();
+        ctx.fillStyle = '#f4efe4';
+        ctx.font = '20px system-ui, sans-serif';
+        ctx.fillText(button.label, x + 14, yPos + 32);
+      });
     }
-    labels.forEach((button, index) => {
-      const col = index % 2;
-      const row = Math.floor(index / 2);
-      const x = 36 + col * 230;
-      const y = 150 + row * 78;
-      this.vrButtons.push({ id: button.id, x, y, w: 210, h: 64 });
-      ctx.fillStyle = '#2a241c';
-      roundRect(ctx, x, y, 210, 64, 12);
-      ctx.fill();
-      ctx.strokeStyle = '#e39b3a';
-      ctx.stroke();
-      ctx.fillStyle = '#f4efe4';
-      ctx.font = '22px system-ui, sans-serif';
-      ctx.fillText(button.label, x + 16, y + 40);
-    });
-    ctx.fillStyle = '#c9d0d6';
-    ctx.font = '18px system-ui, sans-serif';
-    const text = describeSelection(sim, selected).replace(/<[^>]+>/g, ' ');
-    ctx.fillText(text.slice(0, 42), 36, 470);
     const live = sim.buildings.filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0);
     if (live.length) {
       ctx.fillStyle = '#f0c27a';
+      ctx.font = '16px system-ui, sans-serif';
       ctx.fillText(
-        live.map((b) => `${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%`).join(' · ').slice(0, 42),
-        36,
-        496,
+        live.map((b) => `${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%`).join(' · ').slice(0, 46),
+        28,
+        462,
       );
     }
+    ctx.fillStyle = this.toastText ? '#ffb4b4' : '#c9d0d6';
+    ctx.font = '16px system-ui, sans-serif';
+    const text = this.toastText || describeSelection(sim, selected).replace(/<[^>]+>/g, ' ');
+    ctx.fillText(text.slice(0, 46), 28, 492);
   }
 
   private drawTrainWrist(ctx: CanvasRenderingContext2D, hall: Building): void {
     const scenes = scenesForBuilding(hall.kind);
     const choices = [{ id: 'any', label: 'Train' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
     ctx.fillStyle = '#f0c27a';
-    ctx.font = '22px system-ui, sans-serif';
-    ctx.fillText(BUILDING_STATS[hall.kind].label, 36, 168);
+    ctx.font = '20px system-ui, sans-serif';
+    ctx.fillText(BUILDING_STATS[hall.kind].label, 28, 148);
     if (hall.boostCooldown > 0) {
       ctx.fillStyle = '#d5d0c6';
-      ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 36, 210);
-      return;
+      ctx.font = '18px system-ui, sans-serif';
+      ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, 194);
+    } else {
+      choices.forEach((choice, index) => {
+        const col = index % 2;
+        const row = Math.floor(index / 2);
+        const x = 28 + col * 236;
+        const y = 160 + row * 54;
+        this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: 46 });
+        ctx.fillStyle = '#2a241c';
+        roundRect(ctx, x, y, 220, 46, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#7ef0e4';
+        ctx.stroke();
+        ctx.fillStyle = '#f4efe4';
+        ctx.font = '18px system-ui, sans-serif';
+        ctx.fillText(choice.label, x + 12, y + 30);
+      });
     }
-    choices.forEach((choice, index) => {
+    const core: { id: HudAction; label: string }[] = [
+      { id: 'train.courier', label: 'Courier' },
+      { id: 'train.dart', label: 'Dart' },
+      { id: 'train.rampart', label: 'Rampart' },
+      { id: 'order.stop', label: 'Stop' },
+      { id: 'order.hold', label: 'Hold' },
+      { id: 'menu.toggle', label: 'Menu' },
+    ];
+    core.forEach((button, index) => {
       const col = index % 2;
       const row = Math.floor(index / 2);
-      const x = 36 + col * 230;
-      const y = 190 + row * 78;
-      this.trainBoxes.push({ id: choice.id, x, y, w: 210, h: 64 });
+      const x = 28 + col * 236;
+      const y = 274 + row * 50;
+      this.vrButtons.push({ id: button.id, x, y, w: 220, h: 42 });
       ctx.fillStyle = '#2a241c';
-      roundRect(ctx, x, y, 210, 64, 12);
+      roundRect(ctx, x, y, 220, 42, 10);
       ctx.fill();
-      ctx.strokeStyle = '#7ef0e4';
+      ctx.strokeStyle = '#e39b3a';
       ctx.stroke();
       ctx.fillStyle = '#f4efe4';
-      ctx.font = '22px system-ui, sans-serif';
-      ctx.fillText(choice.label, x + 16, y + 40);
+      ctx.font = '18px system-ui, sans-serif';
+      ctx.fillText(button.label, x + 12, y + 28);
     });
   }
 }

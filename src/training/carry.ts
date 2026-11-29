@@ -12,15 +12,12 @@ const HOME_EXTRA = new THREE.Vector3(-0.3, 1.48, -0.72);
 const SLOT_EXTRA = new THREE.Vector3(0.5, 1.4, -0.52);
 
 export interface HandSample {
+  id: string;
   hand: 'left' | 'right' | 'none';
   position: THREE.Vector3;
-  ray: THREE.Ray;
   grabDown: boolean;
   grabHeld: boolean;
   releaseDown: boolean;
-  pokeDown: boolean;
-  startDown: boolean;
-  toggleDown: boolean;
 }
 
 export interface PropView {
@@ -39,7 +36,7 @@ interface Piece {
   kind: string;
   object: THREE.Object3D;
   home: THREE.Vector3;
-  holder: number;
+  holder: string | null;
   primary: boolean;
 }
 
@@ -91,22 +88,22 @@ export class CarryScene {
     for (const slot of this.slots) slot.flash = Math.max(0, slot.flash - dt);
     this.paintSlots();
 
-    hands.forEach((hand, index) => {
-      if (hand.grabDown) this.tryGrab(index, hand.position);
-    });
+    for (const hand of hands) {
+      if (hand.grabDown) this.tryGrab(hand.id, hand.position);
+    }
     for (const piece of this.pieces) {
-      if (piece.holder < 0) {
+      if (piece.holder === null) {
         piece.object.position.copy(piece.home);
         continue;
       }
-      const hand = hands[piece.holder];
+      const hand = hands.find((item) => item.id === piece.holder);
       if (hand?.grabHeld) {
         this.root.worldToLocal(this.local.copy(hand.position));
         piece.object.position.copy(this.local);
       }
       if (!hand || !hand.grabHeld) {
         if (hand?.releaseDown) this.release(piece, hand.position);
-        else piece.holder = -1;
+        else piece.holder = null;
       }
     }
   }
@@ -121,7 +118,7 @@ export class CarryScene {
         x: this.world.x,
         y: this.world.y,
         z: this.world.z,
-        held: piece.holder >= 0,
+        held: piece.holder !== null,
         filled: false,
         primary: piece.primary,
       });
@@ -164,7 +161,7 @@ export class CarryScene {
     const object = this.make(id);
     object.position.copy(home);
     this.root.add(object);
-    return { id, kind, object, home: home.clone(), holder: -1, primary };
+    return { id, kind, object, home: home.clone(), holder: null, primary };
   }
 
   private makeSlot(id: string, kind: string, at: THREE.Vector3, primary: boolean): Slot {
@@ -182,12 +179,12 @@ export class CarryScene {
     return { id, kind, object, primary, flash: 0 };
   }
 
-  private tryGrab(index: number, position: THREE.Vector3): void {
-    if (this.pieces.some((piece) => piece.holder === index)) return;
+  private tryGrab(handId: string, position: THREE.Vector3): void {
+    if (this.pieces.some((piece) => piece.holder === handId)) return;
     let best: Piece | null = null;
     let bestD = GRAB_RADIUS;
     for (const piece of this.pieces) {
-      if (piece.holder >= 0) continue;
+      if (piece.holder !== null) continue;
       piece.object.getWorldPosition(this.world);
       const dist = this.world.distanceTo(position);
       if (dist < bestD) {
@@ -195,11 +192,11 @@ export class CarryScene {
         best = piece;
       }
     }
-    if (best) best.holder = index;
+    if (best) best.holder = handId;
   }
 
   private release(piece: Piece, position: THREE.Vector3): void {
-    piece.holder = -1;
+    piece.holder = null;
     let best: Slot | null = null;
     let bestD = PLACE_RADIUS;
     for (const slot of this.slots) {

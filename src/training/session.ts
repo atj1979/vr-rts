@@ -1,19 +1,14 @@
 import * as THREE from 'three';
-import {
-  defaultActionMap,
-  emptyProbe,
-  keyStartsDrill,
-  resolveHandActions,
-  type ActionMap,
-  type ControlPoint,
-  type HandProbe,
-} from '../input/actions.ts';
+import { SCENE_GRAB, SCENE_RELEASE } from '../input/actions.ts';
+import type { ActionFrame, ActionPulse, DeviceSnapshot } from '../input/router.ts';
 import type { BuildingKind } from '../sim/defs.ts';
 import { TRAINING_SECONDS } from './boosts.ts';
 import type { HandSample, PropView } from './carry.ts';
 import { ExampleDemo } from './demo.ts';
 import { createScene, pickSceneId, type TrainingScene } from './scenes.ts';
 import { disposeTree } from './props.ts';
+
+type ControlPoint = 'start' | 'toggle' | 'return' | 'none';
 
 export interface DrillSfx {
   grab(): void;
@@ -51,30 +46,24 @@ export interface TrainingView {
   props: PropView[];
 }
 
-interface Latch {
-  xrButtons: boolean[];
-  pinch: boolean;
-  fist: boolean;
-  poke: boolean;
-  mouse: boolean[];
-  pointing: ControlPoint;
-}
-
 const _forward = new THREE.Vector3();
 const _head = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _pos = new THREE.Vector3();
+const _rayOrigin = new THREE.Vector3();
+const _rayDir = new THREE.Vector3();
+const _benchPoint = new THREE.Vector3();
+const _benchNormal = new THREE.Vector3();
 
 /**
  * First-person drill. The match decides whether the simulation keeps ticking.
- * Input is resolved through named actions (`scene.grab`, `scene.release`, `scene.poke`,
- * `scene.start`, `scene.toggleExample`). The minute starts only on scene.start.
+ * Input arrives via the central ActionRouter (`scene.grab`, `scene.release`,
+ * `scene.poke`, `scene.start`, `scene.toggleExample`, `scene.exit`).
  */
 export class TrainingSession {
-  /** Swap this map to remap scene actions, including scene.start and scene.toggleExample. */
-  actions: ActionMap = defaultActionMap();
   phase: 'idle' | 'intro' | 'play' | 'results' = 'idle';
   onExit: () => void = () => {};
+  onButtonsChange: (buttons: THREE.Object3D[]) => void = () => {};
   onGrant: (buildingId: number, score: number, sceneId: string) => { effect: string; tier: string } = () => ({
     effect: '',
     tier: 'none',
@@ -91,7 +80,7 @@ export class TrainingSession {
   private effect = '';
   private tier = 'none';
   private anchor: TrainingView['anchor'] = 'pending';
-  private readonly latches = new Map<string, Latch>();
+  private readonly heldIds = new Set<string>();
   private readonly raycaster = new THREE.Raycaster();
   private readonly handsOut: HandSample[] = [];
   private pokeTargets: THREE.Object3D[] = [];
@@ -103,9 +92,10 @@ export class TrainingSession {
   private showExample = true;
   private panelCanvas: HTMLCanvasElement | null = null;
   private panelTex: THREE.CanvasTexture | null = null;
-  private pointer = new THREE.Vector2();
-  private mouse = [false, false, false];
-  private listening = false;
+  private panelSignature = '';
+  private readonly ndc = new THREE.Vector2();
+  private readonly ray = new THREE.Ray();
+  private readonly benchPlane = new THREE.Plane();
   private held = 0;
   private baked: (id: string) => THREE.BufferGeometry | null = () => null;
 
@@ -138,7 +128,8 @@ export class TrainingSession {
     this.tier = 'none';
     this.anchor = 'pending';
     this.held = 0;
-    this.latches.clear();
+    this.heldIds.clear();
+    this.panelSignature = '';
     this.showExample = readShowExample();
     this.phase = 'intro';
     this.root = this.buildRoom();
@@ -150,18 +141,16 @@ export class TrainingSession {
     this.demo.setVisible(this.showExample);
     this.root.add(this.demo.root);
     this.world.add(this.root);
-    this.listen(true);
+    this.onButtonsChange(this.pokeTargets);
     this.paintToggle();
     this.place();
   }
 
-  update(dt: number): void {
+  update(dt: number, frame: ActionFrame, snapshot: DeviceSnapshot): void {
     if (!this.active || !this.scene || !this.root) return;
     this.place();
-    const hands = this.sampleHands();
+    const hands = this.sampleHands(frame, snapshot);
     this.handsOut.splice(0, this.handsOut.length, ...hands);
-    if (hands.some((hand) => hand.startDown)) this.begin();
-    if (hands.some((hand) => hand.toggleDown)) this.toggleExample();
     if (this.phase === 'intro') this.demo?.update(dt);
     if (this.phase === 'play') {
       const hold = this.harness.clockOnVr && this.anchor !== 'vr';
@@ -177,13 +166,9 @@ export class TrainingSession {
       if (this.elapsed >= this.duration) this.finish();
     } else if (this.phase === 'results') {
       this.resultsT += dt;
-      for (const hand of hands) {
-        if (hand.pokeDown) this.exit();
-      }
       if (this.resultsT > 8) this.exit();
     }
     this.drawPanel();
-    if (this.panelTex) this.panelTex.needsUpdate = true;
   }
 
   requestEnd(): void {
@@ -196,17 +181,19 @@ export class TrainingSession {
     if (this.phase === 'results') this.exit();
   }
 
-  /** Keyboard bindings from the action map. Enter starts the minute. */
-  pressKey(code: string): void {
-    if (this.phase === 'intro' && keyStartsDrill(this.actions, code)) this.begin();
-    else if (this.phase === 'results' && code === 'Enter') this.exit();
+  /** Start on scene.start while introducing, or dismiss the results card when finished. */
+  confirm(): void {
+    if (this.phase === 'intro') this.begin();
+    else if (this.phase === 'results') this.exit();
   }
 
-  /** Desktop buttons call the named action, so a remap that removes it does nothing. */
-  invoke(action: string): void {
-    if (!this.actions.bindings[action]) return;
-    if (action === 'scene.start') this.begin();
-    else if (action === 'scene.toggleExample') this.toggleExample();
+  /** Dispatch a routed scene.poke against visible 3D controls (ray, fingertip, or click). */
+  poke(pulse: ActionPulse): void {
+    if (!this.active || !this.root) return;
+    const control = this.resolveControl(pulse);
+    if (control === 'start') this.begin();
+    else if (control === 'toggle') this.toggleExample();
+    else if (control === 'return') this.requestReturn();
   }
 
   begin(): void {
@@ -276,7 +263,9 @@ export class TrainingSession {
   }
 
   private exitQuiet(): void {
-    this.listen(false);
+    this.heldIds.clear();
+    this.panelSignature = '';
+    this.onButtonsChange([]);
     if (this.demo) {
       this.root?.remove(this.demo.root);
       this.demo.dispose();
@@ -463,181 +452,91 @@ export class TrainingSession {
     this.anchor = 'desktop';
   }
 
-  private sampleHands(): HandSample[] {
-    if (this.renderer.xr.isPresenting) return this.sampleXr();
-    return this.sampleDesktop();
+  private sampleHands(frame: ActionFrame, snapshot: DeviceSnapshot): HandSample[] {
+    if (snapshot.presenting) return this.sampleXr(frame, snapshot);
+    return this.sampleDesktop(frame, snapshot);
   }
 
-  private sampleXr(): HandSample[] {
-    const session = this.renderer.xr.getSession();
-    if (!session) return [];
+  private sampleXr(frame: ActionFrame, snapshot: DeviceSnapshot): HandSample[] {
+    this.heldIds.delete('desktop');
+    const activeIds = new Set<string>();
     const out: HandSample[] = [];
-    for (let i = 0; i < session.inputSources.length; i++) {
-      const source = session.inputSources[i];
-      if (!source || source.targetRayMode === 'gaze') continue;
-      const key = `${source.handedness ?? 'none'}-${i}`;
-      const position = new THREE.Vector3();
-      const ray = new THREE.Ray();
-      let pinch = false;
-      let fist = false;
-      let poke = false;
-      const xrButtons = source.hand || !source.gamepad ? [] : [...source.gamepad.buttons].map((button) => !!button.pressed);
-      if (source.hand) {
-        const joints = this.handJoints(i);
-        const wrist = joints?.['wrist'];
-        const indexTip = joints?.['index-finger-tip'];
-        const thumb = joints?.['thumb-tip'];
-        const tip = new THREE.Vector3();
-        const thumbPos = new THREE.Vector3();
-        if (wrist) wrist.getWorldPosition(position);
-        if (indexTip && thumb) {
-          indexTip.getWorldPosition(tip);
-          thumb.getWorldPosition(thumbPos);
-          pinch = tip.distanceTo(thumbPos) < 0.035;
-          position.copy(tip).add(thumbPos).multiplyScalar(0.5);
-          ray.origin.copy(tip);
-          const mid = joints?.['index-finger-phalanx-proximal'] ?? joints?.['index-finger-phalanx-intermediate'];
-          if (mid) {
-            mid.getWorldPosition(_pos);
-            ray.direction.copy(tip).sub(_pos).normalize();
-          } else ray.direction.set(0, 0, -1);
-          if (wrist) {
-            wrist.getWorldPosition(_pos);
-            poke = tip.distanceTo(_pos) > 0.08 && this.nearButton(tip);
-          }
-        } else if (indexTip) {
-          indexTip.getWorldPosition(position);
-          ray.origin.copy(position);
-          ray.direction.set(0, 0, -1);
-        }
-        fist = this.fistClosed(joints);
-        if (fist && wrist) wrist.getWorldPosition(position);
-      } else {
-        const grip = this.renderer.xr.getControllerGrip(i);
-        const aim = this.renderer.xr.getController(i);
-        grip.getWorldPosition(position);
-        aim.getWorldPosition(ray.origin);
-        ray.direction.set(0, 0, -1).transformDirection(aim.matrixWorld);
-      }
-      const pointing = poke ? this.controlNear(ray.origin) : this.aimedControl(ray);
-      const probe = this.latch(key, { xrButtons, pinch, fist, poke, mouse: [], pointing });
-      const actions = resolveHandActions(this.actions, probe);
+    for (const sample of snapshot.xr) {
+      const id = `xr:${sample.index}`;
+      activeIds.add(id);
+      const grabHeld = frame.holding.some((pulse) => pulse.action === SCENE_GRAB && pulse.index === sample.index);
+      const releaseDown = frame.pulses.some((pulse) => pulse.action === SCENE_RELEASE && pulse.index === sample.index);
+      const grabDown = grabHeld && !this.heldIds.has(id);
+      if (grabHeld) this.heldIds.add(id);
+      else this.heldIds.delete(id);
       out.push({
-        hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none',
-        position,
-        ray,
-        grabDown: actions.grabDown,
-        grabHeld: actions.grabHeld,
-        releaseDown: actions.releaseDown,
-        pokeDown: actions.pokeDown,
-        startDown: actions.startDown,
-        toggleDown: actions.toggleDown,
+        id,
+        hand: sample.hand,
+        position: new THREE.Vector3(sample.position[0], sample.position[1], sample.position[2]),
+        grabDown,
+        grabHeld,
+        releaseDown,
       });
+    }
+    for (const prev of [...this.heldIds]) {
+      if (prev.startsWith('xr:') && !activeIds.has(prev)) this.heldIds.delete(prev);
     }
     return out;
   }
 
-  private sampleDesktop(): HandSample[] {
-    this.camera.updateMatrixWorld();
-    this.raycaster.setFromCamera(this.pointer, this.camera);
-    const ray = this.raycaster.ray.clone();
-    const pointing = this.aimedControl(ray);
-    const position = new THREE.Vector3();
-    const planePoint = new THREE.Vector3(0, 1.36, -0.5);
-    this.root?.localToWorld(planePoint);
-    const normal = new THREE.Vector3(0, 1, 0);
-    if (this.root) normal.transformDirection(this.root.matrixWorld);
-    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, planePoint);
-    if (!ray.intersectPlane(plane, position)) position.copy(planePoint);
-    const probe = this.latch('desktop', {
-      xrButtons: [],
-      pinch: false,
-      fist: false,
-      poke: false,
-      mouse: [...this.mouse],
-      pointing,
-    });
-    const actions = resolveHandActions(this.actions, probe);
-    return [
-      {
-        hand: 'right',
-        position,
-        ray,
-        grabDown: actions.grabDown,
-        grabHeld: actions.grabHeld,
-        releaseDown: actions.releaseDown,
-        pokeDown: actions.pokeDown,
-        startDown: actions.startDown,
-        toggleDown: actions.toggleDown,
-      },
-    ];
-  }
-
-  private latch(key: string, now: Latch): HandProbe {
-    const prev = this.latches.get(key);
-    this.latches.set(key, {
-      xrButtons: [...now.xrButtons],
-      pinch: now.pinch,
-      fist: now.fist,
-      poke: now.poke,
-      mouse: [...now.mouse],
-      pointing: now.pointing,
-    });
-    const probe = emptyProbe();
-    probe.xrButtons = now.xrButtons;
-    probe.prevXrButtons = prev?.xrButtons ?? [];
-    probe.pinch = now.pinch;
-    probe.prevPinch = prev?.pinch ?? false;
-    probe.fist = now.fist;
-    probe.prevFist = prev?.fist ?? false;
-    probe.poke = now.poke;
-    probe.prevPoke = prev?.poke ?? false;
-    probe.mouse = now.mouse;
-    probe.prevMouse = prev?.mouse ?? [];
-    probe.pointing = now.pointing;
-    probe.prevPointing = prev?.pointing ?? 'none';
-    return probe;
-  }
-
-  private handJoints(index: number): Record<string, THREE.Object3D | undefined> | undefined {
-    const hand = this.renderer.xr.getHand(index) as THREE.Group & { joints?: Record<string, THREE.Object3D | undefined> };
-    return hand.joints;
-  }
-
-  private fistClosed(joints: Record<string, THREE.Object3D | undefined> | undefined): boolean {
-    const wrist = joints?.['wrist'];
-    if (!wrist) return false;
-    wrist.getWorldPosition(_pos);
-    let total = 0;
-    let n = 0;
-    for (const name of ['middle-finger-tip', 'ring-finger-tip', 'pinky-finger-tip']) {
-      const tip = joints?.[name];
-      if (!tip) return false;
-      const at = new THREE.Vector3();
-      tip.getWorldPosition(at);
-      total += _pos.distanceTo(at);
-      n++;
+  private sampleDesktop(frame: ActionFrame, snapshot: DeviceSnapshot): HandSample[] {
+    for (const prev of [...this.heldIds]) {
+      if (prev.startsWith('xr:')) this.heldIds.delete(prev);
     }
-    return n === 3 && total / 3 < 0.11;
-  }
-
-  private nearButton(point: THREE.Vector3): boolean {
-    return this.controlNear(point) !== 'none';
-  }
-
-  private controlNear(point: THREE.Vector3): ControlPoint {
-    let best: ControlPoint = 'none';
-    let bestD = 0.08;
-    for (const obj of this.pokeTargets) {
-      if (!obj.visible) continue;
-      obj.getWorldPosition(_pos);
-      const dist = _pos.distanceTo(point);
-      if (dist < bestD) {
-        bestD = dist;
-        best = controlId(obj);
+    const id = 'desktop';
+    const grabPulse = frame.holding.find((pulse) => pulse.action === SCENE_GRAB && pulse.index === undefined);
+    const releasePulse = frame.pulses.find((pulse) => pulse.action === SCENE_RELEASE && pulse.index === undefined);
+    const grabHeld = !!grabPulse;
+    const releaseDown = !!releasePulse;
+    const grabDown = grabHeld && !this.heldIds.has(id);
+    if (grabHeld) this.heldIds.add(id);
+    else this.heldIds.delete(id);
+    const ptr = releasePulse?.pointer ?? grabPulse?.pointer;
+    let ndcX = ptr?.ndcX ?? snapshot.mouse.ndcX;
+    let ndcY = ptr?.ndcY ?? snapshot.mouse.ndcY;
+    if (grabDown && ptr?.startScreenX !== undefined && ptr.startScreenY !== undefined) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        ndcX = ((ptr.startScreenX - rect.left) / rect.width) * 2 - 1;
+        ndcY = -((ptr.startScreenY - rect.top) / rect.height) * 2 + 1;
       }
     }
-    return best;
+    this.camera.updateMatrixWorld();
+    this.ndc.set(ndcX, ndcY);
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    _benchPoint.set(0, 1.36, -0.5);
+    this.root?.localToWorld(_benchPoint);
+    _benchNormal.set(0, 1, 0);
+    if (this.root) _benchNormal.transformDirection(this.root.matrixWorld);
+    this.benchPlane.setFromNormalAndCoplanarPoint(_benchNormal, _benchPoint);
+    const position = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.benchPlane, position)) position.copy(_benchPoint);
+    return [{ id, hand: 'right', position, grabDown, grabHeld, releaseDown }];
+  }
+
+  private resolveControl(pulse: ActionPulse): ControlPoint {
+    const pointer = pulse.pointer;
+    if (!pointer) return 'none';
+    if (pointer.surface === 'scene') {
+      return pointer.target === 'start' || pointer.target === 'toggle' || pointer.target === 'return'
+        ? pointer.target
+        : 'none';
+    }
+    if (pointer.rayOrigin && pointer.rayDir) {
+      _rayOrigin.set(pointer.rayOrigin[0], pointer.rayOrigin[1], pointer.rayOrigin[2]);
+      _rayDir.set(pointer.rayDir[0], pointer.rayDir[1], pointer.rayDir[2]);
+      this.ray.set(_rayOrigin, _rayDir);
+      return this.aimedControl(this.ray);
+    }
+    this.ndc.set(pointer.ndcX, pointer.ndcY);
+    this.camera.updateMatrixWorld();
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    return this.aimedControl(this.raycaster.ray);
   }
 
   private aimedControl(ray: THREE.Ray): ControlPoint {
@@ -686,6 +585,11 @@ export class TrainingSession {
     const canvas = this.panelCanvas;
     const view = this.view();
     if (!canvas || !view) return;
+    const seconds = Math.ceil(view.remaining);
+    const line = this.phase === 'results' ? `${view.tier === 'none' ? 'Shift complete' : view.tier} · ${view.effect}` : view.instruction;
+    const signature = `${this.phase}|${seconds}|${view.score}|${line}`;
+    if (signature === this.panelSignature) return;
+    this.panelSignature = signature;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -696,55 +600,19 @@ export class TrainingSession {
     ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
     ctx.fillStyle = '#f4efe4';
     ctx.font = '700 64px system-ui, sans-serif';
-    const seconds = Math.ceil(view.remaining);
     ctx.fillText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, 36, 96);
     ctx.textAlign = 'right';
     ctx.fillText(String(view.score), canvas.width - 36, 96);
     ctx.textAlign = 'left';
     ctx.font = '36px system-ui, sans-serif';
     ctx.fillStyle = '#f0c27a';
-    const line = this.phase === 'results' ? `${view.tier === 'none' ? 'Shift complete' : view.tier} · ${view.effect}` : view.instruction;
     ctx.fillText(line.slice(0, 64), 36, 180);
     if (this.phase === 'results') {
       ctx.font = '28px system-ui, sans-serif';
       ctx.fillStyle = '#d5d0c6';
       ctx.fillText('Poke the amber bar or press Enter', 36, 228);
     }
-  }
-
-  private readonly onDown = (ev: PointerEvent): void => {
-    this.track(ev);
-    if (ev.button >= 0 && ev.button < this.mouse.length) this.mouse[ev.button] = true;
-  };
-
-  private readonly onUp = (ev: PointerEvent): void => {
-    this.track(ev);
-    if (ev.button >= 0 && ev.button < this.mouse.length) this.mouse[ev.button] = false;
-  };
-
-  private readonly onMove = (ev: PointerEvent): void => {
-    this.track(ev);
-  };
-
-  private listen(on: boolean): void {
-    if (on === this.listening) return;
-    this.listening = on;
-    if (on) {
-      this.canvas.addEventListener('pointerdown', this.onDown);
-      window.addEventListener('pointerup', this.onUp);
-      window.addEventListener('pointermove', this.onMove);
-    } else {
-      this.canvas.removeEventListener('pointerdown', this.onDown);
-      window.removeEventListener('pointerup', this.onUp);
-      window.removeEventListener('pointermove', this.onMove);
-      this.mouse = [false, false, false];
-    }
-  }
-
-  private track(ev: PointerEvent): void {
-    const rect = this.canvas.getBoundingClientRect();
-    this.pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    if (this.panelTex) this.panelTex.needsUpdate = true;
   }
 }
 
