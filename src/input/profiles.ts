@@ -365,9 +365,13 @@ function sceneBindings(): Binding[] {
     { action: 'scene.grab', input: { kind: 'mouse', button: 'left', gesture: 'drag' } },
     { action: 'scene.release', input: { kind: 'controller', hand: 'either', control: 'grip', gesture: 'click' } },
     { action: 'scene.release', input: { kind: 'gesture', hand: 'either', gesture: 'pinch', phase: 'click' } },
+    { action: 'scene.release', input: { kind: 'gesture', hand: 'either', gesture: 'fist', phase: 'click' } },
+    { action: 'scene.release', input: { kind: 'mouse', button: 'left', gesture: 'drag' } },
     { action: 'scene.poke', input: { kind: 'controller', hand: 'either', control: 'trigger', gesture: 'click' } },
     { action: 'scene.poke', input: { kind: 'gesture', hand: 'either', gesture: 'poke', phase: 'click' } },
     { action: 'scene.poke', input: { kind: 'mouse', button: 'left', gesture: 'click' } },
+    { action: 'scene.start', input: { kind: 'key', code: 'Enter', gesture: 'press' } },
+    { action: 'scene.exit', input: { kind: 'key', code: 'Escape', gesture: 'press' } },
   ];
 }
 
@@ -386,6 +390,7 @@ function desktopPlay(): Binding[] {
     key('KeyC', 'train.courier'),
     key('KeyD', 'train.dart'),
     key('KeyF', 'train.rampart'),
+    key('KeyT', 'train.drill'),
     key('KeyS', 'order.stop'),
     key('KeyH', 'order.hold'),
     key('Digit1', 'group.recall.1'),

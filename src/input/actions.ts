@@ -72,6 +72,8 @@ define({ id: 'build.cancel', label: 'Cancel placement', group: 'Build', kind: 'i
 define({ id: 'train.courier', label: 'Train Courier', group: 'Train', kind: 'instant', contexts: play });
 define({ id: 'train.dart', label: 'Train Dart', group: 'Train', kind: 'instant', contexts: play });
 define({ id: 'train.rampart', label: 'Train Rampart', group: 'Train', kind: 'instant', contexts: play });
+export const TRAIN_DRILL = 'train.drill';
+define({ id: TRAIN_DRILL, label: 'Train hall drill', group: 'Train', kind: 'instant', contexts: ['battlefield'] });
 
 for (const n of [1, 2, 3] as const) {
   define({ id: `group.save.${n}`, label: `Save control group ${n}`, group: 'Groups', kind: 'instant', contexts: play });
@@ -100,15 +102,16 @@ define({ id: 'menu.close', label: 'Close menu', group: 'Menu', kind: 'instant', 
 define({ id: 'menu.point', label: 'Point at menu', group: 'Menu', kind: 'instant', contexts: ['menu'] });
 define({ id: 'match.restart', label: 'New skirmish', group: 'Menu', kind: 'instant', contexts: ['menu'] });
 
-/** Training scenes (PR #2) register these ids. Do not read raw buttons for them. */
 export const SCENE_GRAB = 'scene.grab';
 export const SCENE_RELEASE = 'scene.release';
 export const SCENE_POKE = 'scene.poke';
 export const SCENE_START = 'scene.start';
 export const SCENE_TOGGLE_EXAMPLE = 'scene.toggleExample';
+export const SCENE_EXIT = 'scene.exit';
 
 define({ id: SCENE_GRAB, label: 'Scene grab', group: 'Scene', kind: 'hold', contexts: ['scene'] });
 define({ id: SCENE_RELEASE, label: 'Scene release', group: 'Scene', kind: 'instant', contexts: ['scene'] });
 define({ id: SCENE_POKE, label: 'Scene poke', group: 'Scene', kind: 'instant', contexts: ['scene'] });
-define({ id: SCENE_START, label: 'Start scene', group: 'Scene', kind: 'instant', contexts: ['battlefield', 'scene'] });
+define({ id: SCENE_START, label: 'Start scene', group: 'Scene', kind: 'instant', contexts: ['scene'] });
 define({ id: SCENE_TOGGLE_EXAMPLE, label: 'Toggle example', group: 'Scene', kind: 'instant', contexts: ['scene'] });
+define({ id: SCENE_EXIT, label: 'Exit scene', group: 'Scene', kind: 'instant', contexts: ['scene'] });

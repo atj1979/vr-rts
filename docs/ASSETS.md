@@ -15,11 +15,13 @@ public/assets/<category>/<id>/<id>_lod1.glb   (optional)
 `manifest.json` lists every id. Each entry has:
 
 - `id`
-- `category` — `units`, `buildings`, or `resources`
+- `category` — `units`, `buildings`, `resources`, or `props`
 - `glb` — path relative to the site root (no leading slash)
 - `sidecar` — path to `<id>.json`
 
 Categories shipped in this slice: `courier`, `dart`, `rampart`, `foundry`, `armory`, `waystation`, `shardglass`, `fluxwell`.
+
+Training scenes add a `props` category. Those ids are the pieces you pick up and the cradles you set them on (glass ingots, lances, crates, valves, and the rest). The same rule applies: a `.glb` at the manifest path replaces the procedural mesh from `src/training/props.ts`. The origin is the grab or seat point. Y-up, facing +Z, meters. Props are not instanced on the mesa; a drill spawns one mesh per id.
 
 ## glTF contract
 

@@ -33,9 +33,10 @@ export interface PointerSample {
   poke: boolean;
   pokeDown: boolean;
   pokeUp: boolean;
-  pokeSurface: 'wrist' | 'menu' | null;
+  pokeSurface: 'wrist' | 'menu' | 'scene' | null;
   pokeU: number;
   pokeV: number;
+  pokeTarget?: string;
 }
 
 export interface DeviceSnapshot {
@@ -73,6 +74,8 @@ export interface DeviceSnapshot {
 export interface ActionPointer {
   screenX: number;
   screenY: number;
+  startScreenX?: number;
+  startScreenY?: number;
   ndcX: number;
   ndcY: number;
   rect?: { x: number; y: number; w: number; h: number };
@@ -80,9 +83,10 @@ export interface ActionPointer {
   rayDir?: [number, number, number];
   startRayOrigin?: [number, number, number];
   startRayDir?: [number, number, number];
-  surface?: 'wrist' | 'menu' | null;
+  surface?: 'wrist' | 'menu' | 'scene' | null;
   u?: number;
   v?: number;
+  target?: string;
 }
 
 export interface ActionPulse {
@@ -366,7 +370,9 @@ export class InputRouter {
     if (!handOk(binding.input.hand, hand.hand)) return;
     if (binding.input.gesture === 'fist') {
       if (binding.input.phase === 'hold' && hand.fist) this.hold(frame, binding.action, { hand: hand.hand, index: hand.index, pointer: rayPointer(hand) });
-      if (binding.input.phase === 'click' && hand.fistDown) this.press(frame, binding.action, { hand: hand.hand, index: hand.index, pointer: rayPointer(hand) });
+      if (binding.input.phase === 'click' && hand.fistUp && this.instant(binding.action)) {
+        this.press(frame, binding.action, { hand: hand.hand, index: hand.index, pointer: rayPointer(hand) });
+      }
     }
     if (binding.input.gesture === 'poke' && binding.input.phase === 'click' && hand.pokeDown) {
       this.press(frame, binding.action, {
@@ -380,6 +386,7 @@ export class InputRouter {
           surface: hand.pokeSurface,
           u: hand.pokeU,
           v: hand.pokeV,
+          target: hand.pokeTarget,
           rayOrigin: hand.rayOrigin,
           rayDir: hand.rayDir,
         },
@@ -443,7 +450,15 @@ function mousePointer(snapshot: DeviceSnapshot, track: MouseTrack): ActionPointe
     w: Math.abs(track.x1 - track.x0),
     h: Math.abs(track.y1 - track.y0),
   };
-  return { screenX: snapshot.mouse.x, screenY: snapshot.mouse.y, ndcX: snapshot.mouse.ndcX, ndcY: snapshot.mouse.ndcY, rect };
+  return {
+    screenX: snapshot.mouse.x,
+    screenY: snapshot.mouse.y,
+    startScreenX: track.x0,
+    startScreenY: track.y0,
+    ndcX: snapshot.mouse.ndcX,
+    ndcY: snapshot.mouse.ndcY,
+    rect,
+  };
 }
 
 function rayPointer(hand: PointerSample, track?: RayTrack): ActionPointer {

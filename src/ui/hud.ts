@@ -8,6 +8,8 @@ import {
   type BuildingKind,
 } from '../sim/defs.ts';
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
+import { scenesForBuilding } from '../training/catalog.ts';
+import { boostGlyph, effectLine } from '../training/boosts.ts';
 
 export type HudAction =
   | 'build.armory'
@@ -34,8 +36,14 @@ export class Hud {
   readonly vrCanvas: HTMLCanvasElement;
   onAction: (id: HudAction) => void = () => {};
   onMinimap: (x: number, z: number) => void = () => {};
+  onTrain: (sceneId: string) => void = () => {};
+  onTogglePause: () => void = () => {};
+  onSceneStart: () => void = () => {};
+  onToggleExample: () => void = () => {};
   hints: Partial<Record<HudAction, string>> = {};
   toastText = '';
+  private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
+  private trainKey = '';
   private toastEl: HTMLElement;
   private toastUntil = 0;
   private banner: HTMLElement;
@@ -63,15 +71,22 @@ export class Hud {
         <div class="stocks" id="stocks"></div>
         <button type="button" id="open-controls" data-testid="open-controls">Controls</button>
         <div class="backend" id="backend"></div>
+        <button type="button" id="pause-match" class="pause">Training pauses match</button>
       </header>
       <div id="toast" class="toast"></div>
       <div id="banner" class="banner hidden"></div>
       <aside class="side">
         <canvas id="minimap" width="168" height="168"></canvas>
         <div id="selection" class="selection">Nothing selected</div>
+        <div id="trainbar" class="trainbar"></div>
       </aside>
       <footer class="dock" id="dock"></footer>
       <div id="marquee" class="marquee"></div>
+      <div id="drill" class="drill hidden"></div>
+      <div id="scene-chrome" class="scene-chrome hidden">
+        <button type="button" id="example-toggle">Skip example</button>
+        <button type="button" id="scene-start">Start</button>
+      </div>
     `;
     parent.appendChild(this.root);
     this.toastEl = this.root.querySelector('#toast') as HTMLElement;
@@ -84,6 +99,21 @@ export class Hud {
     this.vrCanvas.height = 512;
     this.vrCtx = this.vrCanvas.getContext('2d');
     this.buildDock();
+    this.root.querySelector('#example-toggle')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      this.onToggleExample();
+    });
+    this.root.querySelector('#scene-start')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      this.onSceneStart();
+    });
+    this.root.querySelector('#pause-match')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      this.onTogglePause();
+    });
     this.root.querySelector('#open-controls')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
@@ -99,6 +129,38 @@ export class Hud {
 
   setVr(active: boolean): void {
     this.root.classList.toggle('vr', active);
+  }
+
+  setPause(pauseMatch: boolean): void {
+    const button = this.root.querySelector('#pause-match');
+    if (!button) return;
+    button.textContent = pauseMatch ? 'Training pauses match' : 'Training: match runs';
+    button.classList.toggle('running', !pauseMatch);
+  }
+
+  setSceneChrome(chrome: { phase: string; showExample: boolean } | null): void {
+    const root = this.root.querySelector('#scene-chrome');
+    const toggle = this.root.querySelector('#example-toggle');
+    const start = this.root.querySelector('#scene-start');
+    if (!root || !toggle || !start) return;
+    if (!chrome) {
+      root.classList.add('hidden');
+      return;
+    }
+    root.classList.remove('hidden');
+    toggle.textContent = chrome.showExample ? 'Skip example' : 'Show example';
+    start.classList.toggle('hidden', chrome.phase !== 'intro');
+  }
+
+  setDrill(text: string | null): void {
+    const el = this.root.querySelector('#drill');
+    if (!el) return;
+    if (!text) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    el.textContent = text;
   }
 
   toast(message: string): void {
@@ -137,10 +199,17 @@ export class Hud {
     }
     const stock = sim.players[0];
     const crew = `${sim.crewUsed(0)}/${sim.crewMax(0)}`;
+    const boosts = sim.buildings
+      .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
+      .map(
+        (b) =>
+          `<span class="boost"><i class="glyph ${boostGlyph(b.kind)}"></i> ${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%</span>`,
+      )
+      .join('');
     const stocksHtml = `
       <span><i class="shard"></i> ${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
       <span><i class="flux"></i> ${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
-      <span>Crew <b>${crew}</b></span>`;
+      <span>Crew <b>${crew}</b></span>${boosts}`;
     if (stocksHtml !== this.lastStocksHtml) {
       this.lastStocksHtml = stocksHtml;
       (this.root.querySelector('#stocks') as HTMLElement).innerHTML = stocksHtml;
@@ -155,6 +224,7 @@ export class Hud {
       this.lastSelectionHtml = selectionHtml;
       this.selectionEl.innerHTML = selectionHtml;
     }
+    this.syncTrain(sim, selected);
     this.drawMinimap(sim);
     if (presenting) this.drawWrist(sim, selected, backend);
     if (sim.winner === null) {
@@ -181,6 +251,46 @@ export class Hud {
       if (x >= button.x && y >= button.y && x <= button.x + button.w && y <= button.y + button.h) return button.id;
     }
     return null;
+  }
+
+  hitTrain(u: number, v: number): string | null {
+    const x = u * this.vrCanvas.width;
+    const y = (1 - v) * this.vrCanvas.height;
+    for (const button of this.trainBoxes) {
+      if (x >= button.x && y >= button.y && x <= button.x + button.w && y <= button.y + button.h) return button.id;
+    }
+    return null;
+  }
+
+  private syncTrain(sim: Simulation, selected: ReadonlySet<number>): void {
+    const bar = this.root.querySelector('#trainbar') as HTMLElement | null;
+    if (!bar) return;
+    const building = soleHall(sim, selected);
+    const scenes = building ? scenesForBuilding(building.kind) : [];
+    const key = building ? `${building.id}:${Math.ceil(building.boostCooldown)}` : '';
+    if (key === this.trainKey) return;
+    this.trainKey = key;
+    bar.replaceChildren();
+    if (!building) return;
+    if (building.boostCooldown > 0) {
+      const note = document.createElement('p');
+      note.textContent = `Crew resting ${Math.ceil(building.boostCooldown)}s`;
+      bar.appendChild(note);
+      return;
+    }
+    const add = (id: string, label: string) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.scene = id;
+      button.textContent = label;
+      button.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.onTrain(id);
+      });
+      bar.appendChild(button);
+    };
+    add('any', 'Train');
+    for (const scene of scenes) add(scene.id, scene.title);
   }
 
   private buildDock(): void {
@@ -318,29 +428,97 @@ export class Hud {
       { id: 'build.cancel', label: 'Cancel' },
     ];
     this.vrButtons = [];
-    labels.forEach((button, index) => {
-      const col = index % 2;
-      const row = Math.floor(index / 2);
-      const x = 28 + col * 236;
-      const y = 142 + row * 58;
-      const wide = button.id === 'build.cancel';
-      const w = wide ? 456 : 220;
-      const yPos = wide ? 142 + 4 * 58 : y;
-      if (wide && col === 1) return;
-      this.vrButtons.push({ id: button.id, x, y: yPos, w, h: 50 });
-      ctx.fillStyle = '#2a241c';
-      roundRect(ctx, x, yPos, w, 50, 10);
-      ctx.fill();
-      ctx.strokeStyle = '#e39b3a';
-      ctx.stroke();
-      ctx.fillStyle = '#f4efe4';
-      ctx.font = '20px system-ui, sans-serif';
-      ctx.fillText(button.label, x + 14, yPos + 32);
-    });
+    this.trainBoxes = [];
+    const hall = soleHall(sim, selected);
+    if (hall) {
+      this.drawTrainWrist(ctx, hall);
+    } else {
+      labels.forEach((button, index) => {
+        const col = index % 2;
+        const row = Math.floor(index / 2);
+        const x = 28 + col * 236;
+        const y = 142 + row * 58;
+        const wide = button.id === 'build.cancel';
+        const w = wide ? 456 : 220;
+        const yPos = wide ? 142 + 4 * 58 : y;
+        if (wide && col === 1) return;
+        this.vrButtons.push({ id: button.id, x, y: yPos, w, h: 50 });
+        ctx.fillStyle = '#2a241c';
+        roundRect(ctx, x, yPos, w, 50, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#e39b3a';
+        ctx.stroke();
+        ctx.fillStyle = '#f4efe4';
+        ctx.font = '20px system-ui, sans-serif';
+        ctx.fillText(button.label, x + 14, yPos + 32);
+      });
+    }
+    const live = sim.buildings.filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0);
+    if (live.length) {
+      ctx.fillStyle = '#f0c27a';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText(
+        live.map((b) => `${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%`).join(' · ').slice(0, 46),
+        28,
+        462,
+      );
+    }
     ctx.fillStyle = this.toastText ? '#ffb4b4' : '#c9d0d6';
     ctx.font = '16px system-ui, sans-serif';
     const text = this.toastText || describeSelection(sim, selected).replace(/<[^>]+>/g, ' ');
     ctx.fillText(text.slice(0, 46), 28, 492);
+  }
+
+  private drawTrainWrist(ctx: CanvasRenderingContext2D, hall: Building): void {
+    const scenes = scenesForBuilding(hall.kind);
+    const choices = [{ id: 'any', label: 'Train' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
+    ctx.fillStyle = '#f0c27a';
+    ctx.font = '20px system-ui, sans-serif';
+    ctx.fillText(BUILDING_STATS[hall.kind].label, 28, 148);
+    if (hall.boostCooldown > 0) {
+      ctx.fillStyle = '#d5d0c6';
+      ctx.font = '18px system-ui, sans-serif';
+      ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, 194);
+    } else {
+      choices.forEach((choice, index) => {
+        const col = index % 2;
+        const row = Math.floor(index / 2);
+        const x = 28 + col * 236;
+        const y = 160 + row * 54;
+        this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: 46 });
+        ctx.fillStyle = '#2a241c';
+        roundRect(ctx, x, y, 220, 46, 10);
+        ctx.fill();
+        ctx.strokeStyle = '#7ef0e4';
+        ctx.stroke();
+        ctx.fillStyle = '#f4efe4';
+        ctx.font = '18px system-ui, sans-serif';
+        ctx.fillText(choice.label, x + 12, y + 30);
+      });
+    }
+    const core: { id: HudAction; label: string }[] = [
+      { id: 'train.courier', label: 'Courier' },
+      { id: 'train.dart', label: 'Dart' },
+      { id: 'train.rampart', label: 'Rampart' },
+      { id: 'order.stop', label: 'Stop' },
+      { id: 'order.hold', label: 'Hold' },
+      { id: 'menu.toggle', label: 'Menu' },
+    ];
+    core.forEach((button, index) => {
+      const col = index % 2;
+      const row = Math.floor(index / 2);
+      const x = 28 + col * 236;
+      const y = 274 + row * 50;
+      this.vrButtons.push({ id: button.id, x, y, w: 220, h: 42 });
+      ctx.fillStyle = '#2a241c';
+      roundRect(ctx, x, y, 220, 42, 10);
+      ctx.fill();
+      ctx.strokeStyle = '#e39b3a';
+      ctx.stroke();
+      ctx.fillStyle = '#f4efe4';
+      ctx.font = '18px system-ui, sans-serif';
+      ctx.fillText(button.label, x + 12, y + 28);
+    });
   }
 }
 
@@ -357,14 +535,20 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
   if (units.length === 1 && !buildings.length) {
     const unit = units[0];
     const stat = UNIT_STATS[unit.kind];
-    return `<b>${stat.label}</b> · ${FACTIONS[unit.owner].short}<br>${Math.ceil(unit.hp)} / ${stat.hp} · ${stat.blurb}`;
+    return `<b>${stat.label}</b> · ${FACTIONS[unit.owner].short}<br>${Math.ceil(unit.hp)} / ${Math.ceil(unit.hpMax)} · ${stat.blurb}`;
   }
   if (buildings.length === 1 && !units.length) {
     const building = buildings[0];
     const stat = BUILDING_STATS[building.kind];
     const queue = building.queue.map((item) => UNIT_STATS[item.kind].label).join(', ');
     const progress = building.buildLeft > 0 ? `<br>Raising… ${Math.ceil(building.buildLeft)}s` : '';
-    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queue ? `<br>Queue: ${queue}` : ''}${progress}`;
+    const boost =
+      building.boostLeft > 0
+        ? `<br><i class="glyph ${boostGlyph(building.kind)}"></i> ${effectLine(building.kind, building.boostMag, building.boostStacks)} · ${Math.ceil(building.boostLeft)}s`
+        : building.boostCooldown > 0
+          ? `<br>Crew resting ${Math.ceil(building.boostCooldown)}s`
+          : '';
+    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queue ? `<br>Queue: ${queue}` : ''}${progress}${boost}`;
   }
   const counts = new Map<string, number>();
   for (const unit of units) counts.set(UNIT_STATS[unit.kind].label, (counts.get(UNIT_STATS[unit.kind].label) ?? 0) + 1);
@@ -373,6 +557,15 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return [...counts.entries()].map(([name, n]) => `${n} ${name}`).join(' · ') || 'Selection empty';
+}
+
+function soleHall(sim: Simulation, selected: ReadonlySet<number>): Building | null {
+  if (selected.size !== 1) return null;
+  const id = [...selected][0];
+  const building = sim.buildingById(id);
+  if (!building || !building.alive || building.owner !== 0 || building.buildLeft > 0) return null;
+  if (sim.unitById(id)?.alive) return null;
+  return building;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {

@@ -173,16 +173,43 @@ const roundTrip = importControlsJson(saved);
 check(roundTrip.ok, 'profiles import from JSON');
 check(activeProfile().id === 'default', 'import restores the active profile');
 
+const sceneDesktop = new InputRouter();
+withMouse(sceneDesktop, 'default', 'scene', { x: 100, y: 120, left: true, leftDown: true });
+const sceneDragMove = withMouse(sceneDesktop, 'default', 'scene', { x: 140, y: 120, ndcX: 0.2, ndcY: 0, left: true });
+const desktopGrab = sceneDragMove.holding.find((pulse) => pulse.action === 'scene.grab');
+check(!!desktopGrab && desktopGrab.pointer?.startScreenX === 100 && desktopGrab.pointer?.startScreenY === 120, 'desktop drag holds scene.grab with start coordinates');
+const sceneDragDrop = withMouse(sceneDesktop, 'default', 'scene', { x: 140, y: 120, ndcX: 0.2, ndcY: 0, left: false, leftUp: true });
+check(sceneDragDrop.pulses.some((pulse) => pulse.action === 'scene.release'), 'desktop drag release fires scene.release');
+
+frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ fist: true, fistDown: true })] });
+const fistHold = frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ fist: true })] });
+check(fistHold.holding.some((pulse) => pulse.action === 'scene.grab'), 'fist hold grabs in scene');
+const fistDrop = frame(sceneRouter, 'default', 'scene', { ...emptySnapshot(), xr: [hand({ fist: false, fistUp: true })] });
+check(fistDrop.pulses.some((pulse) => pulse.action === 'scene.release'), 'fist release fires scene.release');
+
+const poked = frame(sceneRouter, 'default', 'scene', {
+  ...emptySnapshot(),
+  xr: [hand({ poke: true, pokeDown: true, pokeSurface: 'scene', pokeTarget: 'start' })],
+});
+check(poked.pulses.some((pulse) => pulse.action === 'scene.poke' && pulse.pointer?.surface === 'scene' && pulse.pointer?.target === 'start'), 'hand poke forwards scene button target');
+
+const sceneStartKey = withMouse(sceneRouter, 'default', 'scene', {}, { down: ['Enter'], pressed: ['Enter'] });
+check(sceneStartKey.pulses.some((pulse) => pulse.action === 'scene.start'), 'Enter emits scene.start in scene context');
+const sceneExitKey = withMouse(sceneRouter, 'default', 'scene', {}, { down: ['Escape'], pressed: ['Escape'] });
+check(sceneExitKey.pulses.some((pulse) => pulse.action === 'scene.exit'), 'Escape emits scene.exit in scene context');
+const drillKey = withMouse(sceneRouter, 'default', 'battlefield', {}, { down: ['KeyT'], pressed: ['KeyT'] });
+check(drillKey.pulses.some((pulse) => pulse.action === 'train.drill'), 'T emits train.drill on battlefield');
+
 const conflict = findConflicts(builtinProfiles()[0].layers.battlefield, { kind: 'key', code: 'KeyB', gesture: 'press' }, 'order.stop');
 check(conflict.some((binding) => binding.action === 'build.armory'), 'rebinding B onto Stop reports the Armory conflict');
 check(inputKey({ kind: 'key', code: 'KeyB', gesture: 'press' }) !== inputKey({ kind: 'key', code: 'KeyB', gesture: 'hold' }), 'hold and press are different bindings');
 
 registerAction(
-  { id: 'train.drill', label: 'Drill', group: 'Train', kind: 'instant', contexts: ['battlefield'] },
+  { id: 'drill.extra', label: 'Extra Drill', group: 'Train', kind: 'instant', contexts: ['battlefield'] },
   [{ context: 'battlefield', input: { kind: 'key', code: 'KeyP', gesture: 'press' } }],
 );
-check(listActions().some((action) => action.id === 'train.drill'), 'a mode can register an action');
-check(getControls().profiles[0].layers.battlefield.some((binding) => binding.action === 'train.drill'), 'the registered default binding is merged');
+check(listActions().some((action) => action.id === 'drill.extra'), 'a mode can register an action');
+check(getControls().profiles[0].layers.battlefield.some((binding) => binding.action === 'drill.extra'), 'the registered default binding is merged');
 
 if (failed) {
   console.error(`${failed} binding check(s) failed`);

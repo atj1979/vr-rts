@@ -7,9 +7,30 @@ export interface Vec {
 }
 
 export interface GlassState {
+  ready?: boolean;
+  mode?: string;
+  trainingPhase?: 'table' | 'intro' | 'training' | 'results';
+  pauseMatch?: boolean;
   selection: number[];
   orders: { id: number; kind: string; owner: number; x: number; z: number; hold: boolean; order: { type: string; x?: number; z?: number } | null; screen: { x: number; y: number } | null }[];
-  buildings: { id: number; kind: string; owner: number; cx: number; cz: number; queue: string[]; screen: { x: number; y: number } | null }[];
+  buildings: { id: number; kind: string; owner: number; cx: number; cz: number; finished?: boolean; queue: string[]; screen: { x: number; y: number } | null }[];
+  pads?: { kind: string; screen: { x: number; y: number } | null }[];
+  training?: {
+    anchor: string;
+    sceneId: string;
+    score: number;
+    buildingId: number;
+    remaining: number;
+    duration: number;
+    phase: string;
+    started: boolean;
+    showExample: boolean;
+    exampleVisible: boolean;
+    buttons: { id: string; x: number; y: number; z: number }[];
+    props: { role: string; primary: boolean; held: boolean; x: number; y: number; z: number }[];
+  } | null;
+  hands?: { hand: string; x: number; y: number; z: number; grab: boolean }[];
+  boosts?: { buildingId: number; magnitude: number; remaining: number }[];
   groups: number[][];
   table: { position: number[]; quaternion: number[]; scale: number[] };
   camera: { target: number[]; yaw: number; pitch: number; dist: number };
@@ -28,8 +49,8 @@ export interface GlassState {
   menuButtons: { id: string; position: number[]; normal: number[] }[];
 }
 
-export async function openGame(page: Page, harness = false): Promise<void> {
-  await page.goto(harness ? '/vr-rts/tests/xr/harness.html?match' : '/vr-rts/?match');
+export async function openGame(page: Page, harness = false, query = 'match'): Promise<void> {
+  await page.goto(harness ? `/vr-rts/tests/xr/harness.html?${query}` : `/vr-rts/?${query}`);
   await page.waitForFunction(() => {
     const probe = (window as unknown as { __glassreach?: { getState: () => GlassState } }).__glassreach;
     return (probe?.getState().orders.length ?? 0) > 0;

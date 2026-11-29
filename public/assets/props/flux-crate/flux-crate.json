@@ -1,0 +1,37 @@
+{
+  "id": "flux-crate",
+  "category": "props",
+  "footprint": [
+    1,
+    1
+  ],
+  "boundingRadius": 0.2,
+  "attachments": {
+    "muzzle": [
+      0,
+      0.08,
+      0
+    ],
+    "carry": [
+      0,
+      0.04,
+      0
+    ],
+    "selection_ring": [
+      0,
+      0.01,
+      0
+    ]
+  },
+  "lods": [
+    "flux-crate_lod0",
+    "flux-crate_lod1"
+  ],
+  "animations": [
+    "idle",
+    "work"
+  ],
+  "facing": "+Z",
+  "up": "+Y",
+  "units": "meters"
+}

@@ -24,6 +24,9 @@ import {
 } from './input/index.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
+import { TrainingSession, type HarnessOptions } from './training/session.ts';
+import { effectLine } from './training/boosts.ts';
+import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL } from './input/actions.ts';
 import { ControlsMenu } from './ui/controls-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Gallery } from './gallery/showroom.ts';
@@ -72,7 +75,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   const hud = new Hud(root);
   const help = document.createElement('div');
   help.className = 'help';
-  help.innerHTML = 'Left click select · drag a box · right click command<br>Arrows pan · wheel zoom · Q/E orbit · middle-drag turn<br>B/N build · C/D/F train · S stop · H hold · Space home · V reset<br>M or Esc opens controls · VR trigger selects or commands · grip or fist grabs';
+  help.innerHTML = 'Left click select · drag a box · right click command<br>Arrows pan · wheel zoom · Q/E orbit · middle-drag turn<br>B/N build · C/D/F train · T drill a selected hall · S stop · H hold<br>Space home · V reset · M or Esc opens controls<br>VR: trigger selects/commands/pokes · grip or fist grabs · pinch clicks<br>In a drill: grip, pinch, or fist grabs · trigger or fingertip pokes · Enter starts · Esc returns';
   hud.root.appendChild(help);
 
   const [backend, assets] = await Promise.all([loadNative(), loadRegistry()]);
@@ -84,22 +87,47 @@ export async function boot(root: HTMLElement): Promise<void> {
   const xr = new XrRig(renderer, scene, view.table, hud.vrCanvas);
   const controls = new ControlsMenu(scene, hud.root);
   xr.setMenuMesh(controls.mesh);
-  const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend);
+  const harness = readHarness();
+  const training = new TrainingSession(
+    scene,
+    renderer,
+    camera,
+    canvas,
+    {
+      grab: () => sfx.drillGrab(),
+      place: () => sfx.drillPlace(),
+      miss: () => sfx.drillMiss(),
+      done: () => sfx.drillDone(),
+    },
+    harness,
+  );
+  training.setBaked((id) => {
+    const asset = assets.get(id);
+    return asset?.source === 'gltf' ? asset.geometry : null;
+  });
+  training.onButtonsChange = (buttons) => xr.setSceneButtons(buttons);
+  const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend, training, harness);
   controls.onChange = () => session.refreshHints();
   const gallery = new Gallery(scene, assets, canvas, camera);
   const front = new FrontMenu(root);
   scene.add(front.group);
   const params = new URLSearchParams(location.search);
-  let mode: 'menu' | 'match' | 'gallery' = params.has('gallery') ? 'gallery' : params.has('match') ? 'match' : 'menu';
+  let mode: 'menu' | 'match' | 'gallery' = params.has('gallery')
+    ? 'gallery'
+    : params.has('match') || params.has('harness')
+      ? 'match'
+      : 'menu';
   const applyMode = (next: 'menu' | 'match' | 'gallery') => {
     mode = next;
-    view.table.visible = next === 'match';
+    const inDrill = next === 'match' && session.drilling;
+    view.table.visible = next === 'match' && !inDrill;
     floor.visible = next !== 'gallery';
     hud.root.style.display = next === 'match' ? '' : 'none';
     front.setVisible(next === 'menu');
     gallery.setVisible(next === 'gallery');
     desktop.enabled = next === 'match';
-    xr.grabEnabled = next === 'match';
+    xr.grabEnabled = next === 'match' && !inDrill;
+    xr.panelEnabled = next === 'match' && !inDrill;
     scene.background = new THREE.Color(next === 'gallery' ? '#14161c' : '#12151c');
     scene.fog = new THREE.Fog(next === 'gallery' ? '#14161c' : '#12151c', next === 'gallery' ? 8 : 7, 18);
     if (next === 'menu' && !renderer.xr.isPresenting) {
@@ -112,8 +140,20 @@ export async function boot(root: HTMLElement): Promise<void> {
   hud.onAction = (id) => {
     if (mode === 'match') emitAction(id);
   };
+  hud.onTrain = (sceneId) => {
+    if (mode === 'match') session.startTraining(sceneId);
+  };
+  hud.onTogglePause = () => session.togglePause();
+  hud.onSceneStart = () => {
+    if (mode === 'match' && session.drilling) emitAction(SCENE_START);
+  };
+  hud.onToggleExample = () => {
+    if (mode === 'match' && session.drilling) emitAction(SCENE_TOGGLE_EXAMPLE);
+  };
+  hud.setPause(session.pauseMatch);
   hud.onMinimap = (x, z) => {
-    if (mode !== 'match' || session.context() === 'menu') return;
+    const ctx = session.context();
+    if (mode !== 'match' || (ctx !== 'battlefield' && ctx !== 'placement')) return;
     emitAction('camera.focus', { x, z });
   };
   session.refreshHints();
@@ -157,6 +197,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     else {
       desktop.enabled = false;
       xr.grabEnabled = false;
+      xr.panelEnabled = false;
       xr.sample();
       xr.panel.visible = false;
       if (mode === 'menu') {
@@ -197,6 +238,8 @@ class Match {
     private readonly xr: XrRig,
     private readonly menu: ControlsMenu,
     private readonly backend: string,
+    private readonly training: TrainingSession,
+    private readonly harness: HarnessOptions,
   ) {
     const geo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(),
@@ -205,10 +248,30 @@ class Match {
     this.marquee.visible = false;
     this.marquee.frustumCulled = false;
     this.view.mapRoot.add(this.marquee);
+    this.pauseMatch = readPause();
+    this.training.onGrant = (buildingId, score, sceneId) => {
+      const grant = this.sim.applyTrainingBoost(buildingId, score, sceneId);
+      return { effect: grant.effect, tier: grant.tier };
+    };
+    this.training.onExit = () => {
+      this.view.table.visible = true;
+      this.xr.grabEnabled = true;
+      this.xr.panelEnabled = true;
+      this.hud.setDrill(null);
+      this.hud.setSceneChrome(null);
+    };
     this.bindActions();
   }
 
+  pauseMatch = true;
+  private lastToast = '';
+
+  get drilling(): boolean {
+    return this.training.active;
+  }
+
   context(): ContextId {
+    if (this.training.active) return 'scene';
     if (this.menu.open || this.sim.winner !== null) return 'menu';
     if (this.build) return 'placement';
     return 'battlefield';
@@ -226,25 +289,46 @@ class Match {
     const presenting = this.renderer.xr.isPresenting;
     const profile = activeProfile();
     this.xr.setWrist(profile.wrist);
+    const inDrill = this.training.active;
+    this.view.table.visible = !inDrill;
+    this.xr.grabEnabled = !inDrill;
+    this.xr.panelEnabled = !inDrill;
     const sampled = this.desktop.sample();
     const snapshot: DeviceSnapshot = { presenting, ...sampled, xr: this.xr.sample() };
     this.pointers = snapshot.xr;
+    let actionFrame: ActionFrame | null = null;
     if (this.menu.capturing) {
       this.capture(snapshot);
       this.xr.applyGrab([], []);
       this.hud.marquee(null);
       this.marquee.visible = false;
     } else {
-      const frame = this.router.update(snapshot, profile, this.context());
+      actionFrame = this.router.update(snapshot, profile, this.context());
       this.modifier = false;
       this.grabIds.clear();
       this.scaleIds.clear();
-      dispatchPulses(frame.holding);
+      dispatchPulses(actionFrame.holding);
       this.xr.applyGrab([...this.grabIds], [...this.scaleIds]);
-      dispatchPulses(frame.pulses);
-      this.hud.marquee(this.context() === 'menu' ? null : frame.marquee);
-      this.previewBox(frame);
+      dispatchPulses(actionFrame.pulses);
+      this.hud.marquee(this.context() === 'menu' || inDrill ? null : actionFrame.marquee);
+      this.previewBox(actionFrame);
     }
+    if (inDrill && actionFrame) {
+      this.training.update(dt, actionFrame, snapshot);
+      if (!this.pauseMatch && this.sim.winner === null) {
+        this.ai.update(this.sim, dt);
+        this.sim.update(dt);
+        this.consumeEvents();
+      }
+      const drill = this.training.view();
+      this.hud.setDrill(drill ? `${Math.ceil(drill.remaining)}s · score ${drill.score} · ${drill.instruction}` : null);
+      this.hud.setSceneChrome(drill ? { phase: drill.phase, showExample: drill.showExample } : null);
+      this.view.update(dt, this.selected);
+      this.hud.update(this.sim, this.selected, this.backend, false);
+      return;
+    }
+    this.hud.setDrill(null);
+    this.hud.setSceneChrome(null);
     if (!presenting) this.desktop.updateCamera();
     this.hover = presenting ? this.xrHover(snapshot) : this.desktopHover();
     this.updateGhost();
@@ -260,9 +344,24 @@ class Match {
   }
 
   state(): unknown {
+    this.view.table.updateMatrixWorld(true);
     const profile = activeProfile();
     const store = getControls();
+    const drill = this.training.view();
+    const trainingPhase =
+      this.training.phase === 'play'
+        ? 'training'
+        : this.training.phase === 'intro'
+          ? 'intro'
+          : this.training.phase === 'results'
+            ? 'results'
+            : 'table';
     return {
+      ready: true,
+      trainingPhase,
+      pauseMatch: this.pauseMatch,
+      simTime: this.sim.time,
+      lastToast: this.lastToast,
       selection: [...this.selected],
       orders: this.sim.units.filter((unit) => unit.alive).map((unit) => ({
         id: unit.id,
@@ -276,6 +375,8 @@ class Match {
       })),
       buildings: this.sim.buildings.filter((building) => building.alive).map((building) => {
         const stat = BUILDING_STATS[building.kind];
+        const y = this.sim.sampleHeight(building.cx + stat.w / 2, building.cz + stat.h / 2) + 1.1;
+        const world = this.view.worldPoint(building.cx + stat.w / 2, y, building.cz + stat.h / 2);
         return {
           id: building.id,
           kind: building.kind,
@@ -283,10 +384,33 @@ class Match {
           cx: building.cx,
           cz: building.cz,
           buildLeft: building.buildLeft,
+          finished: building.buildLeft <= 0,
+          hp: building.hp,
           queue: building.queue.map((item) => item.kind),
+          world: { x: world.x, y: world.y, z: world.z },
           screen: this.screenOf(building.cx + stat.w / 2, 1, building.cz + stat.h / 2),
+          boostMag: building.boostMag,
+          boostLeft: building.boostLeft,
+          stacks: building.boostStacks,
+          cooldown: building.boostCooldown,
         };
       }),
+      pads: this.harness.enabled ? this.padViews() : [],
+      training: drill,
+      hands: this.training.hands(),
+      boosts: this.sim.buildings
+        .filter((b) => b.alive && b.owner === 0 && (b.boostLeft > 0 || b.boostCooldown > 0 || b.boostMag > 0))
+        .map((b) => ({
+          buildingId: b.id,
+          kind: b.kind,
+          magnitude: b.boostMag,
+          remaining: b.boostLeft,
+          stacks: b.boostStacks,
+          cooldown: b.boostCooldown,
+          effect: effectLine(b.kind, b.boostMag, b.boostStacks),
+          sceneId: b.boostScene,
+          tier: b.boostMag <= 0 ? 'none' : b.boostMag < 0.1 ? 'glint' : b.boostMag < 0.16 ? 'glow' : b.boostMag < 0.23 ? 'flare' : 'beacon',
+        })),
       groups: this.groups.map((group) => [...group]),
       table: {
         position: this.view.table.position.toArray(),
@@ -334,7 +458,7 @@ class Match {
         rayDir: pointer.rayDir,
       })),
       winner: this.sim.winner,
-      wristButtons: this.renderer.xr.isPresenting
+      wristButtons: this.renderer.xr.isPresenting && !this.training.active
         ? this.xr.wristCenters(this.hud.wristButtons.map((button) => ({ ...button })), this.hud.vrCanvas.width, this.hud.vrCanvas.height)
         : [],
       menuButtons: this.menu.centers(),
@@ -343,7 +467,7 @@ class Match {
 
   private bindActions(): void {
     const play = (id: string, run: (pulse: ActionPulse) => void) => onAction(id, (pulse) => {
-      if (this.context() === 'menu') return;
+      if (this.context() === 'menu' || this.context() === 'scene') return;
       run(pulse);
     });
     play('select', (pulse) => this.selectAt(pulse, false));
@@ -363,6 +487,7 @@ class Match {
     play('train.courier', () => this.train('courier'));
     play('train.dart', () => this.train('dart'));
     play('train.rampart', () => this.train('rampart'));
+    play(TRAIN_DRILL, () => this.startTraining('any'));
     for (let index = 0; index < 3; index++) {
       play(`group.save.${index + 1}`, () => { this.groups[index] = [...this.selected]; this.sfx.select(); });
       play(`group.recall.${index + 1}`, () => {
@@ -370,6 +495,10 @@ class Match {
         this.sfx.select();
       });
     }
+    onAction(SCENE_START, () => { if (this.context() === 'scene') this.training.confirm(); });
+    onAction(SCENE_TOGGLE_EXAMPLE, () => { if (this.context() === 'scene') this.training.toggleExample(); });
+    onAction(SCENE_EXIT, () => { if (this.context() === 'scene') this.training.requestEnd(); });
+    onAction(SCENE_POKE, (pulse) => { if (this.context() === 'scene') this.training.poke(pulse); });
     onAction('camera.pan.forward', (pulse) => this.viewMove(pulse, 1, 0));
     onAction('camera.pan.back', (pulse) => this.viewMove(pulse, -1, 0));
     onAction('camera.pan.left', (pulse) => this.viewMove(pulse, 0, -1));
@@ -379,18 +508,18 @@ class Match {
     onAction('camera.zoom.in', (pulse) => this.viewZoom(pulse, -1));
     onAction('camera.zoom.out', (pulse) => this.viewZoom(pulse, 1));
     onAction('camera.pan.pointer', (pulse) => {
-      if (this.context() === 'menu') return;
+      if (this.context() === 'menu' || this.context() === 'scene') return;
       if (this.renderer.xr.isPresenting) this.slideTable(-(pulse.dx ?? 0) * 0.001, (pulse.dy ?? 0) * 0.001);
       else this.desktop.slide(pulse.dx ?? 0, pulse.dy ?? 0);
     });
     onAction('camera.orbit.pointer', (pulse) => {
-      if (this.context() === 'menu') return;
+      if (this.context() === 'menu' || this.context() === 'scene') return;
       if (this.renderer.xr.isPresenting) this.yawTable(-(pulse.dx ?? 0) * 0.005);
       else this.desktop.orbit(-(pulse.dx ?? 0) * 0.005, (pulse.dy ?? 0) * 0.005);
     });
-    onAction('camera.home', () => { if (this.context() !== 'menu') this.focusHome(); });
-    onAction('camera.reset', () => { if (this.context() !== 'menu') this.resetTable(); });
-    onAction('camera.focus', (pulse) => { if (this.context() !== 'menu') this.focusMap(pulse.x ?? 0, pulse.z ?? 0); });
+    onAction('camera.home', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusHome(); });
+    onAction('camera.reset', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.resetTable(); });
+    onAction('camera.focus', (pulse) => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusMap(pulse.x ?? 0, pulse.z ?? 0); });
     onAction('table.grab', (pulse) => { if (pulse.index !== undefined) this.grabIds.add(pulse.index); });
     onAction('table.scale', (pulse) => { if (pulse.index !== undefined) this.scaleIds.add(pulse.index); });
     onAction('menu.toggle', () => this.menu.toggle());
@@ -402,7 +531,7 @@ class Match {
 
   private previewBox(frame: ActionFrame): void {
     const box = frame.xrMarquee;
-    if (!box || this.context() === 'menu') {
+    if (!box || this.context() === 'menu' || this.context() === 'scene') {
       this.marquee.visible = false;
       return;
     }
@@ -529,6 +658,11 @@ class Match {
       return;
     }
     if (pointer.surface === 'wrist') {
+      const trainId = this.hud.hitTrain(pointer.u, pointer.v);
+      if (trainId) {
+        this.startTraining(trainId);
+        return;
+      }
       const action = this.hud.hitVr(pointer.u, pointer.v);
       if (action) emitAction(action);
     }
@@ -546,6 +680,11 @@ class Match {
     }
     const uv = this.xr.raycastWrist(ray);
     if (!uv) return false;
+    const trainId = this.hud.hitTrain(uv.u, uv.v);
+    if (trainId) {
+      this.startTraining(trainId);
+      return true;
+    }
     const action = this.hud.hitVr(uv.u, uv.v);
     if (!action) return false;
     emitAction(action);
@@ -660,6 +799,10 @@ class Match {
     const result = this.sim.place(0, this.build, cx, cz, helpers);
     if (!result.ok) this.note(result.reason ?? 'Cannot build there');
     else {
+      if (result.id && this.harness.instantBuild) {
+        const built = this.sim.buildingById(result.id);
+        if (built) built.buildLeft = 0;
+      }
       this.sfx.place();
       this.build = null;
     }
@@ -789,6 +932,61 @@ class Match {
     this.focusMap(foundry.cx + 1.5, foundry.cz + 1.5);
   }
 
+  togglePause(): void {
+    this.pauseMatch = !this.pauseMatch;
+    try {
+      localStorage.setItem('glassreach.pauseMatch', this.pauseMatch ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+    this.hud.setPause(this.pauseMatch);
+  }
+
+  startTraining(sceneId: string): void {
+    if (this.training.active) return;
+    const building = this.finishedHall();
+    if (!building) {
+      this.note('Select one finished hall of your own.');
+      return;
+    }
+    if (building.boostCooldown > 0) {
+      this.note(`Crew is resting (${Math.ceil(building.boostCooldown)}s).`);
+      return;
+    }
+    this.training.enter(building.id, building.kind, sceneId);
+    this.sfx.resume();
+    this.sfx.select();
+  }
+
+  private finishedHall() {
+    if (this.selected.size !== 1) return null;
+    const id = [...this.selected][0];
+    const building = this.sim.buildingById(id);
+    if (!building || !building.alive || building.owner !== 0 || building.buildLeft > 0) return null;
+    return building;
+  }
+
+  private padViews() {
+    const foundry = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    if (!foundry) return [];
+    const kinds = ['armory', 'waystation'] as const;
+    const pads = [];
+    for (const kind of kinds) {
+      const spot = this.sim.findBuildSite(0, kind, foundry.cx + 1, foundry.cz + 1);
+      if (!spot) continue;
+      const stat = BUILDING_STATS[kind];
+      const world = this.view.worldPoint(spot.x + stat.w / 2, 0.5, spot.z + stat.h / 2);
+      pads.push({
+        kind,
+        cx: spot.x,
+        cz: spot.z,
+        world: { x: world.x, y: world.y, z: world.z },
+        screen: this.screenOf(spot.x + stat.w / 2, 0.5, spot.z + stat.h / 2),
+      });
+    }
+    return pads;
+  }
+
   private focusMap(x: number, z: number): void {
     this.desktop.target.copy(this.view.worldPoint(x, 0.3, z));
   }
@@ -821,9 +1019,30 @@ class Match {
   }
 
   private note(message: string): void {
+    this.lastToast = message;
     this.hud.toast(message);
     this.notes.push(message);
     if (this.notes.length > 8) this.notes.shift();
+  }
+}
+
+function readHarness(): HarnessOptions {
+  const params = new URLSearchParams(location.search);
+  const enabled = params.has('harness');
+  const raw = Number(params.get('trainingSeconds'));
+  return {
+    enabled,
+    trainingSeconds: enabled && Number.isFinite(raw) ? Math.min(60, Math.max(3, raw)) : 60,
+    clockOnVr: enabled && params.has('clockOnVr'),
+    instantBuild: enabled && params.has('instantBuild'),
+  };
+}
+
+function readPause(): boolean {
+  try {
+    return localStorage.getItem('glassreach.pauseMatch') !== '0';
+  } catch {
+    return true;
   }
 }
 
@@ -845,4 +1064,3 @@ function buttonsDown(snapshot: DeviceSnapshot): boolean {
   if (snapshot.mouse.left || snapshot.mouse.right || snapshot.mouse.middle) return true;
   return snapshot.xr.some((hand) => hand.trigger || hand.grip || hand.primary || hand.secondary || hand.pinch || hand.fist || hand.poke);
 }
-

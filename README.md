@@ -36,6 +36,7 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Right click | Move, attack-move, gather, or assist a construction. Combat units attack-move. Couriers gather from a node. |
 | B / N | Place an Armory or a Waystation. Left click confirms, right click or Esc cancels. |
 | C / D / F | Train Courier, Dart, Rampart from a finished Foundry or Armory |
+| T | Train a selected hall in a timed drill |
 | S / H | Stop, or hold (no chase) |
 | 1–3 / Ctrl+1–3 | Recall or save a control group |
 | Arrow keys | Pan |
@@ -70,6 +71,32 @@ Enter VR with the on-page button. The session asks for `local-floor` and optiona
 Left-handed swaps the sticks and wears the panel on the right wrist. Hand-tracking drops the controller buttons and uses pinch, fist, and poke. Both are profiles in the controls menu.
 
 The table sits about waist height. Scale is clamped so the mesa stays a tabletop, not a room.
+
+## Training a hall
+
+Select one finished hall of your own. The side panel and, in VR, the wrist panel offer **Train** (a random scene) and the named scenes for that hall. **T** starts a random scene. Esc ends the shift early. Enter, or a poke on the amber bar, leaves the results.
+
+The drill is a one-minute first-person job. Before the clock starts, a ghost of two hands loops the one action — pick up the glowing piece and set it on the lit cradle — under the one-line instruction. **Skip example** hides that demo; **Show example** brings it back and replays it. The choice is remembered in this browser. A large **Start** button begins the minute. Until you poke Start (or press Enter), nothing is scored and the clock stays put. Partway through the minute, a second cradle or a second kind of piece can appear. The first action still scores. The example toggle stays on the bench through the shift and the results.
+
+| Hall | Scenes |
+| --- | --- |
+| Foundry | Pour molds, charge the furnace, quench blanks |
+| Armory | Fit lances, strike plates, rack shields |
+| Waystation | Shelve crates, sort bins, pump the flux valve |
+
+Grip (controller), pinch, or a fist grabs. Releasing on the cradle scores. The trigger, or an extended fingertip, pokes Start, the example toggle, and Return. On the desktop, hold the left mouse button to drag a piece, and click the same buttons (or press Enter to start). Those are the named actions `scene.grab`, `scene.release`, `scene.poke`, `scene.start`, `scene.toggleExample`, and `scene.exit`. The wrist panel steps aside for the drill; the timer, score, and instruction sit on the bench.
+
+**The match pauses while you drill.** The top-bar control switches that to “match runs” if you want Umbra to keep playing in real time. The choice is remembered on this browser. Boost timers use match time, so they freeze while the match is paused.
+
+Score is 10 points per placement. A light shift (under 30) grants nothing. From there the tiers are glint +8%, glow +14%, flare +20%, and beacon +26%. The boost lasts 90 match-seconds. Drilling the same hall again while it is still up adds a stack and 4 points of strength, capped at 3 stacks and +38%. Either way the crew rests 50 match-seconds before that hall can be drilled again.
+
+| Hall | While the boost lasts |
+| --- | --- |
+| Foundry | Couriers train faster, and gather a bit faster when this foundry is the drop-off |
+| Armory | Darts and Ramparts trained here keep extra hit points and damage until the boost ends |
+| Waystation | Couriers hauling here move faster while carrying, and can drop off from a little farther away |
+
+A live boost glows on the building and shows as an icon on the stock line, the selection card, and the wrist panel.
 
 ## What this slice plays
 

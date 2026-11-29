@@ -355,7 +355,7 @@ export class ControlsMenu {
         <button type="button" data-menu="profile-next" data-testid="profile-next" aria-label="Next profile">Next</button>
       </div>
       <div class="tabs">
-        ${(['battlefield', 'placement', 'menu'] as const).map((context) => `<button type="button" data-menu="tab-${context}" class="${context === this.editContext ? 'on' : ''}">${context}</button>`).join('')}
+        ${(['battlefield', 'placement', 'menu', 'scene'] as const).map((context) => `<button type="button" data-menu="tab-${context}" class="${context === this.editContext ? 'on' : ''}">${context}</button>`).join('')}
       </div>
       <div class="action-list" data-testid="action-list">${rows}</div>
       <p class="menu-message" data-testid="menu-message">${this.message}</p>
@@ -381,6 +381,7 @@ function layout(profile: ControlProfile, menu: ControlsMenu): MenuWidget[] {
     { id: 'tab-battlefield', label: 'Field', x: 24, y: 108, w: 150, h: 32 },
     { id: 'tab-placement', label: 'Place', x: 184, y: 108, w: 150, h: 32 },
     { id: 'tab-menu', label: 'Menu', x: 344, y: 108, w: 150, h: 32 },
+    { id: 'tab-scene', label: 'Scene', x: 504, y: 108, w: 150, h: 32 },
   ];
   const actions = visibleActions(menu.editContext);
   const maxScroll = Math.max(0, actions.length - 8);

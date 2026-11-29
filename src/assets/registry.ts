@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ATTACHMENTS, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
 import { attachmentMap, structureTemplate, unitGeometry } from './placeholders.ts';
+import { propTemplate } from '../training/props.ts';
 import { APPROVED_COURIER_VERSION } from './approved.ts';
 import { COURIER_VERSIONS, buildCourier, type BuiltModel } from './courier/build.ts';
 
@@ -66,8 +67,9 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
 async function resolveEntry(base: string, entry: ManifestEntry): Promise<GameAsset> {
   if (entry.id === 'courier') return assetFromCourier(APPROVED_COURIER_VERSION, 'courier');
   const sidecar = await loadSidecar(base, entry);
+  const prop = entry.category === 'props';
   let source: GameAsset['source'] = 'procedural';
-  let geometry: THREE.BufferGeometry | null = isStructure(entry.id) ? null : unitGeometry(entry.id);
+  let geometry: THREE.BufferGeometry | null = prop || isStructure(entry.id) ? null : unitGeometry(entry.id);
   let skinnedTemplate: THREE.Object3D | null = null;
   let clips: THREE.AnimationClip[] = [];
   if (entry.glb) {
@@ -101,7 +103,17 @@ async function resolveEntry(base: string, entry: ManifestEntry): Promise<GameAss
     geometry,
     skinnedTemplate,
     clips,
-    structure: (team) => structureTemplate(entry.id, team),
+    structure: (team) => {
+      if (!prop) return structureTemplate(entry.id, team);
+      if (source === 'gltf' && geometry) {
+        const group = new THREE.Group();
+        group.name = entry.id;
+        const mat = new THREE.MeshStandardMaterial({ color: '#f4efe4', roughness: 0.4, metalness: 0.3 });
+        group.add(new THREE.Mesh(geometry, mat));
+        return group;
+      }
+      return propTemplate(entry.id);
+    },
   };
 }
 

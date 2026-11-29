@@ -191,6 +191,104 @@ body > button {
   padding: 8px 12px !important;
 }
 
+.trainbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trainbar button, .pause {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid rgba(126, 207, 196, 0.7);
+  background: #14211f;
+  color: #f4efe4;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+}
+
+.trainbar button:hover, .pause:hover { background: #1d3330; }
+
+.pause {
+  margin-left: auto;
+  border-color: rgba(227, 155, 58, 0.7);
+  background: #241c14;
+}
+
+.pause.running { border-color: #ff9adf; color: #ffd0ee; }
+
+.glyph {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  background: #e39b3a;
+  vertical-align: middle;
+}
+
+.glyph.diamond { transform: rotate(45deg); background: #e39b3a; }
+.glyph.lance { width: 10px; height: 3px; background: #c9c2ff; }
+.glyph.crate { background: #7ef0e4; }
+
+.boost { color: #f0c27a; }
+
+.drill {
+  position: absolute;
+  left: 50%;
+  top: 88px;
+  transform: translateX(-50%);
+  max-width: 70vw;
+  padding: 8px 14px;
+  background: rgba(16, 18, 24, 0.88);
+  border: 1px solid rgba(227, 155, 58, 0.7);
+  font-size: 16px;
+  pointer-events: none;
+}
+
+.drill.hidden { display: none; }
+
+#hud.vr .drill, #hud.vr .scene-chrome { display: none; }
+
+.scene-chrome {
+  position: absolute;
+  left: 50%;
+  top: 128px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  z-index: 4;
+  pointer-events: auto;
+}
+
+.scene-chrome.hidden { display: none; }
+
+.scene-chrome button {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid #7ef0e4;
+  background: #14211f;
+  color: #f4efe4;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+#scene-start {
+  background: #e39b3a;
+  color: #1a1208;
+  border-color: #f0c27a;
+  font-size: 22px;
+  min-width: 160px;
+  padding: 14px 28px;
+}
+
+#scene-start.hidden { display: none; }
+
 #open-controls {
   appearance: none;
   border: 1px solid rgba(227, 155, 58, 0.7);
@@ -266,7 +364,7 @@ body > button {
   position: absolute;
   left: 16px;
   bottom: 18px;
-  width: 240px;
+  width: 280px;
   font-size: 12px;
   line-height: 1.4;
   color: #d5d0c6;
@@ -275,7 +373,7 @@ body > button {
   pointer-events: none;
 }
 
-#hud.vr .help { display: none; }
+#hud.vr .help, #hud.vr .pause, #hud.vr .trainbar { display: none; }
 
 .menu {
   position: fixed;

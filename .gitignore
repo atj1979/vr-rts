@@ -10,3 +10,4 @@ playwright-report/
 blob-report/
 tests/xr/artifacts/
 tests/xr/output/
+tests/xr/results/
