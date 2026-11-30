@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { BUILDING_STATS, UNIT_STATS, footprintOf } from '../src/sim/defs.ts';
+import { BUILDING_STATS, CARRY_SPEED_FRACTION, NODE_AMOUNT, NODE_SATURATION, UNIT_STATS, footprintOf } from '../src/sim/defs.ts';
 import { catalogPropIds, scenesForBuilding } from '../src/training/catalog.ts';
 import { effectLine, magnitudeForScore, nextBoost } from '../src/training/boosts.ts';
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
@@ -221,6 +221,85 @@ while (crew.crewUsed(0) + 1 <= cap && guard < 20) {
 }
 const capped = crew.train(0, 'courier');
 check(!capped.ok && (capped.reason ?? '').includes('Crew'), 'the crew cap is reported when the allotment is full');
+
+// --- Gameplay improvements checks ---
+const econ = new Simulation(1979);
+const p0Couriers = econ.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier');
+const nodeCounts = new Map<number, number>();
+let fluxCount = 0;
+for (const c of p0Couriers) {
+  if (c.order?.type === 'gather') {
+    nodeCounts.set(c.order.nodeId, (nodeCounts.get(c.order.nodeId) ?? 0) + 1);
+    if (econ.nodeById(c.order.nodeId)?.kind === 'flux') fluxCount++;
+  }
+}
+check(fluxCount >= 1 && fluxCount <= 2, 'starting economy assigns Couriers across flux and shard');
+check([...nodeCounts.values()].every((n) => n <= NODE_SATURATION), 'starting economy respects node saturation cap');
+
+const probe = p0Couriers[0];
+const unladenSpeed = econ.effectiveSpeed(probe);
+probe.carry = { kind: 'shard', amount: 10 };
+const ladenSpeed = econ.effectiveSpeed(probe);
+check(
+  Math.abs(ladenSpeed - unladenSpeed * CARRY_SPEED_FRACTION) < 1e-4,
+  'laden Courier moves at CARRY_SPEED_FRACTION',
+);
+probe.carry = null;
+
+// Waystation near a distant shard node gives passive haul bonus and draws re-scoring
+const wsSim = new Simulation(1979);
+const farShard = wsSim.nodes
+  .filter((n) => n.kind === 'shard')
+  .sort((a, b) => Math.hypot(b.cx - 5, b.cz - 5) - Math.hypot(a.cx - 5, a.cz - 5))[0];
+if (farShard) {
+  wsSim.players[0].shard = 500;
+  // Reveal ground around the distant node so Waystation can be placed beside it
+  wsSim.fog[0].fill(2);
+  const wsSpot = wsSim.findBuildSite(0, 'waystation', farShard.cx - 2, farShard.cz);
+  check(!!wsSpot, 'waystation pad near distant node found');
+  if (wsSpot) {
+    const res = wsSim.place(0, 'waystation', wsSpot.x, wsSpot.z);
+    check(res.ok && res.id !== undefined, 'waystation placed beside distant node');
+    const ws = wsSim.buildingById(res.id ?? -1);
+    if (ws) {
+      ws.buildLeft = 0;
+      const hauler = wsSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+      hauler.x = farShard.cx + 0.5;
+      hauler.z = farShard.cz + 2.2;
+      hauler.lastGatherNodeId = farShard.id;
+      hauler.carry = { kind: 'shard', amount: 10 };
+      const wsSpeed = wsSim.effectiveSpeed(hauler);
+      check(wsSpeed > UNIT_STATS.courier.speed * CARRY_SPEED_FRACTION, 'waystation gives passive haul speed boost');
+    }
+  }
+}
+
+// Idle Courier emits courierIdle when unordered and not holding
+const idleSim = new Simulation(1979);
+for (let i = 0; i < 30; i++) idleSim.update(0.05);
+const idleUnit = idleSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+idleSim.stop(0, [idleUnit.id]);
+idleUnit.rescoreT = 0.05;
+let sawIdle = false;
+for (let i = 0; i < 10; i++) {
+  idleSim.update(0.05);
+  if (idleSim.events.some((e) => e.type === 'courierIdle' && e.unitId === idleUnit.id)) sawIdle = true;
+}
+check(sawIdle, 'unordered non-holding Courier emits courierIdle event');
+
+// Node amount seeded variance stays within +/-20% and differs across nodes
+const nodeAmounts = new Set(econ.nodes.filter((n) => n.kind === 'shard').map((n) => n.initial));
+check(nodeAmounts.size > 1, 'shard nodes have seeded amount variance');
+check(
+  econ.nodes.every(
+    (n) => n.initial >= Math.round(NODE_AMOUNT[n.kind] * 0.79) && n.initial <= Math.round(NODE_AMOUNT[n.kind] * 1.21),
+  ),
+  'node amounts stay within +/-20% bounds',
+);
+
+// Armory has 4 training scenes including armory-temper
+check(scenesForBuilding('armory').length === 4, 'armory has four training scenes');
+check(scenesForBuilding('armory').some((s) => s.id === 'armory-temper'), 'armory includes armory-temper scene');
 
 if (failed) {
   console.error(`${failed} check(s) failed`);

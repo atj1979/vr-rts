@@ -1,0 +1,37 @@
+{
+  "id": "oil-bath",
+  "category": "props",
+  "footprint": [
+    1,
+    1
+  ],
+  "boundingRadius": 0.22,
+  "attachments": {
+    "muzzle": [
+      0,
+      0.04,
+      0
+    ],
+    "carry": [
+      0,
+      0.02,
+      0
+    ],
+    "selection_ring": [
+      0,
+      0.01,
+      0
+    ]
+  },
+  "lods": [
+    "oil-bath_lod0",
+    "oil-bath_lod1"
+  ],
+  "animations": [
+    "idle",
+    "work"
+  ],
+  "facing": "+Z",
+  "up": "+Y",
+  "units": "meters"
+}

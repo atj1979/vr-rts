@@ -168,6 +168,18 @@
       "category": "props",
       "glb": "assets/props/valve-stop/valve-stop.glb",
       "sidecar": "assets/props/valve-stop/valve-stop.json"
+    },
+    {
+      "id": "temper-blade",
+      "category": "props",
+      "glb": "assets/props/temper-blade/temper-blade.glb",
+      "sidecar": "assets/props/temper-blade/temper-blade.json"
+    },
+    {
+      "id": "oil-bath",
+      "category": "props",
+      "glb": "assets/props/oil-bath/oil-bath.glb",
+      "sidecar": "assets/props/oil-bath/oil-bath.json"
     }
   ]
 }

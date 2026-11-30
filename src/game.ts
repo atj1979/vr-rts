@@ -930,6 +930,7 @@ class Match {
         if (event.owner === 0) this.sfx.hit();
       } else if (event.type === 'attack' && event.owner === 0) this.sfx.hit();
       else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
+      else if (event.type === 'courierIdle' && event.owner === 0) this.note('Courier idle — assign a resource node');
       else if (event.type === 'underAttack') {
         this.note('Umbra is pressing the claim');
         this.sfx.alarm();

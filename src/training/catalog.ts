@@ -77,6 +77,15 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     socketId: 'shield-peg',
   },
   {
+    id: 'armory-temper',
+    building: 'armory',
+    title: 'Temper blades',
+    instruction: 'Dip the glowing blade in the oil bath — boosts Dart & Rampart damage.',
+    escalation: 'A second bath cooled — either channel strengthens your squad.',
+    propId: 'temper-blade',
+    socketId: 'oil-bath',
+  },
+  {
     id: 'waystation-crates',
     building: 'waystation',
     title: 'Shelve crates',

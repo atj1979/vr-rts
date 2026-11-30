@@ -182,6 +182,7 @@ function reachable(blocked: Uint8Array, x0: number, z0: number, x1: number, z1: 
 
 function placeNodes(blocked: Uint8Array, seed: number): TerrainMap['sites']['nodes'] {
   const rng = mulberry32(seed ^ 0x9e3779b9);
+  const amountRng = mulberry32(seed ^ 0x517cc1b7);
   const wishes: { kind: ResourceKind; x: number; z: number }[] = [
     { kind: 'shard', x: 12, z: 6 },
     { kind: 'shard', x: 6, z: 13 },
@@ -202,7 +203,9 @@ function placeNodes(blocked: Uint8Array, seed: number): TerrainMap['sites']['nod
     for (let dz = 0; dz < 2; dz++) {
       for (let dx = 0; dx < 2; dx++) occupied[(spot.z + dz) * MAP_W + (spot.x + dx)] = 1;
     }
-    placed.push({ kind: wish.kind, x: spot.x, z: spot.z, amount: NODE_AMOUNT[wish.kind] });
+    // Apply ±20% seeded variance via separate RNG stream so node positions stay deterministic.
+    const variance = 0.8 + amountRng() * 0.4;
+    placed.push({ kind: wish.kind, x: spot.x, z: spot.z, amount: Math.round(NODE_AMOUNT[wish.kind] * variance) });
   }
   return placed;
 }
