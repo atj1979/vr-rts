@@ -132,6 +132,7 @@ export class Battlefield {
       for (const slot of batch.skinnedById.values()) this.applyLod(slot.root);
       for (const slot of batch.skinnedPool) this.applyLod(slot.root);
     }
+    for (const group of this.buildings.values()) this.applyLod(group);
   }
 
   worldPoint(x: number, y: number, z: number, target = new THREE.Vector3()): THREE.Vector3 {
@@ -418,6 +419,7 @@ export class Battlefield {
       if (!group) {
         const asset = this.assets.get(kind);
         group = asset ? asset.structure(TEAM[owner] ?? TEAM[0]) : new THREE.Group();
+        this.applyLod(group);
         this.mapRoot.add(group);
         this.buildings.set(id, group);
       }

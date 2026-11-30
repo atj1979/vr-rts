@@ -97,6 +97,21 @@ test('gallery grab, version, gather, and approve', async ({ page }) => {
   expect((await state(page)).version).toBe('v5');
   expect((await state(page)).selectedId).toContain('rampart');
 
+  await poke(page, 'unit:foundry');
+  await page.waitForTimeout(800);
+  expect((await state(page)).version).toBe('v3');
+  expect((await state(page)).selectedId).toContain('foundry');
+
+  await poke(page, 'unit:armory');
+  await page.waitForTimeout(800);
+  expect((await state(page)).version).toBe('v3');
+  expect((await state(page)).selectedId).toContain('armory');
+
+  await poke(page, 'unit:waystation');
+  await page.waitForTimeout(800);
+  expect((await state(page)).version).toBe('v3');
+  expect((await state(page)).selectedId).toContain('waystation');
+
   await poke(page, 'unit:courier');
   await page.waitForTimeout(800);
   expect((await state(page)).version).toBe('v9');
