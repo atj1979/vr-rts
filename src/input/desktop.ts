@@ -9,6 +9,7 @@ export class DesktopControls {
   yaw = 0.72;
   pitch = 0.96;
   dist = 1.7;
+  panSpeed = 1;
   readonly target = new THREE.Vector3(0, 0.95, -0.45);
   readonly pointer = new THREE.Vector2(0, 0);
   private readonly down = new Set<string>();
@@ -121,7 +122,7 @@ export class DesktopControls {
 
   pan(forwardScale: number, rightScale: number, dt: number): void {
     const { forward, right } = this.basis();
-    const speed = this.dist * 0.85 * dt;
+    const speed = this.dist * 0.85 * this.panSpeed * dt;
     this.target.addScaledVector(forward, forwardScale * speed);
     this.target.addScaledVector(right, rightScale * speed);
   }

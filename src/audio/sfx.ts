@@ -4,13 +4,23 @@ export class Sfx {
   private master: GainNode | null = null;
   private lastHit = 0;
   private lastGather = 0;
+  private volume = 0.75;
+  private muted = false;
+
+  setOutput(volume: number, muted: boolean): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.muted = muted;
+    if (this.master) {
+      this.master.gain.value = this.muted ? 0 : this.volume * 0.3;
+    }
+  }
 
   resume(): void {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!this.ctx) {
       const ctx = new Ctx();
       const master = ctx.createGain();
-      master.gain.value = 0.22;
+      master.gain.value = this.muted ? 0 : this.volume * 0.3;
       master.connect(ctx.destination);
       this.ctx = ctx;
       this.master = master;

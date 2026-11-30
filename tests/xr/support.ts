@@ -9,6 +9,9 @@ export interface Vec {
 export interface GlassState {
   ready?: boolean;
   mode?: string;
+  frontView?: string;
+  mapName?: string;
+  seed?: number;
   trainingPhase?: 'table' | 'intro' | 'training' | 'results';
   pauseMatch?: boolean;
   selection: number[];

@@ -617,11 +617,15 @@ body > button {
 .menu.hidden { display: none; }
 
 .menu-card {
-  width: min(440px, calc(100% - 32px));
-  padding: 28px 28px 22px;
-  background: rgba(16, 18, 24, 0.92);
+  width: min(460px, calc(100% - 32px));
+  padding: 28px 28px 24px;
+  background: rgba(16, 18, 24, 0.94);
   border: 1px solid rgba(227, 155, 58, 0.55);
   clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+
+.menu-card.menu-wide {
+  width: min(600px, calc(100% - 32px));
 }
 
 .menu-card h1 {
@@ -630,28 +634,166 @@ body > button {
   font-size: 28px;
 }
 
+.menu-card h2 {
+  margin: 0;
+  letter-spacing: 0.08em;
+  font-size: 20px;
+  color: #f0c27a;
+}
+
+.menu-subhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
 .menu-card p {
   margin: 0 0 18px;
   color: #d5d0c6;
   line-height: 1.45;
 }
 
-.menu-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.menu-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 
-.menu-actions button {
+.menu-stack button,
+.back-btn,
+.setting-row button,
+.dev-entry,
+.map-option {
   appearance: none;
-  border: 0;
-  background: #e39b3a;
-  color: #1a1208;
+  border: 1px solid rgba(227, 155, 58, 0.65);
+  background: rgba(36, 28, 20, 0.92);
+  color: #f4efe4;
+  font: inherit;
   font-weight: 700;
   padding: 12px 16px;
   cursor: pointer;
 }
 
-.menu-actions button:last-child {
-  background: transparent;
+.menu-stack button:hover,
+.back-btn:hover,
+.setting-row button:hover,
+.dev-entry:hover,
+.map-option:hover {
+  background: #36291b;
+}
+
+.menu-stack button.primary {
+  background: #e39b3a;
+  color: #1a1208;
+  border-color: #f6c36c;
+}
+
+.menu-stack button.primary:hover {
+  background: #f0b254;
+}
+
+.back-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.map-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.map-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  border-color: rgba(126, 207, 196, 0.55);
+  background: #14211f;
+}
+
+.map-option:hover {
+  background: #1d3330;
+}
+
+.map-option strong {
+  font-size: 15px;
   color: #f4efe4;
-  border: 1px solid rgba(227, 155, 58, 0.7);
+}
+
+.map-option span {
+  font-size: 12px;
+  font-weight: 400;
+  color: #c9d0d6;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(126, 207, 196, 0.25);
+  font-size: 14px;
+}
+
+.setting-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toggle-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.vol-readout {
+  min-width: 44px;
+  text-align: right;
+  font-size: 12px;
+  color: #7ef0e4;
+}
+
+.seg-group {
+  gap: 4px;
+}
+
+.seg-btn {
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+}
+
+.seg-btn.active {
+  background: #7ef0e4 !important;
+  color: #10201f !important;
+  border-color: #aef9f1 !important;
+}
+
+.settings-footer {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(227, 155, 58, 0.25);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dev-entry {
+  font-size: 13px;
+  padding: 8px 14px;
+  border-color: rgba(126, 207, 196, 0.5);
+  background: #14211f;
 }
 
 .gallery-chrome {

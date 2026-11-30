@@ -1,42 +1,91 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
+import { MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
 
-/** Desktop overlay and two world-space buttons so Developer tools is reachable in VR. */
+export type FrontMenuView = 'home' | 'maps' | 'settings';
+
+const CAM_SPEEDS: { value: number; label: string }[] = [
+  { value: 0.65, label: 'Slow' },
+  { value: 1, label: 'Normal' },
+  { value: 1.45, label: 'Fast' },
+];
+
+/**
+ * Main Game Menu (desktop HTML + pokeable VR 3D buttons):
+ * - Home: Quick Start (random map), Select Map, Settings
+ * - Select Map: 3 prebuilt mesa options
+ * - Settings: Audio volume/mute, Camera speed, Drill pause, Input Controls, and Developer Tools
+ */
 export class FrontMenu {
   readonly root: HTMLElement;
   readonly group = new THREE.Group();
-  onChoose: (mode: 'match' | 'dev') => void = () => {};
+  view: FrontMenuView = 'home';
+  onQuickStart: () => void = () => {};
+  onSelectMap: (map: MapPreset) => void = () => {};
+  onOpenControls: () => void = () => {};
+  onOpenDev: () => void = () => {};
+  onSettingsChange: (settings: GameSettings) => void = () => {};
+
+  private settings: GameSettings;
   private readonly buttons: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, initialSettings: GameSettings) {
+    this.settings = { ...initialSettings };
     this.root = document.createElement('div');
     this.root.className = 'menu';
-    this.root.innerHTML = `
-      <div class="menu-card">
-        <div class="crest" aria-hidden="true"></div>
-        <h1>Glassreach</h1>
-        <p>Lumen Foundry and Umbra Compact contest a glass mesa for Shardglass and Fluxwell.</p>
-        <div class="menu-actions">
-          <button type="button" data-choose="match" data-testid="menu-match">Enter the mesa</button>
-          <button type="button" data-choose="dev" data-testid="menu-dev">Developer tools</button>
-        </div>
-      </div>`;
+    this.root.dataset.testid = 'front-menu';
     parent.appendChild(this.root);
-    this.root.querySelectorAll('button').forEach((button) => {
-      button.addEventListener('click', () => {
-        const choice = button.getAttribute('data-choose');
-        if (choice === 'match' || choice === 'dev') this.onChoose(choice);
-      });
-    });
     this.group.name = 'front-menu';
-    this.buttons.push(this.makeButton('menu:match', 'Enter the mesa', -0.28, 1.22, -1.25));
-    this.buttons.push(this.makeButton('menu:dev', 'Developer tools', 0.28, 1.22, -1.25));
+
+    this.root.addEventListener('click', (ev) => {
+      const target = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
+      if (!target) return;
+      ev.stopPropagation();
+      this.activate(target.dataset.action ?? '', target.dataset.value);
+    });
+    this.root.addEventListener('input', (ev) => {
+      const input = ev.target;
+      if (!(input instanceof HTMLInputElement)) return;
+      if (input.dataset.action === 'volume') {
+        this.updateSettings({ sfxVolume: Math.max(0, Math.min(1, Number(input.value) / 100)) });
+      }
+    });
+    this.root.addEventListener('change', (ev) => {
+      const input = ev.target;
+      if (!(input instanceof HTMLInputElement)) return;
+      if (input.dataset.action === 'mute') {
+        this.updateSettings({ muted: input.checked });
+      } else if (input.dataset.action === 'pause-train') {
+        this.updateSettings({ pauseTraining: input.checked });
+      }
+    });
+
+    this.render();
   }
 
   setVisible(on: boolean): void {
     this.root.classList.toggle('hidden', !on);
     this.group.visible = on;
+    if (!on) return;
+    this.render();
+  }
+
+  setView(next: FrontMenuView): void {
+    if (this.view === next) return;
+    this.view = next;
+    this.render();
+  }
+
+  setSettings(next: GameSettings): void {
+    this.settings = { ...next };
+    this.render();
+  }
+
+  handleEscape(): boolean {
+    if (this.view === 'home') return false;
+    this.setView('home');
+    return true;
   }
 
   poke(pointers: readonly XrPointer[]): void {
@@ -44,16 +93,172 @@ export class FrontMenu {
     for (const pointer of pointers) {
       if (!pointer.down) continue;
       const id = this.hit(pointer.ray);
-      if (id === 'menu:match') this.onChoose('match');
-      if (id === 'menu:dev') this.onChoose('dev');
+      if (id) this.activateXr(id);
     }
   }
 
   click(ray: THREE.Ray): void {
     if (!this.group.visible) return;
     const id = this.hit(ray);
-    if (id === 'menu:match') this.onChoose('match');
-    if (id === 'menu:dev') this.onChoose('dev');
+    if (id) this.activateXr(id);
+  }
+
+  private updateSettings(patch: Partial<GameSettings>): void {
+    this.settings = { ...this.settings, ...patch };
+    this.onSettingsChange({ ...this.settings });
+    this.render();
+  }
+
+  private activate(action: string, value?: string): void {
+    if (action === 'quickstart') this.onQuickStart();
+    else if (action === 'maps') this.setView('maps');
+    else if (action === 'settings') this.setView('settings');
+    else if (action === 'back') this.setView('home');
+    else if (action === 'pick-map' && value) {
+      const map = MAP_PRESETS.find((m) => m.id === value);
+      if (map) this.onSelectMap(map);
+    } else if (action === 'cam-speed' && value) {
+      const num = Number(value);
+      if (Number.isFinite(num)) this.updateSettings({ cameraSpeed: num });
+    } else if (action === 'controls') this.onOpenControls();
+    else if (action === 'dev') this.onOpenDev();
+  }
+
+  private activateXr(id: string): void {
+    if (id === 'home:quickstart') this.onQuickStart();
+    else if (id === 'home:maps') this.setView('maps');
+    else if (id === 'home:settings') this.setView('settings');
+    else if (id === 'nav:home') this.setView('home');
+    else if (id.startsWith('map:')) {
+      const map = MAP_PRESETS.find((m) => m.id === id.slice(4));
+      if (map) this.onSelectMap(map);
+    } else if (id === 'set:mute') {
+      this.updateSettings({ muted: !this.settings.muted });
+    } else if (id === 'set:vol-') {
+      this.updateSettings({ sfxVolume: Math.max(0, Math.round((this.settings.sfxVolume - 0.15) * 20) / 20) });
+    } else if (id === 'set:vol+') {
+      this.updateSettings({ sfxVolume: Math.min(1, Math.round((this.settings.sfxVolume + 0.15) * 20) / 20) });
+    } else if (id === 'set:cam') {
+      const idx = CAM_SPEEDS.findIndex((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08);
+      const next = CAM_SPEEDS[(idx + 1) % CAM_SPEEDS.length] ?? CAM_SPEEDS[1];
+      this.updateSettings({ cameraSpeed: next.value });
+    } else if (id === 'set:pause') {
+      this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
+    } else if (id === 'set:controls') this.onOpenControls();
+    else if (id === 'set:dev') this.onOpenDev();
+  }
+
+  private render(): void {
+    this.renderDom();
+    this.renderVr();
+  }
+
+  private renderDom(): void {
+    if (this.view === 'home') {
+      this.root.innerHTML = `
+        <div class="menu-card">
+          <div class="crest" aria-hidden="true"></div>
+          <h1>Glassreach</h1>
+          <p>Lumen Foundry and Umbra Compact contest a crystalline mesa for Shardglass and Fluxwell.</p>
+          <div class="menu-stack">
+            <button type="button" class="primary" data-action="quickstart" data-testid="menu-quickstart">Quick Start</button>
+            <button type="button" data-action="maps" data-testid="menu-maps">Select Map</button>
+            <button type="button" data-action="settings" data-testid="menu-settings">Settings</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (this.view === 'maps') {
+      const cards = MAP_PRESETS.map(
+        (m, idx) => `
+          <button type="button" class="map-option${idx === 0 ? ' primary-outline' : ''}" data-action="pick-map" data-value="${m.id}" data-testid="map-${m.id}">
+            <strong>${m.name}</strong>
+            <span>${m.description}</span>
+          </button>`,
+      ).join('');
+      this.root.innerHTML = `
+        <div class="menu-card menu-wide">
+          <div class="menu-subhead">
+            <h2>Select Map</h2>
+            <button type="button" class="back-btn" data-action="back" data-testid="maps-back">Back</button>
+          </div>
+          <p>Choose a prebuilt mesa sector to launch skirmish mode.</p>
+          <div class="map-grid">${cards}</div>
+        </div>`;
+      return;
+    }
+
+    const volPct = Math.round(this.settings.sfxVolume * 100);
+    const camButtons = CAM_SPEEDS.map((opt) => {
+      const active = Math.abs(this.settings.cameraSpeed - opt.value) < 0.08;
+      return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="cam-speed" data-value="${opt.value}" data-testid="cam-speed-${opt.label.toLowerCase()}">${opt.label}</button>`;
+    }).join('');
+    this.root.innerHTML = `
+      <div class="menu-card menu-wide">
+        <div class="menu-subhead">
+          <h2>Settings</h2>
+          <button type="button" class="back-btn" data-action="back" data-testid="settings-back">Back</button>
+        </div>
+        <div class="settings-list">
+          <div class="setting-row">
+            <span>Sound Effects</span>
+            <div class="setting-ctrl">
+              <label class="toggle-inline"><input type="checkbox" data-action="mute" data-testid="settings-mute" ${this.settings.muted ? 'checked' : ''} /> Mute</label>
+              <input type="range" min="0" max="100" step="5" value="${volPct}" data-action="volume" data-testid="settings-volume" aria-label="Sound volume" />
+              <b class="vol-readout">${this.settings.muted ? 'Muted' : `${volPct}%`}</b>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>Camera Speed</span>
+            <div class="setting-ctrl seg-group">${camButtons}</div>
+          </div>
+          <div class="setting-row">
+            <span>Training Drills</span>
+            <label class="toggle-inline"><input type="checkbox" data-action="pause-train" data-testid="settings-pause-train" ${this.settings.pauseTraining ? 'checked' : ''} /> Pause match during drill</label>
+          </div>
+          <div class="setting-row">
+            <span>Input Bindings</span>
+            <button type="button" data-action="controls" data-testid="settings-controls">Open Controls</button>
+          </div>
+        </div>
+        <div class="settings-footer">
+          <button type="button" class="dev-entry" data-action="dev" data-testid="settings-dev">Developer Tools</button>
+        </div>
+      </div>`;
+  }
+
+  private renderVr(): void {
+    for (const btn of this.buttons) {
+      this.group.remove(btn);
+      const mesh = btn as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+    }
+    this.buttons.length = 0;
+
+    if (this.view === 'home') {
+      this.makeButton('home:quickstart', 'Quick Start', 0, 1.38, -1.25, true);
+      this.makeButton('home:maps', 'Select Map', -0.27, 1.18, -1.25);
+      this.makeButton('home:settings', 'Settings', 0.27, 1.18, -1.25);
+      return;
+    }
+    if (this.view === 'maps') {
+      MAP_PRESETS.forEach((m, i) => {
+        this.makeButton(`map:${m.id}`, m.name, (i - 1) * 0.48, 1.32, -1.25, i === 0);
+      });
+      this.makeButton('nav:home', 'Back', 0, 1.08, -1.25);
+      return;
+    }
+    const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
+    this.makeButton('set:mute', this.settings.muted ? 'Sound: Muted' : `Sound: ${Math.round(this.settings.sfxVolume * 100)}%`, -0.26, 1.44, -1.25);
+    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 0.26, 1.44, -1.25);
+    this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', -0.26, 1.24, -1.25);
+    this.makeButton('set:controls', 'Controls', 0.26, 1.24, -1.25);
+    this.makeButton('set:dev', 'Developer Tools', -0.26, 1.04, -1.25);
+    this.makeButton('nav:home', 'Back', 0.26, 1.04, -1.25);
   }
 
   private hit(ray: THREE.Ray): string | null {
@@ -67,19 +272,19 @@ export class FrontMenu {
     return null;
   }
 
-  private makeButton(id: string, label: string, x: number, y: number, z: number): THREE.Mesh {
+  private makeButton(id: string, label: string, x: number, y: number, z: number, primary = false): THREE.Mesh {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 160;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      ctx.fillStyle = '#241c14';
+      ctx.fillStyle = primary ? '#3a2914' : '#241c14';
       ctx.fillRect(0, 0, 512, 160);
-      ctx.strokeStyle = '#e39b3a';
-      ctx.lineWidth = 10;
+      ctx.strokeStyle = primary ? '#f6c36c' : '#e39b3a';
+      ctx.lineWidth = primary ? 12 : 8;
       ctx.strokeRect(8, 8, 496, 144);
       ctx.fillStyle = '#f4efe4';
-      ctx.font = '48px sans-serif';
+      ctx.font = '44px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(label, 256, 80);
@@ -87,13 +292,14 @@ export class FrontMenu {
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.16, 0.03),
-      new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.15, emissive: '#e39b3a', emissiveIntensity: 0.18 }),
+      new THREE.BoxGeometry(0.44, 0.15, 0.03),
+      new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.15, emissive: '#e39b3a', emissiveIntensity: primary ? 0.28 : 0.16 }),
     );
     mesh.position.set(x, y, z);
     mesh.name = id;
     mesh.userData.poke = id;
     this.group.add(mesh);
+    this.buttons.push(mesh);
     return mesh;
   }
 }
