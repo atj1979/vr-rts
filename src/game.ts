@@ -874,7 +874,9 @@ class Match {
 
   private toggleBuildMenu(): void {
     if (this.build) {
-      this.cancelBuild();
+      this.build = null;
+      this.view.showGhost(null, 0, 0, false);
+      this.buildMenuOpen = true;
       this.sfx.select();
       return;
     }
