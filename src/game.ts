@@ -565,6 +565,19 @@ class Match {
           cooldown: building.boostCooldown,
         };
       }),
+      nodes: this.sim.nodes
+        .filter((node) => node.amount > 0 && this.sim.footprintExplored(0, node.cx, node.cz, 2, 2))
+        .map((node) => {
+          const y = this.sim.sampleHeight(node.cx + 1, node.cz + 1) + 0.45;
+          return {
+            id: node.id,
+            kind: node.kind,
+            cx: node.cx,
+            cz: node.cz,
+            amount: node.amount,
+            screen: this.screenOf(node.cx + 1, y, node.cz + 1),
+          };
+        }),
       pads: this.harness.enabled ? this.padViews() : [],
       training: drill,
       hands: this.training.hands(),

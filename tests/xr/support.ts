@@ -14,6 +14,7 @@ export interface GlassState {
   selection: number[];
   orders: { id: number; kind: string; owner: number; x: number; z: number; hold: boolean; order: { type: string; x?: number; z?: number } | null; screen: { x: number; y: number } | null }[];
   buildings: { id: number; kind: string; owner: number; cx: number; cz: number; finished?: boolean; queue: string[]; screen: { x: number; y: number } | null }[];
+  nodes?: { id: number; kind: string; cx: number; cz: number; amount: number; screen: { x: number; y: number } | null }[];
   pads?: { kind: string; screen: { x: number; y: number } | null }[];
   training?: {
     anchor: string;

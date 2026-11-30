@@ -331,6 +331,33 @@ check(retCourier.order?.type === 'return', 'return order queues when courier car
 for (let step = 0; step < 30; step++) retSim.update(0.05);
 check(retSim.players[0].shard >= retShardBefore + 10 && !retCourier.carry, 'return order delivers cargo to selected dropoff');
 
+// Commanded Courier actually moves across the map after stop()/clearPath() (regression for clearPath NaN goal bug)
+const moveSim = new Simulation(1979);
+const mvCourier = moveSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+const startX = mvCourier.x;
+const startZ = mvCourier.z;
+moveSim.stop(0, [mvCourier.id]);
+moveSim.command(0, [mvCourier.id], { type: 'move', x: 11.5, z: 11.5, attackMove: false });
+for (let step = 0; step < 60; step++) moveSim.update(0.05);
+check(Math.hypot(mvCourier.x - startX, mvCourier.z - startZ) > 1.5, 'commanded Courier actually paths and moves after stop/clearPath');
+
+// Commanded Courier ordered to move while carrying stays put on arrival rather than immediately running back
+const waitSim = new Simulation(1979);
+const wtCourier = waitSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+wtCourier.carry = { kind: 'shard', amount: 10 };
+waitSim.command(0, [wtCourier.id], { type: 'move', x: 10.5, z: 10.5, attackMove: false });
+for (let step = 0; step < 80; step++) waitSim.update(0.05);
+check(Math.hypot(wtCourier.x - 10.5, wtCourier.z - 10.5) < 1.0 && !!wtCourier.carry, 'carrying Courier commanded to move waits at destination');
+
+// Commanded Courier ordered to gather a node actually walks to that node and gathers it
+if (farFlux) {
+  manCourier.carry = null;
+  const gStart = { x: manCourier.x, z: manCourier.z };
+  manSim.command(0, [manCourier.id], { type: 'gather', nodeId: farFlux.id, x: farFlux.cx + 1, z: farFlux.cz + 1 });
+  for (let step = 0; step < 50; step++) manSim.update(0.05);
+  check(Math.hypot(manCourier.x - gStart.x, manCourier.z - gStart.z) > 1.0, 'commanded Courier walks toward target node');
+}
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

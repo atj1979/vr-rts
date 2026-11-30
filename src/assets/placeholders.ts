@@ -144,42 +144,55 @@ function waystation(group: THREE.Group, team: THREE.Color): void {
 }
 
 function shardglass(group: THREE.Group): void {
+  const baseMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#2b3338'),
+    roughness: 0.9,
+    metalness: 0.1,
+  });
+  mesh(new THREE.CylinderGeometry(0.76, 0.9, 0.14, 7), baseMat, group, 0.07);
   const crystal = new THREE.MeshStandardMaterial({
     name: 'shardglass',
-    color: new THREE.Color('#8ef6ee'),
-    emissive: new THREE.Color('#1a8f8a'),
-    emissiveIntensity: 0.45,
-    roughness: 0.18,
-    metalness: 0.08,
+    color: new THREE.Color('#7ef0e4'),
+    emissive: new THREE.Color('#1a9c94'),
+    emissiveIntensity: 0.6,
+    roughness: 0.16,
+    metalness: 0.1,
   });
-  const spots: [number, number, number, number][] = [
-    [0, 0.45, 0, 0.28],
-    [0.28, 0.32, 0.12, 0.18],
-    [-0.22, 0.28, -0.08, 0.16],
-    [0.05, 0.55, -0.22, 0.14],
-    [-0.08, 0.22, 0.26, 0.12],
+  const spires: [number, number, number, number, number, number][] = [
+    [0, 0.56, 0, 0.24, 0.96, 0.1],
+    [0.36, 0.4, 0.16, 0.16, 0.68, -0.22],
+    [-0.32, 0.36, -0.14, 0.15, 0.62, 0.24],
+    [0.1, 0.44, -0.34, 0.14, 0.72, 0.18],
+    [-0.14, 0.32, 0.34, 0.13, 0.52, -0.16],
   ];
-  for (const [x, y, z, s] of spots) {
-    const m = mesh(new THREE.OctahedronGeometry(s, 0), crystal, group, y);
+  for (const [x, y, z, r, h, tilt] of spires) {
+    const m = mesh(new THREE.ConeGeometry(r, h, 5), crystal, group, y);
     m.position.x = x;
     m.position.z = z;
+    m.rotation.z = tilt;
     m.rotation.y = x * 2;
   }
 }
 
 function fluxwell(group: THREE.Group): void {
+  const basinMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#302636'),
+    roughness: 0.85,
+    metalness: 0.2,
+  });
+  mesh(new THREE.CylinderGeometry(0.74, 0.88, 0.16, 8), basinMat, group, 0.08);
   const ring = new THREE.MeshStandardMaterial({
     name: 'fluxwell',
     color: new THREE.Color('#ff7ad9'),
-    emissive: new THREE.Color('#8a2468'),
-    emissiveIntensity: 0.55,
-    roughness: 0.25,
+    emissive: new THREE.Color('#9e2978'),
+    emissiveIntensity: 0.7,
+    roughness: 0.2,
     metalness: 0.2,
   });
-  const core = mesh(new THREE.TorusGeometry(0.42, 0.07, 6, 12), ring, group, 0.16);
+  const core = mesh(new THREE.TorusGeometry(0.56, 0.08, 6, 14), ring, group, 0.22);
   core.rotation.x = Math.PI / 2;
-  mesh(new THREE.SphereGeometry(0.14, 8, 6), ring, group, 0.55);
-  mesh(new THREE.CylinderGeometry(0.03, 0.08, 0.7, 6), ring, group, 0.45);
+  mesh(new THREE.CylinderGeometry(0.14, 0.26, 0.72, 7), ring, group, 0.44);
+  mesh(new THREE.SphereGeometry(0.22, 10, 8), ring, group, 0.88);
 }
 
 export function attachmentMap(id: string): AttachmentMap {

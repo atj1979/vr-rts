@@ -49,7 +49,7 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
 
   for (const building of sim.buildings) {
     if (!building.alive || building.owner !== 0) continue;
-    const hit = buildingHit(ray, building.cx, building.cz, building.kind, building.owner, building.id);
+    const hit = buildingHit(sim, ray, building.cx, building.cz, building.kind, building.owner, building.id);
     if (hit) consider(hit);
   }
   for (const ghost of sim.ghosts.values()) {
@@ -59,15 +59,16 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
     if (!seen) continue;
     const stat = BUILDING_STATS[ghost.kind];
     if (!live?.alive && sim.footprintVisible(0, ghost.cx, ghost.cz, stat.w, stat.h)) continue;
-    const hit = buildingHit(ray, ghost.cx, ghost.cz, ghost.kind, ghost.owner, ghost.id);
+    const hit = buildingHit(sim, ray, ghost.cx, ghost.cz, ghost.kind, ghost.owner, ghost.id);
     if (hit) consider(hit);
   }
 
-  const pad = options.commandOwner !== undefined ? 0.2 : 0;
+  const pad = options.commandOwner !== undefined ? 0.25 : 0;
   for (const node of sim.nodes) {
     if (node.amount <= 0) continue;
     if (!sim.footprintExplored(0, node.cx, node.cz, 2, 2)) continue;
-    const t = rayAabb(ray, node.cx - pad, 0, node.cz - pad, node.cx + 2 + pad, 1.3, node.cz + 2 + pad);
+    const baseY = sim.sampleHeight(node.cx + 1, node.cz + 1);
+    const t = rayAabb(ray, node.cx - pad, baseY - 0.1, node.cz - pad, node.cx + 2 + pad, baseY + 1.5, node.cz + 2 + pad);
     if (t !== null) {
       consider({
         kind: 'node',
@@ -86,6 +87,7 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
 }
 
 function buildingHit(
+  sim: Simulation,
   ray: THREE.Ray,
   cx: number,
   cz: number,
@@ -95,7 +97,8 @@ function buildingHit(
 ): PickHit | null {
   const stat = BUILDING_STATS[kind];
   const top = kind === 'foundry' ? 2.3 : kind === 'armory' ? 1.5 : 1.5;
-  const t = rayAabb(ray, cx, 0, cz, cx + stat.w, top, cz + stat.h);
+  const baseY = sim.sampleHeight(cx + stat.w / 2, cz + stat.h / 2);
+  const t = rayAabb(ray, cx, baseY - 0.1, cz, cx + stat.w, baseY + top, cz + stat.h);
   if (t === null) return null;
   return { kind: 'building', id, owner, t, x: cx + stat.w / 2, z: cz + stat.h / 2 };
 }
