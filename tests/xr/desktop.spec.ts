@@ -40,7 +40,7 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   expect(snap.selection.length).toBeGreaterThanOrEqual(units.length);
   expect(snap.buildings.some((building) => building.owner === 0 && snap.selection.includes(building.id))).toBe(true);
 
-  const ground = await project(page, 14, 0.4, 14);
+  const ground = await project(page, 10, 0.35, 15);
   await page.mouse.click(ground.x, ground.y, { button: 'right' });
   await frames(page, 2);
   snap = await state(page);

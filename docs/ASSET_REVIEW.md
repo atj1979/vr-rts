@@ -66,9 +66,16 @@ On desktop, **Export** downloads that file and copies it to the clipboard. In VR
 
 ## The loop
 
-1. Render the current iteration: `npm run render:asset -- <id> [--version vN]`. Output lands in `art/iterations/<id>/vN/` (stills, contact sheet, turntable, `stats.json`). `critique.md` in that folder is written after looking at the renders.
-2. The owner opens the gallery, compares `v1`…`vN` at real scale and on the inspect copy, and exports reviews.
-3. The next pass reads that JSON, plus the critique, and builds the next version. Stop once every brief score is at least 4 and the budgets pass (5 passes each for Dart/Rampart; 9 total passes for Courier).
-4. `src/assets/approved.ts` is the one line that chooses which version the match loads. Older versions stay registered as `<id>@vN`.
+1. Validate all asset geometry budgets and footprint bounds in under a second (no browser):
+   `npm run check:assets`
+2. Render a single iteration, or batch multiple iterations in one reused browser session with fast draft passes (`--fast` / `--full-last`):
+   - Single version: `npm run render:asset -- <id> [--version vN]`
+   - Zero-interaction batch across versions/assets (fast drafts + full final + `art/iterations/batch-report.md`):
+     `npm run iterate:assets -- --targets foundry,armory,waystation --versions v1,v2,v3`
+     or `npm run iterate:assets -- --all-structures --fast`
+   Output lands in `art/iterations/<id>/vN/` (stills on full passes, `contact.png`, `turntable.webm` on final passes, `stats.json`). `critique.md` in that folder is written after looking at the renders.
+3. The owner opens the gallery, compares `v1`…`vN` at real scale and on the inspect copy, and exports reviews.
+4. The next pass reads that JSON, plus the critique, and builds the next version. Stop once every brief score is at least 4 and the budgets pass (5 passes each for Dart/Rampart; 9 total passes for Courier; 3 passes for structures/nodes).
+5. `src/assets/approved.ts` is the one line that chooses which version the match loads. Older versions stay registered as `<id>@vN`.
 
 The render studio is `studio.html`. It loads a procedural builder or, if one is not registered, the manifest glTF, then the procedural stand-in.

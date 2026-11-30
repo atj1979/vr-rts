@@ -1,0 +1,32 @@
+{
+  "triangles": {
+    "lod0": 940,
+    "lod1": 308
+  },
+  "drawCalls": {
+    "lod0": 2,
+    "lod1": 2
+  },
+  "bones": 0,
+  "influencesPerVertex": 0,
+  "textures": [
+    {
+      "name": "hull",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "name": "team_color",
+      "width": 512,
+      "height": 512
+    }
+  ],
+  "boundingRadius": 2.326,
+  "footprint": [
+    3,
+    3
+  ],
+  "animations": [],
+  "id": "foundry",
+  "version": "v3"
+}

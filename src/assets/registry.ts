@@ -4,16 +4,31 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ATTACHMENTS, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
 import { attachmentMap, structureTemplate, unitGeometry } from './placeholders.ts';
 import { propTemplate } from '../training/props.ts';
-import { APPROVED_UNIT_VERSION, type RiggedUnitKind } from './approved.ts';
+import {
+  APPROVED_STRUCTURE_VERSION,
+  APPROVED_UNIT_VERSION,
+  type RiggedUnitKind,
+  type StructureAssetKind,
+} from './approved.ts';
+import { ARMORY_VERSIONS, buildArmory } from './armory/build.ts';
 import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
 import { buildDart, DART_VERSIONS } from './dart/build.ts';
+import { FOUNDRY_VERSIONS, buildFoundry } from './foundry/build.ts';
 import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
+import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
 import type { BuiltModel } from './rigkit.ts';
+import { paintTeam } from '../render/materials.ts';
 
 const RIGGED_BUILDERS: Record<RiggedUnitKind, { versions: readonly string[]; build: (v: string) => BuiltModel }> = {
   courier: { versions: COURIER_VERSIONS, build: buildCourier },
   dart: { versions: DART_VERSIONS, build: buildDart },
   rampart: { versions: RAMPART_VERSIONS, build: buildRampart },
+};
+
+const STRUCTURE_BUILDERS: Record<StructureAssetKind, { versions: readonly string[]; build: (v: string) => BuiltModel }> = {
+  foundry: { versions: FOUNDRY_VERSIONS, build: buildFoundry },
+  armory: { versions: ARMORY_VERSIONS, build: buildArmory },
+  waystation: { versions: WAYSTATION_VERSIONS, build: buildWaystation },
 };
 
 export interface Sidecar {
@@ -72,6 +87,11 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
       assets.set(`${kind}@${version}`, assetFromUnit(kind, version, `${kind}@${version}`));
     }
   }
+  for (const kind of ['foundry', 'armory', 'waystation'] as const) {
+    for (const version of STRUCTURE_BUILDERS[kind].versions) {
+      assets.set(`${kind}@${version}`, assetFromStructure(kind, version, `${kind}@${version}`));
+    }
+  }
   return assets;
 }
 
@@ -79,6 +99,10 @@ async function resolveEntry(base: string, entry: ManifestEntry): Promise<GameAss
   if (entry.id in RIGGED_BUILDERS) {
     const kind = entry.id as RiggedUnitKind;
     return assetFromUnit(kind, APPROVED_UNIT_VERSION[kind], kind);
+  }
+  if (entry.id in STRUCTURE_BUILDERS) {
+    const kind = entry.id as StructureAssetKind;
+    return assetFromStructure(kind, APPROVED_STRUCTURE_VERSION[kind], kind);
   }
   const sidecar = await loadSidecar(base, entry);
   const prop = entry.category === 'props';
@@ -178,6 +202,31 @@ function assetFromUnit(kind: RiggedUnitKind, version: string, id: string): GameA
     skinnedTemplate: built.root,
     clips: built.clips,
     structure: () => new THREE.Group(),
+  };
+}
+
+function assetFromStructure(kind: StructureAssetKind, version: string, id: string): GameAsset {
+  const sample = STRUCTURE_BUILDERS[kind].build(version);
+  return {
+    id,
+    source: 'procedural',
+    sidecar: {
+      id,
+      footprint: sample.footprint,
+      boundingRadius: sample.stats.boundingRadius,
+      attachments: sample.attachments,
+      lods: [`${kind}_lod0`, `${kind}_lod1`],
+      animations: [],
+    },
+    geometry: null,
+    skinnedTemplate: null,
+    clips: [],
+    structure: (team) => {
+      const built = STRUCTURE_BUILDERS[kind].build(version);
+      built.root.name = id;
+      paintTeam(built.root, team, false);
+      return built.root;
+    },
   };
 }
 

@@ -3,10 +3,18 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ATTACHMENTS, assetCategory, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
 import { structureTemplate, unitGeometry } from './placeholders.ts';
 import { hullMaterial, teamMaterial } from '../render/materials.ts';
-import { APPROVED_UNIT_VERSION, type RiggedUnitKind } from './approved.ts';
+import {
+  APPROVED_STRUCTURE_VERSION,
+  APPROVED_UNIT_VERSION,
+  type RiggedUnitKind,
+  type StructureAssetKind,
+} from './approved.ts';
+import { ARMORY_VERSIONS, buildArmory } from './armory/build.ts';
 import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
 import { buildDart, DART_VERSIONS } from './dart/build.ts';
+import { FOUNDRY_VERSIONS, buildFoundry } from './foundry/build.ts';
 import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
+import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
 import type { AssetStats, BuiltModel } from './rigkit.ts';
 
 export const UNIT_RIGS: Record<
@@ -18,6 +26,15 @@ export const UNIT_RIGS: Record<
   rampart: { versions: RAMPART_VERSIONS, build: buildRampart },
 };
 
+export const STRUCTURE_RIGS: Record<
+  StructureAssetKind,
+  { versions: readonly string[]; build: (version: string) => BuiltModel }
+> = {
+  foundry: { versions: FOUNDRY_VERSIONS, build: buildFoundry },
+  armory: { versions: ARMORY_VERSIONS, build: buildArmory },
+  waystation: { versions: WAYSTATION_VERSIONS, build: buildWaystation },
+};
+
 const loader = new GLTFLoader();
 
 /** Procedural builder or glTF, for the render studio and the showroom. */
@@ -27,6 +44,13 @@ export async function loadShowcase(id: string, version?: string): Promise<BuiltM
     const kind = parsed.base as RiggedUnitKind;
     const spec = UNIT_RIGS[kind];
     const which = parsed.version ?? APPROVED_UNIT_VERSION[kind];
+    if (!spec.versions.includes(which)) throw new Error(`Unknown ${kind} version ${which}`);
+    return spec.build(which);
+  }
+  if (parsed.base in STRUCTURE_RIGS) {
+    const kind = parsed.base as StructureAssetKind;
+    const spec = STRUCTURE_RIGS[kind];
+    const which = parsed.version ?? APPROVED_STRUCTURE_VERSION[kind];
     if (!spec.versions.includes(which)) throw new Error(`Unknown ${kind} version ${which}`);
     return spec.build(which);
   }
@@ -154,20 +178,30 @@ class Bucket {
   }
 }
 
+function hasAncestorEnding(obj: THREE.Object3D, suffix: string): boolean {
+  let cur: THREE.Object3D | null = obj.parent;
+  while (cur) {
+    if (cur.name.endsWith(suffix)) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
 function statsFromRoot(root: THREE.Object3D, id: string, footprint: [number, number]): AssetStats {
   const lodTris = { lod0: 0, lod1: 0 };
   const lodDraw = { lod0: 0, lod1: 0 };
   let bones = 0;
-  let influences = 1;
+  let influences = 0;
   root.traverse((obj) => {
     if ((obj as THREE.Bone).isBone) bones++;
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.geometry) return;
-    const lod = mesh.parent?.name.endsWith('_lod1') ? 'lod1' : 'lod0';
+    const lod = hasAncestorEnding(mesh, '_lod1') ? 'lod1' : 'lod0';
     lodTris[lod] += mesh.geometry.index ? mesh.geometry.index.count / 3 : mesh.geometry.getAttribute('position').count / 3;
     lodDraw[lod] += 1;
     const weights = mesh.geometry.getAttribute('skinWeight');
     if (!weights) return;
+    if (influences < 1) influences = 1;
     for (let i = 0; i < weights.count; i++) {
       let n = 0;
       for (let k = 0; k < weights.itemSize; k++) if (weights.getComponent(i, k) > 0.001) n++;

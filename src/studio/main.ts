@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import { FACTIONS } from '../sim/defs.ts';
 import { paintTeam } from '../render/materials.ts';
 import { loadShowcase } from '../assets/catalog.ts';
-import type { BuiltModel } from '../assets/courier/build.ts';
-import { poseModel } from '../assets/rigkit.ts';
+import { poseModel, type BuiltModel } from '../assets/rigkit.ts';
 
 export interface ShotSpec {
   file: string;
@@ -20,7 +19,8 @@ export interface ShotSpec {
 interface StudioApi {
   ready: boolean;
   stats: BuiltModel['stats'] & { id: string; version: string };
-  plan: () => { id: string; version: string; shots: ShotSpec[] };
+  plan: (fast?: boolean) => { id: string; version: string; shots: ShotSpec[] };
+  load: (id: string, version?: string, fast?: boolean) => Promise<{ id: string; version: string; stats: StudioApi['stats']; shots: ShotSpec[] }>;
   capture: (shot: ShotSpec) => string;
   contactSheet: () => Promise<string>;
   turntable: () => string[];
@@ -49,11 +49,31 @@ const TEAM = {
   umbra: new THREE.Color(FACTIONS[1].color),
 };
 
+function frameScaleFor(model: BuiltModel): number {
+  const fpMax = Math.max(model.footprint[0], model.footprint[1]);
+  // Preserve exact legacy 1.0 scale for 1x1 units; pull back for 2x2/3x3 buildings and zoom in for props.
+  if (fpMax > 1.2) return Math.max(fpMax * 0.9, model.stats.boundingRadius * 1.45);
+  if (model.stats.boundingRadius > 0 && model.stats.boundingRadius < 0.35 && !model.clips.length) {
+    return Math.max(0.32, model.stats.boundingRadius * 1.8);
+  }
+  return 1;
+}
+
+function disposeTree(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) mat?.dispose();
+  });
+}
+
 async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
-  const id = params.get('id') || 'courier';
-  const version = params.get('version') || undefined;
-  const model = await loadShowcase(id, version);
+  const initId = params.get('id') || 'courier';
+  const initVersion = params.get('version') || undefined;
+
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
   renderer.setSize(SIZE, SIZE, false);
   renderer.setPixelRatio(1);
@@ -103,14 +123,24 @@ async function main(): Promise<void> {
 
   const holder = new THREE.Group();
   holder.name = 'holder';
-  holder.add(model.root);
   scene.add(holder);
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.02, 40);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.02, 60);
 
+  let model = await loadShowcase(initId, initVersion);
+  let frameScale = frameScaleFor(model);
+  holder.add(model.root);
   const taken: { label: string; row: string; url: string }[] = [];
+
+  function syncEnvironmentScale(scale: number): void {
+    ground.scale.setScalar(scale);
+    grid.scale.setScalar(scale);
+    table.scale.setScalar(Math.max(1, scale * 0.8));
+  }
+  syncEnvironmentScale(frameScale);
 
   function applyShot(shot: ShotSpec): void {
     const gameplay = shot.angle === 'gameplay';
+    const scale = frameScale;
     holder.scale.setScalar(gameplay ? 0.068 : 1);
     holder.position.set(0, gameplay ? 0.02 : 0, 0);
     holder.rotation.set(0, 0, 0);
@@ -125,8 +155,9 @@ async function main(): Promise<void> {
     if (model.clips.length && shot.clip) poseModel(model, shot.clip, shot.time);
     const angle = ANGLES.find((item) => item.id === shot.angle) ?? ANGLES[0];
     camera.fov = gameplay ? 50 : 38;
-    camera.position.set(angle.position[0], angle.position[1], angle.position[2]);
-    camera.lookAt(angle.target[0], angle.target[1], angle.target[2]);
+    const camMult = gameplay ? Math.max(0.85, Math.min(1.35, scale * 0.36)) : scale;
+    camera.position.set(angle.position[0] * camMult, angle.position[1] * camMult, angle.position[2] * camMult);
+    camera.lookAt(angle.target[0] * camMult, angle.target[1] * camMult, angle.target[2] * camMult);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
   }
@@ -134,7 +165,24 @@ async function main(): Promise<void> {
   const api: StudioApi = {
     ready: true,
     stats: { ...model.stats, id: model.id, version: model.version },
-    plan: () => ({ id: model.id, version: model.version, shots: planShots(model) }),
+    plan: (fast = false) => ({ id: model.id, version: model.version, shots: planShots(model, fast) }),
+    load: async (id, version, fast = false) => {
+      while (holder.children.length) {
+        const prev = holder.children[0];
+        holder.remove(prev);
+        disposeTree(prev);
+      }
+      taken.length = 0;
+      model = await loadShowcase(id, version);
+      frameScale = frameScaleFor(model);
+      syncEnvironmentScale(frameScale);
+      holder.add(model.root);
+      const stats = { ...model.stats, id: model.id, version: model.version };
+      api.stats = stats;
+      const shots = planShots(model, fast);
+      if (shots.length) applyShot(shots[0]);
+      return { id: model.id, version: model.version, stats, shots };
+    },
     capture: (shot) => {
       applyShot(shot);
       const url = renderer.domElement.toDataURL('image/png');
@@ -142,13 +190,34 @@ async function main(): Promise<void> {
       return url;
     },
     contactSheet: () => drawContact(taken),
-    turntable: () => spin(model, applyShot, renderer, holder, camera),
+    turntable: () => spin(model, applyShot, renderer, holder, camera, frameScale),
   };
   window.__studio = api;
   applyShot(planShots(model)[0]);
 }
 
-function planShots(model: BuiltModel): ShotSpec[] {
+function planShots(model: BuiltModel, fast = false): ShotSpec[] {
+  const clip = model.clips.length ? 'idle' : '';
+  if (fast) {
+    // Six high-signal checks across silhouette, top footprint, tint contrast, and tabletop readability.
+    const fastShots: ShotSpec[] = [
+      { file: 'three-quarter-front_lumen_studio.png', label: '3/4 front · lumen', row: 'fast review', angle: 'three-quarter-front', team: 'lumen', lighting: 'studio', clip, time: 0.4, lod: 0 },
+      { file: 'front_lumen_studio.png', label: 'front · lumen', row: 'fast review', angle: 'front', team: 'lumen', lighting: 'studio', clip, time: 0.4, lod: 0 },
+      { file: 'right_lumen_studio.png', label: 'right · lumen', row: 'fast review', angle: 'right', team: 'lumen', lighting: 'studio', clip, time: 0.4, lod: 0 },
+      { file: 'top_lumen_studio.png', label: 'top · lumen', row: 'fast review', angle: 'top', team: 'lumen', lighting: 'studio', clip, time: 0.4, lod: 0 },
+      { file: 'three-quarter-front_umbra_studio.png', label: '3/4 · umbra', row: 'fast review', angle: 'three-quarter-front', team: 'umbra', lighting: 'studio', clip, time: 0.4, lod: 0 },
+      { file: 'gameplay_lumen_ingame.png', label: 'gameplay · ingame', row: 'fast review', angle: 'gameplay', team: 'lumen', lighting: 'ingame', clip, time: 0.4, lod: 0 },
+      { file: 'lod1_three-quarter-front_lumen_studio.png', label: 'lod1 · studio', row: 'fast review', angle: 'three-quarter-front', team: 'lumen', lighting: 'studio', clip, time: 0.4, lod: 1 },
+    ];
+    if (model.clips.length) {
+      fastShots.push(
+        { file: 'anim_attack_lumen.png', label: 'attack · lumen', row: 'fast anim', angle: 'three-quarter-front', team: 'lumen', lighting: 'studio', clip: 'attack', time: 0.35, lod: 0 },
+        { file: 'anim_death_lumen.png', label: 'death · lumen', row: 'fast anim', angle: 'three-quarter-front', team: 'lumen', lighting: 'studio', clip: 'death', time: 1.2, lod: 0 },
+      );
+    }
+    return fastShots;
+  }
+
   const shots: ShotSpec[] = [];
   for (const lighting of ['studio', 'ingame'] as const) {
     for (const team of ['lumen', 'umbra'] as const) {
@@ -160,7 +229,7 @@ function planShots(model: BuiltModel): ShotSpec[] {
           angle: angle.id,
           team,
           lighting,
-          clip: model.clips.length ? 'idle' : '',
+          clip,
           time: 0.4,
           lod: 0,
         });
@@ -194,18 +263,18 @@ function planShots(model: BuiltModel): ShotSpec[] {
         lod: 0,
       });
     }
-    shots.push({
-      file: 'lod1_three-quarter-front_lumen_studio.png',
-      label: 'lod1',
-      row: 'lod',
-      angle: 'three-quarter-front',
-      team: 'lumen',
-      lighting: 'studio',
-      clip: 'idle',
-      time: 0.4,
-      lod: 1,
-    });
   }
+  shots.push({
+    file: 'lod1_three-quarter-front_lumen_studio.png',
+    label: 'lod1',
+    row: 'lod',
+    angle: 'three-quarter-front',
+    team: 'lumen',
+    lighting: 'studio',
+    clip,
+    time: 0.4,
+    lod: 1,
+  });
   return shots;
 }
 
@@ -261,12 +330,13 @@ function spin(
   renderer: THREE.WebGLRenderer,
   holder: THREE.Group,
   camera: THREE.PerspectiveCamera,
+  frameScale: number,
 ): string[] {
   const base = planShots(model).find((shot) => shot.angle === 'three-quarter-front' && shot.team === 'lumen' && shot.lighting === 'studio' && shot.lod === 0);
   if (!base) return [];
   applyShot({ ...base, clip: model.clips.length ? 'idle' : '', time: 0.5 });
   const origin = camera.position.clone();
-  const target = new THREE.Vector3(0, 0.46, 0);
+  const target = new THREE.Vector3(0, 0.46 * frameScale, 0);
   const frames: string[] = [];
   const steps = 24;
   for (let i = 0; i < steps; i++) {
@@ -274,7 +344,8 @@ function spin(
     camera.position.set(origin.x * Math.cos(yaw) + origin.z * Math.sin(yaw), origin.y, -origin.x * Math.sin(yaw) + origin.z * Math.cos(yaw));
     camera.lookAt(target);
     renderer.render(model.root.parent ? (holder.parent as THREE.Scene) : holder, camera);
-    frames.push(renderer.domElement.toDataURL('image/png'));
+    // Export JPEG directly to skip PNG -> Canvas re-encoding overhead.
+    frames.push(renderer.domElement.toDataURL('image/jpeg', 0.92));
   }
   return frames;
 }

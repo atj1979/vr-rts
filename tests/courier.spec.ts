@@ -1,13 +1,22 @@
 import * as THREE from 'three';
 import {
+  APPROVED_ARMORY_VERSION,
   APPROVED_COURIER_VERSION,
   APPROVED_DART_VERSION,
+  APPROVED_FOUNDRY_VERSION,
   APPROVED_RAMPART_VERSION,
+  APPROVED_WAYSTATION_VERSION,
 } from '../src/assets/approved.ts';
+import { ARMORY_VERSIONS, buildArmory } from '../src/assets/armory/build.ts';
 import { COURIER_VERSIONS, buildCourier, poseCourier } from '../src/assets/courier/build.ts';
 import { DART_VERSIONS, buildDart } from '../src/assets/dart/build.ts';
+import { FOUNDRY_VERSIONS, buildFoundry } from '../src/assets/foundry/build.ts';
 import { RAMPART_VERSIONS, buildRampart } from '../src/assets/rampart/build.ts';
+import { WAYSTATION_VERSIONS, buildWaystation } from '../src/assets/waystation/build.ts';
 import { poseModel, type BuiltModel } from '../src/assets/rigkit.ts';
+import { assembleStructure, crystalSpire, kilnSlit, pillarRing, steppedPlinth } from '../src/assets/structkit.ts';
+import { ATTACHMENTS } from '../src/sim/defs.ts';
+import { auditModel } from '../tools/iterate-assets.ts';
 
 let failed = 0;
 
@@ -109,10 +118,46 @@ for (const model of ramparts) {
   check(Math.abs(shieldR.rotation.y) + Math.abs(chest.rotation.x) > 0.15, `rampart ${model.version} attack drives shield/torso`);
 }
 
+// Structure kit & headless audit contract check
+const sampleStruct = assembleStructure({
+  id: 'foundry',
+  version: 'v1',
+  lod0Parts: [
+    ...steppedPlinth(2.6, 2.6, 2, 0.2).map((geo) => ({ geo, team: false })),
+    ...pillarRing(4, 1.0, 0.12, 0.16, 0.9, 0.4).map((geo) => ({ geo, team: false })),
+    { geo: crystalSpire(0.32, 1.2, 6, 0, 0.4, 0), team: true },
+    { geo: kilnSlit(0.6, 0.25, 0.12, 0, 0.5, 1.15), team: true },
+  ],
+  lod1Parts: [
+    ...steppedPlinth(2.5, 2.5, 1, 0.35).map((geo) => ({ geo, team: false })),
+    { geo: crystalSpire(0.32, 1.15, 5, 0, 0.35, 0), team: true },
+  ],
+  attachments: ATTACHMENTS.foundry,
+  footprint: [3, 3],
+});
+const structAudit = auditModel(sampleStruct);
+check(structAudit.passed, `structkit sample passes headless audit (${structAudit.issues.join(', ')})`);
+check(sampleStruct.stats.drawCalls.lod0 === 2 && sampleStruct.stats.drawCalls.lod1 === 2, 'structkit merges to 2 draw calls per LOD');
+
+for (const [id, versions, approved, build, fp] of [
+  ['foundry', FOUNDRY_VERSIONS, APPROVED_FOUNDRY_VERSION, buildFoundry, 3],
+  ['armory', ARMORY_VERSIONS, APPROVED_ARMORY_VERSION, buildArmory, 3],
+  ['waystation', WAYSTATION_VERSIONS, APPROVED_WAYSTATION_VERSION, buildWaystation, 2],
+] as const) {
+  check(versions.length === 3 && versions.includes(approved as never), `${id} has 3 versions including approved ${approved}`);
+  for (const version of versions) {
+    const model = build(version);
+    const audit = auditModel(model);
+    check(audit.passed, `${id}@${version} passes headless audit (${audit.issues.join(', ')})`);
+    check(model.footprint[0] === fp && model.footprint[1] === fp, `${id}@${version} footprint ${fp}x${fp}`);
+    check(model.stats.drawCalls.lod0 <= 2 && model.stats.drawCalls.lod1 <= 2, `${id}@${version} <= 2 draw calls`);
+  }
+}
+
 if (failed) {
   console.error(`${failed} unit checks failed`);
   process.exit(1);
 }
 console.log(
-  `unit checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length})`,
+  `unit & building checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length}, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length})`,
 );

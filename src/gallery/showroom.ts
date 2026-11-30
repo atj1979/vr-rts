@@ -2,11 +2,19 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { FACTIONS } from '../sim/defs.ts';
 import type { GameAsset } from '../assets/registry.ts';
-import { APPROVED_UNIT_VERSION, type RiggedUnitKind } from '../assets/approved.ts';
-import { UNIT_RIGS } from '../assets/catalog.ts';
+import {
+  APPROVED_STRUCTURE_VERSION,
+  APPROVED_UNIT_VERSION,
+  type RiggedUnitKind,
+  type StructureAssetKind,
+} from '../assets/approved.ts';
+import { STRUCTURE_RIGS, UNIT_RIGS } from '../assets/catalog.ts';
+import { ARMORY_VERSIONS } from '../assets/armory/build.ts';
 import { COURIER_VERSIONS } from '../assets/courier/build.ts';
 import { DART_VERSIONS } from '../assets/dart/build.ts';
+import { FOUNDRY_VERSIONS } from '../assets/foundry/build.ts';
 import { RAMPART_VERSIONS } from '../assets/rampart/build.ts';
+import { WAYSTATION_VERSIONS } from '../assets/waystation/build.ts';
 import type { AssetStats } from '../assets/rigkit.ts';
 import { paintTeam } from '../render/materials.ts';
 import type { XrRig } from '../input/xr.ts';
@@ -204,11 +212,12 @@ export class Gallery {
     }
     const others = ['foundry', 'armory', 'waystation', 'shardglass', 'fluxwell'];
     others.forEach((id, index) => {
-      const asset = this.assets.get(id);
+      const approvedV = id in APPROVED_STRUCTURE_VERSION ? APPROVED_STRUCTURE_VERSION[id as StructureAssetKind] : null;
+      const asset = this.assets.get(approvedV ? `${id}@${approvedV}` : id) ?? this.assets.get(id);
       if (!asset) return;
       const x = -4.3 + index * 2.15;
       const tall = id === 'foundry' || id === 'armory';
-      this.addExhibit(asset, null, null, x, -6.0, tall ? 0.2 : 0.45);
+      this.addExhibit(asset, approvedV, null, x, -6.0, tall ? 0.2 : 0.45);
     });
   }
 
@@ -251,12 +260,22 @@ export class Gallery {
         { id: 'unit:courier', label: 'Courier' },
         { id: 'unit:dart', label: 'Dart' },
         { id: 'unit:rampart', label: 'Rampart' },
+        { id: 'unit:foundry', label: 'Foundry' },
+        { id: 'unit:armory', label: 'Armory' },
+        { id: 'unit:waystation', label: 'Waystation' },
       ],
       -1.36,
-      1.48,
-      0.08,
+      1.56,
+      0.072,
     );
-    const maxVersions = Math.max(COURIER_VERSIONS.length, DART_VERSIONS.length, RAMPART_VERSIONS.length);
+    const maxVersions = Math.max(
+      COURIER_VERSIONS.length,
+      DART_VERSIONS.length,
+      RAMPART_VERSIONS.length,
+      FOUNDRY_VERSIONS.length,
+      ARMORY_VERSIONS.length,
+      WAYSTATION_VERSIONS.length,
+    );
     column(
       Array.from({ length: maxVersions }, (_, i) => {
         const version = `v${i + 1}`;
@@ -390,6 +409,9 @@ export class Gallery {
     const model = this.makeModel(asset);
     model.name = 'inspect-model';
     model.userData.poke = 'inspect';
+    const fp = asset.sidecar.footprint[0];
+    const autoScale = fp >= 3 ? 0.36 : fp >= 2 ? 0.54 : 1;
+    if (autoScale !== 1) model.scale.setScalar(autoScale);
     this.inspect.add(model);
     this.inspect.position.copy(pose.position);
     this.inspect.quaternion.copy(pose.quaternion);
@@ -403,7 +425,12 @@ export class Gallery {
 
   private syncVersionButtons(): void {
     const base = baseOf(this.selectedId);
-    const versions = base in UNIT_RIGS ? UNIT_RIGS[base as RiggedUnitKind].versions : [];
+    const versions =
+      base in UNIT_RIGS
+        ? UNIT_RIGS[base as RiggedUnitKind].versions
+        : base in STRUCTURE_RIGS
+          ? STRUCTURE_RIGS[base as StructureAssetKind].versions
+          : [];
     for (const button of this.buttons) {
       if (!button.id.startsWith('version:')) continue;
       const version = button.id.slice('version:'.length);
@@ -444,13 +471,14 @@ export class Gallery {
   private act(id: string, uv?: THREE.Vector2): void {
     this.lastPoke = id;
     if (id.startsWith('unit:')) {
-      const kind = id.slice('unit:'.length) as RiggedUnitKind;
-      this.mountInspect(`${kind}@${APPROVED_UNIT_VERSION[kind]}`);
+      const kind = id.slice('unit:'.length);
+      if (kind in UNIT_RIGS) this.mountInspect(`${kind}@${APPROVED_UNIT_VERSION[kind as RiggedUnitKind]}`);
+      else if (kind in STRUCTURE_RIGS) this.mountInspect(`${kind}@${APPROVED_STRUCTURE_VERSION[kind as StructureAssetKind]}`);
       return;
     }
     if (id.startsWith('version:')) {
       const base = baseOf(this.selectedId);
-      const kind: RiggedUnitKind = base === 'dart' || base === 'rampart' ? base : 'courier';
+      const kind = base in UNIT_RIGS || base in STRUCTURE_RIGS ? base : 'courier';
       this.mountInspect(`${kind}@${id.slice('version:'.length)}`);
       return;
     }

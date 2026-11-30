@@ -202,9 +202,9 @@ export async function tapUnit(page: Page, id: number, button = 'trigger', source
       const again = place();
       hand.position.set(again.x, again.y + 0.3, again.z);
       hand.updatePinchValue(1);
-      await wait(3);
+      await wait(1);
       hand.updatePinchValue(0);
-      await wait(3);
+      await wait(2);
       return;
     }
     const controller = device.controllers.right;
@@ -215,9 +215,9 @@ export async function tapUnit(page: Page, id: number, button = 'trigger', source
     const again = place();
     controller.position.set(again.x, again.y + 0.3, again.z);
     controller.updateButtonValue(control, 1);
-    await wait(3);
+    await wait(1);
     controller.updateButtonValue(control, 0);
-    await wait(3);
+    await wait(2);
   }, { id, button, source });
 }
 
