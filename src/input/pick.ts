@@ -25,13 +25,19 @@ export function rayToMap(ray: THREE.Ray, mapRoot: THREE.Object3D, target: THREE.
   return target;
 }
 
-export function pickMap(sim: Simulation, ray: THREE.Ray): PickHit | null {
+export interface PickOptions {
+  /** When set, skips friendly units of this owner and widens node hitboxes for easier command targeting. */
+  commandOwner?: Owner;
+}
+
+export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = {}): PickHit | null {
   let best: PickHit | null = null;
   const consider = (hit: PickHit) => {
     if (hit.t > 0 && (!best || hit.t < best.t)) best = hit;
   };
 
   for (const unit of sim.units) {
+    if (options.commandOwner !== undefined && unit.owner === options.commandOwner) continue;
     const visible = unit.owner === 0 || sim.cellVisible(0, unit.x, unit.z);
     if (unit.alive && !visible) continue;
     if (!unit.alive && !unit.deathVisible) continue;
@@ -57,10 +63,11 @@ export function pickMap(sim: Simulation, ray: THREE.Ray): PickHit | null {
     if (hit) consider(hit);
   }
 
+  const pad = options.commandOwner !== undefined ? 0.2 : 0;
   for (const node of sim.nodes) {
     if (node.amount <= 0) continue;
     if (!sim.footprintExplored(0, node.cx, node.cz, 2, 2)) continue;
-    const t = rayAabb(ray, node.cx, 0, node.cz, node.cx + 2, 1.1, node.cz + 2);
+    const t = rayAabb(ray, node.cx - pad, 0, node.cz - pad, node.cx + 2 + pad, 1.3, node.cz + 2 + pad);
     if (t !== null) {
       consider({
         kind: 'node',

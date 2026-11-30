@@ -32,16 +32,16 @@ test('remap profiles, conflicts, reset, and import', async ({ page }) => {
   await page.getByTestId('bind-order.stop').click();
   await page.keyboard.press('b');
   await frames(page, 2);
-  await expect(page.getByTestId('menu-message')).toContainText('Armory');
+  await expect(page.getByTestId('menu-message')).toContainText('Build menu');
   await page.getByTestId('conflict-replace').click();
   await frames(page, 1);
   const replaced = await state(page);
   expect(replaced.bindings.battlefield.some((binding) => binding.action === 'order.stop' && binding.input.code === 'KeyB')).toBe(true);
-  expect(replaced.bindings.battlefield.some((binding) => binding.action === 'build.armory' && binding.input.code === 'KeyB')).toBe(false);
+  expect(replaced.bindings.battlefield.some((binding) => binding.action === 'build.menu' && binding.input.code === 'KeyB')).toBe(false);
   await page.getByTestId('reset-profile').click();
   await frames(page, 1);
   const restored = await state(page);
-  expect(restored.bindings.battlefield.some((binding) => binding.action === 'build.armory' && binding.input.code === 'KeyB')).toBe(true);
+  expect(restored.bindings.battlefield.some((binding) => binding.action === 'build.menu' && binding.input.code === 'KeyB')).toBe(true);
 
   await page.getByTestId('new-profile').click();
   await frames(page, 1);

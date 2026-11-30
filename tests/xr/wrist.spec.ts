@@ -9,7 +9,8 @@ test('wrist panel buttons and placement cancel', async ({ page }) => {
   expect(snap.wristPanelRenderOrder ?? 99).toBeLessThan(5);
   const unit = playerUnits(snap)[0];
   await tapUnit(page, unit.id);
-  expect((await state(page)).selection).toContain(unit.id);
+  snap = await state(page);
+  expect(snap.selection).toContain(unit.id);
 
   // Hovering wrist button reports wristHover coordinates before click
   const stopBtn = snap.wristButtons.find((item) => item.id === 'order.stop');
@@ -32,14 +33,20 @@ test('wrist panel buttons and placement cancel', async ({ page }) => {
   expect(playerUnits(await state(page)).find((item) => item.id === unit.id)?.hold).toBe(true);
 
   const stations = (await state(page)).buildings.filter((building) => building.owner === 0 && building.kind === 'waystation').length;
-  await page.keyboard.press('n');
-  await frames(page, 2);
+  await pokeWrist(page, 'build.menu');
+  await pokeWrist(page, 'build.waystation');
   expect((await state(page)).build).toBe('waystation');
   await pokeWrist(page, 'build.cancel');
   snap = await state(page);
   expect(snap.build).toBeNull();
   expect(snap.buildings.filter((building) => building.owner === 0 && building.kind === 'waystation').length).toBe(stations);
 
+  // Select Foundry directly with VR pointer so contextual wrist shows Train Courier
+  const foundryObj = (await state(page)).buildings.find((building) => building.owner === 0 && building.kind === 'foundry') as { world?: { x: number; y: number; z: number } } | undefined;
+  expect(foundryObj?.world).toBeTruthy();
+  const fPos = foundryObj!.world!;
+  await aim(page, 'right', fPos, { x: fPos.x, y: fPos.y + 0.35, z: fPos.z + 0.05 });
+  await tap(page, 'right', 'trigger');
   const trainBefore = (await state(page)).resources.shard;
   await pokeWrist(page, 'train.courier');
   snap = await state(page);
@@ -51,7 +58,7 @@ test('wrist panel buttons and placement cancel', async ({ page }) => {
   expect(snap.menu.open).toBe(true);
   expect(snap.context).toBe('menu');
   const order = playerUnits(snap).find((item) => item.id === unit.id)?.hold;
-  await page.keyboard.press('s');
+  await page.keyboard.press('4');
   await frames(page, 2);
   expect(playerUnits(await state(page)).find((item) => item.id === unit.id)?.hold).toBe(order);
   await pokeMenu(page, 'close');

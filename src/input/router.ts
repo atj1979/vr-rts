@@ -253,6 +253,10 @@ export class InputRouter {
         if (Math.hypot(track.x1 - track.x0, track.y1 - track.y0) > DRAG_PX) track.moved = true;
       }
       const pointer = mousePointer(snapshot, track);
+      const hasDrag = layer.some(
+        (b) => b.input.kind === 'mouse' && b.input.button === button && b.input.gesture === 'drag' && mouseMods(b.input, snapshot.keyboard),
+      );
+      const dragged = track.moved && hasDrag;
       for (const binding of layer) {
         if (binding.input.kind !== 'mouse' || binding.input.button !== button) continue;
         if (!mouseMods(binding.input, snapshot.keyboard)) continue;
@@ -261,10 +265,10 @@ export class InputRouter {
           this.hold(frame, binding.action, { dx: snapshot.mouse.dx, dy: snapshot.mouse.dy, pointer });
         }
         if (button === 'left' && drag && track.active && track.moved) this.screenMarquee = pointer.rect ?? null;
-        if (up && track.active && drag && track.moved && this.instant(binding.action)) {
+        if (up && track.active && drag && dragged && this.instant(binding.action)) {
           this.press(frame, binding.action, { pointer });
         }
-        if (up && track.active && !drag && !track.moved && this.instant(binding.action)) {
+        if (up && track.active && !drag && !dragged && this.instant(binding.action)) {
           this.press(frame, binding.action, { pointer });
         }
       }

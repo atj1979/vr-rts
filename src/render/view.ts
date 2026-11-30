@@ -63,6 +63,7 @@ export class Battlefield {
   private boltsMesh: THREE.InstancedMesh;
   private pingsMesh: THREE.InstancedMesh;
   private ghost: THREE.Group | null = null;
+  private cursorRing: THREE.Mesh;
   private bolts: Bolt[] = [];
   private pings: Ping[] = [];
   private time = 0;
@@ -90,6 +91,13 @@ export class Battlefield {
     this.orientFlat(this.rings);
     this.orientFlat(this.bars);
     this.orientFlat(this.pingsMesh);
+    this.cursorRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.62, 20),
+      new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    );
+    this.cursorRing.rotation.x = -Math.PI / 2;
+    this.cursorRing.visible = false;
+    this.mapRoot.add(this.cursorRing);
     for (const kind of UNIT_KINDS) this.batches.set(kind, this.makeBatch(kind));
     this.rebuildMap();
   }
@@ -104,6 +112,7 @@ export class Battlefield {
     this.rings.count = 0;
     this.bars.count = 0;
     this.carries.count = 0;
+    this.cursorRing.visible = false;
     for (const batch of this.batches.values()) {
       for (const slot of batch.skinnedById.values()) {
         slot.mixer.stopAllAction();
@@ -146,6 +155,25 @@ export class Battlefield {
 
   addPing(x: number, z: number): void {
     this.pings.push({ x, z, life: 0.6 });
+  }
+
+  showCursor(x: number, z: number, tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null): void {
+    if (!tone) {
+      this.cursorRing.visible = false;
+      return;
+    }
+    const colors: Record<'gather' | 'move' | 'attack' | 'build' | 'select', string> = {
+      gather: '#7ef0e4',
+      move: '#8ee08a',
+      attack: '#ff7373',
+      build: '#f0c27a',
+      select: '#f4efe4',
+    };
+    this.cursorRing.visible = true;
+    const h = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z)));
+    this.cursorRing.position.set(x, h + 0.08, z);
+    const mat = this.cursorRing.material as THREE.MeshBasicMaterial;
+    mat.color.set(colors[tone]);
   }
 
   showGhost(kind: string | null, cx: number, cz: number, ok: boolean): void {

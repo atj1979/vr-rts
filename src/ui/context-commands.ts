@@ -1,0 +1,285 @@
+import { BUILDING_STATS, RESOURCE_LABEL, UNIT_STATS, type BuildingKind } from '../sim/defs.ts';
+import type { PickHit } from '../input/pick.ts';
+import type { Building, Simulation, Unit } from '../sim/sim.ts';
+
+export type HudAction =
+  | 'build.menu'
+  | 'build.armory'
+  | 'build.waystation'
+  | 'build.cancel'
+  | 'train.courier'
+  | 'train.dart'
+  | 'train.rampart'
+  | 'train.drill'
+  | 'order.gather'
+  | 'order.return'
+  | 'order.engage'
+  | 'order.retreat'
+  | 'order.stop'
+  | 'order.hold'
+  | 'order.assistSelected'
+  | 'order.callIdle'
+  | 'select.foundry'
+  | 'select.armory'
+  | 'select.idle'
+  | 'select.combat'
+  | 'select.couriers'
+  | 'group.smart.1'
+  | 'group.smart.2'
+  | 'group.smart.3'
+  | 'group.save.1'
+  | 'group.save.2'
+  | 'group.save.3'
+  | 'menu.toggle'
+  | 'match.restart';
+
+export type SelectionContext =
+  | 'placement'
+  | 'buildMenu'
+  | 'courier'
+  | 'combat'
+  | 'mixed'
+  | 'foundry'
+  | 'armory'
+  | 'waystation'
+  | 'building'
+  | 'none';
+
+export interface ContextSlot {
+  id: HudAction;
+  label: string;
+  sub: string;
+  key: string;
+  enabled: boolean;
+}
+
+export interface ContextMenuState {
+  kind: SelectionContext;
+  title: string;
+  help: string;
+  slots: ContextSlot[];
+}
+
+export interface HoverIntent {
+  label: string;
+  tone: 'gather' | 'move' | 'attack' | 'build' | 'select';
+}
+
+export function selectionSnapshot(sim: Simulation, selected: ReadonlySet<number>): {
+  units: Unit[];
+  buildings: Building[];
+} {
+  const units: Unit[] = [];
+  const buildings: Building[] = [];
+  for (const id of selected) {
+    const unit = sim.unitById(id);
+    if (unit?.alive && unit.owner === 0) units.push(unit);
+    const building = sim.buildingById(id);
+    if (building?.alive && building.owner === 0) buildings.push(building);
+  }
+  return { units, buildings };
+}
+
+export function buildContextCommands(
+  sim: Simulation,
+  selected: ReadonlySet<number>,
+  buildMenuOpen: boolean,
+  buildGhost: BuildingKind | null,
+): ContextMenuState {
+  if (buildGhost) {
+    const label = BUILDING_STATS[buildGhost].label;
+    return {
+      kind: 'placement',
+      title: `Place ${label}`,
+      help: '<b>Placing ' + label + '</b> · Left click places · Right click / Esc cancels · WASD pan · Q/E rotate',
+      slots: [
+        { id: 'build.cancel', label: 'Cancel', sub: 'Esc / Right-click', key: '1', enabled: true },
+      ],
+    };
+  }
+  if (buildMenuOpen) {
+    return {
+      kind: 'buildMenu',
+      title: 'Build structure',
+      help: '<b>Build Subtree</b> · <b>1</b> Armory · <b>2</b> Waystation · <b>3 / B / Esc</b> Back · WASD pan · Q/E rotate',
+      slots: [
+        { id: 'build.armory', label: 'Armory', sub: `${BUILDING_STATS.armory.shard} / ${BUILDING_STATS.armory.flux}`, key: '1', enabled: true },
+        { id: 'build.waystation', label: 'Waystation', sub: `${BUILDING_STATS.waystation.shard}`, key: '2', enabled: true },
+        { id: 'build.menu', label: 'Back', sub: 'close build', key: '3', enabled: true },
+      ],
+    };
+  }
+
+  const { units, buildings } = selectionSnapshot(sim, selected);
+  const idleCouriers = sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier' && !u.order && !u.hold && !u.carry).length;
+  const totalCouriers = sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier').length;
+  const combatCount = sim.units.filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier').length;
+  const hasArmory = sim.hasStructure(0, 'armory', false);
+
+  if (units.length > 0) {
+    const couriers = units.filter((u) => u.kind === 'courier');
+    const combat = units.filter((u) => u.kind !== 'courier');
+    if (couriers.length > 0 && combat.length === 0) {
+      const carrying = couriers.filter((u) => !!u.carry).length;
+      return {
+        kind: 'courier',
+        title: couriers.length === 1 ? 'Courier' : `${couriers.length} Couriers`,
+        help: '<b>Courier</b> · Right-click node to gather, ground to move · <b>1–5</b> actions · <b>B</b> build · <b>Z/X/C</b> groups · WASD/QE view',
+        slots: [
+          { id: 'order.gather', label: 'Gather', sub: 'nearest vein', key: '1', enabled: sim.nodes.some((n) => n.amount > 0) },
+          { id: 'order.return', label: 'Return', sub: carrying > 0 ? `${carrying} hauling` : 'empty', key: '2', enabled: carrying > 0 },
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
+          { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '4', enabled: true },
+          { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '5', enabled: true },
+        ],
+      };
+    }
+    if (combat.length > 0 && couriers.length === 0) {
+      return {
+        kind: 'combat',
+        title: combat.length === 1 ? UNIT_STATS[combat[0].kind].label : `${combat.length} Combat`,
+        help: '<b>Squad</b> · Right-click ground to attack-move, enemy to focus · <b>1–4</b> orders · <b>Z/X/C</b> groups · WASD/QE view',
+        slots: [
+          { id: 'order.engage', label: 'Engage', sub: 'seek foes', key: '1', enabled: true },
+          { id: 'order.retreat', label: 'Retreat', sub: 'to Foundry', key: '2', enabled: true },
+          { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '3', enabled: true },
+          { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '4', enabled: true },
+        ],
+      };
+    }
+    return {
+      kind: 'mixed',
+      title: `${units.length} Mixed`,
+      help: '<b>Mixed squad</b> · <b>1</b> Couriers · <b>2</b> Combat · <b>B</b> Build · <b>4</b> Stop · <b>5</b> Hold · WASD/QE view',
+      slots: [
+        { id: 'select.couriers', label: 'Couriers', sub: `${couriers.length} selected`, key: '1', enabled: true },
+        { id: 'select.combat', label: 'Combat', sub: `${combat.length} selected`, key: '2', enabled: true },
+        { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
+        { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '4', enabled: true },
+        { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '5', enabled: true },
+      ],
+    };
+  }
+
+  if (buildings.length >= 1 && units.length === 0) {
+    const hall = buildings[0];
+    if (buildings.length > 1) {
+      return {
+        kind: 'building',
+        title: `${buildings.length} Halls`,
+        help: '<b>Multiple halls</b> · Right-click ground/node sets all rally points · <b>1</b> Foundry · <b>2</b> Armory · <b>B</b> Build',
+        slots: [
+          { id: 'select.foundry', label: 'Foundry', sub: 'focus hall', key: '1', enabled: buildings.some((b) => b.kind === 'foundry') || sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
+          { id: 'select.armory', label: 'Armory', sub: hasArmory ? 'focus hall' : 'not built', key: '2', enabled: hasArmory },
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
+        ],
+      };
+    }
+    if (hall.buildLeft > 0) {
+      return {
+        kind: 'building',
+        title: BUILDING_STATS[hall.kind].label,
+        help: '<b>Under construction</b> · Right-click ground/node sets rally · <b>1</b> Send builder · <b>B</b> Build · WASD/QE view',
+        slots: [
+          { id: 'order.assistSelected', label: 'Builder', sub: 'send courier', key: '1', enabled: totalCouriers > 0 },
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '2', enabled: true },
+        ],
+      };
+    }
+    const cd = Math.ceil(hall.boostCooldown);
+    if (hall.kind === 'foundry') {
+      return {
+        kind: 'foundry',
+        title: 'Foundry',
+        help: '<b>Foundry</b> · <b>1</b> Train Courier · <b>2</b> Drill boost · Right-click sets rally (or node to auto-gather) · <b>B</b> Build',
+        slots: [
+          { id: 'train.courier', label: 'Courier', sub: `${UNIT_STATS.courier.shard}`, key: '1', enabled: true },
+          { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost gather', key: '2', enabled: cd <= 0 },
+          { id: 'select.idle', label: 'Workers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} busy`, key: '3', enabled: totalCouriers > 0 },
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '4', enabled: true },
+        ],
+      };
+    }
+    if (hall.kind === 'armory') {
+      return {
+        kind: 'armory',
+        title: 'Armory',
+        help: '<b>Armory</b> · <b>1</b> Dart · <b>2</b> Rampart · <b>3</b> Drill boost · Right-click sets rally · <b>B</b> Build',
+        slots: [
+          { id: 'train.dart', label: 'Dart', sub: `${UNIT_STATS.dart.shard} / ${UNIT_STATS.dart.flux}`, key: '1', enabled: true },
+          { id: 'train.rampart', label: 'Rampart', sub: `${UNIT_STATS.rampart.shard} / ${UNIT_STATS.rampart.flux}`, key: '2', enabled: true },
+          { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '3', enabled: cd <= 0 },
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '4', enabled: true },
+        ],
+      };
+    }
+    return {
+      kind: 'waystation',
+      title: 'Waystation',
+      help: '<b>Waystation</b> · <b>1</b> Drill boost · <b>2</b> Call idle workers · <b>B</b> Build · WASD/QE view',
+      slots: [
+        { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost haul', key: '1', enabled: cd <= 0 },
+        { id: 'order.callIdle', label: 'Call Idle', sub: idleCouriers > 0 ? `${idleCouriers} idle` : 'no idle', key: '2', enabled: idleCouriers > 0 },
+        { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
+      ],
+    };
+  }
+
+  return {
+    kind: 'none',
+    title: 'Command overview',
+    help: 'Left-click/drag select · <b>1–4</b> quick select · <b>B</b> Build · <b>Z/X/C</b> groups · WASD pan · Q/E rotate · M controls',
+    slots: [
+      { id: 'select.foundry', label: 'Foundry', sub: 'select hall', key: '1', enabled: sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
+      { id: 'select.idle', label: 'Couriers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} workers`, key: '2', enabled: totalCouriers > 0 },
+      { id: 'select.combat', label: 'Squad', sub: combatCount > 0 ? `${combatCount} ready` : 'none trained', key: '3', enabled: combatCount > 0 },
+      { id: 'select.armory', label: 'Armory', sub: hasArmory ? 'select hall' : 'not built', key: '4', enabled: hasArmory },
+      { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: 'B', enabled: true },
+    ],
+  };
+}
+
+export function resolveHoverIntent(
+  sim: Simulation,
+  selected: ReadonlySet<number>,
+  hit: PickHit | null,
+  buildGhost: BuildingKind | null,
+): HoverIntent | null {
+  if (!hit) return null;
+  if (buildGhost) {
+    return { label: `Place ${BUILDING_STATS[buildGhost].label}`, tone: 'build' };
+  }
+  const { units, buildings } = selectionSnapshot(sim, selected);
+  if (units.length > 0) {
+    const hasCourier = units.some((u) => u.kind === 'courier');
+    const carrying = units.some((u) => u.kind === 'courier' && !!u.carry);
+    if ((hit.kind === 'unit' || hit.kind === 'building') && hit.owner !== 0) {
+      return { label: 'Attack target', tone: 'attack' };
+    }
+    if (hit.kind === 'node') {
+      if (hasCourier) return { label: `Gather ${RESOURCE_LABEL[hit.resource]}`, tone: 'gather' };
+      return { label: 'Attack-move', tone: 'attack' };
+    }
+    if (hit.kind === 'building' && hit.owner === 0) {
+      const building = sim.buildingById(hit.id);
+      if (building && building.buildLeft > 0 && hasCourier) {
+        return { label: `Assist ${BUILDING_STATS[building.kind].label}`, tone: 'build' };
+      }
+      if (building && BUILDING_STATS[building.kind].dropoff && carrying) {
+        return { label: `Return cargo to ${BUILDING_STATS[building.kind].label}`, tone: 'gather' };
+      }
+    }
+    return { label: units.every((u) => u.kind === 'courier') ? 'Move here' : 'Attack-move', tone: 'move' };
+  }
+  if (buildings.length > 0) {
+    if (hit.kind === 'node') return { label: `Rally & gather ${RESOURCE_LABEL[hit.resource]}`, tone: 'gather' };
+    if (hit.kind === 'ground') return { label: 'Set rally point', tone: 'move' };
+  }
+  if (hit.kind === 'unit' || hit.kind === 'building') {
+    return { label: hit.owner === 0 ? 'Left-click select' : 'Enemy target', tone: hit.owner === 0 ? 'select' : 'attack' };
+  }
+  if (hit.kind === 'node') {
+    return { label: `${RESOURCE_LABEL[hit.resource]} vein`, tone: 'gather' };
+  }
+  return null;
+}

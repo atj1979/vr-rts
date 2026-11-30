@@ -176,7 +176,14 @@ export class DesktopControls {
 
   private onKeyDown(ev: KeyboardEvent): void {
     if (!this.enabled || isTypingTarget(ev.target)) return;
-    if (ev.code.startsWith('Arrow') || ev.code === 'Space') ev.preventDefault();
+    if (
+      ev.code.startsWith('Arrow') ||
+      ev.code === 'Space' ||
+      /^F[1-4]$/.test(ev.code) ||
+      ((ev.ctrlKey || ev.metaKey) && ev.code.startsWith('Digit'))
+    ) {
+      ev.preventDefault();
+    }
     this.readMods(ev);
     if (this.down.has(ev.code)) return;
     this.down.add(ev.code);
