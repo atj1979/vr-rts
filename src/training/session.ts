@@ -17,6 +17,11 @@ export interface DrillSfx {
   done(): void;
 }
 
+export interface EnterOptions {
+  freeplay?: boolean;
+  skipIntro?: boolean;
+}
+
 export interface HarnessOptions {
   enabled: boolean;
   /** Drill length in seconds. Production is always 60. */
@@ -97,6 +102,7 @@ export class TrainingSession {
   private readonly ray = new THREE.Ray();
   private readonly benchPlane = new THREE.Plane();
   private held = 0;
+  private freeplay = false;
   private baked: (id: string) => THREE.BufferGeometry | null = () => null;
 
   constructor(
@@ -112,14 +118,24 @@ export class TrainingSession {
     return this.phase !== 'idle';
   }
 
+  get isFreeplay(): boolean {
+    return this.freeplay;
+  }
+
+  /** Leave a standalone sandbox drill quietly without triggering match-return hooks. */
+  exitSandbox(): void {
+    this.exitQuiet();
+  }
+
   setBaked(baked: (id: string) => THREE.BufferGeometry | null): void {
     this.baked = baked;
   }
 
-  enter(buildingId: number, kind: BuildingKind, requested: string): void {
+  enter(buildingId: number, kind: BuildingKind, requested: string, opts?: EnterOptions): void {
     this.exitQuiet();
     this.buildingId = buildingId;
     this.buildingKind = kind;
+    this.freeplay = !!opts?.freeplay;
     this.duration = this.harness.enabled ? this.harness.trainingSeconds : TRAINING_SECONDS;
     this.elapsed = 0;
     this.resultsT = 0;
@@ -144,6 +160,7 @@ export class TrainingSession {
     this.onButtonsChange(this.pokeTargets);
     this.paintToggle();
     this.place();
+    if (opts?.skipIntro) this.begin();
   }
 
   update(dt: number, frame: ActionFrame, snapshot: DeviceSnapshot): void {
@@ -163,7 +180,7 @@ export class TrainingSession {
       if (this.scene.score > before) this.sfx.place();
       else if (this.held < heldBefore) this.sfx.miss();
       else if (this.held > heldBefore) this.sfx.grab();
-      if (this.elapsed >= this.duration) this.finish();
+      if (!this.freeplay && this.elapsed >= this.duration) this.finish();
     } else if (this.phase === 'results') {
       this.resultsT += dt;
       if (this.resultsT > 8) this.exit();
@@ -586,8 +603,9 @@ export class TrainingSession {
     const view = this.view();
     if (!canvas || !view) return;
     const seconds = Math.ceil(view.remaining);
+    const timerText = this.freeplay ? '∞' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     const line = this.phase === 'results' ? `${view.tier === 'none' ? 'Shift complete' : view.tier} · ${view.effect}` : view.instruction;
-    const signature = `${this.phase}|${seconds}|${view.score}|${line}`;
+    const signature = `${this.phase}|${timerText}|${view.score}|${line}`;
     if (signature === this.panelSignature) return;
     this.panelSignature = signature;
     const ctx = canvas.getContext('2d');
@@ -600,7 +618,7 @@ export class TrainingSession {
     ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
     ctx.fillStyle = '#f4efe4';
     ctx.font = '700 64px system-ui, sans-serif';
-    ctx.fillText(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, 36, 96);
+    ctx.fillText(timerText, 36, 96);
     ctx.textAlign = 'right';
     ctx.fillText(String(view.score), canvas.width - 36, 96);
     ctx.textAlign = 'left';

@@ -131,6 +131,10 @@ export class Hud {
     this.root.classList.toggle('vr', active);
   }
 
+  setSandbox(active: boolean): void {
+    this.root.classList.toggle('sandbox', active);
+  }
+
   setPause(pauseMatch: boolean): void {
     const button = this.root.querySelector('#pause-match');
     if (!button) return;

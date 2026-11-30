@@ -26,8 +26,10 @@ import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
 import { TrainingSession, type HarnessOptions } from './training/session.ts';
 import { effectLine } from './training/boosts.ts';
+import { sceneMeta } from './training/catalog.ts';
 import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL } from './input/actions.ts';
 import { ControlsMenu } from './ui/controls-menu.ts';
+import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Gallery } from './gallery/showroom.ts';
 import './globals.ts';
@@ -111,49 +113,106 @@ export async function boot(root: HTMLElement): Promise<void> {
   const gallery = new Gallery(scene, assets, canvas, camera);
   const front = new FrontMenu(root);
   scene.add(front.group);
+  const devMenu = new DevToolsMenu(root);
+  scene.add(devMenu.group);
   const galleryChrome = document.createElement('div');
   galleryChrome.id = 'gallery-chrome';
   galleryChrome.className = 'gallery-chrome hidden';
-  galleryChrome.innerHTML = `<button type="button" id="gallery-menu" data-testid="gallery-menu">Main menu</button><span class="gallery-hint">Esc · drag copy · wheel zoom · drag space to orbit</span>`;
+  galleryChrome.innerHTML = `<button type="button" id="gallery-menu" data-testid="gallery-menu">Main menu</button><button type="button" id="gallery-dev" data-testid="gallery-dev">Dev tools</button><span class="gallery-hint">Esc · drag copy · wheel zoom · drag space to orbit</span>`;
   root.appendChild(galleryChrome);
-  const syncGalleryChrome = () => {
-    galleryChrome.classList.toggle('hidden', mode !== 'gallery' || renderer.xr.isPresenting);
-  };
+  const sandboxChrome = document.createElement('div');
+  sandboxChrome.id = 'sandbox-chrome';
+  sandboxChrome.className = 'gallery-chrome hidden';
+  sandboxChrome.innerHTML = `<button type="button" id="sandbox-dev" data-testid="sandbox-dev">Dev tools</button><button type="button" id="sandbox-menu" data-testid="sandbox-menu">Main menu</button><span class="gallery-hint">Esc · end drill · Enter · start / return</span>`;
+  root.appendChild(sandboxChrome);
+
+  type AppMode = 'menu' | 'match' | 'dev' | 'gallery' | 'sandbox';
   const params = new URLSearchParams(location.search);
-  let mode: 'menu' | 'match' | 'gallery' = params.has('gallery')
+  const trainParam = params.get('train');
+  let mode: AppMode = params.has('gallery')
     ? 'gallery'
-    : params.has('match') || params.has('harness')
-      ? 'match'
-      : 'menu';
-  const applyMode = (next: 'menu' | 'match' | 'gallery') => {
+    : params.has('dev')
+      ? 'dev'
+      : trainParam
+        ? 'sandbox'
+        : params.has('match') || params.has('harness')
+          ? 'match'
+          : 'menu';
+
+  const syncChrome = () => {
+    const presenting = renderer.xr.isPresenting;
+    galleryChrome.classList.toggle('hidden', mode !== 'gallery' || presenting);
+    sandboxChrome.classList.toggle('hidden', mode !== 'sandbox' || presenting);
+    devMenu.setVisible(mode === 'dev', presenting);
+  };
+
+  const applyMode = (next: AppMode) => {
     mode = next;
-    const inDrill = next === 'match' && session.drilling;
-    view.table.visible = next === 'match' && !inDrill;
+    const inMatchDrill = next === 'match' && session.drilling;
+    view.table.visible = next === 'match' && !session.drilling;
     floor.visible = next !== 'gallery';
-    hud.root.style.display = next === 'match' ? '' : 'none';
+    hud.root.style.display = next === 'match' || next === 'sandbox' ? '' : 'none';
+    hud.setSandbox(next === 'sandbox');
     front.setVisible(next === 'menu');
     gallery.setVisible(next === 'gallery');
-    desktop.enabled = next === 'match';
-    xr.grabEnabled = next === 'match' && !inDrill;
-    xr.panelEnabled = next === 'match' && !inDrill;
-    syncGalleryChrome();
+    desktop.enabled = next === 'match' || next === 'sandbox';
+    xr.grabEnabled = next === 'match' && !inMatchDrill;
+    xr.panelEnabled = next === 'match' && !inMatchDrill;
+    syncChrome();
     scene.background = new THREE.Color(next === 'gallery' ? '#14161c' : '#12151c');
     scene.fog = new THREE.Fog(next === 'gallery' ? '#14161c' : '#12151c', next === 'gallery' ? 8 : 7, 18);
-    if (next === 'menu' && !renderer.xr.isPresenting) {
+    if ((next === 'menu' || next === 'dev') && !renderer.xr.isPresenting) {
       camera.position.set(0, 1.55, 0.55);
       camera.lookAt(0, 1.25, -1.25);
     }
   };
-  front.onChoose = applyMode;
+
+  const startSandboxDrill = (sceneId: string, opts: DevSandboxOptions = devMenu.sandbox) => {
+    const meta = sceneMeta(sceneId);
+    const kind = meta?.building ?? 'foundry';
+    training.enter(0, kind, meta ? meta.id : 'any', opts);
+    sfx.resume();
+    sfx.select();
+    applyMode('sandbox');
+  };
+
+  training.onExit = () => {
+    hud.setDrill(null);
+    hud.setSceneChrome(null);
+    if (mode === 'sandbox') {
+      applyMode('dev');
+      return;
+    }
+    view.table.visible = true;
+    xr.grabEnabled = true;
+    xr.panelEnabled = true;
+  };
+
+  front.onChoose = (next) => applyMode(next);
+  devMenu.onBack = () => applyMode('menu');
+  devMenu.onGallery = () => applyMode('gallery');
+  devMenu.onTrain = (sceneId, opts) => startSandboxDrill(sceneId, opts);
+  devMenu.onMatch = (opts) => {
+    session.startMatchWith(opts);
+    applyMode('match');
+  };
   gallery.onMenu = () => applyMode('menu');
-  const galleryMenuBtn = galleryChrome.querySelector('#gallery-menu');
-  galleryMenuBtn?.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-  galleryMenuBtn?.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    applyMode('menu');
-  });
+
+  const bindNavButton = (el: Element | null, dest: AppMode, before?: () => void) => {
+    el?.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    el?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      before?.();
+      applyMode(dest);
+    });
+  };
+  bindNavButton(galleryChrome.querySelector('#gallery-menu'), 'menu');
+  bindNavButton(galleryChrome.querySelector('#gallery-dev'), 'dev');
+  bindNavButton(sandboxChrome.querySelector('#sandbox-dev'), 'dev', () => training.exitSandbox());
+  bindNavButton(sandboxChrome.querySelector('#sandbox-menu'), 'menu', () => training.exitSandbox());
+
   window.addEventListener('keydown', (ev) => {
-    if (mode === 'gallery' && ev.code === 'Escape') {
+    if ((mode === 'gallery' || mode === 'dev') && ev.code === 'Escape') {
       ev.preventDefault();
       applyMode('menu');
     }
@@ -166,10 +225,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   hud.onTogglePause = () => session.togglePause();
   hud.onSceneStart = () => {
-    if (mode === 'match' && session.drilling) emitAction(SCENE_START);
+    if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_START);
   };
   hud.onToggleExample = () => {
-    if (mode === 'match' && session.drilling) emitAction(SCENE_TOGGLE_EXAMPLE);
+    if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_TOGGLE_EXAMPLE);
   };
   hud.setPause(session.pauseMatch);
   hud.onMinimap = (x, z) => {
@@ -178,7 +237,23 @@ export async function boot(root: HTMLElement): Promise<void> {
     emitAction('camera.focus', { x, z });
   };
   session.refreshHints();
-  applyMode(mode);
+  if (trainParam) {
+    startSandboxDrill(trainParam, {
+      freeplay: params.has('freeplay'),
+      skipIntro: params.has('skipIntro'),
+    });
+  } else {
+    if (params.has('reveal') || params.has('pauseAi') || params.has('seed')) {
+      const seedNum = Number(params.get('seed'));
+      session.startMatchWith({
+        seed: Number.isFinite(seedNum) && seedNum > 0 ? Math.floor(seedNum) : 1979,
+        instantBuild: params.has('instantBuild'),
+        revealMap: params.has('reveal'),
+        pauseAi: params.has('pauseAi'),
+      });
+    }
+    applyMode(mode);
+  }
 
   const vrButton = VRButton.createButton(renderer, { optionalFeatures: ['hand-tracking', 'local-floor'] });
   document.body.appendChild(vrButton);
@@ -186,14 +261,14 @@ export async function boot(root: HTMLElement): Promise<void> {
     hud.setVr(true);
     view.setVr(true);
     controls.setPresenting(true);
-    syncGalleryChrome();
+    syncChrome();
     sfx.resume();
   });
   renderer.xr.addEventListener('sessionend', () => {
     hud.setVr(false);
     view.setVr(false);
     controls.setPresenting(false);
-    syncGalleryChrome();
+    syncChrome();
   });
   window.addEventListener('pointerdown', () => sfx.resume());
   window.addEventListener('resize', () => {
@@ -206,6 +281,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   window.__glassreach = {
     getState: () => {
       if (mode === 'gallery') return gallery.getState(renderer.xr.isPresenting);
+      if (mode === 'dev') return { mode: 'dev', presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() };
+      if (mode === 'sandbox') return { mode: 'sandbox', ...(session.state() as Record<string, unknown>) };
       if (mode !== 'match') return { mode, presenting: renderer.xr.isPresenting };
       return { mode: 'match', ...(session.state() as Record<string, unknown>) };
     },
@@ -217,6 +294,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     const dt = prev < 0 ? 0.016 : Math.min(0.05, (time - prev) / 1000);
     prev = time;
     if (mode === 'match') session.frame(dt);
+    else if (mode === 'sandbox') session.sandboxFrame(dt);
     else {
       desktop.enabled = false;
       xr.grabEnabled = false;
@@ -229,6 +307,12 @@ export async function boot(root: HTMLElement): Promise<void> {
           camera.lookAt(0, 1.25, -1.25);
         }
         front.poke(xr.pointers);
+      } else if (mode === 'dev') {
+        if (!renderer.xr.isPresenting) {
+          camera.position.set(0, 1.55, 0.55);
+          camera.lookAt(0, 1.25, -1.25);
+        }
+        devMenu.poke(xr.pointers);
       } else gallery.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
     renderer.render(scene, camera);
@@ -287,6 +371,8 @@ class Match {
   }
 
   pauseMatch = true;
+  private pauseAi = false;
+  private revealMap = false;
   private lastToast = '';
 
   get drilling(): boolean {
@@ -305,6 +391,35 @@ class Match {
     const hints: Partial<Record<HudAction, string>> = {};
     for (const id of DOCK) hints[id] = primaryHint(profile, 'battlefield', id);
     this.hud.setHints(hints);
+  }
+
+  startMatchWith(opts: DevMatchOptions): void {
+    this.harness.instantBuild = opts.instantBuild;
+    this.pauseAi = opts.pauseAi;
+    this.revealMap = opts.revealMap;
+    this.restart(opts.seed);
+  }
+
+  sandboxFrame(dt: number): void {
+    this.dt = dt;
+    const presenting = this.renderer.xr.isPresenting;
+    const profile = activeProfile();
+    this.xr.grabEnabled = false;
+    this.xr.panelEnabled = false;
+    this.xr.panel.visible = false;
+    const sampled = this.desktop.sample();
+    const snapshot: DeviceSnapshot = { presenting, ...sampled, xr: this.xr.sample() };
+    this.pointers = snapshot.xr;
+    const actionFrame = this.router.update(snapshot, profile, 'scene');
+    dispatchPulses(actionFrame.holding);
+    dispatchPulses(actionFrame.pulses);
+    this.hud.marquee(null);
+    this.marquee.visible = false;
+    this.training.update(dt, actionFrame, snapshot);
+    const drill = this.training.view();
+    const clock = this.training.isFreeplay ? '∞' : drill ? `${Math.ceil(drill.remaining)}s` : '';
+    this.hud.setDrill(drill ? `${clock} · score ${drill.score} · ${drill.instruction}` : null);
+    this.hud.setSceneChrome(drill ? { phase: drill.phase, showExample: drill.showExample } : null);
   }
 
   frame(dt: number): void {
@@ -339,7 +454,7 @@ class Match {
     if (inDrill && actionFrame) {
       this.training.update(dt, actionFrame, snapshot);
       if (!this.pauseMatch && this.sim.winner === null) {
-        this.ai.update(this.sim, dt);
+        if (!this.pauseAi) this.ai.update(this.sim, dt);
         this.sim.update(dt);
         this.consumeEvents();
       }
@@ -356,7 +471,7 @@ class Match {
     this.hover = presenting ? this.xrHover(snapshot) : this.desktopHover();
     this.updateGhost();
     if (this.sim.winner === null && !this.menu.open) {
-      this.ai.update(this.sim, dt);
+      if (!this.pauseAi) this.ai.update(this.sim, dt);
       this.sim.update(dt);
       this.consumeEvents();
     }
@@ -766,8 +881,9 @@ class Match {
     this.view.table.quaternion.premultiply(_yaw);
   }
 
-  private restart(): void {
-    this.sim = new Simulation((Math.random() * 1e9) | 0);
+  private restart(seed = (Math.random() * 1e9) | 0): void {
+    this.sim = new Simulation(seed);
+    if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent();
     this.view.bind(this.sim);
     this.selected.clear();

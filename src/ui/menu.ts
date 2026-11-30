@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
 
-/** Desktop overlay and two world-space buttons so the gallery is reachable in VR. */
+/** Desktop overlay and two world-space buttons so Developer tools is reachable in VR. */
 export class FrontMenu {
   readonly root: HTMLElement;
   readonly group = new THREE.Group();
-  onChoose: (mode: 'match' | 'gallery') => void = () => {};
+  onChoose: (mode: 'match' | 'dev') => void = () => {};
   private readonly buttons: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
 
@@ -18,20 +18,20 @@ export class FrontMenu {
         <h1>Glassreach</h1>
         <p>Lumen Foundry and Umbra Compact contest a glass mesa for Shardglass and Fluxwell.</p>
         <div class="menu-actions">
-          <button type="button" data-choose="match">Enter the mesa</button>
-          <button type="button" data-choose="gallery">Asset gallery</button>
+          <button type="button" data-choose="match" data-testid="menu-match">Enter the mesa</button>
+          <button type="button" data-choose="dev" data-testid="menu-dev">Developer tools</button>
         </div>
       </div>`;
     parent.appendChild(this.root);
     this.root.querySelectorAll('button').forEach((button) => {
       button.addEventListener('click', () => {
         const choice = button.getAttribute('data-choose');
-        if (choice === 'match' || choice === 'gallery') this.onChoose(choice);
+        if (choice === 'match' || choice === 'dev') this.onChoose(choice);
       });
     });
     this.group.name = 'front-menu';
     this.buttons.push(this.makeButton('menu:match', 'Enter the mesa', -0.28, 1.22, -1.25));
-    this.buttons.push(this.makeButton('menu:gallery', 'Asset gallery', 0.28, 1.22, -1.25));
+    this.buttons.push(this.makeButton('menu:dev', 'Developer tools', 0.28, 1.22, -1.25));
   }
 
   setVisible(on: boolean): void {
@@ -45,7 +45,7 @@ export class FrontMenu {
       if (!pointer.down) continue;
       const id = this.hit(pointer.ray);
       if (id === 'menu:match') this.onChoose('match');
-      if (id === 'menu:gallery') this.onChoose('gallery');
+      if (id === 'menu:dev') this.onChoose('dev');
     }
   }
 
@@ -53,7 +53,7 @@ export class FrontMenu {
     if (!this.group.visible) return;
     const id = this.hit(ray);
     if (id === 'menu:match') this.onChoose('match');
-    if (id === 'menu:gallery') this.onChoose('gallery');
+    if (id === 'menu:dev') this.onChoose('dev');
   }
 
   private hit(ray: THREE.Ray): string | null {

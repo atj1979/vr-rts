@@ -301,6 +301,11 @@ check(
 check(scenesForBuilding('armory').length === 4, 'armory has four training scenes');
 check(scenesForBuilding('armory').some((s) => s.id === 'armory-temper'), 'armory includes armory-temper scene');
 
+const revealSim = new Simulation(1979);
+check(!revealSim.cellVisible(0, 20, 20), 'middle starts unrevealed before revealAll');
+revealSim.revealAll(0);
+check(revealSim.cellVisible(0, 20, 20) && revealSim.cellVisible(0, 38, 38), 'revealAll exposes entire mesa');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);
