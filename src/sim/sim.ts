@@ -77,6 +77,8 @@ export interface Unit {
   lastGatherNodeId: number;
   /** True when explicitly tasked to a node by the player (suppresses auto-rescore until depleted). */
   manualGather?: boolean;
+  /** True when stopped or moved while carrying so it stays put instead of auto-returning cargo. */
+  manualWait?: boolean;
 }
 
 export interface Building {
@@ -385,6 +387,7 @@ export class Simulation {
       if (!unit || !unit.alive || unit.owner !== owner) continue;
       unit.hold = false;
       unit.manualGather = false;
+      unit.manualWait = false;
       if (intent.type === 'attack') {
         unit.order = { type: 'attack', targetId: intent.targetId, resume: null };
       } else if (intent.type === 'gather') {
@@ -414,6 +417,7 @@ export class Simulation {
           z: intent.z,
           attackMove: unit.kind !== 'courier' && intent.attackMove,
         };
+        if (unit.kind === 'courier' && unit.carry) unit.manualWait = true;
       }
       this.clearPath(unit);
     }
@@ -426,6 +430,7 @@ export class Simulation {
       unit.order = null;
       unit.hold = false;
       unit.manualGather = false;
+      unit.manualWait = unit.kind === 'courier' && !!unit.carry;
       unit.rescoreT = GATHER_RESCORE_INTERVAL;
       this.clearPath(unit);
     }
@@ -653,7 +658,7 @@ export class Simulation {
     for (let pass = 0; pass < 2; pass++) {
       const order = unit.order;
       if (!order) {
-        if (unit.carry) {
+        if (unit.carry && !unit.hold && !unit.manualWait) {
           this.returnCargo(unit, dt);
           return;
         }
@@ -854,7 +859,10 @@ export class Simulation {
   }
 
   private seek(unit: Unit, x: number, z: number): void {
-    const changed = Math.hypot(unit.pathGoalX - x, unit.pathGoalZ - z) > 0.75;
+    const changed =
+      !Number.isFinite(unit.pathGoalX) ||
+      !Number.isFinite(unit.pathGoalZ) ||
+      Math.hypot(unit.pathGoalX - x, unit.pathGoalZ - z) > 0.75;
     if (changed) {
       unit.pathGoalX = x;
       unit.pathGoalZ = z;

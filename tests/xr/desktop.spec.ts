@@ -40,16 +40,31 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   expect(snap.selection.length).toBeGreaterThanOrEqual(units.length);
   expect(snap.buildings.some((building) => building.owner === 0 && snap.selection.includes(building.id))).toBe(true);
 
+  const beforeMove = playerUnits(snap).filter((unit) => snap.selection.includes(unit.id)).map((u) => ({ id: u.id, x: u.x, z: u.z }));
   const ground = await project(page, 10, 0.35, 15);
-  // Slight cursor drift (>5px) during right-click without Shift must still fire command
+  // Slight cursor drift (>5px) during right-click without Shift must still fire command AND move units physically
   await page.mouse.move(ground.x, ground.y);
   await page.mouse.down({ button: 'right' });
   await page.mouse.move(ground.x + 12, ground.y + 8, { steps: 2 });
   await page.mouse.up({ button: 'right' });
-  await frames(page, 2);
+  await frames(page, 40);
   snap = await state(page);
   const moved = playerUnits(snap).filter((unit) => snap.selection.includes(unit.id) && unit.order?.type === 'move');
   expect(moved.length).toBeGreaterThan(0);
+  const actuallyTranslated = beforeMove.some((prev) => {
+    const now = playerUnits(snap).find((u) => u.id === prev.id);
+    return now ? Math.hypot(now.x - prev.x, now.z - prev.z) > 0.5 : false;
+  });
+  expect(actuallyTranslated).toBe(true);
+
+  // Right-clicking a visible resource node assigns gather to that node
+  const nodeTarget = (snap.nodes ?? []).find((n) => n.screen && n.screen.x > 40 && n.screen.x < 1200 && n.screen.y > 80 && n.screen.y < 640);
+  if (nodeTarget?.screen) {
+    await page.mouse.click(nodeTarget.screen.x, nodeTarget.screen.y, { button: 'right' });
+    await frames(page, 4);
+    const afterGather = await state(page);
+    expect(playerUnits(afterGather).some((u) => snap.selection.includes(u.id) && u.order?.type === 'gather')).toBe(true);
+  }
 
   // Courier selected -> contextual slots 1 Gather, 2 Return, 3 Build, 4 Stop, 5 Hold
   await page.keyboard.press('4');
