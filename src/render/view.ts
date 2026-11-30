@@ -69,6 +69,12 @@ export class Battlefield {
   private time = 0;
   private fogSeen = -1;
   private vr = false;
+  private readonly unitBuckets: Record<UnitKind, Unit[]> = { courier: [], dart: [], rampart: [] };
+  private readonly wantedSkinned = new Set<number>();
+  private readonly wantedBuildings = new Set<number>();
+  private prevRingCount = 0;
+  private prevBarCount = 0;
+  private prevCarryCount = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -282,17 +288,18 @@ export class Battlefield {
   }
 
   private syncUnits(selected: ReadonlySet<number>, dt: number): void {
-    const buckets = new Map<UnitKind, Unit[]>();
-    for (const kind of UNIT_KINDS) buckets.set(kind, []);
+    const buckets = this.unitBuckets;
+    for (const kind of UNIT_KINDS) buckets[kind].length = 0;
     for (const unit of this.sim.units) {
       if (unit.alive && unit.owner !== 0 && !this.sim.cellVisible(0, unit.x, unit.z)) continue;
       if (!unit.alive && !unit.deathVisible) continue;
-      buckets.get(unit.kind)?.push(unit);
+      buckets[unit.kind].push(unit);
     }
     let ring = 0;
     let bar = 0;
     let carry = 0;
-    for (const [kind, list] of buckets) {
+    for (const kind of UNIT_KINDS) {
+      const list = buckets[kind];
       const batch = this.batches.get(kind);
       if (!batch) continue;
       const count = Math.min(list.length, MAX);
@@ -349,7 +356,7 @@ export class Battlefield {
           carry++;
         }
       }
-      if (!batch.asset.skinnedTemplate) {
+      if (!batch.asset.skinnedTemplate && count > 0) {
         batch.mesh.instanceMatrix.needsUpdate = true;
         batch.anim.needsUpdate = true;
         batch.team.needsUpdate = true;
@@ -358,12 +365,21 @@ export class Battlefield {
     this.rings.count = ring;
     this.bars.count = bar;
     this.carries.count = carry;
-    this.rings.instanceMatrix.needsUpdate = true;
-    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
-    this.bars.instanceMatrix.needsUpdate = true;
-    if (this.bars.instanceColor) this.bars.instanceColor.needsUpdate = true;
-    this.carries.instanceMatrix.needsUpdate = true;
-    if (this.carries.instanceColor) this.carries.instanceColor.needsUpdate = true;
+    if (ring > 0 || this.prevRingCount > 0) {
+      this.rings.instanceMatrix.needsUpdate = true;
+      if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    }
+    if (bar > 0 || this.prevBarCount > 0) {
+      this.bars.instanceMatrix.needsUpdate = true;
+      if (this.bars.instanceColor) this.bars.instanceColor.needsUpdate = true;
+    }
+    if (carry > 0 || this.prevCarryCount > 0) {
+      this.carries.instanceMatrix.needsUpdate = true;
+      if (this.carries.instanceColor) this.carries.instanceColor.needsUpdate = true;
+    }
+    this.prevRingCount = ring;
+    this.prevBarCount = bar;
+    this.prevCarryCount = carry;
   }
 
   private syncSkinned(batch: UnitBatch, list: Unit[], count: number, dt: number): void {
@@ -371,7 +387,8 @@ export class Battlefield {
     if (!template) return;
     const cap = 64;
     const activeCount = Math.min(count, cap);
-    const wanted = new Set<number>();
+    const wanted = this.wantedSkinned;
+    wanted.clear();
     for (let i = 0; i < activeCount; i++) wanted.add(list[i].id);
     for (const [id, slot] of batch.skinnedById) {
       if (wanted.has(id)) continue;
@@ -440,7 +457,9 @@ export class Battlefield {
   }
 
   private syncBuildings(selected: ReadonlySet<number>): void {
-    const wanted = new Set<number>();
+    const wanted = this.wantedBuildings;
+    wanted.clear();
+    let ringDirty = false;
     const draw = (id: number, kind: string, owner: number, cx: number, cz: number, progress: number, ghost: boolean) => {
       wanted.add(id);
       let group = this.buildings.get(id);
@@ -473,8 +492,7 @@ export class Battlefield {
         this.rings.setMatrixAt(idx, _matrix);
         this.rings.setColorAt(idx, TEAM[owner] ?? TEAM[0]);
         this.rings.count = idx + 1;
-        this.rings.instanceMatrix.needsUpdate = true;
-        if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+        ringDirty = true;
       }
     };
     for (const building of this.sim.buildings) {
@@ -492,6 +510,11 @@ export class Battlefield {
       } else if (!visible) {
         draw(ghost.id, ghost.kind, ghost.owner, ghost.cx, ghost.cz, 1, true);
       }
+    }
+    if (ringDirty) {
+      this.rings.instanceMatrix.needsUpdate = true;
+      if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+      this.prevRingCount = this.rings.count;
     }
     for (const [id, group] of this.buildings) {
       if (wanted.has(id)) continue;
@@ -559,7 +582,7 @@ export class Battlefield {
   }
 
   private paintBoost(group: THREE.Group, magnitude: number, kind: string): void {
-    let glow = group.getObjectByName('boost-glow') as THREE.Mesh | undefined;
+    let glow = group.userData.boostGlow as THREE.Mesh | undefined;
     if (magnitude <= 0) {
       if (glow) glow.visible = false;
       return;
@@ -582,6 +605,7 @@ export class Battlefield {
       glow.rotation.x = Math.PI / 2;
       glow.position.y = 0.12;
       group.add(glow);
+      group.userData.boostGlow = glow;
     }
     glow.visible = true;
     glow.scale.setScalar(1 + Math.sin(this.time * 4) * 0.07);

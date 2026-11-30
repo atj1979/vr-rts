@@ -37,7 +37,7 @@ import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL 
 import { ControlsMenu } from './ui/controls-menu.ts';
 import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
-import { Gallery } from './gallery/showroom.ts';
+import type { Gallery } from './gallery/showroom.ts';
 import './globals.ts';
 
 const _worldRay = new THREE.Ray();
@@ -110,7 +110,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   training.onButtonsChange = (buttons) => xr.setSceneButtons(buttons);
   const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend, training, harness);
   controls.onChange = () => session.refreshHints();
-  const gallery = new Gallery(scene, assets, canvas, camera);
+  let gallery: Gallery | null = null;
+  let galleryPromise: Promise<Gallery> | null = null;
   const front = new FrontMenu(root);
   scene.add(front.group);
   const devMenu = new DevToolsMenu(root);
@@ -146,6 +147,20 @@ export async function boot(root: HTMLElement): Promise<void> {
     devMenu.setVisible(mode === 'dev', presenting);
   };
 
+  const ensureGallery = async (): Promise<Gallery> => {
+    if (gallery) return gallery;
+    if (!galleryPromise) {
+      galleryPromise = import('./gallery/showroom.ts').then(({ Gallery: GalleryClass }) => {
+        const instance = new GalleryClass(scene, assets, canvas, camera);
+        instance.onMenu = () => applyMode('menu');
+        instance.setVisible(mode === 'gallery');
+        gallery = instance;
+        return instance;
+      });
+    }
+    return galleryPromise;
+  };
+
   const applyMode = (next: AppMode) => {
     mode = next;
     const inMatchDrill = next === 'match' && session.drilling;
@@ -154,7 +169,8 @@ export async function boot(root: HTMLElement): Promise<void> {
     hud.root.style.display = next === 'match' || next === 'sandbox' ? '' : 'none';
     hud.setSandbox(next === 'sandbox');
     front.setVisible(next === 'menu');
-    gallery.setVisible(next === 'gallery');
+    if (next === 'gallery' && !gallery) void ensureGallery();
+    gallery?.setVisible(next === 'gallery');
     desktop.enabled = next === 'match' || next === 'sandbox';
     xr.grabEnabled = next === 'match' && !inMatchDrill;
     xr.panelEnabled = next === 'match' && !inMatchDrill;
@@ -196,7 +212,6 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.startMatchWith(opts);
     applyMode('match');
   };
-  gallery.onMenu = () => applyMode('menu');
 
   const bindNavButton = (el: Element | null, dest: AppMode, before?: () => void) => {
     el?.addEventListener('pointerdown', (ev) => ev.stopPropagation());
@@ -252,6 +267,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         pauseAi: params.has('pauseAi'),
       });
     }
+    if (mode === 'gallery') await ensureGallery();
     applyMode(mode);
   }
 
@@ -280,7 +296,9 @@ export async function boot(root: HTMLElement): Promise<void> {
 
   window.__glassreach = {
     getState: () => {
-      if (mode === 'gallery') return gallery.getState(renderer.xr.isPresenting);
+      if (mode === 'gallery') {
+        return gallery ? gallery.getState(renderer.xr.isPresenting) : { mode: 'loading', presenting: renderer.xr.isPresenting };
+      }
       if (mode === 'dev') return { mode: 'dev', presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() };
       if (mode === 'sandbox') return { mode: 'sandbox', ...(session.state() as Record<string, unknown>) };
       if (mode !== 'match') return { mode, presenting: renderer.xr.isPresenting };
@@ -313,7 +331,7 @@ export async function boot(root: HTMLElement): Promise<void> {
           camera.lookAt(0, 1.25, -1.25);
         }
         devMenu.poke(xr.pointers);
-      } else gallery.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
+      } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
     renderer.render(scene, camera);
   });
@@ -485,16 +503,21 @@ class Match {
     this.hud.setDrill(null);
     this.hud.setSceneChrome(null);
     if (!presenting) this.desktop.updateCamera();
-    const commandHover = this.playerUnits().length > 0 && !this.build;
-    this.hover = presenting ? this.xrHover(snapshot, commandHover) : this.desktopHover(commandHover);
+    const menuOpen = this.menu.open;
+    const commandHover = this.hasSelectedUnit() && !this.build;
+    this.hover = menuOpen
+      ? null
+      : presenting
+        ? this.xrHover(snapshot, commandHover)
+        : this.desktopHover(commandHover);
     this.updateGhost();
-    if (this.sim.winner === null && !this.menu.open) {
+    if (this.sim.winner === null && !menuOpen) {
       if (!this.pauseAi) this.ai.update(this.sim, dt);
       this.sim.update(dt);
       this.consumeEvents();
     }
     const hoverIntent: HoverIntent | null =
-      this.context() === 'menu' || inDrill
+      menuOpen || inDrill || !this.hover
         ? null
         : resolveHoverIntent(this.sim, this.selected, this.hover, this.build);
     this.view.showCursor(
@@ -508,9 +531,9 @@ class Match {
       groups: this.groupSizes(),
       hoverIntent,
     };
-    this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
+    const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
     if (this.menu.open) this.menu.draw();
-    if (presenting) this.xr.texture.needsUpdate = true;
+    if (wristDirty) this.xr.texture.needsUpdate = true;
   }
 
   state(): unknown {
@@ -851,7 +874,9 @@ class Match {
 
   private toggleBuildMenu(): void {
     if (this.build) {
-      this.cancelBuild();
+      this.build = null;
+      this.view.showGhost(null, 0, 0, false);
+      this.buildMenuOpen = true;
       this.sfx.select();
       return;
     }
@@ -1336,6 +1361,14 @@ class Match {
         else this.sfx.lose();
       }
     }
+  }
+
+  private hasSelectedUnit(): boolean {
+    for (const id of this.selected) {
+      const unit = this.sim.unitById(id);
+      if (unit?.alive && unit.owner === 0) return true;
+    }
+    return false;
   }
 
   private playerUnits(): number[] {

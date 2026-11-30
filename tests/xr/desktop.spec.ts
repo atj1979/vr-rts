@@ -196,18 +196,20 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   await frames(page, 1);
   await page.keyboard.press('1');
   await frames(page, 2);
+  expect((await state(page)).build).toBe('armory');
   const foundryScreen = (await state(page)).buildings.find((building) => building.owner === 0 && building.kind === 'foundry')?.screen;
   expect(foundryScreen).toBeTruthy();
   await page.mouse.click(foundryScreen!.x, foundryScreen!.y);
   await frames(page, 2);
   expect((await state(page)).toasts.length).toBeGreaterThan(0);
   await page.keyboard.press('Escape');
-  await frames(page, 1);
+  await frames(page, 2);
   expect((await state(page)).build).toBeNull();
+  expect((await state(page)).menu.open).toBe(false);
 
   // Clear selection then select Foundry via contextual dock, then Train Courier
   await page.mouse.click(20, 240);
-  await frames(page, 1);
+  await frames(page, 2);
   await page.getByTestId('dock-select.foundry').click();
   await frames(page, 1);
   await page.getByTestId('dock-train.courier').click();

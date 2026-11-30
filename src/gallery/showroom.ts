@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { FACTIONS } from '../sim/defs.ts';
-import type { GameAsset } from '../assets/registry.ts';
+import { registerHistoryAssets, type GameAsset } from '../assets/registry.ts';
 import {
   APPROVED_STRUCTURE_VERSION,
   APPROVED_UNIT_VERSION,
@@ -114,6 +114,7 @@ export class Gallery {
     private readonly camera: THREE.PerspectiveCamera,
   ) {
     this.group.name = 'gallery';
+    registerHistoryAssets(this.assets);
     scene.add(this.group);
     this.reviews = loadReviews();
     this.dressRoom();

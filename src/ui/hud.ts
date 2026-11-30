@@ -62,8 +62,12 @@ export class Hud {
   private lastGroupsKey = '';
   private lastIntentKey = '';
   private lastHelpHtml = '';
+  private lastWristKey = '';
   private minimapFogSerial = -1;
   private minimapBase: ImageData | null = null;
+  private minimapBgCanvas: HTMLCanvasElement;
+  private minimapBgCtx: CanvasRenderingContext2D | null;
+  private lastMinimapAt = -1000;
   private helpEl: HTMLElement;
   private dockEl: HTMLElement;
   private groupsEl: HTMLElement;
@@ -118,6 +122,10 @@ export class Hud {
     this.vrCanvas.width = 512;
     this.vrCanvas.height = 512;
     this.vrCtx = this.vrCanvas.getContext('2d');
+    this.minimapBgCanvas = document.createElement('canvas');
+    this.minimapBgCanvas.width = this.minimap.width;
+    this.minimapBgCanvas.height = this.minimap.height;
+    this.minimapBgCtx = this.minimapBgCanvas.getContext('2d');
     this.root.querySelector('#example-toggle')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
@@ -148,6 +156,7 @@ export class Hud {
 
   setVr(active: boolean): void {
     this.root.classList.toggle('vr', active);
+    this.lastWristKey = '';
   }
 
   setSandbox(active: boolean): void {
@@ -222,7 +231,7 @@ export class Hud {
     presenting = false,
     wristHover: { u: number; v: number } | null = null,
     contextView?: HudContextView,
-  ): void {
+  ): boolean {
     if (performance.now() > this.toastUntil) {
       this.toastEl.classList.remove('show');
       this.toastText = '';
@@ -268,14 +277,14 @@ export class Hud {
     this.syncIntent(ctxView.hoverIntent);
     this.syncHelp(ctxView.menu.help);
     this.syncTrain(sim, selected);
-    this.drawMinimap(sim);
-    if (presenting) this.drawWrist(sim, selected, backend, wristHover, ctxView);
+    if (!presenting) this.drawMinimap(sim);
+    const wristDirty = presenting ? this.drawWrist(sim, selected, backend, wristHover, ctxView) : false;
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
       this.bannerShown = false;
-      return;
+      return wristDirty;
     }
-    if (this.bannerShown) return;
+    if (this.bannerShown) return wristDirty;
     this.bannerShown = true;
     this.banner.classList.remove('hidden');
     const won = sim.winner === 0;
@@ -295,6 +304,7 @@ export class Hud {
         <button type="button" data-testid="restart" data-action="match.restart">New skirmish</button>
       </div>`;
     this.banner.querySelector('button')?.addEventListener('click', () => this.onAction('match.restart'), { once: true });
+    return wristDirty;
   }
 
   get wristButtons(): readonly ButtonBox[] {
@@ -451,7 +461,11 @@ export class Hud {
     const ctx = this.minimap.getContext('2d');
     if (!ctx) return;
     const w = this.minimap.width;
-    if (!this.minimapBase || this.minimapFogSerial !== sim.fogSerial) {
+    const fogChanged = !this.minimapBase || this.minimapFogSerial !== sim.fogSerial;
+    const now = performance.now();
+    if (!fogChanged && now - this.lastMinimapAt < 90) return;
+    this.lastMinimapAt = now;
+    if (fogChanged) {
       this.minimapFogSerial = sim.fogSerial;
       const fog = sim.fog[0];
       const img = this.minimapBase ?? ctx.createImageData(w, w);
@@ -478,8 +492,9 @@ export class Hud {
         }
       }
       this.minimapBase = img;
+      this.minimapBgCtx?.putImageData(img, 0, 0);
     }
-    ctx.putImageData(this.minimapBase, 0, 0);
+    ctx.drawImage(this.minimapBgCanvas, 0, 0);
     const dot = (x: number, z: number, color: string, r: number) => {
       ctx.fillStyle = color;
       ctx.fillRect((x / MAP_W) * w - r, (z / MAP_H) * w - r, r * 2, r * 2);
@@ -508,13 +523,27 @@ export class Hud {
     backend: string,
     hover: { u: number; v: number } | null,
     ctxView: HudContextView,
-  ): void {
+  ): boolean {
     const ctx = this.vrCtx;
-    if (!ctx) return;
+    if (!ctx) return false;
     const w = this.vrCanvas.width;
     const h = this.vrCanvas.height;
     const hoverAction = hover ? this.hitVr(hover.u, hover.v) : null;
     const hoverTrain = hover ? this.hitTrain(hover.u, hover.v) : null;
+    const hall = ctxView.menu.kind === 'foundry' || ctxView.menu.kind === 'armory' || ctxView.menu.kind === 'waystation'
+      ? soleHall(sim, selected)
+      : null;
+    const unfinished = !hall ? unfinishedHall(sim, selected) : null;
+    const liveBoosts = sim.buildings
+      .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
+      .map((b) => `${b.id}:${Math.round(b.boostMag * 100)}`)
+      .join(',');
+    const slotsKey = ctxView.menu.slots.map((s) => `${s.id}:${s.sub}:${s.enabled}`).join('|');
+    const hoverKey = hover ? `${Math.round(hover.u * 128)},${Math.round(hover.v * 128)}` : '';
+    const selKey = this.lastSelectionHtml;
+    const wristKey = `${backend}|${sim.winner}|${Math.floor(sim.players[0].shard)}:${Math.floor(sim.players[0].flux)}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    if (wristKey === this.lastWristKey) return false;
+    this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = 'rgba(16, 18, 24, 0.92)';
     roundRect(ctx, 8, 8, w - 16, h - 16, 28);
@@ -561,7 +590,7 @@ export class Hud {
       ctx.font = '700 24px system-ui, sans-serif';
       ctx.fillText('New skirmish', 176, 350);
       if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
-      return;
+      return true;
     }
 
     // Always keep Menu reachable in top-right corner of wrist
@@ -594,11 +623,6 @@ export class Hud {
       ctx.font = '15px system-ui, sans-serif';
       ctx.fillText(count > 0 ? `G${idx + 1} · ${count}` : `G${idx + 1} +`, x + 16, y + 21);
     });
-
-    const hall = ctxView.menu.kind === 'foundry' || ctxView.menu.kind === 'armory' || ctxView.menu.kind === 'waystation'
-      ? soleHall(sim, selected)
-      : null;
-    const unfinished = !hall ? unfinishedHall(sim, selected) : null;
 
     let slotsY = 136;
     if (hall) {
@@ -697,6 +721,7 @@ export class Hud {
       (ctxView.hoverIntent ? ctxView.hoverIntent.label : describeSelection(sim, selected).replace(/<[^>]+>/g, ' '));
     ctx.fillText(text.slice(0, 48), 28, 490);
     if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
+    return true;
   }
 }
 

@@ -113,21 +113,42 @@ function marchGround(sim: Simulation, ray: THREE.Ray): PickHit | null {
   const sy = ray.origin.y + ray.direction.y * startT;
   const sz = ray.origin.z + ray.direction.z * startT;
   let prevDiff = sy - sim.sampleHeight(clamp(sx, 0, MAP_W), clamp(sz, 0, MAP_H));
-  for (let t = startT + 0.25; t <= endT; t += 0.25) {
-    const x = ray.origin.x + ray.direction.x * t;
-    const y = ray.origin.y + ray.direction.y * t;
-    const z = ray.origin.z + ray.direction.z * t;
+  const step = 0.85;
+  for (let t = startT + step; t <= endT + step * 0.5; t += step) {
+    const curT = Math.min(t, endT);
+    const x = ray.origin.x + ray.direction.x * curT;
+    const y = ray.origin.y + ray.direction.y * curT;
+    const z = ray.origin.z + ray.direction.z * curT;
     const h = sim.sampleHeight(clamp(x, 0, MAP_W), clamp(z, 0, MAP_H));
     const diff = y - h;
     if (prevDiff >= 0 && diff <= 0) {
-      const spanDiff = prevDiff - diff || 1;
-      const u = prevDiff / spanDiff;
-      const hitT = prevT + (t - prevT) * u;
+      let lo = prevT;
+      let hi = curT;
+      let loDiff = prevDiff;
+      let hiDiff = diff;
+      for (let iter = 0; iter < 4; iter++) {
+        const mid = (lo + hi) * 0.5;
+        const mx = ray.origin.x + ray.direction.x * mid;
+        const my = ray.origin.y + ray.direction.y * mid;
+        const mz = ray.origin.z + ray.direction.z * mid;
+        const md = my - sim.sampleHeight(clamp(mx, 0, MAP_W), clamp(mz, 0, MAP_H));
+        if (md >= 0) {
+          lo = mid;
+          loDiff = md;
+        } else {
+          hi = mid;
+          hiDiff = md;
+        }
+      }
+      const spanDiff = loDiff - hiDiff || 1;
+      const u = loDiff / spanDiff;
+      const hitT = lo + (hi - lo) * u;
       const hx = ray.origin.x + ray.direction.x * hitT;
       const hz = ray.origin.z + ray.direction.z * hitT;
       if (hx < -1 || hz < -1 || hx > MAP_W + 1 || hz > MAP_H + 1) {
         prevDiff = diff;
-        prevT = t;
+        prevT = curT;
+        if (curT >= endT) break;
         continue;
       }
       return {
@@ -139,7 +160,8 @@ function marchGround(sim: Simulation, ray: THREE.Ray): PickHit | null {
       };
     }
     prevDiff = diff;
-    prevT = t;
+    prevT = curT;
+    if (curT >= endT) break;
   }
   return null;
 }

@@ -187,9 +187,11 @@ export class Simulation {
   private gridSerial = 0;
   private uploadedSerial = -1;
   private nativeGen = -1;
-  /** Fast O(1) lookups — kept in sync by addUnit / addBuilding / cullUnits. */
+  /** Fast O(1) lookups — kept in sync by addUnit / addBuilding / cullUnits / constructor. */
   private readonly unitMap = new Map<number, Unit>();
   private readonly buildingMap = new Map<number, Building>();
+  private readonly nodeMap = new Map<number, ResourceNode>();
+  private readonly gatherCounts = new Map<number, number>();
   /** Reusable typed buffers for separation and motion integration (zero per-frame alloc in steady state). */
   private bufCap = 0;
   private sepAlive: Unit[] = [];
@@ -212,14 +214,16 @@ export class Simulation {
     this.map = generateMap(seed);
     this.blocked = this.map.terrainBlocked.slice();
     for (const site of this.map.sites.nodes) {
-      this.nodes.push({
+      const node: ResourceNode = {
         id: this.nextId++,
         kind: site.kind,
         cx: site.x,
         cz: site.z,
         amount: site.amount,
         initial: site.amount,
-      });
+      };
+      this.nodes.push(node);
+      this.nodeMap.set(node.id, node);
     }
     this.addBuilding(0, 'foundry', this.map.sites.playerFoundry.x, this.map.sites.playerFoundry.z, 0);
     this.addBuilding(1, 'foundry', this.map.sites.aiFoundry.x, this.map.sites.aiFoundry.z, 0);
@@ -523,7 +527,7 @@ export class Simulation {
   }
 
   nodeById(id: number): ResourceNode | undefined {
-    return this.nodes.find((n) => n.id === id);
+    return this.nodeMap.get(id);
   }
 
   combatantById(id: number): Unit | Building | undefined {
@@ -1421,13 +1425,16 @@ export class Simulation {
     return best;
   }
 
-  private countGatherers(owner: Owner, nodeId: number, excludeId: number): number {
-    let n = 0;
+  private fillGatherCounts(owner: Owner, excludeId: number): Map<number, number> {
+    const counts = this.gatherCounts;
+    counts.clear();
     for (const unit of this.units) {
       if (!unit.alive || unit.owner !== owner || unit.id === excludeId) continue;
-      if (unit.order?.type === 'gather' && unit.order.nodeId === nodeId) n++;
+      if (unit.order?.type === 'gather') {
+        counts.set(unit.order.nodeId, (counts.get(unit.order.nodeId) ?? 0) + 1);
+      }
     }
-    return n;
+    return counts;
   }
 
   private gatherRoundTrip(unit: Unit, node: ResourceNode): number {
@@ -1442,12 +1449,12 @@ export class Simulation {
    * switch for this Courier, or null if the current node is already optimal within 25%.
    */
   private bestGatherNode(unit: Unit, kind: ResourceKind): ResourceNode | null {
+    const counts = this.fillGatherCounts(unit.owner, unit.id);
     let best: ResourceNode | null = null;
     let bestScore = -Infinity;
     for (const node of this.nodes) {
       if (node.kind !== kind || node.amount <= 0) continue;
-      const gatherers = this.countGatherers(unit.owner, node.id, unit.id);
-      if (gatherers >= NODE_SATURATION) continue;
+      if ((counts.get(node.id) ?? 0) >= NODE_SATURATION) continue;
       const score = node.amount / this.gatherRoundTrip(unit, node);
       if (score > bestScore) {
         bestScore = score;
@@ -1464,12 +1471,13 @@ export class Simulation {
 
   /** Prefer unsaturated non-empty nodes nearest to the Courier; fall back to any non-empty node. */
   private nearestNodeForCourier(unit: Unit, prefer?: ResourceKind): ResourceNode | null {
+    const counts = this.fillGatherCounts(unit.owner, unit.id);
     let best: ResourceNode | null = null;
     let bestD = Infinity;
     for (const node of this.nodes) {
       if (node.amount <= 0) continue;
       if (prefer && node.kind !== prefer) continue;
-      if (this.countGatherers(unit.owner, node.id, unit.id) >= NODE_SATURATION) continue;
+      if ((counts.get(node.id) ?? 0) >= NODE_SATURATION) continue;
       const d = this.nodeDist(unit.x, unit.z, node);
       if (d < bestD) {
         bestD = d;
