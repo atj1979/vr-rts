@@ -41,17 +41,22 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   expect(snap.buildings.some((building) => building.owner === 0 && snap.selection.includes(building.id))).toBe(true);
 
   const ground = await project(page, 10, 0.35, 15);
-  await page.mouse.click(ground.x, ground.y, { button: 'right' });
+  // Slight cursor drift (>5px) during right-click without Shift must still fire command
+  await page.mouse.move(ground.x, ground.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(ground.x + 12, ground.y + 8, { steps: 2 });
+  await page.mouse.up({ button: 'right' });
   await frames(page, 2);
   snap = await state(page);
   const moved = playerUnits(snap).filter((unit) => snap.selection.includes(unit.id) && unit.order?.type === 'move');
   expect(moved.length).toBeGreaterThan(0);
 
-  await page.keyboard.press('s');
+  // Courier selected -> contextual slots 1 Gather, 2 Return, 3 Build, 4 Stop, 5 Hold
+  await page.keyboard.press('4');
   await frames(page, 2);
   snap = await state(page);
   expect(playerUnits(snap).filter((unit) => snap.selection.includes(unit.id)).every((unit) => unit.order === null)).toBe(true);
-  await page.keyboard.press('h');
+  await page.keyboard.press('5');
   await frames(page, 2);
   snap = await state(page);
   expect(playerUnits(snap).some((unit) => snap.selection.includes(unit.id) && unit.hold)).toBe(true);
@@ -65,15 +70,32 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   await page.mouse.click(20, 240);
   await frames(page, 2);
   expect((await state(page)).selection).toEqual([]);
-  await page.keyboard.press('1');
+  await page.keyboard.press('z');
   await frames(page, 2);
   expect((await state(page)).selection.sort()).toEqual(remembered.sort());
 
+  // Clickable G2 group pill saves when empty and recalls when clicked again (no Shift/Ctrl needed)
+  await page.getByTestId('group-2').click();
+  await frames(page, 1);
+  await page.mouse.click(20, 240);
+  await frames(page, 1);
+  expect((await state(page)).selection).toEqual([]);
+  await page.getByTestId('group-2').click();
+  await frames(page, 1);
+  expect((await state(page)).selection.sort()).toEqual(remembered.sort());
+
+  // WASD + Arrow camera pan & Q/E orbit
   const beforePan = (await state(page)).camera.target[2];
-  await page.keyboard.down('ArrowUp');
+  await page.keyboard.down('KeyW');
   await frames(page, 8);
-  await page.keyboard.up('ArrowUp');
+  await page.keyboard.up('KeyW');
   expect((await state(page)).camera.target[2]).not.toBeCloseTo(beforePan, 2);
+
+  const beforeArrow = (await state(page)).camera.target[2];
+  await page.keyboard.down('ArrowUp');
+  await frames(page, 6);
+  await page.keyboard.up('ArrowUp');
+  expect((await state(page)).camera.target[2]).not.toBeCloseTo(beforeArrow, 2);
 
   const beforeYaw = (await state(page)).camera.yaw;
   await page.keyboard.down('q');
@@ -125,13 +147,18 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   await frames(page, 2);
   expect((await state(page)).camera.target[0]).not.toBeCloseTo(aimed[0], 2);
 
+  // Build subtree: B -> 1 Armory, Esc cancels; B -> 2 Waystation, Right-click cancels
   await page.keyboard.press('b');
+  await frames(page, 1);
+  await page.keyboard.press('1');
   await frames(page, 1);
   expect((await state(page)).build).toBe('armory');
   await page.keyboard.press('Escape');
   await frames(page, 1);
   expect((await state(page)).build).toBeNull();
-  await page.keyboard.press('n');
+  await page.keyboard.press('b');
+  await frames(page, 1);
+  await page.keyboard.press('2');
   await frames(page, 1);
   expect((await state(page)).build).toBe('waystation');
   await page.mouse.click(480, 360, { button: 'right' });
@@ -140,7 +167,9 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
 
   await page.keyboard.press('v');
   await frames(page, 2);
-  await page.keyboard.press('n');
+  await page.keyboard.press('b');
+  await frames(page, 1);
+  await page.keyboard.press('2');
   await frames(page, 2);
   expect((await state(page)).build).toBe('waystation');
   const anchor = playerUnits(await state(page))[0].screen!;
@@ -149,6 +178,8 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   snap = await state(page);
   expect(snap.buildings.some((building) => building.owner === 0 && building.kind === 'waystation') || snap.toasts.length > 0).toBe(true);
   await page.keyboard.press('b');
+  await frames(page, 1);
+  await page.keyboard.press('1');
   await frames(page, 2);
   const foundryScreen = (await state(page)).buildings.find((building) => building.owner === 0 && building.kind === 'foundry')?.screen;
   expect(foundryScreen).toBeTruthy();
@@ -159,14 +190,21 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   await frames(page, 1);
   expect((await state(page)).build).toBeNull();
 
+  // Clear selection then select Foundry via contextual dock, then Train Courier
+  await page.mouse.click(20, 240);
+  await frames(page, 1);
+  await page.getByTestId('dock-select.foundry').click();
+  await frames(page, 1);
   await page.getByTestId('dock-train.courier').click();
   await frames(page, 2);
   snap = await state(page);
   const foundryAfter = snap.buildings.find((building) => building.owner === 0 && building.kind === 'foundry');
   expect(foundryAfter?.queue.includes('courier') || snap.toasts.some((toast) => /resource|crew|queue|foundry/i.test(toast))).toBe(true);
 
-  await page.keyboard.press('1');
+  await page.keyboard.press('z');
   await frames(page, 1);
+  await page.keyboard.press('1');
+  await frames(page, 2);
   const beforeMenu = await state(page);
   const busy = playerUnits(beforeMenu).filter((unit) => beforeMenu.selection.includes(unit.id) && unit.order);
   expect(busy.length).toBeGreaterThan(0);
@@ -176,7 +214,7 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   expect(duringMenu.menu.open).toBe(true);
   const kept = busy[0].order?.type;
   expect(playerUnits(duringMenu).some((unit) => unit.order?.type === kept)).toBe(true);
-  await page.keyboard.press('s');
+  await page.keyboard.press('4');
   await frames(page, 2);
   const whileOpen = await state(page);
   expect(playerUnits(whileOpen).some((unit) => unit.order?.type === kept)).toBe(true);

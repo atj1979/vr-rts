@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { BUILDING_STATS, UNIT_STATS, type BuildingKind, type UnitKind } from './sim/defs.ts';
+import { BUILDING_STATS, MAP_H, MAP_W, UNIT_STATS, type BuildingKind, type UnitKind } from './sim/defs.ts';
 import { Opponent } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
@@ -24,6 +24,12 @@ import {
 } from './input/index.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
+import {
+  buildContextCommands,
+  resolveHoverIntent,
+  type ContextMenuState,
+  type HoverIntent,
+} from './ui/context-commands.ts';
 import { TrainingSession, type HarnessOptions } from './training/session.ts';
 import { effectLine } from './training/boosts.ts';
 import { sceneMeta } from './training/catalog.ts';
@@ -41,8 +47,6 @@ const _rayOrigin = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
 const _yaw = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
-
-const DOCK: HudAction[] = ['build.armory', 'build.waystation', 'train.courier', 'train.dart', 'train.rampart', 'order.stop', 'order.hold'];
 
 export async function boot(root: HTMLElement): Promise<void> {
   const canvas = document.createElement('canvas');
@@ -75,10 +79,6 @@ export async function boot(root: HTMLElement): Promise<void> {
 
   const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.04, 50);
   const hud = new Hud(root);
-  const help = document.createElement('div');
-  help.className = 'help';
-  help.innerHTML = 'Left click select · drag a box · right click command<br>Arrows pan · wheel zoom · Q/E orbit · middle-drag turn<br>B/N build · C/D/F train · T drill a selected hall · S stop · H hold<br>Space home · V reset · M or Esc opens controls<br>VR: trigger selects/commands/pokes · grip or fist grabs · pinch clicks<br>In a drill: grip, pinch, or fist grabs · trigger or fingertip pokes · Enter starts · Esc returns';
-  hud.root.appendChild(help);
 
   const [backend, assets] = await Promise.all([loadNative(), loadRegistry()]);
   let sim = new Simulation(1979);
@@ -322,6 +322,7 @@ export async function boot(root: HTMLElement): Promise<void> {
 class Match {
   selected = new Set<number>();
   build: BuildingKind | null = null;
+  buildMenuOpen = false;
   hover: PickHit | null = null;
   private groups: number[][] = [[], [], []];
   private notes: string[] = [];
@@ -389,8 +390,24 @@ class Match {
   refreshHints(): void {
     const profile = activeProfile();
     const hints: Partial<Record<HudAction, string>> = {};
-    for (const id of DOCK) hints[id] = primaryHint(profile, 'battlefield', id);
+    const menu = this.currentContextMenu();
+    for (const slot of menu.slots) {
+      const bound = primaryHint(profile, 'battlefield', slot.id);
+      if (bound) hints[slot.id] = bound;
+    }
     this.hud.setHints(hints);
+  }
+
+  private currentContextMenu(): ContextMenuState {
+    return buildContextCommands(this.sim, this.selected, this.buildMenuOpen, this.build);
+  }
+
+  private groupSizes(): [number, number, number] {
+    return [
+      this.groups[0].filter((id) => this.alive(id)).length,
+      this.groups[1].filter((id) => this.alive(id)).length,
+      this.groups[2].filter((id) => this.alive(id)).length,
+    ];
   }
 
   startMatchWith(opts: DevMatchOptions): void {
@@ -468,15 +485,30 @@ class Match {
     this.hud.setDrill(null);
     this.hud.setSceneChrome(null);
     if (!presenting) this.desktop.updateCamera();
-    this.hover = presenting ? this.xrHover(snapshot) : this.desktopHover();
+    const commandHover = this.playerUnits().length > 0 && !this.build;
+    this.hover = presenting ? this.xrHover(snapshot, commandHover) : this.desktopHover(commandHover);
     this.updateGhost();
     if (this.sim.winner === null && !this.menu.open) {
       if (!this.pauseAi) this.ai.update(this.sim, dt);
       this.sim.update(dt);
       this.consumeEvents();
     }
+    const hoverIntent: HoverIntent | null =
+      this.context() === 'menu' || inDrill
+        ? null
+        : resolveHoverIntent(this.sim, this.selected, this.hover, this.build);
+    this.view.showCursor(
+      this.hover?.x ?? 0,
+      this.hover?.z ?? 0,
+      hoverIntent && this.hover && !this.build ? hoverIntent.tone : null,
+    );
     this.view.update(dt, this.selected);
-    this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist);
+    const contextView = {
+      menu: this.currentContextMenu(),
+      groups: this.groupSizes(),
+      hoverIntent,
+    };
+    this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
     if (this.menu.open) this.menu.draw();
     if (presenting) this.xr.texture.needsUpdate = true;
   }
@@ -572,6 +604,8 @@ class Match {
       context: this.context(),
       bindings: profile.layers,
       build: this.build,
+      buildMenu: this.buildMenuOpen,
+      slots: this.currentContextMenu().slots.map((slot) => ({ id: slot.id, key: slot.key, label: slot.label, enabled: slot.enabled })),
       toast: this.hud.toastText || null,
       toasts: [...this.notes],
       menu: {
@@ -617,10 +651,20 @@ class Match {
     play('select.box', (pulse) => this.boxAt(pulse, this.modifier));
     play('select.box.add', (pulse) => this.boxAt(pulse, true));
     play('select.modifier', () => { this.modifier = true; });
-    play('command', (pulse) => { if (!this.grabbed(pulse)) this.issue(this.pick(pulse)); });
+    play('command', (pulse) => { if (!this.grabbed(pulse)) this.issue(this.pick(pulse, true)); });
     play('pointer.use', (pulse) => this.pointerUse(pulse));
+    for (let index = 0; index < 5; index++) {
+      play(`slot.${index + 1}`, () => this.triggerSlot(index));
+    }
+    play('build.menu', () => this.toggleBuildMenu());
     play('order.stop', () => { this.sim.stop(0, this.playerUnits()); this.sfx.command(); });
     play('order.hold', () => { this.sim.hold(0, this.playerUnits()); this.sfx.command(); });
+    play('order.gather', () => this.orderGatherNearest());
+    play('order.return', () => this.orderReturnCargo());
+    play('order.engage', () => this.orderEngage());
+    play('order.retreat', () => this.orderRetreat());
+    play('order.assistSelected', () => this.orderAssistSelected());
+    play('order.callIdle', () => this.orderCallIdle());
     play('build.armory', () => this.toggleBuild('armory'));
     play('build.waystation', () => this.toggleBuild('waystation'));
     play('build.confirm', (pulse) => this.confirmBuild(pulse));
@@ -629,10 +673,24 @@ class Match {
     play('train.dart', () => this.train('dart'));
     play('train.rampart', () => this.train('rampart'));
     play(TRAIN_DRILL, () => this.startTraining('any'));
+    play('select.foundry', () => this.selectByHall('foundry'));
+    play('select.armory', () => this.selectByHall('armory'));
+    play('select.idle', () => this.selectCouriers(true));
+    play('select.combat', () => this.selectCombat());
+    play('select.couriers', () => this.selectCouriers(false));
     for (let index = 0; index < 3; index++) {
       play(`group.save.${index + 1}`, () => { this.groups[index] = [...this.selected]; this.sfx.select(); });
       play(`group.recall.${index + 1}`, () => {
         this.selected = new Set(this.groups[index].filter((id) => this.alive(id)));
+        this.sfx.select();
+      });
+      play(`group.smart.${index + 1}`, () => {
+        const live = this.groups[index].filter((id) => this.alive(id));
+        if (live.length > 0) {
+          this.selected = new Set(live);
+        } else if (this.selected.size > 0) {
+          this.groups[index] = [...this.selected];
+        }
         this.sfx.select();
       });
     }
@@ -663,7 +721,14 @@ class Match {
     onAction('camera.focus', (pulse) => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusMap(pulse.x ?? 0, pulse.z ?? 0); });
     onAction('table.grab', (pulse) => { if (pulse.index !== undefined) this.grabIds.add(pulse.index); });
     onAction('table.scale', (pulse) => { if (pulse.index !== undefined) this.scaleIds.add(pulse.index); });
-    onAction('menu.toggle', () => this.menu.toggle());
+    onAction('menu.toggle', () => {
+      if (this.buildMenuOpen) {
+        this.buildMenuOpen = false;
+        this.sfx.select();
+        return;
+      }
+      this.menu.toggle();
+    });
     onAction('menu.close', () => this.menu.close());
     onAction('menu.point', (pulse) => this.menuPoint(pulse));
     onAction('ui.poke', (pulse) => this.poke(pulse));
@@ -718,7 +783,8 @@ class Match {
 
   private selectAt(pulse: ActionPulse, additive: boolean): void {
     if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
-    const hit = this.pick(pulse);
+    this.buildMenuOpen = false;
+    const hit = this.pick(pulse, false);
     if (hit && (hit.kind === 'unit' || hit.kind === 'building')) {
       this.pickEntity(hit.id, additive);
       return;
@@ -728,6 +794,7 @@ class Match {
 
   private boxAt(pulse: ActionPulse, additive: boolean): void {
     if (this.grabbed(pulse)) return;
+    this.buildMenuOpen = false;
     const rect = pulse.pointer?.rect;
     if (rect && !pulse.pointer?.rayOrigin) {
       this.selectScreen(rect, additive);
@@ -743,28 +810,208 @@ class Match {
 
   private pointerUse(pulse: ActionPulse): void {
     if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
-    const hit = this.pick(pulse);
-    if (hit && (hit.kind === 'unit' || hit.kind === 'building') && this.owns(hit)) {
-      this.pickEntity(hit.id, this.modifier);
+    const selectHit = this.pick(pulse, false);
+    if (selectHit && (selectHit.kind === 'unit' || selectHit.kind === 'building') && this.owns(selectHit)) {
+      this.pickEntity(selectHit.id, this.modifier);
       return;
     }
-    if (this.playerUnits().length) this.issue(hit);
-    else if (!this.modifier) this.selected.clear();
+    if (this.playerUnits().length) {
+      const cmdHit = this.pick(pulse, true);
+      this.issue(cmdHit);
+    } else if (!this.modifier) {
+      this.buildMenuOpen = false;
+      this.selected.clear();
+    }
   }
 
   private confirmBuild(pulse: ActionPulse): void {
     if (this.consumeUi(pulse)) return;
-    const hit = this.pick(pulse);
+    const hit = this.pick(pulse, false);
     if (hit) this.tryPlace(hit.x, hit.z);
   }
 
   private cancelBuild(): void {
     this.build = null;
+    this.buildMenuOpen = false;
     this.view.showGhost(null, 0, 0, false);
   }
 
+  private toggleBuildMenu(): void {
+    if (this.build) {
+      this.cancelBuild();
+      this.sfx.select();
+      return;
+    }
+    this.buildMenuOpen = !this.buildMenuOpen;
+    this.sfx.select();
+  }
+
   private toggleBuild(kind: BuildingKind): void {
+    this.buildMenuOpen = false;
     this.build = this.build === kind ? null : kind;
+    this.sfx.select();
+  }
+
+  private triggerSlot(index: number): void {
+    const slot = this.currentContextMenu().slots[index];
+    if (!slot) return;
+    if (!slot.enabled) {
+      this.note(`${slot.label}: ${slot.sub}`);
+      return;
+    }
+    emitAction(slot.id);
+  }
+
+  private orderGatherNearest(): void {
+    const couriers = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind === 'courier');
+    if (!couriers.length) return;
+    const anchor = this.sim.unitById(couriers[0])!;
+    const node = this.sim.nearestNode(anchor.x, anchor.z);
+    if (!node) {
+      this.note('No active resource veins');
+      return;
+    }
+    this.sim.command(0, couriers, { type: 'gather', nodeId: node.id, x: node.cx + 1, z: node.cz + 1 });
+    this.sfx.command();
+    this.view.addPing(node.cx + 1, node.cz + 1);
+  }
+
+  private orderReturnCargo(): void {
+    const hauling = this.playerUnits().filter((id) => {
+      const u = this.sim.unitById(id);
+      return u?.kind === 'courier' && !!u.carry;
+    });
+    if (!hauling.length) {
+      this.note('No Courier is carrying cargo');
+      return;
+    }
+    this.sim.command(0, hauling, { type: 'return' });
+    this.sfx.command();
+  }
+
+  private orderEngage(): void {
+    const squad = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+    if (!squad.length) return;
+    const lead = this.sim.unitById(squad[0])!;
+    let targetX = MAP_W / 2;
+    let targetZ = MAP_H / 2;
+    let bestD = Infinity;
+    for (const unit of this.sim.units) {
+      if (!unit.alive || unit.owner === 0 || !this.sim.cellVisible(0, unit.x, unit.z)) continue;
+      const d = Math.hypot(unit.x - lead.x, unit.z - lead.z);
+      if (d < bestD) {
+        bestD = d;
+        targetX = unit.x;
+        targetZ = unit.z;
+      }
+    }
+    if (!Number.isFinite(bestD)) {
+      for (const b of this.sim.buildings) {
+        if (!b.alive || b.owner === 0) continue;
+        const stat = BUILDING_STATS[b.kind];
+        const bx = b.cx + stat.w / 2;
+        const bz = b.cz + stat.h / 2;
+        if (!this.sim.footprintExplored(0, b.cx, b.cz, stat.w, stat.h)) continue;
+        const d = Math.hypot(bx - lead.x, bz - lead.z);
+        if (d < bestD) {
+          bestD = d;
+          targetX = bx;
+          targetZ = bz;
+        }
+      }
+    }
+    this.sim.command(0, squad, { type: 'move', x: targetX, z: targetZ, attackMove: true });
+    this.sfx.command();
+    this.view.addPing(targetX, targetZ);
+  }
+
+  private orderRetreat(): void {
+    const squad = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+    if (!squad.length) return;
+    const foundry = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    if (!foundry) return;
+    const tx = foundry.cx + 1.5;
+    const tz = foundry.cz + BUILDING_STATS.foundry.h + 1.2;
+    this.sim.command(0, squad, { type: 'move', x: tx, z: tz, attackMove: false });
+    this.sfx.command();
+    this.view.addPing(tx, tz);
+  }
+
+  private orderAssistSelected(): void {
+    const site = [...this.selected]
+      .map((id) => this.sim.buildingById(id))
+      .find((b) => b?.alive && b.owner === 0 && b.buildLeft > 0);
+    if (!site) return;
+    const stat = BUILDING_STATS[site.kind];
+    const cx = site.cx + stat.w / 2;
+    const cz = site.cz + stat.h / 2;
+    const couriers = this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier');
+    couriers.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+    const idleFirst = couriers.find((u) => !u.order && !u.carry) ?? couriers[0];
+    if (!idleFirst) {
+      this.note('No Courier available');
+      return;
+    }
+    this.sim.command(0, [idleFirst.id], { type: 'assist', buildingId: site.id, x: cx, z: cz });
+    this.sfx.command();
+    this.view.addPing(cx, cz);
+  }
+
+  private orderCallIdle(): void {
+    const hall = [...this.selected]
+      .map((id) => this.sim.buildingById(id))
+      .find((b) => b?.alive && b.owner === 0);
+    const idle = this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier' && !u.order && !u.hold && !u.carry);
+    if (!idle.length) {
+      this.note('No idle Couriers');
+      return;
+    }
+    const ax = hall ? hall.cx + 1 : idle[0].x;
+    const az = hall ? hall.cz + 1 : idle[0].z;
+    const node = this.sim.nearestNode(ax, az);
+    if (!node) return;
+    this.sim.command(0, idle.map((u) => u.id), { type: 'gather', nodeId: node.id, x: node.cx + 1, z: node.cz + 1 });
+    this.sfx.command();
+    this.view.addPing(node.cx + 1, node.cz + 1);
+  }
+
+  private selectByHall(kind: BuildingKind): void {
+    this.buildMenuOpen = false;
+    const hall = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === kind);
+    if (!hall) {
+      this.note(`No ${BUILDING_STATS[kind].label} built`);
+      return;
+    }
+    this.selected = new Set([hall.id]);
+    this.sfx.select();
+  }
+
+  private selectCouriers(preferIdle: boolean): void {
+    this.buildMenuOpen = false;
+    const inSel = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind === 'courier');
+    const idle = this.sim.units
+      .filter((u) => u.alive && u.owner === 0 && u.kind === 'courier' && !u.order && !u.hold && !u.carry)
+      .map((u) => u.id);
+    const all = this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier').map((u) => u.id);
+    const pick = preferIdle ? (idle.length ? idle : all) : (inSel.length ? inSel : all);
+    if (!pick.length) {
+      this.note('No Couriers ready');
+      return;
+    }
+    this.selected = new Set(pick);
+    this.sfx.select();
+  }
+
+  private selectCombat(): void {
+    this.buildMenuOpen = false;
+    const inSel = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+    const all = this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier').map((u) => u.id);
+    const pick = inSel.length && inSel.length < this.playerUnits().length ? inSel : all;
+    if (!pick.length) {
+      this.note('No combat units trained');
+      return;
+    }
+    this.selected = new Set(pick);
     this.sfx.select();
   }
 
@@ -888,23 +1135,24 @@ class Match {
     this.view.bind(this.sim);
     this.selected.clear();
     this.build = null;
+    this.buildMenuOpen = false;
     this.groups = [[], [], []];
     this.menu.close();
     this.sfx.select();
   }
 
-  private desktopHover(): PickHit | null {
+  private desktopHover(commandMode = false): PickHit | null {
     this.desktop.ray(_worldRay);
     rayToMap(_worldRay, this.view.mapRoot, _mapRay);
-    return pickMap(this.sim, _mapRay);
+    return pickMap(this.sim, _mapRay, commandMode ? { commandOwner: 0 } : {});
   }
 
-  private xrHover(snapshot: DeviceSnapshot): PickHit | null {
+  private xrHover(snapshot: DeviceSnapshot, commandMode = false): PickHit | null {
     const wrist = activeProfile().wrist;
     let best: PickHit | null = null;
     let bestPrimary = false;
     for (const pointer of snapshot.xr) {
-      const hit = this.pickRay(pointer.rayOrigin, pointer.rayDir);
+      const hit = this.pickRay(pointer.rayOrigin, pointer.rayDir, commandMode);
       if (!hit) continue;
       const primary = pointer.hand !== wrist;
       if (!best || (primary && !bestPrimary) || (primary === bestPrimary && hit.t < best.t)) {
@@ -915,18 +1163,20 @@ class Match {
     return best;
   }
 
-  private pick(pulse: ActionPulse): PickHit | null {
-    if (pulse.pointer?.rayOrigin && pulse.pointer.rayDir) return this.pickRay(pulse.pointer.rayOrigin, pulse.pointer.rayDir);
-    return this.desktopHover();
+  private pick(pulse: ActionPulse, commandMode = false): PickHit | null {
+    if (pulse.pointer?.rayOrigin && pulse.pointer.rayDir) {
+      return this.pickRay(pulse.pointer.rayOrigin, pulse.pointer.rayDir, commandMode);
+    }
+    return this.desktopHover(commandMode);
   }
 
-  private pickRay(origin: [number, number, number] | undefined, dir: [number, number, number] | undefined): PickHit | null {
+  private pickRay(origin: [number, number, number] | undefined, dir: [number, number, number] | undefined, commandMode = false): PickHit | null {
     if (!origin || !dir) return null;
     _rayOrigin.set(origin[0], origin[1], origin[2]);
     _rayDir.set(dir[0], dir[1], dir[2]);
     _worldRay.set(_rayOrigin, _rayDir);
     rayToMap(_worldRay, this.view.mapRoot, _mapRay);
-    return pickMap(this.sim, _mapRay);
+    return pickMap(this.sim, _mapRay, commandMode ? { commandOwner: 0 } : {});
   }
 
   private updateGhost(): void {
@@ -946,7 +1196,13 @@ class Match {
     const stat = BUILDING_STATS[this.build];
     const cx = Math.floor(x) - Math.floor(stat.w / 2);
     const cz = Math.floor(z) - Math.floor(stat.h / 2);
-    const helpers = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind === 'courier');
+    let helpers = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind === 'courier');
+    if (!helpers.length) {
+      const candidates = this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier');
+      candidates.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+      const picked = candidates.find((u) => !u.order && !u.carry) ?? candidates[0];
+      if (picked) helpers = [picked.id];
+    }
     const result = this.sim.place(0, this.build, cx, cz, helpers);
     if (!result.ok) this.note(result.reason ?? 'Cannot build there');
     else {
@@ -956,6 +1212,7 @@ class Match {
       }
       this.sfx.place();
       this.build = null;
+      this.buildMenuOpen = false;
     }
   }
 
@@ -963,11 +1220,15 @@ class Match {
     const units = this.playerUnits();
     if (!hit) return;
     if (!units.length) {
-      if (hit.kind === 'ground') {
+      if (hit.kind === 'ground' || hit.kind === 'node') {
         for (const id of this.selected) {
           const building = this.sim.buildingById(id);
-          if (building?.alive && building.owner === 0) this.sim.setRally(id, hit.x, hit.z);
+          if (building?.alive && building.owner === 0) {
+            this.sim.setRally(id, hit.x, hit.z, hit.kind === 'node' ? hit.id : undefined);
+          }
         }
+        this.sfx.command();
+        this.view.addPing(hit.x, hit.z);
       }
       return;
     }
@@ -979,6 +1240,11 @@ class Match {
       const building = this.sim.buildingById(hit.id);
       if (building && building.buildLeft > 0) {
         this.sim.command(0, units, { type: 'assist', buildingId: building.id, x: hit.x, z: hit.z });
+      } else if (building && BUILDING_STATS[building.kind].dropoff && units.some((id) => !!this.sim.unitById(id)?.carry)) {
+        const couriers = units.filter((id) => this.sim.unitById(id)?.kind === 'courier');
+        const combat = units.filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+        if (couriers.length) this.sim.command(0, couriers, { type: 'return', buildingId: building.id });
+        if (combat.length) this.sim.command(0, combat, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
       } else {
         this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
       }
@@ -1203,6 +1469,7 @@ function publicOrder(order: Order | null): Record<string, unknown> | null {
   if (order.type === 'attack') return { type: 'attack', targetId: order.targetId };
   if (order.type === 'move') return { type: 'move', x: order.x, z: order.z, attackMove: order.attackMove };
   if (order.type === 'gather') return { type: 'gather', nodeId: order.nodeId };
+  if (order.type === 'return') return { type: 'return', buildingId: order.buildingId };
   return { type: 'build', buildingId: order.buildingId };
 }
 

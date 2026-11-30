@@ -75,6 +75,8 @@ export interface Unit {
   returnStallT: number;
   /** Last node id this Courier gathered from (for Waystation proximity bonus). */
   lastGatherNodeId: number;
+  /** True when explicitly tasked to a node by the player (suppresses auto-rescore until depleted). */
+  manualGather?: boolean;
 }
 
 export interface Building {
@@ -90,6 +92,7 @@ export interface Building {
   alive: boolean;
   rallyX: number;
   rallyZ: number;
+  rallyNodeId?: number;
   flash: number;
   /** 0 when the hall has no live shift bonus. */
   boostMag: number;
@@ -121,6 +124,7 @@ export type Order =
   | { type: 'move'; x: number; z: number; attackMove: boolean }
   | { type: 'attack'; targetId: number; resume: Order | null }
   | { type: 'gather'; nodeId: number }
+  | { type: 'return'; buildingId?: number }
   | { type: 'build'; buildingId: number };
 
 export type SimEvent =
@@ -143,6 +147,7 @@ export type CommandIntent =
   | { type: 'move'; x: number; z: number; attackMove: boolean }
   | { type: 'attack'; targetId: number }
   | { type: 'gather'; nodeId: number; x: number; z: number }
+  | { type: 'return'; buildingId?: number }
   | { type: 'assist'; buildingId: number; x: number; z: number };
 
 /**
@@ -379,14 +384,24 @@ export class Simulation {
       const unit = this.unitById(id);
       if (!unit || !unit.alive || unit.owner !== owner) continue;
       unit.hold = false;
+      unit.manualGather = false;
       if (intent.type === 'attack') {
         unit.order = { type: 'attack', targetId: intent.targetId, resume: null };
       } else if (intent.type === 'gather') {
-        unit.order =
-          unit.kind === 'courier'
-            ? { type: 'gather', nodeId: intent.nodeId }
-            : { type: 'move', x: intent.x, z: intent.z, attackMove: true };
+        if (unit.kind === 'courier') {
+          unit.order = { type: 'gather', nodeId: intent.nodeId };
+          unit.manualGather = true;
+        } else {
+          unit.order = { type: 'move', x: intent.x, z: intent.z, attackMove: true };
+        }
         unit.rescoreT = GATHER_RESCORE_INTERVAL;
+      } else if (intent.type === 'return') {
+        if (unit.kind === 'courier' && unit.carry) {
+          unit.order = { type: 'return', buildingId: intent.buildingId };
+        } else if (intent.buildingId !== undefined) {
+          const b = this.buildingById(intent.buildingId);
+          if (b) unit.order = { type: 'move', x: b.cx + BUILDING_STATS[b.kind].w / 2, z: b.cz + BUILDING_STATS[b.kind].h / 2, attackMove: unit.kind !== 'courier' };
+        }
       } else if (intent.type === 'assist') {
         unit.order =
           unit.kind === 'courier'
@@ -410,6 +425,7 @@ export class Simulation {
       if (!unit || unit.owner !== owner || !unit.alive) continue;
       unit.order = null;
       unit.hold = false;
+      unit.manualGather = false;
       unit.rescoreT = GATHER_RESCORE_INTERVAL;
       this.clearPath(unit);
     }
@@ -421,6 +437,7 @@ export class Simulation {
       if (!unit || unit.owner !== owner || !unit.alive) continue;
       unit.order = null;
       unit.hold = true;
+      unit.manualGather = false;
       this.clearPath(unit);
     }
   }
@@ -456,11 +473,12 @@ export class Simulation {
     return { ok: true, ...next, effect: effectLine(building.kind, next.magnitude, next.stacks) };
   }
 
-  setRally(buildingId: number, x: number, z: number): void {
+  setRally(buildingId: number, x: number, z: number, nodeId?: number): void {
     const building = this.buildingById(buildingId);
     if (!building || !building.alive) return;
     building.rallyX = Math.max(0.5, Math.min(MAP_W - 0.5, x));
     building.rallyZ = Math.max(0.5, Math.min(MAP_H - 0.5, z));
+    building.rallyNodeId = nodeId;
   }
 
   findBuildSite(owner: Owner, kind: BuildingKind, preferX: number, preferZ: number): { x: number; z: number } | null {
@@ -709,6 +727,21 @@ export class Simulation {
         return;
       }
 
+      if (order.type === 'return') {
+        if (!unit.carry) {
+          const prev = unit.lastGatherNodeId ? this.nodeById(unit.lastGatherNodeId) : undefined;
+          if (prev && prev.amount > 0) {
+            unit.order = { type: 'gather', nodeId: prev.id };
+          } else {
+            unit.order = null;
+          }
+          this.clearPath(unit);
+          return;
+        }
+        this.returnCargo(unit, dt, order.buildingId);
+        return;
+      }
+
       const building = this.buildingById(order.buildingId);
       if (!building || !building.alive || building.buildLeft <= 0) {
         const node = unit.kind === 'courier' ? this.nearestNodeForCourier(unit) : null;
@@ -738,6 +771,7 @@ export class Simulation {
     unit.returnStallT = 0;
     let node = this.nodeById(nodeId);
     if (!node || node.amount <= 0) {
+      unit.manualGather = false;
       const alt = this.nearestNodeForCourier(unit, node?.kind);
       if (!alt) {
         unit.order = null;
@@ -748,14 +782,16 @@ export class Simulation {
       node = alt;
     }
 
-    // Periodically re-score: switch to an unsaturated node if one is meaningfully better.
+    // Periodically re-score: switch to an unsaturated node if one is meaningfully better (unless manually assigned).
     if (unit.rescoreT <= 0) {
       unit.rescoreT = GATHER_RESCORE_INTERVAL;
-      const best = this.bestGatherNode(unit, node.kind);
-      if (best && best.id !== node.id) {
-        unit.order = { type: 'gather', nodeId: best.id };
-        this.clearPath(unit);
-        node = best;
+      if (!unit.manualGather) {
+        const best = this.bestGatherNode(unit, node.kind);
+        if (best && best.id !== node.id) {
+          unit.order = { type: 'gather', nodeId: best.id };
+          this.clearPath(unit);
+          node = best;
+        }
       }
     }
 
@@ -781,9 +817,13 @@ export class Simulation {
     this.events.push({ type: 'gather', owner: unit.owner });
   }
 
-  private returnCargo(unit: Unit, dt: number): void {
+  private returnCargo(unit: Unit, dt: number, preferredBuildingId?: number): void {
     if (!unit.carry) return;
-    const drop = this.nearestDropoff(unit.owner, unit.x, unit.z);
+    const preferred = preferredBuildingId !== undefined ? this.buildingById(preferredBuildingId) : undefined;
+    const drop =
+      preferred && preferred.alive && preferred.owner === unit.owner && preferred.buildLeft <= 0 && BUILDING_STATS[preferred.kind].dropoff
+        ? preferred
+        : this.nearestDropoff(unit.owner, unit.x, unit.z);
     if (!drop) {
       unit.anim = 'idle';
       return;
@@ -1288,6 +1328,18 @@ export class Simulation {
       unit.hpMax = UNIT_STATS[kind].hp * (1 + temper);
       unit.hp = unit.hpMax;
     }
+    if (kind === 'courier' && building.rallyNodeId) {
+      const targetNode = this.nodeById(building.rallyNodeId);
+      if (targetNode && targetNode.amount > 0) {
+        this.command(building.owner, [unit.id], {
+          type: 'gather',
+          nodeId: targetNode.id,
+          x: targetNode.cx + 1,
+          z: targetNode.cz + 1,
+        });
+        return;
+      }
+    }
     if (Math.hypot(building.rallyX - unit.x, building.rallyZ - unit.z) > 1.8) {
       this.command(building.owner, [unit.id], {
         type: 'move',
@@ -1420,7 +1472,7 @@ export class Simulation {
     return this.nearestNode(unit.x, unit.z, prefer);
   }
 
-  private nearestNode(x: number, z: number, prefer?: ResourceKind): ResourceNode | null {
+  nearestNode(x: number, z: number, prefer?: ResourceKind): ResourceNode | null {
     let best: ResourceNode | null = null;
     let bestD = Infinity;
     for (const node of this.nodes) {

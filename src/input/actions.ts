@@ -63,7 +63,18 @@ define({ id: 'ui.poke', label: 'Poke a panel', group: 'Pointer', kind: 'instant'
 
 define({ id: 'order.stop', label: 'Stop', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.hold', label: 'Hold', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.gather', label: 'Gather nearest', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.return', label: 'Return cargo', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.engage', label: 'Engage foe', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.retreat', label: 'Retreat to Foundry', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.assistSelected', label: 'Send builder', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.callIdle', label: 'Call idle Couriers', group: 'Orders', kind: 'instant', contexts: play });
 
+for (const n of [1, 2, 3, 4, 5] as const) {
+  define({ id: `slot.${n}`, label: `Context action ${n}`, group: 'Contextual', kind: 'instant', contexts: play });
+}
+
+define({ id: 'build.menu', label: 'Build menu', group: 'Build', kind: 'instant', contexts: play });
 define({ id: 'build.armory', label: 'Place Armory', group: 'Build', kind: 'instant', contexts: play });
 define({ id: 'build.waystation', label: 'Place Waystation', group: 'Build', kind: 'instant', contexts: play });
 define({ id: 'build.confirm', label: 'Confirm placement', group: 'Build', kind: 'instant', contexts: ['placement'] });
@@ -75,7 +86,14 @@ define({ id: 'train.rampart', label: 'Train Rampart', group: 'Train', kind: 'ins
 export const TRAIN_DRILL = 'train.drill';
 define({ id: TRAIN_DRILL, label: 'Train hall drill', group: 'Train', kind: 'instant', contexts: ['battlefield'] });
 
+define({ id: 'select.foundry', label: 'Select Foundry', group: 'Select', kind: 'instant', contexts: play });
+define({ id: 'select.armory', label: 'Select Armory', group: 'Select', kind: 'instant', contexts: play });
+define({ id: 'select.idle', label: 'Select idle Couriers', group: 'Select', kind: 'instant', contexts: play });
+define({ id: 'select.combat', label: 'Select combat squad', group: 'Select', kind: 'instant', contexts: play });
+define({ id: 'select.couriers', label: 'Keep Couriers selected', group: 'Select', kind: 'instant', contexts: play });
+
 for (const n of [1, 2, 3] as const) {
+  define({ id: `group.smart.${n}`, label: `Group ${n} (save / recall)`, group: 'Groups', kind: 'instant', contexts: play });
   define({ id: `group.save.${n}`, label: `Save control group ${n}`, group: 'Groups', kind: 'instant', contexts: play });
   define({ id: `group.recall.${n}`, label: `Recall control group ${n}`, group: 'Groups', kind: 'instant', contexts: play });
 }

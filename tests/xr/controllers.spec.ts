@@ -13,13 +13,21 @@ test('vr controllers select, command, grab, and scale', async ({ page }) => {
   snap = await state(page);
   expect(snap.selection).toContain(first.id);
 
-  await tapUnit(page, second.id, 'a-button');
+  await holdButton(page, 'left', 'x-button', 1);
+  await tapUnit(page, second.id, 'trigger');
+  await holdButton(page, 'left', 'x-button', 0);
   snap = await state(page);
   expect(snap.selection).toEqual(expect.arrayContaining([first.id, second.id]));
 
-  await page.keyboard.press('s');
+  await page.keyboard.press('4');
   await frames(page, 2);
   expect(playerUnits(await state(page)).find((unit) => unit.id === first.id)?.order).toBeNull();
+  await tap(page, 'right', 'a-button');
+  snap = await state(page);
+  expect(playerUnits(snap).find((unit) => unit.id === first.id)?.order?.type).toBe('gather');
+
+  await page.keyboard.press('4');
+  await frames(page, 2);
   const aimed = playerUnits(await state(page)).find((unit) => unit.id === first.id) ?? first;
   const point = world(aimed.x + 6, aimed.z + 4);
   await aim(page, 'right', point, above(point));
@@ -60,6 +68,8 @@ test('vr controllers select, command, grab, and scale', async ({ page }) => {
   expect(snap.buildings.some((building) => building.owner === 0 && snap.selection.includes(building.id))).toBe(true);
 
   await page.keyboard.press('b');
+  await frames(page, 2);
+  await page.keyboard.press('1');
   await frames(page, 2);
   expect((await state(page)).build).toBe('armory');
   await tap(page, 'right', 'b-button');

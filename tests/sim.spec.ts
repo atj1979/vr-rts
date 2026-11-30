@@ -306,6 +306,31 @@ check(!revealSim.cellVisible(0, 20, 20), 'middle starts unrevealed before reveal
 revealSim.revealAll(0);
 check(revealSim.cellVisible(0, 20, 20) && revealSim.cellVisible(0, 38, 38), 'revealAll exposes entire mesa');
 
+// Manual gather respects explicit target node without auto-rescoring away
+const manSim = new Simulation(1979);
+const manCourier = manSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+const farFlux = manSim.nodes.filter((n) => n.kind === 'flux').sort((a, b) => Math.hypot(b.cx - manCourier.x, b.cz - manCourier.z) - Math.hypot(a.cx - manCourier.x, a.cz - manCourier.z))[0];
+if (farFlux) {
+  manSim.command(0, [manCourier.id], { type: 'gather', nodeId: farFlux.id, x: farFlux.cx + 1, z: farFlux.cz + 1 });
+  check(manCourier.manualGather === true, 'explicit gather marks manualGather');
+  manCourier.rescoreT = 0;
+  manSim.update(0.05);
+  check(manCourier.order?.type === 'gather' && manCourier.order.nodeId === farFlux.id, 'manualGather prevents auto-rescore switch');
+}
+
+// Explicit return cargo order delivers carry directly and resumes previous node
+const retSim = new Simulation(1979);
+const retCourier = retSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+const foundry0 = retSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')!;
+const retShardBefore = retSim.players[0].shard;
+retCourier.carry = { kind: 'shard', amount: 10 };
+retCourier.x = foundry0.cx + 1.5;
+retCourier.z = foundry0.cz + 3.2;
+retSim.command(0, [retCourier.id], { type: 'return', buildingId: foundry0.id });
+check(retCourier.order?.type === 'return', 'return order queues when courier carries cargo');
+for (let step = 0; step < 30; step++) retSim.update(0.05);
+check(retSim.players[0].shard >= retShardBefore + 10 && !retCourier.carry, 'return order delivers cargo to selected dropoff');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

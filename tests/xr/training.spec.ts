@@ -145,6 +145,7 @@ async function dragGrip(page: Page, from: number[], to: number[]): Promise<void>
 }
 
 async function placeHall(page: Page, kind: 'armory' | 'waystation'): Promise<void> {
+  await page.locator('[data-action="build.menu"]').click();
   await page.locator(`[data-action="build.${kind}"]`).click();
   for (let attempt = 0; attempt < 8; attempt++) {
     const snap = await state(page);

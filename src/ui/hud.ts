@@ -11,17 +11,20 @@ import type { Building, Simulation, Unit } from '../sim/sim.ts';
 import { scenesForBuilding } from '../training/catalog.ts';
 import { boostGlyph, effectLine } from '../training/boosts.ts';
 
-export type HudAction =
-  | 'build.armory'
-  | 'build.waystation'
-  | 'train.courier'
-  | 'train.dart'
-  | 'train.rampart'
-  | 'order.stop'
-  | 'order.hold'
-  | 'build.cancel'
-  | 'menu.toggle'
-  | 'match.restart';
+import {
+  buildContextCommands,
+  type ContextMenuState,
+  type HoverIntent,
+  type HudAction,
+} from './context-commands.ts';
+
+export type { HudAction };
+
+export interface HudContextView {
+  menu: ContextMenuState;
+  groups: [number, number, number];
+  hoverIntent: HoverIntent | null;
+}
 
 interface ButtonBox {
   id: HudAction;
@@ -55,8 +58,16 @@ export class Hud {
   private lastStocksHtml = '';
   private lastSelectionHtml = '';
   private lastBackendText = '';
+  private lastDockKey = '';
+  private lastGroupsKey = '';
+  private lastIntentKey = '';
+  private lastHelpHtml = '';
   private minimapFogSerial = -1;
   private minimapBase: ImageData | null = null;
+  private helpEl: HTMLElement;
+  private dockEl: HTMLElement;
+  private groupsEl: HTMLElement;
+  private intentEl: HTMLElement;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -80,7 +91,12 @@ export class Hud {
         <div id="selection" class="selection">Nothing selected</div>
         <div id="trainbar" class="trainbar"></div>
       </aside>
-      <footer class="dock" id="dock"></footer>
+      <div class="help" id="help"></div>
+      <div class="bottom-bar">
+        <div class="intent-pill hidden" id="intent-pill"></div>
+        <div class="groups-row" id="groups-row"></div>
+        <footer class="dock" id="dock"></footer>
+      </div>
       <div id="marquee" class="marquee"></div>
       <div id="drill" class="drill hidden"></div>
       <div id="scene-chrome" class="scene-chrome hidden">
@@ -92,13 +108,16 @@ export class Hud {
     this.toastEl = this.root.querySelector('#toast') as HTMLElement;
     this.banner = this.root.querySelector('#banner') as HTMLElement;
     this.selectionEl = this.root.querySelector('#selection') as HTMLElement;
+    this.helpEl = this.root.querySelector('#help') as HTMLElement;
+    this.dockEl = this.root.querySelector('#dock') as HTMLElement;
+    this.groupsEl = this.root.querySelector('#groups-row') as HTMLElement;
+    this.intentEl = this.root.querySelector('#intent-pill') as HTMLElement;
     this.minimap = this.root.querySelector('#minimap') as HTMLCanvasElement;
     this.minimap.dataset.testid = 'minimap';
     this.vrCanvas = document.createElement('canvas');
     this.vrCanvas.width = 512;
     this.vrCanvas.height = 512;
     this.vrCtx = this.vrCanvas.getContext('2d');
-    this.buildDock();
     this.root.querySelector('#example-toggle')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
@@ -202,11 +221,17 @@ export class Hud {
     backend: string,
     presenting = false,
     wristHover: { u: number; v: number } | null = null,
+    contextView?: HudContextView,
   ): void {
     if (performance.now() > this.toastUntil) {
       this.toastEl.classList.remove('show');
       this.toastText = '';
     }
+    const ctxView = contextView ?? {
+      menu: buildContextCommands(sim, selected, false, null),
+      groups: [0, 0, 0] as [number, number, number],
+      hoverIntent: null,
+    };
     const stock = sim.players[0];
     const crew = `${sim.crewUsed(0)}/${sim.crewMax(0)}`;
     const boosts = sim.buildings
@@ -238,9 +263,13 @@ export class Hud {
       this.lastSelectionHtml = selectionHtml;
       this.selectionEl.innerHTML = selectionHtml;
     }
+    this.syncDock(ctxView.menu);
+    this.syncGroups(ctxView.groups, selected.size > 0);
+    this.syncIntent(ctxView.hoverIntent);
+    this.syncHelp(ctxView.menu.help);
     this.syncTrain(sim, selected);
     this.drawMinimap(sim);
-    if (presenting) this.drawWrist(sim, selected, backend, wristHover);
+    if (presenting) this.drawWrist(sim, selected, backend, wristHover, ctxView);
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
       this.bannerShown = false;
@@ -334,31 +363,88 @@ export class Hud {
     for (const scene of scenes) add(scene.id, scene.title);
   }
 
-  private buildDock(): void {
-    const dock = this.root.querySelector('#dock') as HTMLElement;
-    const buttons: { id: HudAction; label: string; cost: string; hint: string }[] = [
-      { id: 'build.armory', label: 'Armory', cost: `${BUILDING_STATS.armory.shard} / ${BUILDING_STATS.armory.flux}`, hint: 'B' },
-      { id: 'build.waystation', label: 'Waystation', cost: `${BUILDING_STATS.waystation.shard}`, hint: 'N' },
-      { id: 'train.courier', label: 'Courier', cost: `${UNIT_STATS.courier.shard}`, hint: 'C' },
-      { id: 'train.dart', label: 'Dart', cost: `${UNIT_STATS.dart.shard} / ${UNIT_STATS.dart.flux}`, hint: 'D' },
-      { id: 'train.rampart', label: 'Rampart', cost: `${UNIT_STATS.rampart.shard} / ${UNIT_STATS.rampart.flux}`, hint: 'F' },
-      { id: 'order.stop', label: 'Stop', cost: 'clear orders', hint: 'S' },
-      { id: 'order.hold', label: 'Hold', cost: 'stand ground', hint: 'H' },
-    ];
-    for (const button of buttons) {
+  private syncDock(menu: ContextMenuState): void {
+    const key = menu.slots.map((s) => `${s.id}:${s.label}:${s.sub}:${s.key}:${s.enabled}`).join('|');
+    if (key === this.lastDockKey) return;
+    this.lastDockKey = key;
+    this.dockEl.replaceChildren();
+    for (const slot of menu.slots) {
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = 'cmd';
-      el.dataset.action = button.id;
-      el.dataset.testid = `dock-${button.id}`;
-      el.innerHTML = `<span>${button.label}</span><small>${button.cost}</small><kbd>${button.hint}</kbd>`;
+      el.className = slot.enabled ? 'cmd' : 'cmd disabled';
+      el.dataset.action = slot.id;
+      el.dataset.testid = `dock-${slot.id}`;
+      el.disabled = !slot.enabled;
+      const hint = this.hints[slot.id] ?? slot.key;
+      el.innerHTML = `<span>${slot.label}</span><small>${slot.sub}</small><kbd>${hint}</kbd>`;
       el.addEventListener('pointerdown', (ev) => ev.preventDefault());
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        this.onAction(button.id);
+        this.onAction(slot.id);
       });
-      dock.appendChild(el);
+      this.dockEl.appendChild(el);
     }
+  }
+
+  private syncGroups(groups: [number, number, number], hasSelection: boolean): void {
+    const groupKeys = ['Z', 'X', 'C'];
+    const key = `${groups.join(',')}:${hasSelection}`;
+    if (key === this.lastGroupsKey) return;
+    this.lastGroupsKey = key;
+    this.groupsEl.replaceChildren();
+    groups.forEach((count, idx) => {
+      const n = (idx + 1) as 1 | 2 | 3;
+      const wrap = document.createElement('div');
+      wrap.className = 'group-pill-wrap';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = count > 0 ? 'group-pill saved' : 'group-pill';
+      btn.dataset.testid = `group-${n}`;
+      btn.title = count > 0 ? `Click or press ${groupKeys[idx]} to select group ${n}` : `Click or press ${groupKeys[idx]} to save current selection to group ${n}`;
+      btn.innerHTML = count > 0
+        ? `<b>G${n}</b> · ${count} <kbd>${groupKeys[idx]}</kbd>`
+        : `<b>G${n}</b> + <kbd>${groupKeys[idx]}</kbd>`;
+      btn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.onAction(`group.smart.${n}` as HudAction);
+      });
+      wrap.appendChild(btn);
+      if (count > 0 && hasSelection) {
+        const setBtn = document.createElement('button');
+        setBtn.type = 'button';
+        setBtn.className = 'group-save';
+        setBtn.dataset.testid = `group-save-${n}`;
+        setBtn.title = `Overwrite group ${n} with current selection`;
+        setBtn.textContent = '↻';
+        setBtn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+        setBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.onAction(`group.save.${n}` as HudAction);
+        });
+        wrap.appendChild(setBtn);
+      }
+      this.groupsEl.appendChild(wrap);
+    });
+  }
+
+  private syncIntent(intent: HoverIntent | null): void {
+    const key = intent ? `${intent.tone}:${intent.label}` : '';
+    if (key === this.lastIntentKey) return;
+    this.lastIntentKey = key;
+    if (!intent) {
+      this.intentEl.className = 'intent-pill hidden';
+      this.intentEl.textContent = '';
+      return;
+    }
+    this.intentEl.className = `intent-pill tone-${intent.tone}`;
+    this.intentEl.textContent = intent.label;
+  }
+
+  private syncHelp(html: string): void {
+    if (html === this.lastHelpHtml) return;
+    this.lastHelpHtml = html;
+    this.helpEl.innerHTML = html;
   }
 
   private drawMinimap(sim: Simulation): void {
@@ -421,6 +507,7 @@ export class Hud {
     selected: ReadonlySet<number>,
     backend: string,
     hover: { u: number; v: number } | null,
+    ctxView: HudContextView,
   ): void {
     const ctx = this.vrCtx;
     if (!ctx) return;
@@ -435,19 +522,24 @@ export class Hud {
     ctx.strokeStyle = 'rgba(227, 155, 58, 0.8)';
     ctx.lineWidth = 3;
     ctx.stroke();
+
     ctx.fillStyle = '#f4efe4';
-    ctx.font = '600 28px system-ui, sans-serif';
-    ctx.fillText('GLASSREACH', 36, 52);
-    ctx.font = '20px system-ui, sans-serif';
+    ctx.font = '600 24px system-ui, sans-serif';
+    ctx.fillText('GLASSREACH', 28, 44);
+    ctx.font = '18px system-ui, sans-serif';
     ctx.fillStyle = '#7ef0e4';
-    ctx.fillText(`${Math.floor(sim.players[0].shard)} shardglass`, 36, 92);
+    ctx.fillText(`${Math.floor(sim.players[0].shard)} shard`, 28, 72);
     ctx.fillStyle = '#ff9adf';
-    ctx.fillText(`${Math.floor(sim.players[0].flux)} fluxwell`, 250, 92);
+    ctx.fillText(`${Math.floor(sim.players[0].flux)} flux`, 146, 72);
     ctx.fillStyle = '#f4efe4';
-    ctx.fillText(`crew ${sim.crewUsed(0)}/${sim.crewMax(0)}`, 36, 124);
+    ctx.fillText(`crew ${sim.crewUsed(0)}/${sim.crewMax(0)}`, 254, 72);
     ctx.fillStyle = '#9aa3ad';
-    ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText(backend === 'wasm' ? 'wasm navigator' : 'js navigator', 320, 124);
+    ctx.font = '14px system-ui, sans-serif';
+    ctx.fillText(backend === 'wasm' ? 'wasm' : 'js', 442, 72);
+
+    this.vrButtons = [];
+    this.trainBoxes = [];
+
     if (sim.winner !== null) {
       const won = sim.winner === 0;
       const mins = Math.floor(sim.time / 60);
@@ -471,138 +563,140 @@ export class Hud {
       if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
       return;
     }
-    const labels: { id: HudAction; label: string }[] = [
-      { id: 'build.armory', label: 'Armory' },
-      { id: 'build.waystation', label: 'Waystation' },
-      { id: 'train.courier', label: 'Courier' },
-      { id: 'train.dart', label: 'Dart' },
-      { id: 'train.rampart', label: 'Rampart' },
-      { id: 'order.stop', label: 'Stop' },
-      { id: 'order.hold', label: 'Hold' },
-      { id: 'menu.toggle', label: 'Menu' },
-      { id: 'build.cancel', label: 'Cancel' },
-    ];
-    this.vrButtons = [];
-    this.trainBoxes = [];
-    const hasArmory = sim.hasStructure(0, 'armory', false);
-    const hall = soleHall(sim, selected);
+
+    // Always keep Menu reachable in top-right corner of wrist
+    const menuHot = hoverAction === 'menu.toggle';
+    this.vrButtons.push({ id: 'menu.toggle', x: 372, y: 18, w: 112, h: 34 });
+    ctx.fillStyle = menuHot ? '#453726' : '#241c14';
+    roundRect(ctx, 372, 18, 112, 34, 8);
+    ctx.fill();
+    ctx.lineWidth = menuHot ? 3 : 1.5;
+    ctx.strokeStyle = menuHot ? '#ffffff' : '#e39b3a';
+    ctx.stroke();
+    ctx.fillStyle = '#f4efe4';
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText('Menu', 406, 40);
+
+    // Control group pills row
+    ctxView.groups.forEach((count, idx) => {
+      const action = `group.smart.${idx + 1}` as HudAction;
+      const x = 28 + idx * 156;
+      const y = 88;
+      const hot = hoverAction === action;
+      this.vrButtons.push({ id: action, x, y, w: 144, h: 32 });
+      ctx.fillStyle = count > 0 ? (hot ? '#244542' : '#1b2d2b') : (hot ? '#362c20' : '#1f1d19');
+      roundRect(ctx, x, y, 144, 32, 8);
+      ctx.fill();
+      ctx.lineWidth = hot ? 3 : 1.5;
+      ctx.strokeStyle = hot ? '#ffffff' : count > 0 ? '#7ef0e4' : '#706858';
+      ctx.stroke();
+      ctx.fillStyle = count > 0 ? '#dffbf8' : '#b8b2a6';
+      ctx.font = '15px system-ui, sans-serif';
+      ctx.fillText(count > 0 ? `G${idx + 1} · ${count}` : `G${idx + 1} +`, x + 16, y + 21);
+    });
+
+    const hall = ctxView.menu.kind === 'foundry' || ctxView.menu.kind === 'armory' || ctxView.menu.kind === 'waystation'
+      ? soleHall(sim, selected)
+      : null;
     const unfinished = !hall ? unfinishedHall(sim, selected) : null;
+
+    let slotsY = 136;
     if (hall) {
-      this.drawTrainWrist(ctx, hall, hasArmory, hoverAction, hoverTrain);
-    } else {
-      labels.forEach((button, index) => {
-        const col = index % 2;
-        const row = Math.floor(index / 2);
-        const x = 28 + col * 236;
-        const y = 142 + row * 56;
-        const wide = button.id === 'build.cancel';
-        const btnW = wide ? 456 : 220;
-        const yPos = wide ? 142 + 4 * 56 : y;
-        if (wide && col === 1) return;
-        const locked = (button.id === 'train.dart' || button.id === 'train.rampart') && !hasArmory;
-        const hot = hoverAction === button.id;
-        this.vrButtons.push({ id: button.id, x, y: yPos, w: btnW, h: 48 });
-        ctx.fillStyle = locked ? '#1a1c22' : hot ? '#453726' : '#2a241c';
-        roundRect(ctx, x, yPos, btnW, 48, 10);
-        ctx.fill();
-        ctx.lineWidth = hot ? 4 : 2;
-        ctx.strokeStyle = locked ? '#4a505c' : hot ? '#ffffff' : '#e39b3a';
-        ctx.stroke();
-        ctx.fillStyle = locked ? '#6e7685' : '#f4efe4';
-        ctx.font = '20px system-ui, sans-serif';
-        ctx.fillText(button.label, x + 14, yPos + 31);
-      });
-      if (unfinished) {
-        ctx.fillStyle = '#9aa3ad';
-        ctx.font = '15px system-ui, sans-serif';
-        ctx.fillText(`${BUILDING_STATS[unfinished.kind].label} raising (${Math.ceil(unfinished.buildLeft)}s) — drill locked`, 28, 440);
+      const scenes = scenesForBuilding(hall.kind);
+      const choices = [{ id: 'any', label: 'Drill' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
+      const choiceRows = Math.ceil(choices.length / 2);
+      ctx.fillStyle = '#f0c27a';
+      ctx.font = '17px system-ui, sans-serif';
+      ctx.fillText(`${ctxView.menu.title} · Drills`, 28, 146);
+      if (hall.boostCooldown > 0) {
+        ctx.fillStyle = '#d5d0c6';
+        ctx.font = '16px system-ui, sans-serif';
+        ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, 174);
+        slotsY = 192;
+      } else {
+        const rowH = choiceRows > 2 ? 36 : 42;
+        const btnH = choiceRows > 2 ? 32 : 36;
+        choices.forEach((choice, index) => {
+          const col = index % 2;
+          const row = Math.floor(index / 2);
+          const x = 28 + col * 236;
+          const y = 156 + row * rowH;
+          const hot = hoverTrain === choice.id;
+          this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: btnH });
+          ctx.fillStyle = hot ? '#1f3f3c' : '#24292b';
+          roundRect(ctx, x, y, 220, btnH, 8);
+          ctx.fill();
+          ctx.lineWidth = hot ? 3 : 1.5;
+          ctx.strokeStyle = hot ? '#ffffff' : '#7ef0e4';
+          ctx.stroke();
+          ctx.fillStyle = '#f4efe4';
+          ctx.font = '15px system-ui, sans-serif';
+          ctx.fillText(choice.label.slice(0, 22), x + 10, y + (btnH - 11));
+        });
+        slotsY = 156 + choiceRows * rowH + 12;
       }
+    } else {
+      ctx.fillStyle = '#f0c27a';
+      ctx.font = '17px system-ui, sans-serif';
+      ctx.fillText(ctxView.menu.title, 28, 146);
+      slotsY = 158;
     }
+
+    const slots = ctxView.menu.slots;
+    const singleWide = slots.length === 1;
+    const slotRowH = slotsY > 240 ? 48 : 64;
+    const slotBtnH = slotsY > 240 ? 42 : 54;
+    slots.forEach((slot, index) => {
+      const col = singleWide ? 0 : index % 2;
+      const row = singleWide ? 0 : Math.floor(index / 2);
+      const x = 28 + col * 236;
+      const y = slotsY + row * slotRowH;
+      const btnW = singleWide ? 456 : 220;
+      const hot = hoverAction === slot.id;
+      this.vrButtons.push({ id: slot.id, x, y, w: btnW, h: slotBtnH });
+      ctx.fillStyle = !slot.enabled ? '#1a1c22' : hot ? '#453726' : '#2a241c';
+      roundRect(ctx, x, y, btnW, slotBtnH, 10);
+      ctx.fill();
+      ctx.lineWidth = hot ? 4 : 2;
+      ctx.strokeStyle = !slot.enabled ? '#4a505c' : hot ? '#ffffff' : '#e39b3a';
+      ctx.stroke();
+      ctx.fillStyle = !slot.enabled ? '#6e7685' : '#f4efe4';
+      ctx.font = slotBtnH < 46 ? '17px system-ui, sans-serif' : '19px system-ui, sans-serif';
+      ctx.fillText(`${slot.label}`, x + 12, y + (slotBtnH < 46 ? 25 : 26));
+      if (slotBtnH >= 50) {
+        ctx.fillStyle = !slot.enabled ? '#555b66' : '#c9b89a';
+        ctx.font = '13px system-ui, sans-serif';
+        ctx.fillText(slot.sub, x + 12, y + 44);
+      }
+      ctx.fillStyle = '#7ecfc4';
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.fillText(slot.key, x + btnW - 22, y + 20);
+    });
+
+    if (unfinished) {
+      ctx.fillStyle = '#9aa3ad';
+      ctx.font = '15px system-ui, sans-serif';
+      ctx.fillText(`${BUILDING_STATS[unfinished.kind].label} raising (${Math.ceil(unfinished.buildLeft)}s)`, 28, 438);
+    }
+
     ctx.lineWidth = 2;
     const live = sim.buildings.filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0);
     if (live.length) {
       ctx.fillStyle = '#f0c27a';
-      ctx.font = '16px system-ui, sans-serif';
+      ctx.font = '15px system-ui, sans-serif';
       ctx.fillText(
-        live.map((b) => `${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%`).join(' · ').slice(0, 46),
+        live.map((b) => `${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%`).join(' · ').slice(0, 48),
         28,
         462,
       );
     }
-    ctx.fillStyle = this.toastText ? '#ffb4b4' : '#c9d0d6';
+    ctx.fillStyle = this.toastText ? '#ffb4b4' : ctxView.hoverIntent ? '#7ef0e4' : '#c9d0d6';
     ctx.font = '16px system-ui, sans-serif';
-    const text = this.toastText || describeSelection(sim, selected).replace(/<[^>]+>/g, ' ');
-    ctx.fillText(text.slice(0, 46), 28, 492);
+    const text =
+      this.toastText ||
+      (ctxView.hoverIntent ? ctxView.hoverIntent.label : describeSelection(sim, selected).replace(/<[^>]+>/g, ' '));
+    ctx.fillText(text.slice(0, 48), 28, 490);
     if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
-  }
-
-  private drawTrainWrist(
-    ctx: CanvasRenderingContext2D,
-    hall: Building,
-    hasArmory: boolean,
-    hoverAction: HudAction | null,
-    hoverTrain: string | null,
-  ): void {
-    const scenes = scenesForBuilding(hall.kind);
-    const choices = [{ id: 'any', label: 'Train' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
-    const choiceRows = Math.ceil(choices.length / 2);
-    const rowH = choiceRows > 2 ? 42 : 54;
-    const btnH = choiceRows > 2 ? 36 : 46;
-    ctx.fillStyle = '#f0c27a';
-    ctx.font = '20px system-ui, sans-serif';
-    ctx.fillText(BUILDING_STATS[hall.kind].label, 28, 148);
-    if (hall.boostCooldown > 0) {
-      ctx.fillStyle = '#d5d0c6';
-      ctx.font = '18px system-ui, sans-serif';
-      ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, 194);
-    } else {
-      choices.forEach((choice, index) => {
-        const col = index % 2;
-        const row = Math.floor(index / 2);
-        const x = 28 + col * 236;
-        const y = 160 + row * rowH;
-        const hot = hoverTrain === choice.id;
-        this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: btnH });
-        ctx.fillStyle = hot ? '#1f3f3c' : '#2a241c';
-        roundRect(ctx, x, y, 220, btnH, 10);
-        ctx.fill();
-        ctx.lineWidth = hot ? 4 : 2;
-        ctx.strokeStyle = hot ? '#ffffff' : '#7ef0e4';
-        ctx.stroke();
-        ctx.fillStyle = '#f4efe4';
-        ctx.font = choiceRows > 2 ? '16px system-ui, sans-serif' : '18px system-ui, sans-serif';
-        ctx.fillText(choice.label, x + 12, y + (choiceRows > 2 ? 24 : 30));
-      });
-    }
-    const coreStart = hall.boostCooldown > 0 ? 254 : 160 + choiceRows * rowH + 10;
-    const coreRowH = choiceRows > 2 ? 46 : 50;
-    const coreBtnH = choiceRows > 2 ? 38 : 42;
-    const core: { id: HudAction; label: string }[] = [
-      { id: 'train.courier', label: 'Courier' },
-      { id: 'train.dart', label: 'Dart' },
-      { id: 'train.rampart', label: 'Rampart' },
-      { id: 'order.stop', label: 'Stop' },
-      { id: 'order.hold', label: 'Hold' },
-      { id: 'menu.toggle', label: 'Menu' },
-    ];
-    core.forEach((button, index) => {
-      const col = index % 2;
-      const row = Math.floor(index / 2);
-      const x = 28 + col * 236;
-      const y = coreStart + row * coreRowH;
-      const locked = (button.id === 'train.dart' || button.id === 'train.rampart') && !hasArmory;
-      const hot = hoverAction === button.id;
-      this.vrButtons.push({ id: button.id, x, y, w: 220, h: coreBtnH });
-      ctx.fillStyle = locked ? '#1a1c22' : hot ? '#453726' : '#2a241c';
-      roundRect(ctx, x, y, 220, coreBtnH, 10);
-      ctx.fill();
-      ctx.lineWidth = hot ? 4 : 2;
-      ctx.strokeStyle = locked ? '#4a505c' : hot ? '#ffffff' : '#e39b3a';
-      ctx.stroke();
-      ctx.fillStyle = locked ? '#6e7685' : '#f4efe4';
-      ctx.font = '18px system-ui, sans-serif';
-      ctx.fillText(button.label, x + 12, y + (coreBtnH - 14));
-    });
   }
 }
 
@@ -618,6 +712,7 @@ function unitOrderLabel(sim: Simulation, unit: Unit): string {
     const building = sim.buildingById(unit.order.buildingId);
     return building ? `Building ${BUILDING_STATS[building.kind].label}` : 'Building';
   }
+  if (unit.order.type === 'return') return 'Returning cargo';
   if (unit.order.type === 'attack') return 'Engaging foe';
   return unit.order.attackMove ? 'Attack-moving' : 'Moving';
 }

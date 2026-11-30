@@ -34,7 +34,7 @@ export interface ControlsStore {
 }
 
 export const CONTEXTS: ContextId[] = ['battlefield', 'placement', 'menu', 'scene'];
-const STORAGE_KEY = 'glassreach.controls.v1';
+const STORAGE_KEY = 'glassreach.controls.v2';
 
 interface ExtraDefault {
   context: ContextId;
@@ -334,7 +334,14 @@ function handLayers(layers: Record<ContextId, Binding[]>): Record<ContextId, Bin
 function defaultLayers(): Record<ContextId, Binding[]> {
   const battlefield = [...desktopPlay(), ...xrPlay()];
   const drop = new Set(['select', 'select.add', 'select.box', 'select.box.add', 'command', 'pointer.use', 'menu.toggle']);
-  const placement = battlefield.filter((binding) => !drop.has(binding.action));
+  const placement = battlefield.filter((binding) => {
+    if (drop.has(binding.action)) return false;
+    // Free up primary/secondary face buttons and trigger/pinch in placement so confirm/cancel own them cleanly.
+    if (binding.input.kind === 'controller' && (binding.input.control === 'primary' || binding.input.control === 'secondary')) {
+      return false;
+    }
+    return true;
+  });
   placement.push(
     { action: 'menu.toggle', input: { kind: 'key', code: 'KeyM', gesture: 'press' } },
     { action: 'build.confirm', input: { kind: 'mouse', button: 'left', gesture: 'click' } },
@@ -385,20 +392,23 @@ function desktopPlay(): Binding[] {
     input: { kind: 'mouse', button, gesture, ...(shift ? { shift: true } : shift === false ? { shift: false } : {}) },
   });
   const bindings: Binding[] = [
-    key('KeyB', 'build.armory'),
-    key('KeyN', 'build.waystation'),
-    key('KeyC', 'train.courier'),
-    key('KeyD', 'train.dart'),
-    key('KeyF', 'train.rampart'),
+    key('Digit1', 'slot.1'),
+    key('Digit2', 'slot.2'),
+    key('Digit3', 'slot.3'),
+    key('Digit4', 'slot.4'),
+    key('Digit5', 'slot.5'),
+    key('KeyB', 'build.menu'),
     key('KeyT', 'train.drill'),
-    key('KeyS', 'order.stop'),
-    key('KeyH', 'order.hold'),
-    key('Digit1', 'group.recall.1'),
-    key('Digit2', 'group.recall.2'),
-    key('Digit3', 'group.recall.3'),
+    key('KeyZ', 'group.smart.1'),
+    key('KeyX', 'group.smart.2'),
+    key('KeyC', 'group.smart.3'),
     key('Digit1', 'group.save.1', 'press', { ctrl: true }),
     key('Digit2', 'group.save.2', 'press', { ctrl: true }),
     key('Digit3', 'group.save.3', 'press', { ctrl: true }),
+    key('KeyW', 'camera.pan.forward', 'hold'),
+    key('KeyS', 'camera.pan.back', 'hold'),
+    key('KeyA', 'camera.pan.left', 'hold'),
+    key('KeyD', 'camera.pan.right', 'hold'),
     key('ArrowUp', 'camera.pan.forward', 'hold'),
     key('ArrowDown', 'camera.pan.back', 'hold'),
     key('ArrowLeft', 'camera.pan.left', 'hold'),
@@ -425,9 +435,9 @@ function desktopPlay(): Binding[] {
 }
 
 function xrPlay(): Binding[] {
-  const ctrl = (control: 'trigger' | 'grip' | 'primary' | 'secondary', gesture: 'click' | 'hold' | 'drag', action: string): Binding => ({
+  const ctrl = (hand: HandId, control: 'trigger' | 'grip' | 'primary' | 'secondary', gesture: 'click' | 'hold' | 'drag', action: string): Binding => ({
     action,
-    input: { kind: 'controller', hand: 'either', control, gesture },
+    input: { kind: 'controller', hand, control, gesture },
   });
   const gesture = (name: 'pinch' | 'fist' | 'poke', phase: 'click' | 'hold' | 'drag', action: string): Binding => ({
     action,
@@ -438,14 +448,14 @@ function xrPlay(): Binding[] {
     input: { kind: 'axis', hand, axis: stick, sign },
   });
   return [
-    ctrl('trigger', 'click', 'pointer.use'),
-    ctrl('trigger', 'drag', 'select.box'),
-    ctrl('primary', 'click', 'select.add'),
-    ctrl('secondary', 'click', 'select.add'),
-    ctrl('primary', 'hold', 'select.modifier'),
-    ctrl('secondary', 'hold', 'select.modifier'),
-    ctrl('grip', 'hold', 'table.grab'),
-    ctrl('grip', 'hold', 'table.scale'),
+    ctrl('either', 'trigger', 'click', 'pointer.use'),
+    ctrl('either', 'trigger', 'drag', 'select.box'),
+    ctrl('left', 'primary', 'click', 'select.add'),
+    ctrl('left', 'primary', 'hold', 'select.modifier'),
+    ctrl('right', 'primary', 'click', 'slot.1'),
+    ctrl('either', 'secondary', 'click', 'build.menu'),
+    ctrl('either', 'grip', 'hold', 'table.grab'),
+    ctrl('either', 'grip', 'hold', 'table.scale'),
     gesture('pinch', 'click', 'pointer.use'),
     gesture('pinch', 'drag', 'select.box'),
     gesture('fist', 'hold', 'table.grab'),

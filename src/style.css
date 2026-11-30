@@ -98,11 +98,75 @@ canvas.view {
   min-height: 64px;
 }
 
-.dock {
+.bottom-bar {
   position: absolute;
   left: 50%;
   bottom: 18px;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.groups-row {
+  display: flex;
+  gap: 8px;
+}
+
+.group-pill-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.group-pill,
+.group-save {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid rgba(126, 240, 228, 0.35);
+  background: rgba(16, 18, 24, 0.85);
+  color: #c9d0d6;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.group-pill.saved {
+  border-color: rgba(126, 240, 228, 0.8);
+  color: #f4efe4;
+}
+
+.group-pill kbd {
+  color: #7ecfc4;
+  font-size: 10px;
+  font-family: inherit;
+  margin-left: 4px;
+}
+
+.group-pill:hover,
+.group-save:hover {
+  background: #233332;
+}
+
+.intent-pill {
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  background: rgba(16, 18, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.intent-pill.hidden { display: none; }
+.intent-pill.tone-gather { color: #7ef0e4; border-color: rgba(126, 240, 228, 0.65); }
+.intent-pill.tone-move { color: #8ee08a; border-color: rgba(142, 224, 138, 0.65); }
+.intent-pill.tone-attack { color: #ff8f8f; border-color: rgba(255, 143, 143, 0.65); }
+.intent-pill.tone-build { color: #f0c27a; border-color: rgba(240, 194, 122, 0.65); }
+.intent-pill.tone-select { color: #f4efe4; border-color: rgba(244, 239, 228, 0.45); }
+
+.dock {
   display: flex;
   gap: 8px;
   padding: 8px;
@@ -129,7 +193,8 @@ canvas.view {
 .cmd span { font-size: 13px; font-weight: 650; }
 .cmd small { color: #c9b89a; font-size: 11px; }
 .cmd kbd { color: #7ecfc4; font-size: 10px; font-family: inherit; }
-.cmd:hover { background: #3a2c1c; }
+.cmd:hover:not(.disabled) { background: #3a2c1c; }
+.cmd.disabled { opacity: 0.45; cursor: default; border-color: rgba(227, 155, 58, 0.25); }
 
 .toast {
   position: absolute;
@@ -423,7 +488,7 @@ body > button {
 }
 
 #hud.vr .help, #hud.vr .pause, #hud.vr .trainbar,
-#hud.sandbox .topbar, #hud.sandbox .side, #hud.sandbox .dock, #hud.sandbox .help, #hud.sandbox .toast {
+#hud.sandbox .topbar, #hud.sandbox .side, #hud.sandbox .bottom-bar, #hud.sandbox .help, #hud.sandbox .toast {
   display: none;
 }
 

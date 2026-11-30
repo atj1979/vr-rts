@@ -80,7 +80,7 @@ for (const profile of builtinProfiles()) {
   }
 }
 
-const required = ['select', 'select.add', 'select.box', 'command', 'pointer.use', 'order.stop', 'order.hold', 'build.armory', 'build.waystation', 'build.confirm', 'build.cancel', 'train.courier', 'train.dart', 'train.rampart', 'group.save.1', 'group.recall.1', 'camera.pan.forward', 'camera.orbit.left', 'camera.zoom.in', 'camera.home', 'camera.reset', 'table.grab', 'table.scale', 'menu.toggle', 'ui.poke'];
+const required = ['select', 'select.add', 'select.box', 'command', 'pointer.use', 'slot.1', 'slot.2', 'slot.3', 'slot.4', 'slot.5', 'build.menu', 'build.confirm', 'build.cancel', 'group.save.1', 'group.smart.1', 'camera.pan.forward', 'camera.orbit.left', 'camera.zoom.in', 'camera.home', 'camera.reset', 'table.grab', 'table.scale', 'menu.toggle', 'ui.poke'];
 const battlefield = builtinProfiles()[0].layers.battlefield;
 for (const id of required) {
   check(battlefield.some((binding) => binding.action === id) || id === 'build.confirm' || id === 'build.cancel', `default battlefield covers ${id}`);
@@ -88,7 +88,7 @@ for (const id of required) {
 check(builtinProfiles()[0].layers.placement.some((binding) => binding.action === 'build.confirm'), 'placement confirms');
 check(builtinProfiles()[0].layers.placement.some((binding) => binding.action === 'build.cancel' && binding.input.kind === 'controller'), 'placement cancels from a face button');
 check(builtinProfiles()[0].layers.menu.some((binding) => binding.action === 'menu.close'), 'menu closes from the menu layer');
-check(!builtinProfiles()[0].layers.menu.some((binding) => binding.action === 'order.stop'), 'menu layer does not stop units');
+check(!builtinProfiles()[0].layers.menu.some((binding) => binding.action === 'slot.1'), 'menu layer does not fire contextual slots');
 
 const left = builtinProfiles().find((profile) => profile.id === 'left-handed');
 check(left?.wrist === 'right', 'left-handed profile wears the panel on the right wrist');
@@ -100,9 +100,16 @@ check(!!hands?.layers.battlefield.some((binding) => binding.action === 'select.a
 
 const router = new InputRouter();
 const pressed = withMouse(router, 'default', 'battlefield', {}, { down: ['KeyB'], pressed: ['KeyB'] });
-check(pressed.pulses.some((pulse) => pulse.action === 'build.armory'), 'B starts an Armory');
+check(pressed.pulses.some((pulse) => pulse.action === 'build.menu'), 'B opens the build menu');
 const blocked = withMouse(router, 'default', 'menu', {}, { down: ['KeyB'], pressed: ['KeyB'] });
-check(!blocked.pulses.some((pulse) => pulse.action === 'build.armory'), 'B does nothing while the menu layer is active');
+check(!blocked.pulses.some((pulse) => pulse.action === 'build.menu'), 'B does nothing while the menu layer is active');
+const wasd = withMouse(router, 'default', 'battlefield', {}, { down: ['KeyW'] });
+check(wasd.holding.some((pulse) => pulse.action === 'camera.pan.forward'), 'W pans the camera forward');
+const rightDrift = new InputRouter();
+withMouse(rightDrift, 'default', 'battlefield', { x: 100, y: 100, right: true, rightDown: true });
+withMouse(rightDrift, 'default', 'battlefield', { x: 112, y: 109, right: true });
+const rightUp = withMouse(rightDrift, 'default', 'battlefield', { x: 112, y: 109, right: false, rightUp: true });
+check(rightUp.pulses.some((pulse) => pulse.action === 'command'), 'right-click command still fires despite slight cursor drift without Shift');
 
 const click = new InputRouter();
 withMouse(click, 'default', 'battlefield', { x: 10, y: 10, left: true, leftDown: true });
@@ -218,7 +225,7 @@ const drillKey = withMouse(sceneRouter, 'default', 'battlefield', {}, { down: ['
 check(drillKey.pulses.some((pulse) => pulse.action === 'train.drill'), 'T emits train.drill on battlefield');
 
 const conflict = findConflicts(builtinProfiles()[0].layers.battlefield, { kind: 'key', code: 'KeyB', gesture: 'press' }, 'order.stop');
-check(conflict.some((binding) => binding.action === 'build.armory'), 'rebinding B onto Stop reports the Armory conflict');
+check(conflict.some((binding) => binding.action === 'build.menu'), 'rebinding B onto Stop reports the Build menu conflict');
 check(inputKey({ kind: 'key', code: 'KeyB', gesture: 'press' }) !== inputKey({ kind: 'key', code: 'KeyB', gesture: 'hold' }), 'hold and press are different bindings');
 
 registerAction(
