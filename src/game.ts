@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { BUILDING_STATS, MAP_H, MAP_W, UNIT_STATS, type BuildingKind, type UnitKind } from './sim/defs.ts';
+import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type UnitKind } from './sim/defs.ts';
 import { Opponent } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
@@ -699,6 +699,9 @@ class Match {
       resources: {
         shard: this.sim.players[0].shard,
         flux: this.sim.players[0].flux,
+        cinder: this.sim.players[0].cinder,
+        prism: this.sim.players[0].prism,
+        geode: this.sim.players[0].geode,
         crewUsed: this.sim.crewUsed(0),
         crewMax: this.sim.crewMax(0),
       },
@@ -775,6 +778,8 @@ class Match {
     play('train.courier', () => this.train('courier'));
     play('train.dart', () => this.train('dart'));
     play('train.rampart', () => this.train('rampart'));
+    play('train.prism', () => this.train('prism'));
+    play('train.bastion', () => this.train('bastion'));
     play(TRAIN_DRILL, () => this.startTraining('any'));
     play('select.foundry', () => this.selectByHall('foundry'));
     play('select.armory', () => this.selectByHall('armory'));
@@ -1418,7 +1423,14 @@ class Match {
         if (event.owner === 0) this.sfx.hit();
       } else if (event.type === 'attack' && event.owner === 0) this.sfx.hit();
       else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
-      else if (event.type === 'courierIdle' && event.owner === 0) this.note('Courier idle — assign a resource node');
+      else if (event.type === 'deliver' && event.owner === 0 && isRelicKind(event.kind)) {
+        this.note(`Secured ${RESOURCE_LABEL[event.kind]}!`);
+        this.sfx.ready();
+      } else if (event.type === 'relicSpawn') {
+        this.note(`${RESOURCE_LABEL[event.kind]} appeared on the mesa!`);
+        this.sfx.relicSpawn();
+        this.view.addPing(event.x, event.z);
+      } else if (event.type === 'courierIdle' && event.owner === 0) this.note('Courier idle — assign a resource node');
       else if (event.type === 'underAttack') {
         this.note('Umbra is pressing the claim');
         this.sfx.alarm();

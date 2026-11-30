@@ -1,8 +1,10 @@
 import {
   BUILDING_STATS,
   FACTIONS,
+  isRelicKind,
   MAP_H,
   MAP_W,
+  RESOURCE_COLOR,
   RESOURCE_LABEL,
   UNIT_STATS,
   type BuildingKind,
@@ -68,6 +70,9 @@ export class Hud {
   private minimapBgCanvas: HTMLCanvasElement;
   private minimapBgCtx: CanvasRenderingContext2D | null;
   private lastMinimapAt = -1000;
+  private relicAlertEl: HTMLElement;
+  private activeRelicPos: { x: number; z: number } | null = null;
+  private lastRelicAlertKey = '';
   private helpEl: HTMLElement;
   private dockEl: HTMLElement;
   private groupsEl: HTMLElement;
@@ -92,6 +97,7 @@ export class Hud {
       <div id="banner" class="banner hidden"></div>
       <aside class="side">
         <canvas id="minimap" width="168" height="168"></canvas>
+        <button type="button" id="relic-alert" data-testid="relic-alert" class="relic-alert hidden"></button>
         <div id="selection" class="selection">Nothing selected</div>
         <div id="trainbar" class="trainbar"></div>
       </aside>
@@ -116,6 +122,7 @@ export class Hud {
     this.dockEl = this.root.querySelector('#dock') as HTMLElement;
     this.groupsEl = this.root.querySelector('#groups-row') as HTMLElement;
     this.intentEl = this.root.querySelector('#intent-pill') as HTMLElement;
+    this.relicAlertEl = this.root.querySelector('#relic-alert') as HTMLElement;
     this.minimap = this.root.querySelector('#minimap') as HTMLCanvasElement;
     this.minimap.dataset.testid = 'minimap';
     this.vrCanvas = document.createElement('canvas');
@@ -151,6 +158,11 @@ export class Hud {
       const u = (ev.clientX - rect.left) / rect.width;
       const v = (ev.clientY - rect.top) / rect.height;
       this.onMinimap(u * MAP_W, v * MAP_H);
+    });
+    this.relicAlertEl.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      if (this.activeRelicPos) this.onMinimap(this.activeRelicPos.x, this.activeRelicPos.z);
     });
   }
 
@@ -257,10 +269,29 @@ export class Hud {
     const stocksHtml = `
       <span><i class="shard"></i> ${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
       <span><i class="flux"></i> ${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
+      <span><i class="cinder"></i> ${RESOURCE_LABEL.cinder} <b>${Math.floor(stock.cinder)}</b></span>
+      <span><i class="prism"></i> ${RESOURCE_LABEL.prism} <b>${Math.floor(stock.prism)}</b></span>
+      <span><i class="geode"></i> ${RESOURCE_LABEL.geode} <b>${Math.floor(stock.geode)}</b></span>
       <span>Crew <b>${crew}</b></span>${idleBadge}${boosts}`;
     if (stocksHtml !== this.lastStocksHtml) {
       this.lastStocksHtml = stocksHtml;
       (this.root.querySelector('#stocks') as HTMLElement).innerHTML = stocksHtml;
+    }
+    const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind));
+    const latestRelic = activeRelics[activeRelics.length - 1];
+    this.activeRelicPos = latestRelic ? { x: latestRelic.cx + 1, z: latestRelic.cz + 1 } : null;
+    const relicAlertKey = latestRelic ? `${latestRelic.id}:${activeRelics.length}` : '';
+    if (relicAlertKey !== this.lastRelicAlertKey) {
+      this.lastRelicAlertKey = relicAlertKey;
+      if (latestRelic) {
+        this.relicAlertEl.textContent =
+          activeRelics.length > 1
+            ? `◆ ${RESOURCE_LABEL[latestRelic.kind]} (+${activeRelics.length - 1}) · Focus`
+            : `◆ ${RESOURCE_LABEL[latestRelic.kind]} on mesa · Focus`;
+        this.relicAlertEl.classList.remove('hidden');
+      } else {
+        this.relicAlertEl.classList.add('hidden');
+      }
     }
     const backendText = backend === 'wasm' ? 'navigator · wasm' : 'navigator · js';
     if (backendText !== this.lastBackendText) {
@@ -299,6 +330,7 @@ export class Hud {
           <span>Time <b>${mins}:${String(secs).padStart(2, '0')}</b></span>
           <span>${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
           <span>${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
+          <span>${RESOURCE_LABEL.cinder} <b>${Math.floor(stock.cinder)}</b></span>
           <span>Units <b>${standing}</b></span>
         </div>
         <button type="button" data-testid="restart" data-action="match.restart">New skirmish</button>
@@ -500,8 +532,25 @@ export class Hud {
       ctx.fillRect((x / MAP_W) * w - r, (z / MAP_H) * w - r, r * 2, r * 2);
     };
     for (const node of sim.nodes) {
-      if (!sim.footprintExplored(0, node.cx, node.cz, 2, 2) || node.amount <= 0) continue;
-      dot(node.cx + 1, node.cz + 1, node.kind === 'shard' ? '#7ef0e4' : '#ff7ad9', 2);
+      if (node.amount <= 0) continue;
+      if (isRelicKind(node.kind)) {
+        const px = ((node.cx + 1) / MAP_W) * w;
+        const pz = ((node.cz + 1) / MAP_H) * w;
+        ctx.fillStyle = RESOURCE_COLOR[node.kind];
+        ctx.beginPath();
+        ctx.moveTo(px, pz - 5);
+        ctx.lineTo(px + 5, pz);
+        ctx.lineTo(px, pz + 5);
+        ctx.lineTo(px - 5, pz);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        continue;
+      }
+      if (!sim.footprintExplored(0, node.cx, node.cz, 2, 2)) continue;
+      dot(node.cx + 1, node.cz + 1, RESOURCE_COLOR[node.kind], 2);
     }
     for (const building of sim.buildings) {
       if (!building.alive) continue;
@@ -541,7 +590,9 @@ export class Hud {
     const slotsKey = ctxView.menu.slots.map((s) => `${s.id}:${s.sub}:${s.enabled}`).join('|');
     const hoverKey = hover ? `${Math.round(hover.u * 128)},${Math.round(hover.v * 128)}` : '';
     const selKey = this.lastSelectionHtml;
-    const wristKey = `${backend}|${sim.winner}|${Math.floor(sim.players[0].shard)}:${Math.floor(sim.players[0].flux)}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const stock = sim.players[0];
+    const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
+    const wristKey = `${backend}|${sim.winner}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -555,16 +606,22 @@ export class Hud {
     ctx.fillStyle = '#f4efe4';
     ctx.font = '600 24px system-ui, sans-serif';
     ctx.fillText('GLASSREACH', 28, 44);
-    ctx.font = '18px system-ui, sans-serif';
+    ctx.font = '15px system-ui, sans-serif';
     ctx.fillStyle = '#7ef0e4';
-    ctx.fillText(`${Math.floor(sim.players[0].shard)} shard`, 28, 72);
+    ctx.fillText(`${Math.floor(stock.shard)}S`, 28, 72);
     ctx.fillStyle = '#ff9adf';
-    ctx.fillText(`${Math.floor(sim.players[0].flux)} flux`, 146, 72);
+    ctx.fillText(`${Math.floor(stock.flux)}F`, 86, 72);
+    ctx.fillStyle = '#ffb84d';
+    ctx.fillText(`${Math.floor(stock.cinder)}C`, 144, 72);
+    ctx.fillStyle = '#7dff9b';
+    ctx.fillText(`P:${stock.prism}`, 202, 72);
+    ctx.fillStyle = '#b48cff';
+    ctx.fillText(`G:${stock.geode}`, 248, 72);
     ctx.fillStyle = '#f4efe4';
-    ctx.fillText(`crew ${sim.crewUsed(0)}/${sim.crewMax(0)}`, 254, 72);
-    ctx.fillStyle = '#9aa3ad';
+    ctx.fillText(`crew ${sim.crewUsed(0)}/${sim.crewMax(0)}`, 304, 72);
+    ctx.fillStyle = activeRelics > 0 ? '#ffe066' : '#9aa3ad';
     ctx.font = '14px system-ui, sans-serif';
-    ctx.fillText(backend === 'wasm' ? 'wasm' : 'js', 442, 72);
+    ctx.fillText(activeRelics > 0 ? `${activeRelics} relic` : backend === 'wasm' ? 'wasm' : 'js', 432, 72);
 
     this.vrButtons = [];
     this.trainBoxes = [];

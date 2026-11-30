@@ -4,8 +4,10 @@ export const MAP_W = 40;
 export const MAP_H = 40;
 
 export type Owner = 0 | 1;
-export type ResourceKind = 'shard' | 'flux';
-export type UnitKind = 'courier' | 'dart' | 'rampart';
+export type CoreResourceKind = 'shard' | 'flux' | 'cinder';
+export type RelicResourceKind = 'prism' | 'geode' | 'solar';
+export type ResourceKind = CoreResourceKind | RelicResourceKind;
+export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion';
 export type BuildingKind = 'foundry' | 'armory' | 'waystation';
 export type AnimName = 'idle' | 'walk' | 'run' | 'attack' | 'death' | 'build' | 'gather' | 'work';
 
@@ -22,12 +24,49 @@ export const FACTIONS: readonly [FactionInfo, FactionInfo] = [
   { id: 'umbra', name: 'Umbra Compact', short: 'Umbra', color: '#7d6bff' },
 ];
 
+export const CORE_RESOURCES: readonly CoreResourceKind[] = ['shard', 'flux', 'cinder'];
+export const RELIC_RESOURCES: readonly RelicResourceKind[] = ['prism', 'geode', 'solar'];
+
+export function isRelicKind(kind: ResourceKind): kind is RelicResourceKind {
+  return kind === 'prism' || kind === 'geode' || kind === 'solar';
+}
+
 export const RESOURCE_LABEL: Record<ResourceKind, string> = {
   shard: 'Shardglass',
   flux: 'Fluxwell',
+  cinder: 'Sunstone',
+  prism: 'Prism Heart',
+  geode: 'Void Geode',
+  solar: 'Sun Core',
 };
 
-export interface UnitStat {
+export const RESOURCE_ASSET_ID: Record<ResourceKind, string> = {
+  shard: 'shardglass',
+  flux: 'fluxwell',
+  cinder: 'sunstone',
+  prism: 'prismheart',
+  geode: 'voidgeode',
+  solar: 'suncore',
+};
+
+export const RESOURCE_COLOR: Record<ResourceKind, string> = {
+  shard: '#7ef0e4',
+  flux: '#ff7ad9',
+  cinder: '#ffb84d',
+  prism: '#7dff9b',
+  geode: '#b48cff',
+  solar: '#ffe066',
+};
+
+export interface CostFields {
+  shard: number;
+  flux: number;
+  cinder: number;
+  prism?: number;
+  geode?: number;
+}
+
+export interface UnitStat extends CostFields {
   label: string;
   blurb: string;
   hp: number;
@@ -37,23 +76,19 @@ export interface UnitStat {
   cooldown: number;
   sight: number;
   crew: number;
-  shard: number;
-  flux: number;
   train: number;
   radius: number;
   /** Trained from this building. */
   builtAt: BuildingKind;
 }
 
-export interface BuildingStat {
+export interface BuildingStat extends CostFields {
   label: string;
   blurb: string;
   hp: number;
   sight: number;
   w: number;
   h: number;
-  shard: number;
-  flux: number;
   build: number;
   crew: number;
   dropoff: boolean;
@@ -63,7 +98,7 @@ export interface BuildingStat {
 export const UNIT_STATS: Record<UnitKind, UnitStat> = {
   courier: {
     label: 'Courier',
-    blurb: 'Hauls Shardglass and Fluxwell back to a Foundry or Waystation.',
+    blurb: 'Hauls Shardglass, Fluxwell, Sunstone, and mesa relics back to a Foundry or Waystation.',
     hp: 48,
     speed: 3.35,
     damage: 4,
@@ -73,6 +108,7 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     crew: 1,
     shard: 40,
     flux: 0,
+    cinder: 0,
     train: 6,
     radius: 0.34,
     builtAt: 'foundry',
@@ -89,6 +125,7 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     crew: 1,
     shard: 55,
     flux: 25,
+    cinder: 0,
     train: 8,
     radius: 0.32,
     builtAt: 'armory',
@@ -103,10 +140,47 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     cooldown: 1.2,
     sight: 6,
     crew: 2,
-    shard: 110,
-    flux: 60,
+    shard: 100,
+    flux: 45,
+    cinder: 30,
     train: 12,
     radius: 0.48,
+    builtAt: 'armory',
+  },
+  prism: {
+    label: 'Prism',
+    blurb: 'Tier-2 arc artillery. Long-range refracting beams forged with a Prism Heart.',
+    hp: 95,
+    speed: 2.9,
+    damage: 28,
+    range: 7.5,
+    cooldown: 1.6,
+    sight: 10,
+    crew: 2,
+    shard: 120,
+    flux: 90,
+    cinder: 60,
+    prism: 1,
+    train: 14,
+    radius: 0.42,
+    builtAt: 'armory',
+  },
+  bastion: {
+    label: 'Bastion',
+    blurb: 'Tier-2 siege colossus. Heavy Void-plated juggernaut forged with a Void Geode.',
+    hp: 380,
+    speed: 1.75,
+    damage: 34,
+    range: 2.0,
+    cooldown: 1.45,
+    sight: 7,
+    crew: 3,
+    shard: 150,
+    flux: 60,
+    cinder: 110,
+    geode: 1,
+    train: 16,
+    radius: 0.56,
     builtAt: 'armory',
   },
 };
@@ -121,6 +195,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
     h: 3,
     shard: 0,
     flux: 0,
+    cinder: 0,
     build: 0,
     crew: 12,
     dropoff: true,
@@ -128,13 +203,14 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   },
   armory: {
     label: 'Armory',
-    blurb: 'Kiln-hall that forges Darts and Ramparts. Expands your crew allotment.',
+    blurb: 'Kiln-hall that forges combat units and Tier-2 relic frames. Expands crew allotment.',
     hp: 820,
     sight: 8,
     w: 3,
     h: 3,
-    shard: 150,
-    flux: 50,
+    shard: 140,
+    flux: 40,
+    cinder: 40,
     build: 12,
     crew: 8,
     dropoff: false,
@@ -147,8 +223,9 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
     sight: 10,
     w: 2,
     h: 2,
-    shard: 100,
+    shard: 90,
     flux: 0,
+    cinder: 30,
     build: 9,
     crew: 4,
     dropoff: true,
@@ -158,10 +235,25 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
 
 export const START_SHARD = 360;
 export const START_FLUX = 180;
-export const CARRY: Record<ResourceKind, number> = { shard: 10, flux: 8 };
+export const START_CINDER = 120;
+export const CARRY: Record<ResourceKind, number> = {
+  shard: 10,
+  flux: 8,
+  cinder: 8,
+  prism: 1,
+  geode: 1,
+  solar: 1,
+};
 export const GATHER_TIME = 1.35;
-/** Base amounts per node — seeded variance of ±20% applied in map.ts. */
-export const NODE_AMOUNT: Record<ResourceKind, number> = { shard: 4200, flux: 2800 };
+/** Base amounts per node — seeded variance of ±20% applied in map.ts (1 for 1-off relics). */
+export const NODE_AMOUNT: Record<ResourceKind, number> = {
+  shard: 4200,
+  flux: 2800,
+  cinder: 2400,
+  prism: 1,
+  geode: 1,
+  solar: 1,
+};
 export const QUEUE_LIMIT = 5;
 /** Speed multiplier applied to a Courier that is carrying a load (no boost). */
 export const CARRY_SPEED_FRACTION = 0.72;
@@ -169,12 +261,17 @@ export const CARRY_SPEED_FRACTION = 0.72;
 export const NODE_SATURATION = 2;
 /** Interval (sim seconds) between re-scoring a Courier's gathering node. */
 export const GATHER_RESCORE_INTERVAL = 10;
+/** Timing & cap for periodic semi-unique mesa resource spawns (sim seconds). */
+export const RELIC_FIRST_SPAWN = 30;
+export const RELIC_SPAWN_INTERVAL = 55;
+export const RELIC_MAX_ACTIVE = 3;
+export const SOLAR_REWARD_CORE = { shard: 75, flux: 50, cinder: 50 } as const;
 export const FOG_VISIBLE = 2;
 export const FOG_EXPLORED = 1;
 export const FOG_UNKNOWN = 0;
 
 /** Asset ids match folders under public/assets. */
-export const UNIT_KINDS: readonly UnitKind[] = ['courier', 'dart', 'rampart'];
+export const UNIT_KINDS: readonly UnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion'];
 export const BUILDING_KINDS: readonly BuildingKind[] = ['foundry', 'armory', 'waystation'];
 
 export interface AttachmentMap {
@@ -198,6 +295,16 @@ export const ATTACHMENTS: Record<string, AttachmentMap> = {
   rampart: {
     muzzle: [0, 0.55, 0.62],
     carry: [0, 0.45, 0],
+    selection_ring: [0, 0.03, 0],
+  },
+  prism: {
+    muzzle: [0, 0.86, 0.56],
+    carry: [0, 0.48, 0],
+    selection_ring: [0, 0.03, 0],
+  },
+  bastion: {
+    muzzle: [0, 0.78, 0.74],
+    carry: [0, 0.55, 0],
     selection_ring: [0, 0.03, 0],
   },
   foundry: {
@@ -225,11 +332,33 @@ export const ATTACHMENTS: Record<string, AttachmentMap> = {
     carry: [0, 0.4, 0.4],
     selection_ring: [0, 0.03, 0],
   },
+  sunstone: {
+    muzzle: [0, 0.85, 0],
+    carry: [0, 0.5, 0.38],
+    selection_ring: [0, 0.03, 0],
+  },
+  prismheart: {
+    muzzle: [0, 1.1, 0],
+    carry: [0, 0.55, 0.32],
+    selection_ring: [0, 0.03, 0],
+  },
+  voidgeode: {
+    muzzle: [0, 1.05, 0],
+    carry: [0, 0.55, 0.32],
+    selection_ring: [0, 0.03, 0],
+  },
+  suncore: {
+    muzzle: [0, 1.15, 0],
+    carry: [0, 0.55, 0.32],
+    selection_ring: [0, 0.03, 0],
+  },
 };
 
+const RESOURCE_ASSET_SET = new Set<string>(Object.values(RESOURCE_ASSET_ID));
+
 export function assetCategory(id: string): 'units' | 'buildings' | 'resources' {
-  if (id === 'courier' || id === 'dart' || id === 'rampart') return 'units';
-  if (id === 'shardglass' || id === 'fluxwell') return 'resources';
+  if (id in UNIT_STATS) return 'units';
+  if (RESOURCE_ASSET_SET.has(id)) return 'resources';
   return 'buildings';
 }
 
@@ -238,7 +367,7 @@ export function footprintOf(id: string): [number, number] {
     const b = BUILDING_STATS[id as BuildingKind];
     return [b.w, b.h];
   }
-  if (id === 'shardglass' || id === 'fluxwell') return [2, 2];
+  if (RESOURCE_ASSET_SET.has(id)) return [2, 2];
   return [1, 1];
 }
 

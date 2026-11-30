@@ -42,7 +42,7 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
     if (unit.alive && !visible) continue;
     if (!unit.alive && !unit.deathVisible) continue;
     const y = sim.sampleHeight(unit.x, unit.z) + 0.45;
-    const radius = unit.kind === 'rampart' ? 0.7 : 0.55;
+    const radius = unit.kind === 'bastion' ? 0.78 : unit.kind === 'rampart' || unit.kind === 'prism' ? 0.68 : 0.55;
     const t = raySphere(ray, unit.x, y, unit.z, radius);
     if (t !== null) consider({ kind: 'unit', id: unit.id, owner: unit.owner, t, x: unit.x, z: unit.z });
   }

@@ -187,12 +187,16 @@ function placeNodes(blocked: Uint8Array, seed: number): TerrainMap['sites']['nod
     { kind: 'shard', x: 12, z: 6 },
     { kind: 'shard', x: 6, z: 13 },
     { kind: 'flux', x: 14, z: 13 },
+    { kind: 'cinder', x: 16, z: 7 },
     { kind: 'shard', x: MAP_W - 14, z: MAP_H - 8 },
     { kind: 'shard', x: MAP_W - 8, z: MAP_H - 15 },
     { kind: 'flux', x: MAP_W - 16, z: MAP_H - 15 },
+    { kind: 'cinder', x: MAP_W - 18, z: MAP_H - 9 },
     { kind: 'shard', x: 18, z: 18 },
     { kind: 'shard', x: 23, z: 16 },
     { kind: 'flux', x: 20, z: 22 },
+    { kind: 'cinder', x: 15, z: 23 },
+    { kind: 'cinder', x: 24, z: 19 },
     { kind: 'shard', x: 16, z: 24 },
   ];
   const placed: TerrainMap['sites']['nodes'] = [];

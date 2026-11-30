@@ -1,0 +1,43 @@
+{
+  "id": "sunstone",
+  "category": "resources",
+  "footprint": [
+    2,
+    2
+  ],
+  "boundingRadius": 0.9,
+  "attachments": {
+    "muzzle": [
+      0,
+      0.85,
+      0
+    ],
+    "carry": [
+      0,
+      0.5,
+      0.38
+    ],
+    "selection_ring": [
+      0,
+      0.03,
+      0
+    ]
+  },
+  "lods": [
+    "sunstone_lod0",
+    "sunstone_lod1"
+  ],
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "death",
+    "build",
+    "gather",
+    "work"
+  ],
+  "facing": "+Z",
+  "up": "+Y",
+  "units": "meters"
+}

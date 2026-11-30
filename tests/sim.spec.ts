@@ -1,9 +1,19 @@
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
-import { BUILDING_STATS, CARRY_SPEED_FRACTION, NODE_AMOUNT, NODE_SATURATION, UNIT_STATS, footprintOf } from '../src/sim/defs.ts';
+import {
+  BUILDING_STATS,
+  CARRY_SPEED_FRACTION,
+  NODE_AMOUNT,
+  NODE_SATURATION,
+  RELIC_MAX_ACTIVE,
+  SOLAR_REWARD_CORE,
+  UNIT_STATS,
+  footprintOf,
+} from '../src/sim/defs.ts';
 import { catalogPropIds, scenesForBuilding } from '../src/training/catalog.ts';
 import { effectLine, magnitudeForScore, nextBoost } from '../src/training/boosts.ts';
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
+import { unitGeometry } from '../src/assets/placeholders.ts';
 import { Opponent } from '../src/sim/ai.ts';
 import { Simulation } from '../src/sim/sim.ts';
 import { getNative, loadNative, useJsBackend } from '../src/wasm/native.ts';
@@ -31,8 +41,12 @@ const foundry = sim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')
 check(!!foundry && !sim.isWalkable(foundry.cx, foundry.cz), 'foundry footprint blocks movement');
 
 const shardBefore = sim.players[0].shard;
+const fluxBefore = sim.players[0].flux;
+const cinderBefore = sim.players[0].cinder;
 for (let i = 0; i < 300; i++) sim.update(0.1);
 check(sim.players[0].shard > shardBefore, 'couriers return shardglass');
+check(sim.players[0].flux > fluxBefore, 'couriers return fluxwell');
+check(sim.players[0].cinder > cinderBefore, 'couriers return sunstone');
 
 const spot = sim.findBuildSite(0, 'armory', 8, 10);
 check(!!spot, 'player can find an armory pad');
@@ -70,6 +84,8 @@ for (const [id, stat] of Object.entries(BUILDING_STATS)) {
   check(fp[0] === stat.w && fp[1] === stat.h, `${id} footprint matches sidecar contract`);
 }
 for (const id of Object.keys(UNIT_STATS)) {
+  const geo = unitGeometry(id);
+  check(geo.getAttribute('position').count > 0, `${id} procedural geometry builds cleanly`);
   const fp = footprintOf(id);
   check(fp[0] === 1 && fp[1] === 1, `${id} footprint is one cell`);
   const sidecar = JSON.parse(readFileSync(`public/assets/units/${id}/${id}.json`, 'utf8')) as {
@@ -211,6 +227,7 @@ if (pad) {
 const crew = new Simulation(1979);
 crew.players[0].shard = 8000;
 crew.players[0].flux = 8000;
+crew.players[0].cinder = 8000;
 const cap = crew.crewMax(0);
 let guard = 0;
 while (crew.crewUsed(0) + 1 <= cap && guard < 20) {
@@ -230,10 +247,15 @@ let fluxCount = 0;
 for (const c of p0Couriers) {
   if (c.order?.type === 'gather') {
     nodeCounts.set(c.order.nodeId, (nodeCounts.get(c.order.nodeId) ?? 0) + 1);
-    if (econ.nodeById(c.order.nodeId)?.kind === 'flux') fluxCount++;
+    const k = econ.nodeById(c.order.nodeId)?.kind;
+    if (k === 'flux') fluxCount++;
   }
 }
 check(fluxCount >= 1 && fluxCount <= 2, 'starting economy assigns Couriers across flux and shard');
+check(
+  p0Couriers.some((c) => c.order?.type === 'gather' && econ.nodeById(c.order.nodeId)?.kind === 'cinder'),
+  'starting economy assigns a Courier to Sunstone',
+);
 check([...nodeCounts.values()].every((n) => n <= NODE_SATURATION), 'starting economy respects node saturation cap');
 
 const probe = p0Couriers[0];
@@ -356,6 +378,83 @@ if (farFlux) {
   manSim.command(0, [manCourier.id], { type: 'gather', nodeId: farFlux.id, x: farFlux.cx + 1, z: farFlux.cz + 1 });
   for (let step = 0; step < 50; step++) manSim.update(0.05);
   check(Math.hypot(manCourier.x - gStart.x, manCourier.z - gStart.z) > 1.0, 'commanded Courier walks toward target node');
+}
+
+// --- 3-resource + semi-unique catalyst economy & Tier-2 units ---
+const relicSim = new Simulation(1979);
+let relicSpawnEvents = 0;
+for (let i = 0; i < 4000; i++) {
+  relicSim.update(0.05);
+  for (const ev of relicSim.events) {
+    if (ev.type === 'relicSpawn') relicSpawnEvents++;
+  }
+}
+check(relicSpawnEvents >= 3, 'periodic semi-unique relics spawn over match duration');
+const activeRelics = relicSim.nodes.filter((n) => n.kind === 'prism' || n.kind === 'geode' || n.kind === 'solar');
+check(activeRelics.length >= 1 && activeRelics.length <= RELIC_MAX_ACTIVE, 'active semi-unique relics respect cap');
+
+const tierSim = new Simulation(1979);
+const armSpot = tierSim.findBuildSite(0, 'armory', 8, 10)!;
+tierSim.players[0].shard = 2000;
+tierSim.players[0].flux = 2000;
+tierSim.players[0].cinder = 2000;
+const armPlaced = tierSim.place(0, 'armory', armSpot.x, armSpot.z);
+const armoryB = tierSim.buildingById(armPlaced.id ?? -1)!;
+armoryB.buildLeft = 0;
+check(!tierSim.train(0, 'prism', armoryB.id).ok, 'prism requires Prism Heart catalyst');
+check(!tierSim.train(0, 'bastion', armoryB.id).ok, 'bastion requires Void Geode catalyst');
+
+// Harvest & deliver a 1-off Prism Heart relic, then train and command a Prism unit
+const prismRelic = tierSim.spawnRelicNow('prism', 12, 12)!;
+check(!!prismRelic && prismRelic.kind === 'prism', 'prism relic spawns on open pad');
+const cHarvester = tierSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+cHarvester.carry = null;
+cHarvester.x = Math.max(1, prismRelic.cx - 0.5);
+cHarvester.z = Math.max(1, prismRelic.cz + 0.5);
+tierSim.command(0, [cHarvester.id], { type: 'gather', nodeId: prismRelic.id, x: prismRelic.cx + 1, z: prismRelic.cz + 1 });
+for (let i = 0; i < 400; i++) tierSim.update(0.05);
+check(!tierSim.nodeById(prismRelic.id), 'depleted 1-off relic node is cleared from mesa');
+check(tierSim.players[0].prism === 1, 'delivering Prism Heart grants 1 catalyst');
+check(tierSim.train(0, 'prism', armoryB.id).ok && tierSim.players[0].prism === 0, 'prism catalyst unlocks and consumes on training');
+
+// Deliver Void Geode & train Bastion + verify Sun Core grants core stocks and catalyst
+const geodeRelic = tierSim.spawnRelicNow('geode', 13, 13)!;
+cHarvester.carry = null;
+cHarvester.x = Math.max(1, geodeRelic.cx - 0.5);
+cHarvester.z = Math.max(1, geodeRelic.cz + 0.5);
+tierSim.command(0, [cHarvester.id], { type: 'gather', nodeId: geodeRelic.id, x: geodeRelic.cx + 1, z: geodeRelic.cz + 1 });
+for (let i = 0; i < 400; i++) tierSim.update(0.05);
+check(tierSim.players[0].geode === 1, 'delivering Void Geode grants 1 catalyst');
+check(tierSim.train(0, 'bastion', armoryB.id).ok && tierSim.players[0].geode === 0, 'void geode unlocks and consumes when training Bastion');
+
+const solarBeforeShard = tierSim.players[0].shard;
+const solarBeforeCat = tierSim.players[0].prism + tierSim.players[0].geode;
+const foundryMain = tierSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')!;
+cHarvester.carry = { kind: 'solar', amount: 1 };
+cHarvester.x = foundryMain.cx + 1.5;
+cHarvester.z = foundryMain.cz + 3.2;
+tierSim.command(0, [cHarvester.id], { type: 'return', buildingId: foundryMain.id });
+for (let i = 0; i < 40; i++) tierSim.update(0.05);
+check(
+  tierSim.players[0].shard >= solarBeforeShard + SOLAR_REWARD_CORE.shard &&
+    tierSim.players[0].prism + tierSim.players[0].geode === solarBeforeCat + 1,
+  'Sun Core delivers core stock burst plus a Tier-2 catalyst',
+);
+
+// Finish queued Prism & Bastion training and verify attack order hits enemy unit
+for (let i = 0; i < 700; i++) tierSim.update(0.05);
+const trainedPrism = tierSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'prism');
+const trainedBastion = tierSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'bastion');
+check(!!trainedPrism && !!trainedBastion, 'Armory produces both Tier-2 Prism and Bastion units');
+if (trainedPrism) {
+  const aiTarget = tierSim.units.find((u) => u.alive && u.owner === 1)!;
+  const hpBefore = aiTarget.hp;
+  aiTarget.x = trainedPrism.x + 3;
+  aiTarget.z = trainedPrism.z;
+  aiTarget.order = null;
+  tierSim.command(0, [trainedPrism.id], { type: 'attack', targetId: aiTarget.id });
+  for (let i = 0; i < 60; i++) tierSim.update(0.05);
+  check(aiTarget.hp < hpBefore, 'trained Tier-2 Prism executes attack command');
 }
 
 if (failed) {

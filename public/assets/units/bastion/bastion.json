@@ -1,0 +1,43 @@
+{
+  "id": "bastion",
+  "category": "units",
+  "footprint": [
+    1,
+    1
+  ],
+  "boundingRadius": 0.56,
+  "attachments": {
+    "muzzle": [
+      0,
+      0.78,
+      0.74
+    ],
+    "carry": [
+      0,
+      0.55,
+      0
+    ],
+    "selection_ring": [
+      0,
+      0.03,
+      0
+    ]
+  },
+  "lods": [
+    "bastion_lod0",
+    "bastion_lod1"
+  ],
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "death",
+    "build",
+    "gather",
+    "work"
+  ],
+  "facing": "+Z",
+  "up": "+Y",
+  "units": "meters"
+}

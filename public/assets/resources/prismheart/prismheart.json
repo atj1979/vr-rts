@@ -1,0 +1,43 @@
+{
+  "id": "prismheart",
+  "category": "resources",
+  "footprint": [
+    2,
+    2
+  ],
+  "boundingRadius": 0.85,
+  "attachments": {
+    "muzzle": [
+      0,
+      1.1,
+      0
+    ],
+    "carry": [
+      0,
+      0.55,
+      0.32
+    ],
+    "selection_ring": [
+      0,
+      0.03,
+      0
+    ]
+  },
+  "lods": [
+    "prismheart_lod0",
+    "prismheart_lod1"
+  ],
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "death",
+    "build",
+    "gather",
+    "work"
+  ],
+  "facing": "+Z",
+  "up": "+Y",
+  "units": "meters"
+}

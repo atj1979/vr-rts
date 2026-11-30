@@ -49,6 +49,10 @@ export class Sfx {
     this.tone(784, 0.14, 'triangle', 0.06);
   }
 
+  relicSpawn(): void {
+    [587, 740, 880, 1175].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.07, undefined, i * 0.06));
+  }
+
   gather(): void {
     const now = performance.now();
     if (now - this.lastGather < 180) return;

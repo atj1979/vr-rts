@@ -26,6 +26,18 @@
       "sidecar": "assets/units/rampart/rampart.json"
     },
     {
+      "id": "prism",
+      "category": "units",
+      "glb": "assets/units/prism/prism.glb",
+      "sidecar": "assets/units/prism/prism.json"
+    },
+    {
+      "id": "bastion",
+      "category": "units",
+      "glb": "assets/units/bastion/bastion.glb",
+      "sidecar": "assets/units/bastion/bastion.json"
+    },
+    {
       "id": "foundry",
       "category": "buildings",
       "glb": "assets/buildings/foundry/foundry.glb",
@@ -54,6 +66,30 @@
       "category": "resources",
       "glb": "assets/resources/fluxwell/fluxwell.glb",
       "sidecar": "assets/resources/fluxwell/fluxwell.json"
+    },
+    {
+      "id": "sunstone",
+      "category": "resources",
+      "glb": "assets/resources/sunstone/sunstone.glb",
+      "sidecar": "assets/resources/sunstone/sunstone.json"
+    },
+    {
+      "id": "prismheart",
+      "category": "resources",
+      "glb": "assets/resources/prismheart/prismheart.glb",
+      "sidecar": "assets/resources/prismheart/prismheart.json"
+    },
+    {
+      "id": "voidgeode",
+      "category": "resources",
+      "glb": "assets/resources/voidgeode/voidgeode.glb",
+      "sidecar": "assets/resources/voidgeode/voidgeode.json"
+    },
+    {
+      "id": "suncore",
+      "category": "resources",
+      "glb": "assets/resources/suncore/suncore.glb",
+      "sidecar": "assets/resources/suncore/suncore.json"
     },
     {
       "id": "glass-ingot",
