@@ -291,6 +291,14 @@ export class Simulation {
     return this.fogAt(owner, x, z) === FOG_VISIBLE;
   }
 
+  /** Reveal the entire mesa for `owner` (developer/sandbox helper). */
+  revealAll(owner: Owner): void {
+    this.fog[owner].fill(FOG_VISIBLE);
+    this.fogDirty = false;
+    this.fogSerial++;
+    this.refreshGhosts();
+  }
+
   footprintVisible(owner: Owner, cx: number, cz: number, w: number, h: number): boolean {
     for (let z = cz; z < cz + h; z++) {
       for (let x = cx; x < cx + w; x++) {

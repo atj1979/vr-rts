@@ -422,7 +422,122 @@ body > button {
   pointer-events: none;
 }
 
-#hud.vr .help, #hud.vr .pause, #hud.vr .trainbar { display: none; }
+#hud.vr .help, #hud.vr .pause, #hud.vr .trainbar,
+#hud.sandbox .topbar, #hud.sandbox .side, #hud.sandbox .dock, #hud.sandbox .help, #hud.sandbox .toast {
+  display: none;
+}
+
+.dev-menu {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 12, 16, 0.8);
+  pointer-events: auto;
+  z-index: 4;
+  padding: 16px;
+}
+
+.dev-menu.hidden { display: none; }
+
+.dev-card {
+  width: min(860px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 22px 24px;
+  background: rgba(16, 18, 24, 0.96);
+  border: 1px solid rgba(227, 155, 58, 0.6);
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dev-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.dev-card h2 { margin: 0; font-size: 22px; letter-spacing: 0.08em; }
+.dev-sub { margin: 4px 0 0; color: #c9d0d6; font-size: 13px; }
+.dev-card h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.06em; color: #e39b3a; text-transform: uppercase; }
+.dev-card h4 { margin: 0 0 6px; font-size: 13px; color: #7ef0e4; }
+
+.dev-section {
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(126, 207, 196, 0.25);
+}
+
+.dev-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.dev-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+  color: #f4efe4;
+}
+
+.dev-toggles input[type="number"] {
+  width: 74px;
+  background: #12151c;
+  color: #f4efe4;
+  border: 1px solid rgba(227, 155, 58, 0.6);
+  padding: 4px 6px;
+  font: inherit;
+}
+
+.dev-halls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.dev-hall-btns, .dev-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dev-row {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 16px;
+}
+
+.dev-card button {
+  appearance: none;
+  border: 1px solid rgba(126, 207, 196, 0.6);
+  background: #14211f;
+  color: #f4efe4;
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+
+.dev-card button:hover { background: #1d3330; }
+
+.dev-card button.primary {
+  margin-top: 8px;
+  background: #e39b3a;
+  color: #1a1208;
+  border-color: #f0c27a;
+  font-weight: 700;
+}
+
+.dev-card button.primary:hover { background: #f0b254; }
 
 .menu {
   position: fixed;
