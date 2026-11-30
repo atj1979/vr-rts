@@ -1,22 +1,52 @@
 import { expect, test } from '@playwright/test';
 import { enterVr, frames, state } from './support.ts';
 
-test('developer tools hub launches direct training drills, gallery, and debug match', async ({ page }) => {
+test('main game menu, select map, quick start, settings, and dedicated dev route', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
 
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
 
-  // Front menu opens Developer Tools
-  await page.getByTestId('menu-dev').click();
+  // Home card shows Quick Start, Select Map, Settings
+  await expect(page.getByTestId('menu-quickstart')).toBeVisible();
+  await expect(page.getByTestId('menu-maps')).toBeVisible();
+  await expect(page.getByTestId('menu-settings')).toBeVisible();
+
+  // Select Map lists 3 prebuilt options and launches chosen sector
+  await page.getByTestId('menu-maps').click();
+  await expect(page.getByTestId('map-shattered-mesa')).toBeVisible();
+  await expect(page.getByTestId('map-twin-spires')).toBeVisible();
+  await expect(page.getByTestId('map-sun-basin')).toBeVisible();
+  await page.getByTestId('map-twin-spires').click();
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
+  let snap = await state(page);
+  expect(snap.mapName).toBe('Twin Spires');
+  expect(snap.seed).toBe(2401);
+
+  // Quick Start picks a map from the preset list and starts immediately
+  await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
+  await page.getByTestId('menu-quickstart').click();
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
+  snap = await state(page);
+  expect([1979, 2401, 3188]).toContain(snap.seed);
+
+  // Settings adjusts audio/camera speed and leads into Developer Tools
+  await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
+  await page.getByTestId('menu-settings').click();
+  await expect(page.getByTestId('settings-mute')).toBeVisible();
+  await page.getByTestId('cam-speed-fast').click();
+  await page.getByTestId('settings-mute').check();
+  await page.getByTestId('settings-dev').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'dev');
   await expect(page.getByTestId('dev-menu')).toBeVisible();
 
   // Hop directly into Armory Temper Blades drill without building placement
   await page.getByTestId('dev-train-armory-temper').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'sandbox');
-  let snap = await state(page);
+  snap = await state(page);
   expect(snap.trainingPhase).toBe('intro');
   expect(snap.training?.sceneId).toBe('armory-temper');
   await expect(page.locator('#stocks')).toBeHidden();
@@ -40,6 +70,15 @@ test('developer tools hub launches direct training drills, gallery, and debug ma
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   snap = await state(page);
   expect(snap.buildings.length).toBeGreaterThanOrEqual(2);
+
+  // Dedicated Developer Menu route (/vr-rts/dev/ and /vr-rts/#/dev) loads directly into dev tools
+  await page.goto('/vr-rts/dev/', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'dev');
+  await expect(page.getByTestId('dev-menu')).toBeVisible();
+
+  await page.goto('/vr-rts/#/dev', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'dev');
+  await expect(page.getByTestId('dev-menu')).toBeVisible();
 
   // URL deep-link straight into freeplay + skipIntro training sandbox
   await page.goto('/vr-rts/?train=foundry-pour&freeplay=1&skipIntro=1&iwer=1', { waitUntil: 'networkidle' });

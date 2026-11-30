@@ -37,6 +37,7 @@ import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL 
 import { ControlsMenu } from './ui/controls-menu.ts';
 import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
+import { loadSettings, pickRandomMap, saveSettings, type GameSettings, type MapPreset } from './ui/settings.ts';
 import type { Gallery } from './gallery/showroom.ts';
 import './globals.ts';
 
@@ -110,10 +111,26 @@ export async function boot(root: HTMLElement): Promise<void> {
   training.onButtonsChange = (buttons) => xr.setSceneButtons(buttons);
   const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend, training, harness);
   controls.onChange = () => session.refreshHints();
+  let settings = loadSettings();
+  const applySettings = (next: GameSettings) => {
+    settings = { ...next };
+    saveSettings(settings);
+    sfx.setOutput(settings.sfxVolume, settings.muted);
+    desktop.panSpeed = settings.cameraSpeed;
+    session.pauseMatch = settings.pauseTraining;
+    hud.setPause(settings.pauseTraining);
+    front.setSettings(settings);
+  };
   let gallery: Gallery | null = null;
   let galleryPromise: Promise<Gallery> | null = null;
-  const front = new FrontMenu(root);
+  const front = new FrontMenu(root, settings);
   scene.add(front.group);
+  sfx.setOutput(settings.sfxVolume, settings.muted);
+  desktop.panSpeed = settings.cameraSpeed;
+  session.pauseMatch = settings.pauseTraining;
+  session.onPauseChange = (paused) => {
+    applySettings({ ...settings, pauseTraining: paused });
+  };
   const devMenu = new DevToolsMenu(root);
   scene.add(devMenu.group);
   const galleryChrome = document.createElement('div');
@@ -130,9 +147,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   type AppMode = 'menu' | 'match' | 'dev' | 'gallery' | 'sandbox';
   const params = new URLSearchParams(location.search);
   const trainParam = params.get('train');
+  const devRoute = params.has('dev') || location.hash === '#/dev' || /\/dev(?:\/index\.html)?\/?$/.test(location.pathname);
   let mode: AppMode = params.has('gallery')
     ? 'gallery'
-    : params.has('dev')
+    : devRoute
       ? 'dev'
       : trainParam
         ? 'sandbox'
@@ -204,12 +222,32 @@ export async function boot(root: HTMLElement): Promise<void> {
     xr.panelEnabled = true;
   };
 
-  front.onChoose = (next) => applyMode(next);
-  devMenu.onBack = () => applyMode('menu');
+  const launchMap = (map: MapPreset) => {
+    session.startMatchWith({
+      seed: map.seed,
+      instantBuild: false,
+      revealMap: false,
+      pauseAi: false,
+    }, map.name);
+    applyMode('match');
+  };
+
+  front.onQuickStart = () => launchMap(pickRandomMap());
+  front.onSelectMap = (map) => launchMap(map);
+  front.onOpenControls = () => {
+    controls.show();
+    front.setVisible(false);
+  };
+  front.onOpenDev = () => applyMode('dev');
+  front.onSettingsChange = (next) => applySettings(next);
+  devMenu.onBack = () => {
+    front.setView('home');
+    applyMode('menu');
+  };
   devMenu.onGallery = () => applyMode('gallery');
   devMenu.onTrain = (sceneId, opts) => startSandboxDrill(sceneId, opts);
   devMenu.onMatch = (opts) => {
-    session.startMatchWith(opts);
+    session.startMatchWith(opts, `Custom #${opts.seed}`);
     applyMode('match');
   };
 
@@ -227,10 +265,24 @@ export async function boot(root: HTMLElement): Promise<void> {
   bindNavButton(sandboxChrome.querySelector('#sandbox-menu'), 'menu', () => training.exitSandbox());
 
   window.addEventListener('keydown', (ev) => {
+    if (controls.open && mode !== 'match' && ev.code === 'Escape') {
+      ev.preventDefault();
+      controls.close();
+      front.setVisible(mode === 'menu');
+      return;
+    }
+    if (mode === 'menu' && !controls.open && ev.code === 'Escape' && front.handleEscape()) {
+      ev.preventDefault();
+      return;
+    }
     if ((mode === 'gallery' || mode === 'dev') && ev.code === 'Escape') {
       ev.preventDefault();
+      front.setView('home');
       applyMode('menu');
     }
+  });
+  window.addEventListener('hashchange', () => {
+    if (location.hash === '#/dev') applyMode('dev');
   });
   hud.onAction = (id) => {
     if (mode === 'match') emitAction(id);
@@ -301,8 +353,8 @@ export async function boot(root: HTMLElement): Promise<void> {
       }
       if (mode === 'dev') return { mode: 'dev', presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() };
       if (mode === 'sandbox') return { mode: 'sandbox', ...(session.state() as Record<string, unknown>) };
-      if (mode !== 'match') return { mode, presenting: renderer.xr.isPresenting };
-      return { mode: 'match', ...(session.state() as Record<string, unknown>) };
+      if (mode !== 'match') return { mode, frontView: front.view, mapName: session.mapName, seed: session.seed, presenting: renderer.xr.isPresenting };
+      return { mode: 'match', mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
     },
     project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
   };
@@ -324,7 +376,17 @@ export async function boot(root: HTMLElement): Promise<void> {
           camera.position.set(0, 1.55, 0.55);
           camera.lookAt(0, 1.25, -1.25);
         }
-        front.poke(xr.pointers);
+        if (controls.open) {
+          controls.draw();
+          for (const p of xr.pointers) {
+            if (!p.down) continue;
+            const id = controls.raycast(p.ray);
+            if (id) controls.activate(id);
+          }
+        } else {
+          if (front.root.classList.contains('hidden')) front.setVisible(true);
+          front.poke(xr.pointers);
+        }
       } else if (mode === 'dev') {
         if (!renderer.xr.isPresenting) {
           camera.position.set(0, 1.55, 0.55);
@@ -390,6 +452,9 @@ class Match {
   }
 
   pauseMatch = true;
+  mapName = 'Shattered Mesa';
+  seed = 1979;
+  onPauseChange?: (paused: boolean) => void;
   private pauseAi = false;
   private revealMap = false;
   private lastToast = '';
@@ -428,7 +493,9 @@ class Match {
     ];
   }
 
-  startMatchWith(opts: DevMatchOptions): void {
+  startMatchWith(opts: DevMatchOptions, mapName = 'Shattered Mesa'): void {
+    this.mapName = mapName;
+    this.seed = opts.seed;
     this.harness.instantBuild = opts.instantBuild;
     this.pauseAi = opts.pauseAi;
     this.revealMap = opts.revealMap;
@@ -1166,7 +1233,8 @@ class Match {
     this.view.table.quaternion.premultiply(_yaw);
   }
 
-  private restart(seed = (Math.random() * 1e9) | 0): void {
+  private restart(seed = this.seed): void {
+    this.seed = seed;
     this.sim = new Simulation(seed);
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent();
@@ -1398,11 +1466,7 @@ class Match {
 
   togglePause(): void {
     this.pauseMatch = !this.pauseMatch;
-    try {
-      localStorage.setItem('glassreach.pauseMatch', this.pauseMatch ? '1' : '0');
-    } catch {
-      /* private mode */
-    }
+    this.onPauseChange?.(this.pauseMatch);
     this.hud.setPause(this.pauseMatch);
   }
 
