@@ -82,17 +82,23 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
     }));
   }
   await Promise.all(entries.map(async (entry) => assets.set(entry.id, await resolveEntry(base, entry))));
+  return assets;
+}
+
+/** Lazily registers all historical `@v*` unit and structure builds for the Asset Gallery. */
+export function registerHistoryAssets(assets: Map<string, GameAsset>): void {
   for (const kind of ['courier', 'dart', 'rampart'] as const) {
     for (const version of RIGGED_BUILDERS[kind].versions) {
-      assets.set(`${kind}@${version}`, assetFromUnit(kind, version, `${kind}@${version}`));
+      const id = `${kind}@${version}`;
+      if (!assets.has(id)) assets.set(id, assetFromUnit(kind, version, id));
     }
   }
   for (const kind of ['foundry', 'armory', 'waystation'] as const) {
     for (const version of STRUCTURE_BUILDERS[kind].versions) {
-      assets.set(`${kind}@${version}`, assetFromStructure(kind, version, `${kind}@${version}`));
+      const id = `${kind}@${version}`;
+      if (!assets.has(id)) assets.set(id, assetFromStructure(kind, version, id));
     }
   }
-  return assets;
 }
 
 async function resolveEntry(base: string, entry: ManifestEntry): Promise<GameAsset> {
