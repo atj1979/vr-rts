@@ -87,6 +87,9 @@ function dress(id: string, root: THREE.Group, make: (propId: string) => THREE.Gr
   } else if (id === 'armory-rack') {
     add('shield-peg', 0.24, 1.16, -0.86, 1.4);
     add('glass-shield', -0.5, 1.28, -0.66, 0.75);
+  } else if (id === 'armory-temper') {
+    add('oil-bath', 0.24, 1.2, -0.82, 1.25);
+    add('temper-blade', -0.5, 1.32, -0.68, 0.85);
   } else if (id === 'waystation-crates') {
     add('courier-crate', -0.48, 1.22, -0.74, 0.9);
     add('shelf-slot', 0.24, 1.2, -0.84, 1.15);

@@ -1,10 +1,13 @@
 import {
   BUILDING_STATS,
   CARRY,
+  CARRY_SPEED_FRACTION,
   FOG_VISIBLE,
+  GATHER_RESCORE_INTERVAL,
   GATHER_TIME,
   MAP_H,
   MAP_W,
+  NODE_SATURATION,
   QUEUE_LIMIT,
   START_FLUX,
   START_SHARD,
@@ -66,6 +69,12 @@ export interface Unit {
   temper: number;
   temperLive: boolean;
   hpMax: number;
+  /** Countdown until this Courier re-scores its gathering node. */
+  rescoreT: number;
+  /** Accumulated stall time while trying to drop off cargo. */
+  returnStallT: number;
+  /** Last node id this Courier gathered from (for Waystation proximity bonus). */
+  lastGatherNodeId: number;
 }
 
 export interface Building {
@@ -122,7 +131,8 @@ export type SimEvent =
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
   | { type: 'underAttack'; owner: Owner }
   | { type: 'win'; winner: Owner }
-  | { type: 'gather'; owner: Owner };
+  | { type: 'gather'; owner: Owner }
+  | { type: 'courierIdle'; owner: Owner; unitId: number };
 
 export interface PlayerStock {
   shard: number;
@@ -165,10 +175,31 @@ export class Simulation {
   private lastFog = -1;
   private fogDirty = true;
   private lastAlert = -100;
+  private lastIdleAlert = -100;
   private spawnSalt = 0;
   private gridSerial = 0;
   private uploadedSerial = -1;
   private nativeGen = -1;
+  /** Fast O(1) lookups — kept in sync by addUnit / addBuilding / cullUnits. */
+  private readonly unitMap = new Map<number, Unit>();
+  private readonly buildingMap = new Map<number, Building>();
+  /** Reusable typed buffers for separation and motion integration (zero per-frame alloc in steady state). */
+  private bufCap = 0;
+  private sepAlive: Unit[] = [];
+  private movList: Unit[] = [];
+  private bufX = new Float32Array(0);
+  private bufZ = new Float32Array(0);
+  private bufRad = new Float32Array(0);
+  private bufTx = new Float32Array(0);
+  private bufTz = new Float32Array(0);
+  private bufSx = new Float32Array(0);
+  private bufSz = new Float32Array(0);
+  private bufSpeed = new Float32Array(0);
+  /** Coarse 5m spatial grid (8x8 for 40x40 map) rebuilt each tick for nearestFoe queries. */
+  private readonly foeBuckets: [Unit[][], Unit[][]] = [
+    Array.from({ length: 64 }, () => []),
+    Array.from({ length: 64 }, () => []),
+  ];
 
   constructor(seed = 1979) {
     this.map = generateMap(seed);
@@ -198,6 +229,7 @@ export class Simulation {
     if (this.winner !== null) return;
     const step = Math.min(Math.max(dt, 0), 0.05);
     this.time += step;
+    this.rebuildFoeGrid();
     this.computeSeparation();
     this.updateBuildings(step);
     for (const unit of this.units) {
@@ -210,7 +242,7 @@ export class Simulation {
       this.stepUnit(unit, step);
     }
     this.syncGrid();
-    this.flushPaths(8);
+    this.flushPaths(Math.max(8, Math.ceil(this.units.length * 0.4)));
     this.applyMotion(step);
     this.updateFog(false);
     this.checkWin();
@@ -346,6 +378,7 @@ export class Simulation {
           unit.kind === 'courier'
             ? { type: 'gather', nodeId: intent.nodeId }
             : { type: 'move', x: intent.x, z: intent.z, attackMove: true };
+        unit.rescoreT = GATHER_RESCORE_INTERVAL;
       } else if (intent.type === 'assist') {
         unit.order =
           unit.kind === 'courier'
@@ -369,6 +402,7 @@ export class Simulation {
       if (!unit || unit.owner !== owner || !unit.alive) continue;
       unit.order = null;
       unit.hold = false;
+      unit.rescoreT = GATHER_RESCORE_INTERVAL;
       this.clearPath(unit);
     }
   }
@@ -450,11 +484,11 @@ export class Simulation {
   }
 
   unitById(id: number): Unit | undefined {
-    return this.units.find((u) => u.id === id);
+    return this.unitMap.get(id);
   }
 
   buildingById(id: number): Building | undefined {
-    return this.buildings.find((b) => b.id === id);
+    return this.buildingMap.get(id);
   }
 
   nodeById(id: number): ResourceNode | undefined {
@@ -504,13 +538,28 @@ export class Simulation {
     const shards = this.nodes
       .filter((n) => n.kind === 'shard')
       .sort((a, b) => this.nodeDist(anchor.x, anchor.z, a) - this.nodeDist(anchor.x, anchor.z, b));
-    const flux = this.nodes
+    const fluxNodes = this.nodes
       .filter((n) => n.kind === 'flux')
-      .sort((a, b) => this.nodeDist(anchor.x, anchor.z, a) - this.nodeDist(anchor.x, anchor.z, b))[0];
-    couriers.forEach((courier, index) => {
-      if (index === 0 && flux) courier.order = { type: 'gather', nodeId: flux.id };
-      else if (shards.length) courier.order = { type: 'gather', nodeId: shards[index % shards.length].id };
-    });
+      .sort((a, b) => this.nodeDist(anchor.x, anchor.z, a) - this.nodeDist(anchor.x, anchor.z, b));
+
+    // Assign up to 2 Couriers to flux, the rest to shards with NODE_SATURATION cap per node.
+    const nodeAssignCount = new Map<number, number>();
+    const assign = (courier: Unit, node: ResourceNode) => {
+      courier.order = { type: 'gather', nodeId: node.id };
+      nodeAssignCount.set(node.id, (nodeAssignCount.get(node.id) ?? 0) + 1);
+    };
+
+    let fluxAssigned = 0;
+    for (const courier of couriers) {
+      if (fluxAssigned < 2 && fluxNodes.length) {
+        const flux = fluxNodes.find((n) => (nodeAssignCount.get(n.id) ?? 0) < NODE_SATURATION) ?? fluxNodes[0];
+        assign(courier, flux);
+        fluxAssigned++;
+      } else if (shards.length) {
+        const shard = shards.find((n) => (nodeAssignCount.get(n.id) ?? 0) < NODE_SATURATION) ?? shards[0];
+        assign(courier, shard);
+      }
+    }
   }
 
   private updateBuildings(dt: number): void {
@@ -535,7 +584,7 @@ export class Simulation {
           this.fogDirty = true;
           for (const unit of this.units) {
             if (unit.order?.type === 'build' && unit.order.buildingId === building.id) {
-              const node = this.nearestNode(unit.x, unit.z);
+              const node = this.nearestNodeForCourier(unit);
               unit.order = node ? { type: 'gather', nodeId: node.id } : null;
               this.clearPath(unit);
             }
@@ -555,7 +604,7 @@ export class Simulation {
     }
   }
 
-  private countAssistants(building: Building): number {
+  countAssistants(building: Building): number {
     const stat = BUILDING_STATS[building.kind];
     const center = this.centerOf(building.cx, building.cz, stat.w, stat.h);
     let n = 0;
@@ -572,18 +621,28 @@ export class Simulation {
     unit.flash = Math.max(0, unit.flash - dt);
     unit.animPhase += dt;
     unit.repathCd = Math.max(0, unit.repathCd - dt);
+    if (unit.kind === 'courier') unit.rescoreT = Math.max(0, unit.rescoreT - dt);
     unit.anim = 'idle';
 
     for (let pass = 0; pass < 2; pass++) {
       const order = unit.order;
       if (!order) {
         if (unit.carry) {
-          this.returnCargo(unit);
+          this.returnCargo(unit, dt);
           return;
         }
+        unit.returnStallT = 0;
         if (!unit.hold && unit.kind !== 'courier') {
           const foe = this.nearestFoe(unit, stats.range + 0.4);
           if (foe) unit.order = { type: 'attack', targetId: foe.id, resume: null };
+        }
+        // Emit idle event for unordered, non-holding Couriers (throttled team-wide to avoid alert spam).
+        if (unit.kind === 'courier' && !unit.hold && unit.rescoreT <= 0) {
+          unit.rescoreT = GATHER_RESCORE_INTERVAL;
+          if (unit.owner === 0 && this.time > 1 && this.time - this.lastIdleAlert > 18) {
+            this.lastIdleAlert = this.time;
+            this.events.push({ type: 'courierIdle', owner: unit.owner, unitId: unit.id });
+          }
         }
         return;
       }
@@ -644,8 +703,8 @@ export class Simulation {
 
       const building = this.buildingById(order.buildingId);
       if (!building || !building.alive || building.buildLeft <= 0) {
-        const node = this.nearestNode(unit.x, unit.z);
-        unit.order = unit.kind === 'courier' && node ? { type: 'gather', nodeId: node.id } : null;
+        const node = unit.kind === 'courier' ? this.nearestNodeForCourier(unit) : null;
+        unit.order = node ? { type: 'gather', nodeId: node.id } : null;
         this.clearPath(unit);
         continue;
       }
@@ -665,12 +724,13 @@ export class Simulation {
 
   private stepGather(unit: Unit, nodeId: number, dt: number): void {
     if (unit.carry) {
-      this.returnCargo(unit);
+      this.returnCargo(unit, dt);
       return;
     }
+    unit.returnStallT = 0;
     let node = this.nodeById(nodeId);
     if (!node || node.amount <= 0) {
-      const alt = this.nearestNode(unit.x, unit.z, node?.kind);
+      const alt = this.nearestNodeForCourier(unit, node?.kind);
       if (!alt) {
         unit.order = null;
         return;
@@ -679,6 +739,19 @@ export class Simulation {
       this.clearPath(unit);
       node = alt;
     }
+
+    // Periodically re-score: switch to an unsaturated node if one is meaningfully better.
+    if (unit.rescoreT <= 0) {
+      unit.rescoreT = GATHER_RESCORE_INTERVAL;
+      const best = this.bestGatherNode(unit, node.kind);
+      if (best && best.id !== node.id) {
+        unit.order = { type: 'gather', nodeId: best.id };
+        this.clearPath(unit);
+        node = best;
+      }
+    }
+
+    unit.lastGatherNodeId = node.id;
     const stand = this.approachPoint(node.cx, node.cz, 2, 2, unit.x, unit.z);
     if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.65) {
       unit.gatherT = GATHER_TIME;
@@ -700,7 +773,7 @@ export class Simulation {
     this.events.push({ type: 'gather', owner: unit.owner });
   }
 
-  private returnCargo(unit: Unit): void {
+  private returnCargo(unit: Unit, dt: number): void {
     if (!unit.carry) return;
     const drop = this.nearestDropoff(unit.owner, unit.x, unit.z);
     if (!drop) {
@@ -710,9 +783,12 @@ export class Simulation {
     const stat = BUILDING_STATS[drop.kind];
     const stand = this.approachPoint(drop.cx, drop.cz, stat.w, stat.h, unit.x, unit.z);
     const reach = dropReachFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0);
-    if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > reach) {
+    const dist = Math.hypot(stand.x - unit.x, stand.z - unit.z);
+    if (dist > reach) {
       this.seek(unit, stand.x, stand.z);
-      return;
+      // Ghost-carry safeguard: track dedicated stall timer (unit.stuckT resets at 0.55s in applyMotion).
+      unit.returnStallT += dt;
+      if (unit.returnStallT <= 1.2 || dist > reach * 2.5) return;
     }
     const stock = this.players[unit.owner];
     if (unit.carry.kind === 'shard') stock.shard += unit.carry.amount;
@@ -725,6 +801,8 @@ export class Simulation {
     });
     unit.carry = null;
     unit.path = [];
+    unit.stuckT = 0;
+    unit.returnStallT = 0;
   }
 
   private seek(unit: Unit, x: number, z: number): void {
@@ -832,8 +910,34 @@ export class Simulation {
     if (unit.path.length && Math.hypot(unit.path[0].x - unit.x, unit.path[0].z - unit.z) < 0.2) unit.pathI = 1;
   }
 
+  private ensureBuffers(needed: number): void {
+    if (needed <= this.bufCap) return;
+    this.bufCap = Math.max(needed, Math.max(32, this.bufCap * 2));
+    this.bufX = new Float32Array(this.bufCap);
+    this.bufZ = new Float32Array(this.bufCap);
+    this.bufRad = new Float32Array(this.bufCap);
+    this.bufTx = new Float32Array(this.bufCap);
+    this.bufTz = new Float32Array(this.bufCap);
+    this.bufSx = new Float32Array(this.bufCap);
+    this.bufSz = new Float32Array(this.bufCap);
+    this.bufSpeed = new Float32Array(this.bufCap);
+  }
+
+  private rebuildFoeGrid(): void {
+    for (const owner of [0, 1] as const) {
+      for (const bucket of this.foeBuckets[owner]) bucket.length = 0;
+    }
+    for (const unit of this.units) {
+      if (!unit.alive) continue;
+      const gx = Math.max(0, Math.min(7, Math.floor(unit.x / 5)));
+      const gz = Math.max(0, Math.min(7, Math.floor(unit.z / 5)));
+      this.foeBuckets[unit.owner][gz * 8 + gx].push(unit);
+    }
+  }
+
   private computeSeparation(): void {
-    const alive: Unit[] = [];
+    const alive = this.sepAlive;
+    alive.length = 0;
     for (const unit of this.units) {
       unit.sepX = 0;
       unit.sepZ = 0;
@@ -841,9 +945,10 @@ export class Simulation {
     }
     const n = alive.length;
     if (!n) return;
-    const xs = new Float32Array(n);
-    const zs = new Float32Array(n);
-    const radii = new Float32Array(n);
+    this.ensureBuffers(n);
+    const xs = this.bufX.subarray(0, n);
+    const zs = this.bufZ.subarray(0, n);
+    const radii = this.bufRad.subarray(0, n);
     for (let i = 0; i < n; i++) {
       xs[i] = alive[i].x;
       zs[i] = alive[i].z;
@@ -857,17 +962,19 @@ export class Simulation {
   }
 
   private applyMotion(dt: number): void {
-    const movers: Unit[] = [];
+    const movers = this.movList;
+    movers.length = 0;
     for (const unit of this.units) if (unit.alive && unit.moving) movers.push(unit);
     if (!movers.length) return;
     const n = movers.length;
-    const xs = new Float32Array(n);
-    const zs = new Float32Array(n);
-    const txs = new Float32Array(n);
-    const tzs = new Float32Array(n);
-    const sx = new Float32Array(n);
-    const sz = new Float32Array(n);
-    const speeds = new Float32Array(n);
+    this.ensureBuffers(n);
+    const xs = this.bufX.subarray(0, n);
+    const zs = this.bufZ.subarray(0, n);
+    const txs = this.bufTx.subarray(0, n);
+    const tzs = this.bufTz.subarray(0, n);
+    const sx = this.bufSx.subarray(0, n);
+    const sz = this.bufSz.subarray(0, n);
+    const speeds = this.bufSpeed.subarray(0, n);
     for (let i = 0; i < n; i++) {
       const unit = movers[i];
       xs[i] = unit.x;
@@ -876,7 +983,7 @@ export class Simulation {
       tzs[i] = unit.moveZ;
       sx[i] = unit.sepX;
       sz[i] = unit.sepZ;
-      speeds[i] = UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit);
+      speeds[i] = this.effectiveSpeed(unit);
     }
     const out = getNative().integrate(xs, zs, txs, tzs, sx, sz, speeds, dt);
     for (let i = 0; i < n; i++) {
@@ -922,11 +1029,26 @@ export class Simulation {
     this.nativeGen = gen;
   }
 
+  effectiveSpeed(unit: Unit): number {
+    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit);
+  }
+
   private haulMultiplier(unit: Unit): number {
     if (!unit.carry || unit.kind !== 'courier') return 1;
     const drop = this.nearestDropoff(unit.owner, unit.x, unit.z);
-    if (!drop) return 1;
-    return haulSpeedFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0);
+    if (!drop) return CARRY_SPEED_FRACTION;
+    const boost = haulSpeedFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0);
+    // Passive +12% haul speed when hauling to a Waystation near the node (max 10m away).
+    let passive = 1;
+    if (drop.kind === 'waystation') {
+      const node = unit.lastGatherNodeId ? this.nodeById(unit.lastGatherNodeId) : undefined;
+      const dropStat = BUILDING_STATS[drop.kind];
+      const near = node
+        ? distToRect(node.cx + 1, node.cz + 1, drop.cx, drop.cz, dropStat.w, dropStat.h) <= 10
+        : distToRect(unit.x, unit.z, drop.cx, drop.cz, dropStat.w, dropStat.h) <= 10;
+      if (near) passive = 1.12;
+    }
+    return CARRY_SPEED_FRACTION * boost * passive;
   }
 
   private outgoingDamage(unit: Unit): number {
@@ -1055,7 +1177,10 @@ export class Simulation {
   private cullUnits(): void {
     for (let i = this.units.length - 1; i >= 0; i--) {
       const unit = this.units[i];
-      if (!unit.alive && unit.deathT > 1.25) this.units.splice(i, 1);
+      if (!unit.alive && unit.deathT > 1.25) {
+        this.units.splice(i, 1);
+        this.unitMap.delete(unit.id);
+      }
     }
   }
 
@@ -1084,6 +1209,7 @@ export class Simulation {
       boostScene: '',
     };
     this.buildings.push(building);
+    this.buildingMap.set(building.id, building);
     return building;
   }
 
@@ -1123,8 +1249,12 @@ export class Simulation {
       temper: 0,
       temperLive: false,
       hpMax: UNIT_STATS[kind].hp,
+      rescoreT: (this.nextId % 10) * (GATHER_RESCORE_INTERVAL / 10),
+      returnStallT: 0,
+      lastGatherNodeId: 0,
     };
     this.units.push(unit);
+    this.unitMap.set(unit.id, unit);
     return unit;
   }
 
@@ -1157,6 +1287,9 @@ export class Simulation {
         z: building.rallyZ,
         attackMove: kind !== 'courier',
       });
+    } else if (kind === 'courier') {
+      const node = this.nearestNodeForCourier(unit);
+      if (node) unit.order = { type: 'gather', nodeId: node.id };
     }
   }
 
@@ -1190,12 +1323,23 @@ export class Simulation {
   private nearestFoe(unit: Unit, radius: number): Unit | Building | null {
     let best: Unit | Building | null = null;
     let bestD = radius;
-    for (const other of this.units) {
-      if (!other.alive || other.owner === unit.owner) continue;
-      const d = Math.hypot(other.x - unit.x, other.z - unit.z);
-      if (d < bestD) {
-        bestD = d;
-        best = other;
+    const enemyOwner: Owner = unit.owner === 0 ? 1 : 0;
+    const buckets = this.foeBuckets[enemyOwner];
+    const minGx = Math.max(0, Math.floor((unit.x - radius) / 5));
+    const maxGx = Math.min(7, Math.floor((unit.x + radius) / 5));
+    const minGz = Math.max(0, Math.floor((unit.z - radius) / 5));
+    const maxGz = Math.min(7, Math.floor((unit.z + radius) / 5));
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        const list = buckets[gz * 8 + gx];
+        for (const other of list) {
+          if (!other.alive) continue;
+          const d = Math.hypot(other.x - unit.x, other.z - unit.z);
+          if (d < bestD) {
+            bestD = d;
+            best = other;
+          }
+        }
       }
     }
     for (const building of this.buildings) {
@@ -1207,6 +1351,65 @@ export class Simulation {
       }
     }
     return best;
+  }
+
+  private countGatherers(owner: Owner, nodeId: number, excludeId: number): number {
+    let n = 0;
+    for (const unit of this.units) {
+      if (!unit.alive || unit.owner !== owner || unit.id === excludeId) continue;
+      if (unit.order?.type === 'gather' && unit.order.nodeId === nodeId) n++;
+    }
+    return n;
+  }
+
+  private gatherRoundTrip(unit: Unit, node: ResourceNode): number {
+    const drop = this.nearestDropoff(unit.owner, node.cx + 1, node.cz + 1);
+    const dropStat = drop ? BUILDING_STATS[drop.kind] : null;
+    const dropDist = drop && dropStat ? distToRect(node.cx + 1, node.cz + 1, drop.cx, drop.cz, dropStat.w, dropStat.h) : 12;
+    return Math.max(1, this.nodeDist(unit.x, unit.z, node) * 0.35 + dropDist);
+  }
+
+  /**
+   * Score unsaturated nodes by amount / round-trip distance and return the best
+   * switch for this Courier, or null if the current node is already optimal within 25%.
+   */
+  private bestGatherNode(unit: Unit, kind: ResourceKind): ResourceNode | null {
+    let best: ResourceNode | null = null;
+    let bestScore = -Infinity;
+    for (const node of this.nodes) {
+      if (node.kind !== kind || node.amount <= 0) continue;
+      const gatherers = this.countGatherers(unit.owner, node.id, unit.id);
+      if (gatherers >= NODE_SATURATION) continue;
+      const score = node.amount / this.gatherRoundTrip(unit, node);
+      if (score > bestScore) {
+        bestScore = score;
+        best = node;
+      }
+    }
+    if (!best) return null;
+    const current = unit.order?.type === 'gather' ? this.nodeById(unit.order.nodeId) : null;
+    if (!current) return best;
+    if (best.id === current.id) return null;
+    const currentScore = current.amount / this.gatherRoundTrip(unit, current);
+    return bestScore > currentScore * 1.25 ? best : null;
+  }
+
+  /** Prefer unsaturated non-empty nodes nearest to the Courier; fall back to any non-empty node. */
+  private nearestNodeForCourier(unit: Unit, prefer?: ResourceKind): ResourceNode | null {
+    let best: ResourceNode | null = null;
+    let bestD = Infinity;
+    for (const node of this.nodes) {
+      if (node.amount <= 0) continue;
+      if (prefer && node.kind !== prefer) continue;
+      if (this.countGatherers(unit.owner, node.id, unit.id) >= NODE_SATURATION) continue;
+      const d = this.nodeDist(unit.x, unit.z, node);
+      if (d < bestD) {
+        bestD = d;
+        best = node;
+      }
+    }
+    if (best) return best;
+    return this.nearestNode(unit.x, unit.z, prefer);
   }
 
   private nearestNode(x: number, z: number, prefer?: ResourceKind): ResourceNode | null {

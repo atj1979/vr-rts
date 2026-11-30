@@ -1,16 +1,18 @@
-import { BUILDING_STATS, UNIT_STATS, type UnitKind } from './defs.ts';
+import { BUILDING_STATS, MAP_H, MAP_W, UNIT_STATS, type UnitKind } from './defs.ts';
 import type { Simulation, Unit } from './sim.ts';
 
-/** Skirmish opponent for Umbra Compact. Gathers, raises an Armory, then marches. */
+/** Skirmish opponent for Umbra Compact. Gathers, raises Armories, regroups, and marches. */
 export class Opponent {
   private thinkIn = 0.8;
+  private thinkCount = 0;
   private marching = false;
 
   update(sim: Simulation, dt: number): void {
     if (sim.winner !== null) return;
     this.thinkIn -= dt;
     if (this.thinkIn > 0) return;
-    this.thinkIn = 1.2;
+    // Deterministic jitter (1.0s - 1.4s) avoids lock-step resonance with fixed sim steps.
+    this.thinkIn = 1.0 + (this.thinkCount++ % 5) * 0.1;
     this.defend(sim);
     this.economy(sim);
     this.army(sim);
@@ -21,10 +23,18 @@ export class Opponent {
     const couriers = this.alive(sim, 'courier');
     if (couriers.length < 7) sim.train(1, 'courier');
     this.balanceFlux(sim, couriers);
-    if (!sim.hasStructure(1, 'armory', true) && this.canAffordBuilding(sim, 'armory')) {
-      const foundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
-      if (foundry) {
-        const spot = sim.findBuildSite(1, 'armory', foundry.cx - 5, foundry.cz - 1);
+    const armories = sim.buildings.filter((b) => b.alive && b.owner === 1 && b.kind === 'armory');
+    const foundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
+    if (foundry && this.canAffordBuilding(sim, 'armory')) {
+      const wantFirst = armories.length === 0;
+      const wantSecond =
+        armories.length === 1 &&
+        armories[0].buildLeft <= 0 &&
+        armories[0].queue.length >= 2 &&
+        couriers.length >= 7 &&
+        this.alive(sim, 'dart').length + this.alive(sim, 'rampart').length < 8;
+      if (wantFirst || wantSecond) {
+        const spot = sim.findBuildSite(1, 'armory', foundry.cx - 5, foundry.cz - (wantSecond ? 5 : 1));
         if (spot) sim.place(1, 'armory', spot.x, spot.z);
       }
     }
@@ -82,16 +92,35 @@ export class Opponent {
 
   private assault(sim: Simulation): void {
     const fighters = [...this.alive(sim, 'dart'), ...this.alive(sim, 'rampart')];
-    if (this.marching && fighters.length === 0) this.marching = false;
+    if (this.marching && fighters.length < 2) {
+      this.marching = false;
+      const aiFoundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
+      if (fighters.length && aiFoundry) {
+        sim.command(1, fighters.map((u) => u.id), {
+          type: 'move',
+          x: Math.max(2, aiFoundry.cx - 2),
+          z: Math.max(2, aiFoundry.cz - 2),
+          attackMove: false,
+        });
+      }
+      return;
+    }
     if (!this.marching && (fighters.length >= 6 || (sim.time > 150 && fighters.length >= 4))) this.marching = true;
     if (!this.marching) return;
     const foundry = sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
     if (!foundry) return;
     const stat = BUILDING_STATS.foundry;
-    const x = foundry.cx + stat.w / 2;
-    const z = foundry.cz + stat.h / 2;
-    const idle = fighters.filter((u) => !u.order || (u.order.type === 'move' && !u.order.attackMove)).map((u) => u.id);
-    if (idle.length) sim.command(1, idle, { type: 'move', x, z, attackMove: true });
+    const cx = foundry.cx + stat.w / 2;
+    const cz = foundry.cz + stat.h / 2;
+    const idle = fighters.filter((u) => !u.order || (u.order.type === 'move' && !u.order.attackMove));
+    // Fan units in a staggered arc around the target so they don't bottleneck on a single cell.
+    for (const unit of idle) {
+      const angle = ((unit.id * 137.5) % 360) * (Math.PI / 180);
+      const radius = 2.2 + (unit.id % 3) * 0.6;
+      const x = Math.max(1, Math.min(MAP_W - 2, cx + Math.cos(angle) * radius));
+      const z = Math.max(1, Math.min(MAP_H - 2, cz + Math.sin(angle) * radius));
+      sim.command(1, [unit.id], { type: 'move', x, z, attackMove: true });
+    }
   }
 
   private defend(sim: Simulation): void {

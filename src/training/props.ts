@@ -102,6 +102,14 @@ export function propTemplate(id: string): THREE.Group {
       add(mesh(new THREE.BoxGeometry(0.16, 0.2, 0.02), glass('#c9c2ff', '#7d6bff', 0.78), 0, 0.1, 0));
       add(mesh(new THREE.BoxGeometry(0.04, 0.08, 0.03), metal('#cbbd9a'), 0, 0.08, 0.015));
       break;
+    case 'temper-blade':
+      add(mesh(new THREE.BoxGeometry(0.04, 0.26, 0.015), glass('#ffcf8a', '#e3703a', 0.9), 0, 0.14, 0));
+      add(mesh(new THREE.BoxGeometry(0.08, 0.025, 0.03), metal('#c2b49a'), 0, 0.02, 0));
+      break;
+    case 'oil-bath':
+      add(mesh(new THREE.BoxGeometry(0.24, 0.07, 0.16), metal('#2b2622'), 0, -0.01, 0));
+      add(mesh(new THREE.BoxGeometry(0.2, 0.02, 0.12), glass('#c49bff', '#6c49b8', 0.65), 0, 0.02, 0));
+      break;
     case 'shield-peg':
       add(mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.22, 6), metal('#8a8172'), 0, 0.1, 0));
       add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 6), metal('#d9c7a4'), 0, 0.16, 0.03));

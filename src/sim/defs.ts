@@ -157,11 +157,18 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
 };
 
 export const START_SHARD = 360;
-export const START_FLUX = 120;
+export const START_FLUX = 180;
 export const CARRY: Record<ResourceKind, number> = { shard: 10, flux: 8 };
 export const GATHER_TIME = 1.35;
+/** Base amounts per node — seeded variance of ±20% applied in map.ts. */
 export const NODE_AMOUNT: Record<ResourceKind, number> = { shard: 4200, flux: 2800 };
 export const QUEUE_LIMIT = 5;
+/** Speed multiplier applied to a Courier that is carrying a load (no boost). */
+export const CARRY_SPEED_FRACTION = 0.72;
+/** Maximum Couriers that should gather from one node simultaneously. */
+export const NODE_SATURATION = 2;
+/** Interval (sim seconds) between re-scoring a Courier's gathering node. */
+export const GATHER_RESCORE_INTERVAL = 10;
 export const FOG_VISIBLE = 2;
 export const FOG_EXPLORED = 1;
 export const FOG_UNKNOWN = 0;

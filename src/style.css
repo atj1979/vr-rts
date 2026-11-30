@@ -150,21 +150,70 @@ canvas.view {
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(8, 10, 14, 0.55);
+  background: rgba(8, 10, 14, 0.72);
   text-align: center;
+  z-index: 6;
 }
 
 .banner.hidden { display: none; }
 
-.banner h2 { font-size: 40px; margin: 0 0 8px; letter-spacing: 0.04em; }
-.banner button {
-  margin-top: 12px;
+.banner-card {
+  width: min(420px, calc(100vw - 32px));
+  padding: 28px 28px 24px;
+  background: rgba(16, 18, 24, 0.94);
+  border: 1px solid rgba(227, 155, 58, 0.65);
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+
+.banner-card h2 { font-size: 32px; margin: 0 0 8px; letter-spacing: 0.04em; }
+.banner-card p { margin: 0 0 16px; color: #d5d0c6; }
+.banner-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(126, 207, 196, 0.25);
+  font-size: 13px;
+}
+.banner-stats b { color: #e39b3a; }
+.banner-card button {
   background: #e39b3a;
   color: #1a1208;
   border: 0;
-  padding: 10px 16px;
+  padding: 12px 20px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.idle-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  background: #3f3414;
+  border: 1px solid #ffe066;
+  color: #ffe066;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.idle-count {
+  padding: 1px 7px;
+  background: rgba(255, 224, 102, 0.16);
+  border: 1px solid rgba(255, 224, 102, 0.65);
+  color: #ffe066;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trainbar .muted {
+  margin: 0;
+  padding: 8px 10px;
+  background: rgba(16, 18, 24, 0.72);
+  border: 1px solid rgba(227, 155, 58, 0.3);
+  color: #c9d0d6;
+  font-size: 12px;
 }
 
 .marquee {
