@@ -8,6 +8,47 @@ export type CoreResourceKind = 'shard' | 'flux' | 'cinder';
 export type RelicResourceKind = 'prism' | 'geode' | 'solar';
 export type ResourceKind = CoreResourceKind | RelicResourceKind;
 export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion';
+export type MapId = 'shattered-mesa' | 'twin-spires' | 'sun-basin';
+
+export interface BiomeTheme {
+  id: MapId;
+  low: string;
+  mid: string;
+  high: string;
+  propKind: 'pillar' | 'spire' | 'vent';
+  propColor: string;
+  propAccent: string;
+}
+
+export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
+  'shattered-mesa': {
+    id: 'shattered-mesa',
+    low: '#5f8d86',
+    mid: '#d2c09a',
+    high: '#f4ecdc',
+    propKind: 'pillar',
+    propColor: '#8d7b62',
+    propAccent: '#7ef0e4',
+  },
+  'twin-spires': {
+    id: 'twin-spires',
+    low: '#3f5368',
+    mid: '#7f8a99',
+    high: '#dce7f2',
+    propKind: 'spire',
+    propColor: '#2d3345',
+    propAccent: '#b48cff',
+  },
+  'sun-basin': {
+    id: 'sun-basin',
+    low: '#8a4c2d',
+    mid: '#d99a5b',
+    high: '#f7dec0',
+    propKind: 'vent',
+    propColor: '#4c3228',
+    propAccent: '#ffb84d',
+  },
+};
 export type BuildingKind = 'foundry' | 'armory' | 'waystation';
 export type AnimName = 'idle' | 'walk' | 'run' | 'attack' | 'death' | 'build' | 'gather' | 'work';
 
@@ -275,6 +316,12 @@ export const RELIC_FIRST_SPAWN = 30;
 export const RELIC_SPAWN_INTERVAL = 55;
 export const RELIC_MAX_ACTIVE = 3;
 export const SOLAR_REWARD_CORE = { shard: 75, flux: 50, cinder: 50 } as const;
+/** Tactical combat multipliers (focus volley, combined arms, and high ground). */
+export const FOCUS_DURATION = 12;
+export const HIGH_GROUND_DELTA = 0.35;
+export const HIGH_GROUND_RANGE_BONUS = 1.0;
+export const HIGH_GROUND_DMG_BONUS = 0.1;
+export const COMBINED_ARMS_DMG_BONUS = 0.15;
 export const FOG_VISIBLE = 2;
 export const FOG_EXPLORED = 1;
 export const FOG_UNKNOWN = 0;

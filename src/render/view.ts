@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  BIOME_THEMES,
   BUILDING_STATS,
   FACTIONS,
   isRelicKind,
@@ -53,6 +54,7 @@ interface Bolt {
   tz: number;
   life: number;
   color: number;
+  focused: boolean;
 }
 
 interface Beam {
@@ -102,6 +104,7 @@ export class Battlefield {
   private orderLines: THREE.LineSegments;
   private orderPos: Float32Array;
   private orderCol: Float32Array;
+  private focusRing: THREE.Mesh;
   private ghost: THREE.Group | null = null;
   private cursorRing: THREE.Mesh;
   private bolts: Bolt[] = [];
@@ -176,6 +179,14 @@ export class Battlefield {
     this.cursorRing.rotation.x = -Math.PI / 2;
     this.cursorRing.visible = false;
     this.mapRoot.add(this.cursorRing);
+    const focusGeo = new THREE.RingGeometry(0.64, 0.84, 6);
+    focusGeo.rotateX(-Math.PI / 2);
+    this.focusRing = new THREE.Mesh(
+      focusGeo,
+      new THREE.MeshBasicMaterial({ color: '#ff9d73', transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
+    );
+    this.focusRing.visible = false;
+    this.mapRoot.add(this.focusRing);
     for (const kind of UNIT_KINDS) this.batches.set(kind, this.makeBatch(kind));
     this.rebuildMap();
   }
@@ -231,8 +242,8 @@ export class Battlefield {
     return this.mapRoot.localToWorld(target.set(x, y, z));
   }
 
-  addBolt(x: number, z: number, tx: number, tz: number, owner: number): void {
-    this.bolts.push({ x, z, tx, tz, life: 0.22, color: owner });
+  addBolt(x: number, z: number, tx: number, tz: number, owner: number, focused = false): void {
+    this.bolts.push({ x, z, tx, tz, life: 0.22, color: owner, focused });
     if (this.bolts.length > 48) this.bolts.shift();
   }
 
@@ -321,6 +332,11 @@ export class Battlefield {
       this.mapRoot.remove(oldTerrain);
       disposeObject(oldTerrain, true);
     }
+    const oldProps = this.mapRoot.getObjectByName('biome-props');
+    if (oldProps) {
+      this.mapRoot.remove(oldProps);
+      disposeObject(oldProps);
+    }
     if (this.fogMesh) {
       this.mapRoot.remove(this.fogMesh);
       disposeObject(this.fogMesh);
@@ -332,6 +348,8 @@ export class Battlefield {
     this.nodeMeshes.clear();
 
     this.mapRoot.add(buildTerrain(this.sim));
+    const props = buildBiomeProps(this.sim);
+    if (props) this.mapRoot.add(props);
     const fog = buildFog(this.sim);
     this.fogMesh = fog.mesh;
     this.fogColors = fog.colors;
@@ -677,10 +695,13 @@ export class Battlefield {
       const y = this.sim.sampleHeight(x, z) + 0.45;
       _pos.set(x, y, z);
       _quat.identity();
-      _scale.setScalar(1);
+      _scale.setScalar(bolt.focused ? 1.45 : 1);
       _matrix.compose(_pos, _quat, _scale);
       this.boltsMesh.setMatrixAt(boltCount, _matrix);
-      this.boltsMesh.setColorAt(boltCount, bolt.color === 0 ? _color.set('#ffd27a') : _color.set('#c4b6ff'));
+      this.boltsMesh.setColorAt(
+        boltCount,
+        bolt.color === 0 ? _color.set(bolt.focused ? '#ffe066' : '#ffd27a') : _color.set('#c4b6ff'),
+      );
       boltCount++;
     }
     this.boltsMesh.count = boltCount;
@@ -759,6 +780,33 @@ export class Battlefield {
     }
     this.pingsMesh.count = pingCount;
     this.pingsMesh.instanceMatrix.needsUpdate = true;
+
+    const focusId = this.sim.focusTargetId(0);
+    const focusTarget = focusId !== null ? this.sim.combatantById(focusId) : undefined;
+    if (focusTarget && focusTarget.alive) {
+      let fx: number;
+      let fz: number;
+      let fr = 1;
+      if ('x' in focusTarget) {
+        fx = focusTarget.x;
+        fz = focusTarget.z;
+      } else {
+        const st = BUILDING_STATS[focusTarget.kind];
+        fx = focusTarget.cx + st.w / 2;
+        fz = focusTarget.cz + st.h / 2;
+        fr = Math.max(st.w, st.h) * 0.65;
+      }
+      if (this.sim.cellVisible(0, fx, fz)) {
+        this.focusRing.visible = true;
+        this.focusRing.position.set(fx, this.sim.sampleHeight(fx, fz) + 0.11, fz);
+        this.focusRing.rotation.y = this.time * 1.4;
+        this.focusRing.scale.setScalar(fr * (1 + 0.08 * Math.sin(this.time * 6)));
+      } else {
+        this.focusRing.visible = false;
+      }
+    } else {
+      this.focusRing.visible = false;
+    }
   }
 
   private syncOrderLines(selected: ReadonlySet<number>): void {
@@ -960,9 +1008,10 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
-  const low = new THREE.Color('#5f8d86');
-  const mid = new THREE.Color('#d2c09a');
-  const high = new THREE.Color('#f4ecdc');
+  const theme = BIOME_THEMES[sim.map.mapId];
+  const low = new THREE.Color(theme.low);
+  const mid = new THREE.Color(theme.mid);
+  const high = new THREE.Color(theme.high);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + MAP_W / 2;
     const z = pos.getZ(i) + MAP_H / 2;
@@ -987,6 +1036,44 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
   );
   mesh.name = 'terrain';
   mesh.position.set(MAP_W / 2, 0, MAP_H / 2);
+  return mesh;
+}
+
+function buildBiomeProps(sim: Simulation): THREE.InstancedMesh | null {
+  const sites = sim.map.sites.props;
+  if (!sites.length) return null;
+  const theme = BIOME_THEMES[sim.map.mapId];
+  let geo: THREE.BufferGeometry;
+  let baseHeight = 0.7;
+  if (theme.propKind === 'spire') {
+    geo = new THREE.CylinderGeometry(0.06, 0.42, 2.4, 5);
+    baseHeight = 1.1;
+  } else if (theme.propKind === 'vent') {
+    geo = new THREE.CylinderGeometry(0.32, 0.54, 0.68, 7);
+    baseHeight = 0.28;
+  } else {
+    geo = new THREE.CylinderGeometry(0.32, 0.44, 1.5, 6);
+    baseHeight = 0.65;
+  }
+  const mat = new THREE.MeshStandardMaterial({
+    color: theme.propColor,
+    emissive: theme.propAccent,
+    emissiveIntensity: theme.propKind === 'vent' ? 0.3 : 0.08,
+    roughness: 0.85,
+    metalness: 0.12,
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, sites.length);
+  mesh.name = 'biome-props';
+  mesh.frustumCulled = false;
+  sites.forEach((site, i) => {
+    const y = sim.sampleHeight(site.x, site.z) + baseHeight * site.scale;
+    _pos.set(site.x, y, site.z);
+    _quat.setFromAxisAngle(_up, site.rot);
+    _scale.setScalar(site.scale);
+    _matrix.compose(_pos, _quat, _scale);
+    mesh.setMatrixAt(i, _matrix);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
   return mesh;
 }
 

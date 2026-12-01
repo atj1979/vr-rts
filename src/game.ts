@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type UnitKind } from './sim/defs.ts';
+import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type MapId, type UnitKind } from './sim/defs.ts';
 import { Opponent } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
@@ -225,6 +225,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   const launchMap = (map: MapPreset) => {
     session.startMatchWith({
       seed: map.seed,
+      mapId: map.id,
       instantBuild: false,
       revealMap: false,
       pauseAi: false,
@@ -453,6 +454,7 @@ class Match {
 
   pauseMatch = true;
   mapName = 'Shattered Mesa';
+  mapId: MapId = 'shattered-mesa';
   seed = 1979;
   onPauseChange?: (paused: boolean) => void;
   private pauseAi = false;
@@ -495,11 +497,12 @@ class Match {
 
   startMatchWith(opts: DevMatchOptions, mapName = 'Shattered Mesa'): void {
     this.mapName = mapName;
+    this.mapId = opts.mapId ?? 'shattered-mesa';
     this.seed = opts.seed;
     this.harness.instantBuild = opts.instantBuild;
     this.pauseAi = opts.pauseAi;
     this.revealMap = opts.revealMap;
-    this.restart(opts.seed);
+    this.restart(opts.seed, this.mapId);
   }
 
   sandboxFrame(dt: number): void {
@@ -621,6 +624,8 @@ class Match {
       trainingPhase,
       pauseMatch: this.pauseMatch,
       simTime: this.sim.time,
+      mapId: this.sim.map.mapId,
+      focusTargetId: this.sim.focusTargetId(0),
       lastToast: this.lastToast,
       selection: [...this.selected],
       orders: this.sim.units.filter((unit) => unit.alive).map((unit) => ({
@@ -768,6 +773,7 @@ class Match {
     play('order.gather', () => this.orderGatherNearest());
     play('order.return', () => this.orderReturnCargo());
     play('order.engage', () => this.orderEngage());
+    play('order.focus', () => this.orderFocus());
     play('order.retreat', () => this.orderRetreat());
     play('order.assistSelected', () => this.orderAssistSelected());
     play('order.callIdle', () => this.orderCallIdle());
@@ -1035,6 +1041,62 @@ class Match {
     this.view.addPing(targetX, targetZ);
   }
 
+  private orderFocus(): void {
+    const selectedCombat = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+    const squad = selectedCombat.length
+      ? selectedCombat
+      : this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier').map((u) => u.id);
+    if (!squad.length) {
+      this.note('Select or train combat units to focus-fire');
+      return;
+    }
+    let targetId: number | null = null;
+    if (this.hover && (this.hover.kind === 'unit' || this.hover.kind === 'building') && this.hover.owner !== 0) {
+      targetId = this.hover.id;
+    }
+    if (targetId === null) {
+      let cx = 0;
+      let cz = 0;
+      for (const id of squad) {
+        const u = this.sim.unitById(id);
+        if (u) {
+          cx += u.x;
+          cz += u.z;
+        }
+      }
+      cx /= squad.length;
+      cz /= squad.length;
+      let bestD = Infinity;
+      for (const unit of this.sim.units) {
+        if (!unit.alive || unit.owner === 0 || !this.sim.cellVisible(0, unit.x, unit.z)) continue;
+        const d = Math.hypot(unit.x - cx, unit.z - cz);
+        if (d < bestD) {
+          bestD = d;
+          targetId = unit.id;
+        }
+      }
+      if (targetId === null) {
+        for (const b of this.sim.buildings) {
+          if (!b.alive || b.owner === 0) continue;
+          const st = BUILDING_STATS[b.kind];
+          if (!this.sim.footprintExplored(0, b.cx, b.cz, st.w, st.h)) continue;
+          const d = Math.hypot(b.cx + st.w / 2 - cx, b.cz + st.h / 2 - cz);
+          if (d < bestD) {
+            bestD = d;
+            targetId = b.id;
+          }
+        }
+      }
+    }
+    if (targetId === null) {
+      this.note('No visible enemy to focus');
+      return;
+    }
+    this.sim.setFocusTarget(0, targetId);
+    this.sim.command(0, squad, { type: 'attack', targetId });
+    this.sfx.command();
+  }
+
   private orderRetreat(): void {
     const squad = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
     if (!squad.length) return;
@@ -1238,9 +1300,10 @@ class Match {
     this.view.table.quaternion.premultiply(_yaw);
   }
 
-  private restart(seed = this.seed): void {
+  private restart(seed = this.seed, mapId = this.mapId): void {
     this.seed = seed;
-    this.sim = new Simulation(seed);
+    this.mapId = mapId;
+    this.sim = new Simulation(seed, mapId);
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent();
     this.view.bind(this.sim);
@@ -1431,16 +1494,20 @@ class Match {
               if (event.owner === 0) this.sfx.prismBeam();
             }
           } else if (event.kind === 'bastion') {
-            this.view.addWave(event.tx, event.tz, 1.65, event.owner === 0 ? '#b48cff' : '#ff7ad9', 0.36);
+            this.view.addWave(event.tx, event.tz, 1.65, event.owner === 0 ? (event.focused ? '#ffe066' : '#b48cff') : '#ff7ad9', 0.36);
             if (event.owner === 0) this.sfx.bastionImpact();
           } else if (event.kind === 'rampart') {
-            this.view.addWave(event.tx, event.tz, 0.72, '#ffd27a', 0.22);
+            this.view.addWave(event.tx, event.tz, 0.72, event.focused ? '#ffe066' : '#ffd27a', 0.22);
             if (event.owner === 0) this.sfx.hit();
           } else {
-            if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner);
+            if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused);
             if (event.owner === 0) this.sfx.hit();
           }
         }
+      } else if (event.type === 'focusMark' && event.owner === 0) {
+        this.view.addWave(event.x, event.z, 1.35, '#ff9d73', 0.32);
+        this.sfx.ready();
+        this.note('Focus mark locked — group volley active');
       } else if (event.type === 'death') {
         if (event.owner === 0 || this.sim.cellVisible(0, event.x, event.z)) {
           const r = event.kind === 'foundry' || event.kind === 'armory' ? 2.1 : 0.85;

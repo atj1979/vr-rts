@@ -1,8 +1,16 @@
-import { MAP_H, MAP_W, NODE_AMOUNT, type ResourceKind } from './defs.ts';
+import { MAP_H, MAP_W, NODE_AMOUNT, type MapId, type ResourceKind } from './defs.ts';
+
+export interface PropSite {
+  x: number;
+  z: number;
+  scale: number;
+  rot: number;
+}
 
 export interface TerrainMap {
   w: number;
   h: number;
+  mapId: MapId;
   /** Vertex heights, length (w+1)*(h+1), row = z. */
   heights: Float32Array;
   /** Terrain impassable (cliffs). Buildings/nodes are layered on later. */
@@ -11,40 +19,61 @@ export interface TerrainMap {
     playerFoundry: { x: number; z: number };
     aiFoundry: { x: number; z: number };
     nodes: { kind: ResourceKind; x: number; z: number; amount: number }[];
+    props: PropSite[];
+    relicAnchors: { x: number; z: number }[];
   };
 }
 
 const SLOPE_LIMIT = 0.5;
 
-export function generateMap(seed: number): TerrainMap {
+export function generateMap(seed: number, mapId: MapId = 'shattered-mesa'): TerrainMap {
   const heights = new Float32Array((MAP_W + 1) * (MAP_H + 1));
   for (let z = 0; z <= MAP_H; z++) {
     for (let x = 0; x <= MAP_W; x++) {
-      heights[z * (MAP_W + 1) + x] = rawHeight(x, z, seed);
+      // Exact 180-degree rotational symmetry ensures terrain elevation is fair for both claims on any seed.
+      const hA = rawBiomeHeight(x, z, seed, mapId);
+      const hB = rawBiomeHeight(MAP_W - x, MAP_H - z, seed, mapId);
+      heights[z * (MAP_W + 1) + x] = (hA + hB) * 0.5;
     }
   }
 
   flattenDisc(heights, 6.5, 6.5, 6.5);
-  flattenDisc(heights, MAP_W - 7.5, MAP_H - 7.5, 6.5);
+  flattenDisc(heights, MAP_W - 6.5, MAP_H - 6.5, 6.5);
 
   const terrainBlocked = new Uint8Array(MAP_W * MAP_H);
   recomputeBlocked(heights, terrainBlocked);
 
   const playerCell = { x: 5, z: 5 };
   const aiCell = { x: MAP_W - 8, z: MAP_H - 8 };
-  carveCorridor(heights, terrainBlocked, playerCell.x + 1, playerCell.z + 1, aiCell.x + 1, aiCell.z + 1);
 
-  const nodes = placeNodes(terrainBlocked, seed);
+  if (mapId === 'twin-spires') {
+    // Carve symmetric twin north & south canyon lanes around the central obsidian massif.
+    carveSymmetricWaypoints(heights, terrainBlocked, [
+      { x: 7, z: 7 },
+      { x: 18, z: 7 },
+      { x: 31, z: 9 },
+      { x: aiCell.x + 1, z: aiCell.z + 1 },
+    ]);
+  } else {
+    carveSymmetricCorridor(heights, terrainBlocked, playerCell.x + 1, playerCell.z + 1, aiCell.x + 1, aiCell.z + 1);
+  }
+
+  const nodes = placeBalancedNodes(terrainBlocked, seed, mapId);
+  const props = placeBiomeProps(terrainBlocked, heights, nodes, seed, mapId);
+  const relicAnchors = contestedAnchors(mapId);
 
   return {
     w: MAP_W,
     h: MAP_H,
+    mapId,
     heights,
     terrainBlocked,
     sites: {
       playerFoundry: playerCell,
       aiFoundry: aiCell,
       nodes,
+      props,
+      relicAnchors,
     },
   };
 }
@@ -65,19 +94,45 @@ export function sampleHeight(heights: Float32Array, x: number, z: number): numbe
   return a + (b - a) * tz;
 }
 
-function rawHeight(x: number, z: number, seed: number): number {
+function rawBiomeHeight(x: number, z: number, seed: number, mapId: MapId): number {
   const sx = seed * 0.017;
   const n = fbm(x * 0.085 + sx, z * 0.085 + sx * 1.7);
-  let h = Math.pow(n, 1.2) * 1.25;
-  const ridgeX = (x - MAP_W / 2) / 2.15;
+  const dx = x - MAP_W / 2;
+  const dz = z - MAP_H / 2;
+
+  if (mapId === 'twin-spires') {
+    let h = Math.pow(n, 1.15) * 0.95;
+    // Tall central massif splitting the mesa into twin northern/southern lanes
+    const coreDist = Math.hypot(dx / 5.2, dz / 5.4);
+    const massif = Math.exp(-(coreDist * coreDist) * 1.15) * 2.1;
+    h += massif;
+    // Side tactical high-ground perches overlooking each lane
+    const perchA = Math.exp(-((dx + 8) ** 2 + (dz - 10) ** 2) / 14) * 0.72;
+    const perchB = Math.exp(-((dx - 8) ** 2 + (dz + 10) ** 2) / 14) * 0.72;
+    return Math.max(0, h + perchA + perchB);
+  }
+
+  if (mapId === 'sun-basin') {
+    // Sunken terraced caldera bowl surrounded by elevated outer rim plateaus
+    const r = Math.hypot(dx, dz);
+    const rim = smooth(clamp((r - 8.5) / 6.5, 0, 1)) * 0.85;
+    let h = Math.pow(n, 1.1) * 0.72 + rim;
+    // Carve 4 broad ramp channels into the caldera
+    const ramp1 = Math.exp(-((dx - dz) ** 2) / 18) * 0.45;
+    const ramp2 = Math.exp(-((dx + dz) ** 2) / 18) * 0.45;
+    h = Math.max(0.08, h - (ramp1 + ramp2) * smooth(clamp((r - 7) / 8, 0, 1)));
+    return h;
+  }
+
+  // 'shattered-mesa': central sandstone rift with passable mid corridor and high flanking mesas
+  let h = Math.pow(n, 1.2) * 1.15;
+  const ridgeX = dx / 2.25;
   const ridge = Math.exp(-(ridgeX * ridgeX));
-  const along = 0.62 + 0.28 * Math.sin(z * 0.42 + seed);
-  const gapZ = (z - MAP_H * 0.48) / 3.2;
+  const gapZ = dz / 3.4;
   const gap = Math.exp(-(gapZ * gapZ));
-  h += ridge * along * (1 - gap * 0.92);
-  const basin = Math.exp(-((x - 20) * (x - 20) + (z - 14) * (z - 14)) / 28);
-  h -= basin * 0.28;
-  return Math.max(0, h);
+  h += ridge * 0.88 * (1 - gap * 0.92);
+  const shelf = Math.exp(-((dx + 5) ** 2 + (dz - 8) ** 2) / 18) * 0.65;
+  return Math.max(0, h + shelf);
 }
 
 function flattenDisc(heights: Float32Array, cx: number, cz: number, radius: number): void {
@@ -121,8 +176,30 @@ function recomputeBlocked(heights: Float32Array, blocked: Uint8Array): void {
   }
 }
 
-/** Guarantee a route between the two claims by flattening a ribbon if A* would fail. */
-function carveCorridor(
+function carveSymmetricWaypoints(heights: Float32Array, blocked: Uint8Array, pts: { x: number; z: number }[]): void {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    carveSegmentSymmetric(heights, blocked, a.x, a.z, b.x, b.z);
+  }
+  recomputeBlocked(heights, blocked);
+}
+
+/** Guarantee a symmetric navigable route between the two claims if terrain slopes would block A*. */
+function carveSymmetricCorridor(
+  heights: Float32Array,
+  blocked: Uint8Array,
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+): void {
+  if (reachable(blocked, x0, z0, x1, z1)) return;
+  carveSegmentSymmetric(heights, blocked, x0, z0, x1, z1);
+  recomputeBlocked(heights, blocked);
+}
+
+function carveSegmentSymmetric(
   heights: Float32Array,
   blocked: Uint8Array,
   x0: number,
@@ -145,10 +222,10 @@ function carveCorridor(
         const vz = z + dz;
         if (vx < 0 || vz < 0 || vx > MAP_W || vz > MAP_H) continue;
         heights[vz * (MAP_W + 1) + vx] = h;
+        heights[(MAP_H - vz) * (MAP_W + 1) + (MAP_W - vx)] = h;
       }
     }
   }
-  recomputeBlocked(heights, blocked);
 }
 
 function reachable(blocked: Uint8Array, x0: number, z0: number, x1: number, z1: number): boolean {
@@ -180,41 +257,70 @@ function reachable(blocked: Uint8Array, x0: number, z0: number, x1: number, z1: 
   return false;
 }
 
-function placeNodes(blocked: Uint8Array, seed: number): TerrainMap['sites']['nodes'] {
+/** Places rotationally symmetric base & contested veins with matching seeded amounts per pair. */
+function placeBalancedNodes(blocked: Uint8Array, seed: number, mapId: MapId): TerrainMap['sites']['nodes'] {
   const rng = mulberry32(seed ^ 0x9e3779b9);
   const amountRng = mulberry32(seed ^ 0x517cc1b7);
-  const wishes: { kind: ResourceKind; x: number; z: number }[] = [
+  const jx = (span: number) => Math.round((rng() - 0.5) * span);
+
+  // Player-half wishes (each automatically spawns an exact 180-degree mirrored AI twin with identical amount).
+  const homeHalf: { kind: ResourceKind; x: number; z: number }[] = [
     { kind: 'shard', x: 12, z: 6 },
     { kind: 'shard', x: 6, z: 13 },
     { kind: 'flux', x: 14, z: 13 },
     { kind: 'cinder', x: 16, z: 7 },
-    { kind: 'shard', x: MAP_W - 14, z: MAP_H - 8 },
-    { kind: 'shard', x: MAP_W - 8, z: MAP_H - 15 },
-    { kind: 'flux', x: MAP_W - 16, z: MAP_H - 15 },
-    { kind: 'cinder', x: MAP_W - 18, z: MAP_H - 9 },
-    { kind: 'shard', x: 18, z: 18 },
-    { kind: 'shard', x: 23, z: 16 },
-    { kind: 'flux', x: 20, z: 22 },
-    { kind: 'cinder', x: 15, z: 23 },
-    { kind: 'cinder', x: 24, z: 19 },
-    { kind: 'shard', x: 16, z: 24 },
   ];
+
+  // Biome-flavored mid-map expansion & contested pairs (mirrored around map center for total balance).
+  const midHalf: { kind: ResourceKind; x: number; z: number }[] =
+    mapId === 'twin-spires'
+      ? [
+          { kind: 'shard', x: 18 + jx(2), z: 6 + jx(2) },
+          { kind: 'flux', x: 10 + jx(2), z: 22 + jx(2) },
+          { kind: 'cinder', x: 15 + jx(2), z: 13 + jx(2) },
+        ]
+      : mapId === 'sun-basin'
+        ? [
+            { kind: 'cinder', x: 15 + jx(2), z: 19 + jx(2) },
+            { kind: 'cinder', x: 19 + jx(2), z: 15 + jx(2) },
+            { kind: 'shard', x: 12 + jx(2), z: 23 + jx(2) },
+            { kind: 'flux', x: 22 + jx(2), z: 12 + jx(2) },
+          ]
+        : [
+            { kind: 'shard', x: 18, z: 18 },
+            { kind: 'flux', x: 20, z: 22 },
+            { kind: 'cinder', x: 15, z: 23 },
+          ];
+
   const placed: TerrainMap['sites']['nodes'] = [];
   const occupied = blocked.slice();
-  for (const wish of wishes) {
-    const spot = findPad(occupied, wish.x, wish.z, 2, rng);
-    if (!spot) continue;
+
+  const occupyPad = (cx: number, cz: number) => {
     for (let dz = 0; dz < 2; dz++) {
-      for (let dx = 0; dx < 2; dx++) occupied[(spot.z + dz) * MAP_W + (spot.x + dx)] = 1;
+      for (let dx = 0; dx < 2; dx++) {
+        occupied[(cz + dz) * MAP_W + (cx + dx)] = 1;
+      }
     }
-    // Apply ±20% seeded variance via separate RNG stream so node positions stay deterministic.
+  };
+
+  for (const wish of [...homeHalf, ...midHalf]) {
+    const spot = findSymmetricPairPad(occupied, wish.x, wish.z, 2, rng);
+    if (!spot) continue;
+    const mx = MAP_W - 2 - spot.x;
+    const mz = MAP_H - 2 - spot.z;
     const variance = 0.8 + amountRng() * 0.4;
-    placed.push({ kind: wish.kind, x: spot.x, z: spot.z, amount: Math.round(NODE_AMOUNT[wish.kind] * variance) });
+    const amount = Math.round(NODE_AMOUNT[wish.kind] * variance);
+    occupyPad(spot.x, spot.z);
+    placed.push({ kind: wish.kind, x: spot.x, z: spot.z, amount });
+    if (mx !== spot.x || mz !== spot.z) {
+      occupyPad(mx, mz);
+      placed.push({ kind: wish.kind, x: mx, z: mz, amount });
+    }
   }
   return placed;
 }
 
-function findPad(
+function findSymmetricPairPad(
   blocked: Uint8Array,
   x: number,
   z: number,
@@ -227,9 +333,12 @@ function findPad(
     for (let dx = -8; dx <= 8; dx++) {
       const cx = x + dx;
       const cz = z + dz;
-      if (!padFree(blocked, cx, cz, size)) continue;
-      const jitter = rng() * 0.35;
-      const score = dx * dx + dz * dz + jitter;
+      const mx = MAP_W - size - cx;
+      const mz = MAP_H - size - cz;
+      // Do not allow mirror pair to overlap each other
+      if (Math.abs(cx - mx) < size + 2 && Math.abs(cz - mz) < size + 2) continue;
+      if (!padFree(blocked, cx, cz, size) || !padFree(blocked, mx, mz, size)) continue;
+      const score = dx * dx + dz * dz + rng() * 0.35;
       if (score < bestScore) {
         bestScore = score;
         best = { x: cx, z: cz };
@@ -250,6 +359,81 @@ function padFree(blocked: Uint8Array, x: number, z: number, size: number): boole
     }
   }
   return true;
+}
+
+function contestedAnchors(mapId: MapId): { x: number; z: number }[] {
+  if (mapId === 'twin-spires') {
+    return [
+      { x: 19, z: 7 },
+      { x: 19, z: 31 },
+      { x: 10, z: 26 },
+      { x: 28, z: 12 },
+      { x: 12, z: 19 },
+      { x: 26, z: 19 },
+    ];
+  }
+  if (mapId === 'sun-basin') {
+    return [
+      { x: 19, z: 19 },
+      { x: 13, z: 20 },
+      { x: 25, z: 18 },
+      { x: 19, z: 13 },
+      { x: 19, z: 25 },
+      { x: 11, z: 27 },
+      { x: 27, z: 11 },
+    ];
+  }
+  return [
+    { x: 19, z: 19 },
+    { x: 12, z: 25 },
+    { x: 26, z: 13 },
+    { x: 15, z: 20 },
+    { x: 23, z: 18 },
+    { x: 17, z: 12 },
+    { x: 21, z: 26 },
+  ];
+}
+
+function placeBiomeProps(
+  blocked: Uint8Array,
+  heights: Float32Array,
+  nodes: TerrainMap['sites']['nodes'],
+  seed: number,
+  mapId: MapId,
+): PropSite[] {
+  const rng = mulberry32(seed ^ 0x3c6ef372);
+  const props: PropSite[] = [];
+  const candidates: { x: number; z: number }[] = [];
+  for (let z = 2; z < MAP_H - 2; z += 2) {
+    for (let x = 2; x < MAP_W - 2; x += 2) {
+      if (x < 10 && z < 10) continue;
+      if (x > MAP_W - 10 && z > MAP_H - 10) continue;
+      const cellBlocked = blocked[z * MAP_W + x] === 1;
+      const edgeCliff = x <= 3 || z <= 3 || x >= MAP_W - 4 || z >= MAP_H - 4;
+      const highMound = mapId === 'twin-spires' && Math.hypot(x - 20, z - 20) < 6;
+      if (!cellBlocked && !edgeCliff && !highMound) continue;
+      const nearNode = nodes.some((n) => Math.hypot(n.x + 1 - (x + 0.5), n.z + 1 - (z + 0.5)) < 2.6);
+      if (nearNode) continue;
+      candidates.push({ x: x + 0.5, z: z + 0.5 });
+    }
+  }
+  // Deterministically thin out candidates to ~36 landmarks cleanly
+  const maxProps = 36;
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+  for (const c of candidates.slice(0, maxProps)) {
+    const h = sampleHeight(heights, c.x, c.z);
+    if (h < 0.05) continue;
+    props.push({
+      x: c.x,
+      z: c.z,
+      scale: 0.75 + rng() * 0.65,
+      rot: rng() * Math.PI * 2,
+    });
+  }
+  return props;
 }
 
 function fbm(x: number, y: number): number {
