@@ -11,6 +11,7 @@ export interface GlassState {
   mode?: string;
   frontView?: string;
   mapName?: string;
+  mapId?: string;
   seed?: number;
   trainingPhase?: 'table' | 'intro' | 'training' | 'results';
   pauseMatch?: boolean;

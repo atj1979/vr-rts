@@ -2,9 +2,14 @@ import {
   BUILDING_STATS,
   CARRY,
   CARRY_SPEED_FRACTION,
+  COMBINED_ARMS_DMG_BONUS,
+  FOCUS_DURATION,
   FOG_VISIBLE,
   GATHER_RESCORE_INTERVAL,
   GATHER_TIME,
+  HIGH_GROUND_DELTA,
+  HIGH_GROUND_DMG_BONUS,
+  HIGH_GROUND_RANGE_BONUS,
   isRelicKind,
   MAP_H,
   MAP_W,
@@ -22,6 +27,7 @@ import {
   UNIT_STATS,
   type BuildingKind,
   type CostFields,
+  type MapId,
   type Owner,
   type RelicResourceKind,
   type ResourceKind,
@@ -141,7 +147,7 @@ export type Order =
 
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number }
-  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean }
+  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
@@ -149,7 +155,8 @@ export type SimEvent =
   | { type: 'win'; winner: Owner }
   | { type: 'gather'; owner: Owner }
   | { type: 'courierIdle'; owner: Owner; unitId: number }
-  | { type: 'relicSpawn'; nodeId: number; kind: RelicResourceKind; x: number; z: number };
+  | { type: 'relicSpawn'; nodeId: number; kind: RelicResourceKind; x: number; z: number }
+  | { type: 'focusMark'; owner: Owner; targetId: number; x: number; z: number };
 
 export interface PlayerStock {
   shard: number;
@@ -226,6 +233,7 @@ export class Simulation {
   private nextRelicAt = RELIC_FIRST_SPAWN;
   private relicCycle = 0;
   private solarTieBias = 0;
+  private focusMarks: [{ targetId: number; until: number } | null, { targetId: number; until: number } | null] = [null, null];
   private spawnSalt = 0;
   private gridSerial = 0;
   private uploadedSerial = -1;
@@ -253,8 +261,8 @@ export class Simulation {
     Array.from({ length: 64 }, () => []),
   ];
 
-  constructor(seed = 1979) {
-    this.map = generateMap(seed);
+  constructor(seed = 1979, mapId: MapId = 'shattered-mesa') {
+    this.map = generateMap(seed, mapId);
     this.blocked = this.map.terrainBlocked.slice();
     for (const site of this.map.sites.nodes) {
       const node: ResourceNode = {
@@ -428,6 +436,14 @@ export class Simulation {
   }
 
   command(owner: Owner, unitIds: number[], intent: CommandIntent): void {
+    if (intent.type === 'attack') {
+      let combatCount = 0;
+      for (const id of unitIds) {
+        const u = this.unitById(id);
+        if (u && u.alive && u.owner === owner && u.kind !== 'courier') combatCount++;
+      }
+      if (combatCount >= 2) this.setFocusTarget(owner, intent.targetId);
+    }
     for (const id of unitIds) {
       const unit = this.unitById(id);
       if (!unit || !unit.alive || unit.owner !== owner) continue;
@@ -769,15 +785,16 @@ export class Simulation {
         }
         const point = this.aimPoint(target);
         const dist = this.distanceTo(unit, target);
-        if (dist > stats.range) {
+        const tactical = this.combatTactics(unit, target, point);
+        if (dist > stats.range + tactical.rangeBonus) {
           this.seek(unit, point.x, point.z);
         } else {
           unit.path = [];
           unit.yaw = Math.atan2(point.x - unit.x, point.z - unit.z);
           unit.anim = 'attack';
           if (unit.attackT <= 0) {
-            unit.attackT = stats.cooldown;
-            const baseDmg = this.outgoingDamage(unit);
+            unit.attackT = stats.cooldown * tactical.cooldownMul;
+            const baseDmg = this.outgoingDamage(unit) * tactical.dmgMul;
             const primaryDmg = stats.siegeBonus && !this.isUnit(target) ? baseDmg * stats.siegeBonus : baseDmg;
             this.damage(target, primaryDmg, unit);
             this.events.push({
@@ -789,12 +806,13 @@ export class Simulation {
               tx: point.x,
               tz: point.z,
               ranged: stats.range > 2,
+              focused: tactical.focused,
             });
             if (stats.splashRadius) {
               this.applySplash(unit, target.id, point.x, point.z, stats.splashRadius, baseDmg * 0.5);
             }
             if (stats.chainRange) {
-              this.applyChainArc(unit, target.id, point.x, point.z, stats.chainRange, baseDmg * 0.4);
+              this.applyChainArc(unit, target.id, point.x, point.z, stats.chainRange, baseDmg * 0.4, tactical.focused);
             }
           }
         }
@@ -1503,7 +1521,7 @@ export class Simulation {
     }
   }
 
-  private applyChainArc(attacker: Unit, excludeId: number, x: number, z: number, range: number, arcDmg: number): void {
+  private applyChainArc(attacker: Unit, excludeId: number, x: number, z: number, range: number, arcDmg: number, focused = false): void {
     let closest: Unit | null = null;
     let bestD = range;
     this.forEachEnemyUnitNear(attacker.owner, x, z, range, (foe, d) => {
@@ -1525,7 +1543,73 @@ export class Simulation {
       tz: secondary.z,
       ranged: true,
       secondary: true,
+      focused,
     });
+  }
+
+  /** Marks an enemy unit/building for coordinated focus fire for FOCUS_DURATION seconds. */
+  setFocusTarget(owner: Owner, targetId: number): boolean {
+    const target = this.combatantById(targetId);
+    if (!target || !target.alive || target.owner === owner) return false;
+    const prev = this.focusMarks[owner];
+    this.focusMarks[owner] = { targetId, until: this.time + FOCUS_DURATION };
+    if (!prev || prev.targetId !== targetId) {
+      const point = this.aimPoint(target);
+      this.events.push({ type: 'focusMark', owner, targetId, x: point.x, z: point.z });
+    }
+    return true;
+  }
+
+  focusTargetId(owner: Owner): number | null {
+    const mark = this.focusMarks[owner];
+    if (!mark || this.time > mark.until) {
+      this.focusMarks[owner] = null;
+      return null;
+    }
+    const target = this.combatantById(mark.targetId);
+    if (!target || !target.alive) {
+      this.focusMarks[owner] = null;
+      return null;
+    }
+    return mark.targetId;
+  }
+
+  focusSummary(owner: Owner): { targetId: number; attackers: number; combinedArms: boolean } | null {
+    const targetId = this.focusTargetId(owner);
+    if (targetId === null) return null;
+    let attackers = 0;
+    let hasFrontline = false;
+    let hasRanged = false;
+    for (const u of this.units) {
+      if (!u.alive || u.owner !== owner || u.kind === 'courier') continue;
+      if (u.order?.type === 'attack' && u.order.targetId === targetId) {
+        attackers++;
+        if (u.kind === 'rampart' || u.kind === 'bastion') hasFrontline = true;
+        else hasRanged = true;
+      }
+    }
+    return { targetId, attackers, combinedArms: hasFrontline && hasRanged };
+  }
+
+  private combatTactics(
+    unit: Unit,
+    target: Unit | Building,
+    point: { x: number; z: number },
+  ): { rangeBonus: number; dmgMul: number; cooldownMul: number; focused: boolean } {
+    const stats = UNIT_STATS[unit.kind];
+    const highGround = this.sampleHeight(unit.x, unit.z) - this.sampleHeight(point.x, point.z) >= HIGH_GROUND_DELTA;
+    const rangeBonus = highGround && stats.range > 2 ? HIGH_GROUND_RANGE_BONUS : 0;
+    let dmgMul = highGround ? 1 + HIGH_GROUND_DMG_BONUS : 1;
+    let cooldownMul = 1;
+    let focused = false;
+
+    const focus = this.focusSummary(unit.owner);
+    if (focus && focus.targetId === target.id && focus.attackers >= 2) {
+      focused = true;
+      cooldownMul = 1 / (1 + Math.min(0.3, 0.08 + focus.attackers * 0.055));
+      if (focus.combinedArms) dmgMul += COMBINED_ARMS_DMG_BONUS;
+    }
+    return { rangeBonus, dmgMul, cooldownMul, focused };
   }
 
   private nearestFoe(unit: Unit, radius: number): Unit | Building | null {
@@ -1570,18 +1654,8 @@ export class Simulation {
   /** Spawn a 1-off semi-unique relic deposit immediately on an open walkable 2x2 mesa site. */
   spawnRelicNow(kind?: RelicResourceKind, preferX?: number, preferZ?: number): ResourceNode | null {
     const relicKind = kind ?? RELIC_RESOURCES[this.relicCycle % RELIC_RESOURCES.length];
-    const anchors: { x: number; z: number }[] = [
-      { x: 19, z: 19 },
-      { x: 12, z: 25 },
-      { x: 26, z: 13 },
-      { x: 15, z: 20 },
-      { x: 23, z: 18 },
-      { x: 17, z: 12 },
-      { x: 21, z: 26 },
-      { x: 10, z: 22 },
-      { x: 28, z: 16 },
-    ];
-    const start = this.relicCycle % anchors.length;
+    const anchors = this.map.sites.relicAnchors;
+    const start = this.relicCycle % Math.max(1, anchors.length);
     const ordered: { x: number; z: number }[] = [];
     if (preferX !== undefined && preferZ !== undefined) ordered.push({ x: preferX, z: preferZ });
     for (let i = 0; i < anchors.length; i++) ordered.push(anchors[(start + i) % anchors.length]);

@@ -1,5 +1,7 @@
+import type { MapId } from '../sim/defs.ts';
+
 export interface MapPreset {
-  id: string;
+  id: MapId;
   name: string;
   seed: number;
   description: string;
@@ -10,19 +12,19 @@ export const MAP_PRESETS: readonly MapPreset[] = [
     id: 'shattered-mesa',
     name: 'Shattered Mesa',
     seed: 1979,
-    description: 'Balanced central rift with mirrored Shardglass and Fluxwell veins.',
+    description: 'Central sandstone rift with flanked high ridges and mirrored core veins.',
   },
   {
     id: 'twin-spires',
     name: 'Twin Spires',
     seed: 2401,
-    description: 'High-contrast mesa ridges overlooking tight canyon passes.',
+    description: 'Obsidian central massif splitting the mesa into twin canyon lanes.',
   },
   {
     id: 'sun-basin',
     name: 'Sun Basin',
     seed: 3188,
-    description: 'Wide basin terrain built for fast expansion and early skirmishes.',
+    description: 'Terraced volcanic caldera with rich Sunstone deposits and elevated rim plateaus.',
   },
 ];
 

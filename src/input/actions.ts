@@ -66,6 +66,7 @@ define({ id: 'order.hold', label: 'Hold', group: 'Orders', kind: 'instant', cont
 define({ id: 'order.gather', label: 'Gather nearest', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.return', label: 'Return cargo', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.engage', label: 'Engage foe', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.focus', label: 'Focus target (squad volley)', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.retreat', label: 'Retreat to Foundry', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.assistSelected', label: 'Send builder', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.callIdle', label: 'Call idle Couriers', group: 'Orders', kind: 'instant', contexts: play });

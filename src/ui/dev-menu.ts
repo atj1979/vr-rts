@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
-import type { BuildingKind } from '../sim/defs.ts';
+import type { BuildingKind, MapId } from '../sim/defs.ts';
 import { SCENE_CATALOG, scenesForBuilding } from '../training/catalog.ts';
 
 export interface DevMatchOptions {
   seed: number;
+  mapId?: MapId;
   instantBuild: boolean;
   revealMap: boolean;
   pauseAi: boolean;

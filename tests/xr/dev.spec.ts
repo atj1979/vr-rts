@@ -22,6 +22,7 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   let snap = await state(page);
   expect(snap.mapName).toBe('Twin Spires');
+  expect(snap.mapId).toBe('twin-spires');
   expect(snap.seed).toBe(2401);
 
   // Quick Start picks a map from the preset list and starts immediately

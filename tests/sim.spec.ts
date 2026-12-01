@@ -3,12 +3,18 @@ import { readFileSync } from 'node:fs';
 import {
   BUILDING_STATS,
   CARRY_SPEED_FRACTION,
+  COMBINED_ARMS_DMG_BONUS,
+  HIGH_GROUND_DELTA,
+  HIGH_GROUND_DMG_BONUS,
+  MAP_H,
+  MAP_W,
   NODE_AMOUNT,
   NODE_SATURATION,
   RELIC_MAX_ACTIVE,
   SOLAR_REWARD_CORE,
   UNIT_STATS,
   footprintOf,
+  type MapId,
 } from '../src/sim/defs.ts';
 import { catalogPropIds, scenesForBuilding } from '../src/training/catalog.ts';
 import { effectLine, magnitudeForScore, nextBoost } from '../src/training/boosts.ts';
@@ -501,6 +507,131 @@ if (trainedBastion) {
   );
   if (splashTarget) {
     check(splashTarget.hp < splashHpBefore, 'Bastion siege slam deals splash damage to nearby enemies');
+  }
+}
+
+// --- Procedural balanced biome maps ---
+for (const [mapId, seed] of [
+  ['shattered-mesa', 1979],
+  ['twin-spires', 2401],
+  ['sun-basin', 3188],
+  ['shattered-mesa', 9876],
+] as [MapId, number][]) {
+  const mSim = new Simulation(seed, mapId);
+  const cross = mSim.debugPath(8, 8, 31, 31);
+  check(cross.length > 1, `${mapId} (${seed}) has a navigable cross-mesa path`);
+  check(mSim.map.sites.props.length > 0, `${mapId} (${seed}) places biome landmarks`);
+  let symHeightOk = true;
+  for (let z = 0; z <= MAP_H; z += 4) {
+    for (let x = 0; x <= MAP_W; x += 4) {
+      if (Math.abs(mSim.sampleHeight(x, z) - mSim.sampleHeight(MAP_W - x, MAP_H - z)) > 1e-4) symHeightOk = false;
+    }
+  }
+  check(symHeightOk, `${mapId} (${seed}) heightfield is rotationally symmetric`);
+  const hasMirrorPairs = mSim.nodes.every((n) =>
+    mSim.nodes.some(
+      (m) =>
+        m.cx === MAP_W - 2 - n.cx &&
+        m.cz === MAP_H - 2 - n.cz &&
+        m.kind === n.kind &&
+        m.initial === n.initial,
+    ),
+  );
+  check(hasMirrorPairs && mSim.nodes.length >= 8, `${mapId} (${seed}) mirrors every resource node symmetrically across center`);
+}
+
+// --- Manual Focus-Fire, Combined Arms & High-Ground bonuses ---
+const focusSim = new Simulation(1979, 'shattered-mesa');
+const fArmSpot = focusSim.findBuildSite(0, 'armory', 8, 10)!;
+focusSim.players[0].shard = 2000;
+focusSim.players[0].flux = 2000;
+focusSim.players[0].cinder = 2000;
+const fArmId = focusSim.place(0, 'armory', fArmSpot.x, fArmSpot.z).id!;
+const fArm = focusSim.buildingById(fArmId)!;
+fArm.buildLeft = 0;
+focusSim.train(0, 'dart', fArm.id);
+focusSim.train(0, 'dart', fArm.id);
+focusSim.train(0, 'rampart', fArm.id);
+for (let i = 0; i < 650; i++) focusSim.update(0.05);
+const fDarts = focusSim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'dart');
+const fRampart = focusSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'rampart')!;
+const fTarget = focusSim.units.find((u) => u.alive && u.owner === 1)!;
+check(fDarts.length >= 2 && !!fRampart && !!fTarget, 'prepared squad for focus-fire & combined arms check');
+if (fDarts.length >= 2 && fRampart && fTarget) {
+  fTarget.x = 18;
+  fTarget.z = 18;
+  fTarget.hp = 500;
+  fTarget.hpMax = 500;
+  fTarget.order = null;
+  fDarts[0].x = 15;
+  fDarts[0].z = 18;
+  fDarts[0].attackT = 0;
+  fDarts[1].x = 15;
+  fDarts[1].z = 19;
+  fDarts[1].attackT = 0;
+  fRampart.x = 17.2;
+  fRampart.z = 18;
+  fRampart.attackT = 0;
+  focusSim.command(0, [fDarts[0].id, fDarts[1].id, fRampart.id], { type: 'attack', targetId: fTarget.id });
+  check(focusSim.focusTargetId(0) === fTarget.id, 'commanding 2+ combat units marks enemy with Focus Target');
+  const hpBeforeFocus = fTarget.hp;
+  focusSim.update(0.05);
+  const sawFocusedEvent = focusSim.events.some((e) => e.type === 'attack' && e.focused);
+  check(sawFocusedEvent, 'coordinated attack emits focused attack event');
+  check(fDarts[0].attackT < UNIT_STATS.dart.cooldown * 0.9, 'Focus Volley speeds up squad attack cooldown');
+  const minCombinedDartDmg = UNIT_STATS.dart.damage * (1 + COMBINED_ARMS_DMG_BONUS);
+  const actualDamage = hpBeforeFocus - fTarget.hp;
+  const unbuffedSum = UNIT_STATS.dart.damage * 2 + UNIT_STATS.rampart.damage;
+  check(actualDamage >= unbuffedSum + (minCombinedDartDmg - UNIT_STATS.dart.damage) * 2 - 0.1, 'Combined Arms grants +15% damage bonus when mixed arms focus target');
+}
+
+// High-ground bonus: firing downhill beyond base range reaches & boosts damage
+const hgSim = new Simulation(1979, 'shattered-mesa');
+const hgArmSpot = hgSim.findBuildSite(0, 'armory', 8, 10)!;
+hgSim.players[0].shard = 2000;
+hgSim.players[0].flux = 2000;
+hgSim.players[0].cinder = 2000;
+const hgArm = hgSim.buildingById(hgSim.place(0, 'armory', hgArmSpot.x, hgArmSpot.z).id!)!;
+hgArm.buildLeft = 0;
+hgSim.train(0, 'dart', hgArm.id);
+for (let i = 0; i < 200; i++) hgSim.update(0.05);
+const hgDart = hgSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'dart');
+const hgFoe = hgSim.units.find((u) => u.alive && u.owner === 1);
+if (hgDart && hgFoe) {
+  // Find two walkable spots where unit vertex height differs by >= HIGH_GROUND_DELTA
+  let highPt: { x: number; z: number; h: number } | null = null;
+  let lowPt: { x: number; z: number; h: number } | null = null;
+  for (let z = 4; z < MAP_H - 4 && !highPt; z++) {
+    for (let x = 4; x < MAP_W - 4 && !highPt; x++) {
+      const h = hgSim.sampleHeight(x + 0.5, z + 0.5);
+      if (h > 0.75 && hgSim.isWalkable(x, z)) highPt = { x: x + 0.5, z: z + 0.5, h };
+    }
+  }
+  if (highPt) {
+    for (let r = 5; r <= 6 && !lowPt; r++) {
+      const lx = Math.max(1, Math.min(MAP_W - 2, Math.floor(highPt.x + r)));
+      const lz = Math.floor(highPt.z);
+      const h = hgSim.sampleHeight(lx + 0.5, lz + 0.5);
+      if (highPt.h - h >= HIGH_GROUND_DELTA) lowPt = { x: lx + 0.5, z: lz + 0.5, h };
+    }
+  }
+  if (highPt && lowPt) {
+    hgDart.x = highPt.x;
+    hgDart.z = highPt.z;
+    hgDart.attackT = 0;
+    // Place foe just beyond base dart range (4.6) but within +1m high ground bonus (5.6)
+    const dir = lowPt.x >= highPt.x ? 1 : -1;
+    hgFoe.x = highPt.x + dir * (UNIT_STATS.dart.range + 0.5);
+    hgFoe.z = highPt.z;
+    if (hgSim.sampleHeight(hgDart.x, hgDart.z) - hgSim.sampleHeight(hgFoe.x, hgFoe.z) >= HIGH_GROUND_DELTA) {
+      const hp0 = hgFoe.hp;
+      hgSim.command(0, [hgDart.id], { type: 'attack', targetId: hgFoe.id });
+      hgSim.update(0.05);
+      check(
+        Math.abs(hp0 - hgFoe.hp - UNIT_STATS.dart.damage * (1 + HIGH_GROUND_DMG_BONUS)) < 0.2,
+        'High-ground unit extends range and deals +10% elevation bonus damage',
+      );
+    }
   }
 }
 

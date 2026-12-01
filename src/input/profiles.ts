@@ -398,6 +398,7 @@ function desktopPlay(): Binding[] {
     key('Digit4', 'slot.4'),
     key('Digit5', 'slot.5'),
     key('KeyB', 'build.menu'),
+    key('KeyF', 'order.focus'),
     key('KeyT', 'train.drill'),
     key('KeyZ', 'group.smart.1'),
     key('KeyX', 'group.smart.2'),

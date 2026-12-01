@@ -16,6 +16,7 @@ export type HudAction =
   | 'order.gather'
   | 'order.return'
   | 'order.engage'
+  | 'order.focus'
   | 'order.retreat'
   | 'order.stop'
   | 'order.hold'
@@ -140,12 +141,13 @@ export function buildContextCommands(
       return {
         kind: 'combat',
         title: combat.length === 1 ? UNIT_STATS[combat[0].kind].label : `${combat.length} Combat`,
-        help: '<b>Squad</b> · Right-click ground to attack-move, enemy to focus · <b>1–4</b> orders · <b>Z/X/C</b> groups · WASD/QE view',
+        help: '<b>Squad</b> · Right-click enemy to focus · <b>1–5</b> orders · <b>F</b> Focus volley · <b>Z/X/C</b> groups · WASD/QE',
         slots: [
           { id: 'order.engage', label: 'Engage', sub: 'seek foes', key: '1', enabled: true },
-          { id: 'order.retreat', label: 'Retreat', sub: 'to Foundry', key: '2', enabled: true },
-          { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '3', enabled: true },
-          { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '4', enabled: true },
+          { id: 'order.focus', label: 'Focus', sub: combat.length >= 2 ? 'volley +RoF' : 'mark foe', key: '2', enabled: true },
+          { id: 'order.retreat', label: 'Retreat', sub: 'to Foundry', key: '3', enabled: true },
+          { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '4', enabled: true },
+          { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '5', enabled: true },
         ],
       };
     }
@@ -270,7 +272,8 @@ export function resolveHoverIntent(
     const hasCourier = units.some((u) => u.kind === 'courier');
     const carrying = units.some((u) => u.kind === 'courier' && !!u.carry);
     if ((hit.kind === 'unit' || hit.kind === 'building') && hit.owner !== 0) {
-      return { label: 'Attack target', tone: 'attack' };
+      const combatCount = units.filter((u) => u.kind !== 'courier').length;
+      return { label: combatCount >= 2 ? 'Focus target (+volley)' : 'Attack target', tone: 'attack' };
     }
     if (hit.kind === 'node') {
       const relic = isRelicKind(hit.resource);

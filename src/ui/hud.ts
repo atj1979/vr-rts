@@ -813,7 +813,8 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     const unit = units[0];
     const stat = UNIT_STATS[unit.kind];
     const status = unitOrderLabel(sim, unit);
-    return `<b>${stat.label}</b> · ${FACTIONS[unit.owner].short} · ${status}<br>${Math.ceil(unit.hp)} / ${Math.ceil(unit.hpMax)} · ${stat.blurb}`;
+    const elevated = unit.kind !== 'courier' && sim.sampleHeight(unit.x, unit.z) >= 0.7 ? ' · High ground' : '';
+    return `<b>${stat.label}</b> · ${FACTIONS[unit.owner].short} · ${status}${elevated}<br>${Math.ceil(unit.hp)} / ${Math.ceil(unit.hpMax)} · ${stat.blurb}`;
   }
   if (buildings.length === 1 && !units.length) {
     const building = buildings[0];
@@ -838,7 +839,13 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     const label = BUILDING_STATS[building.kind as BuildingKind].label;
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-  return [...counts.entries()].map(([name, n]) => `${n} ${name}`).join(' · ') || 'Selection empty';
+  const focus = sim.focusSummary(0);
+  const focusNote =
+    focus && focus.attackers >= 2
+      ? ` · Focus x${focus.attackers}${focus.combinedArms ? ' +Combined Arms' : ''}`
+      : '';
+  const summary = [...counts.entries()].map(([name, n]) => `${n} ${name}`).join(' · ') || 'Selection empty';
+  return `${summary}${focusNote}`;
 }
 
 function soleHall(sim: Simulation, selected: ReadonlySet<number>): Building | null {
