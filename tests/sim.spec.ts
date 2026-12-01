@@ -447,14 +447,61 @@ const trainedPrism = tierSim.units.find((u) => u.alive && u.owner === 0 && u.kin
 const trainedBastion = tierSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'bastion');
 check(!!trainedPrism && !!trainedBastion, 'Armory produces both Tier-2 Prism and Bastion units');
 if (trainedPrism) {
-  const aiTarget = tierSim.units.find((u) => u.alive && u.owner === 1)!;
-  const hpBefore = aiTarget.hp;
-  aiTarget.x = trainedPrism.x + 3;
-  aiTarget.z = trainedPrism.z;
-  aiTarget.order = null;
-  tierSim.command(0, [trainedPrism.id], { type: 'attack', targetId: aiTarget.id });
-  for (let i = 0; i < 60; i++) tierSim.update(0.05);
-  check(aiTarget.hp < hpBefore, 'trained Tier-2 Prism executes attack command');
+  const aiEnemies = tierSim.units.filter((u) => u.alive && u.owner === 1);
+  const primaryFoe = aiEnemies[0];
+  const arcFoe = aiEnemies[1];
+  primaryFoe.x = trainedPrism.x + 3;
+  primaryFoe.z = trainedPrism.z;
+  primaryFoe.order = null;
+  if (arcFoe) {
+    arcFoe.x = primaryFoe.x + 1.2;
+    arcFoe.z = primaryFoe.z;
+    arcFoe.order = null;
+  }
+  const hpBefore = primaryFoe.hp;
+  const arcHpBefore = arcFoe ? arcFoe.hp : 0;
+  trainedPrism.attackT = 0;
+  tierSim.command(0, [trainedPrism.id], { type: 'attack', targetId: primaryFoe.id });
+  let sawPrimary = false;
+  let sawSecondary = false;
+  for (let i = 0; i < 60; i++) {
+    tierSim.update(0.05);
+    for (const ev of tierSim.events) {
+      if (ev.type === 'attack' && ev.kind === 'prism') {
+        if (ev.secondary) sawSecondary = true;
+        else sawPrimary = true;
+      }
+    }
+  }
+  check(primaryFoe.hp < hpBefore && sawPrimary, 'trained Tier-2 Prism executes primary beam attack');
+  if (arcFoe) {
+    check(arcFoe.hp < arcHpBefore && sawSecondary, 'Prism beam chains to a nearby secondary enemy');
+  }
+}
+
+if (trainedBastion) {
+  const aiFoundry = tierSim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry')!;
+  const splashTarget = tierSim.units.find((u) => u.alive && u.owner === 1 && u.hp > 20)!;
+  trainedBastion.x = aiFoundry.cx - 0.8;
+  trainedBastion.z = aiFoundry.cz + 1.5;
+  trainedBastion.attackT = 0;
+  if (splashTarget) {
+    splashTarget.x = aiFoundry.cx + 1.5;
+    splashTarget.z = aiFoundry.cz + 1.5;
+    splashTarget.order = null;
+  }
+  const foundryHpBefore = aiFoundry.hp;
+  const splashHpBefore = splashTarget ? splashTarget.hp : 0;
+  tierSim.command(0, [trainedBastion.id], { type: 'attack', targetId: aiFoundry.id });
+  tierSim.update(0.05);
+  const expectedSiege = UNIT_STATS.bastion.damage * (UNIT_STATS.bastion.siegeBonus ?? 1);
+  check(
+    Math.abs(foundryHpBefore - aiFoundry.hp - expectedSiege) < 0.5,
+    'Bastion applies siege bonus damage against buildings',
+  );
+  if (splashTarget) {
+    check(splashTarget.hp < splashHpBefore, 'Bastion siege slam deals splash damage to nearby enemies');
+  }
 }
 
 if (failed) {

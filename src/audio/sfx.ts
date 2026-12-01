@@ -3,6 +3,8 @@ export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private lastHit = 0;
+  private lastBeam = 0;
+  private lastSiege = 0;
   private lastGather = 0;
   private volume = 0.75;
   private muted = false;
@@ -66,6 +68,22 @@ export class Sfx {
     this.lastHit = now;
     this.noise(0.05, 900, 0.05);
     this.tone(180, 0.06, 'square', 0.03);
+  }
+
+  prismBeam(): void {
+    const now = performance.now();
+    if (now - this.lastBeam < 120) return;
+    this.lastBeam = now;
+    this.tone(1120, 0.14, 'triangle', 0.055, 620);
+    this.tone(1680, 0.1, 'sine', 0.035, 940);
+  }
+
+  bastionImpact(): void {
+    const now = performance.now();
+    if (now - this.lastSiege < 140) return;
+    this.lastSiege = now;
+    this.tone(110, 0.22, 'sawtooth', 0.075, 48);
+    this.noise(0.14, 340, 0.06);
   }
 
   alarm(): void {

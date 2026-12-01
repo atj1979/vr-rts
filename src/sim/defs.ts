@@ -78,6 +78,12 @@ export interface UnitStat extends CostFields {
   crew: number;
   train: number;
   radius: number;
+  /** Splash radius (m) for area impact attacks (e.g. Bastion siege slam). */
+  splashRadius?: number;
+  /** Multiplier vs structures on primary hits (e.g. Bastion siege bonus). */
+  siegeBonus?: number;
+  /** Max arc bounce range (m) to a second nearby foe (e.g. Prism refractive beam). */
+  chainRange?: number;
   /** Trained from this building. */
   builtAt: BuildingKind;
 }
@@ -149,7 +155,7 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
   },
   prism: {
     label: 'Prism',
-    blurb: 'Tier-2 arc artillery. Long-range refracting beams forged with a Prism Heart.',
+    blurb: 'Tier-2 arc artillery. Long-range refracting beams chain to a second foe; forged with a Prism Heart.',
     hp: 95,
     speed: 2.9,
     damage: 28,
@@ -163,11 +169,12 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     prism: 1,
     train: 14,
     radius: 0.42,
+    chainRange: 2.8,
     builtAt: 'armory',
   },
   bastion: {
     label: 'Bastion',
-    blurb: 'Tier-2 siege colossus. Heavy Void-plated juggernaut forged with a Void Geode.',
+    blurb: 'Tier-2 siege colossus. Heavy splash slams crush squads and structures; forged with a Void Geode.',
     hp: 380,
     speed: 1.75,
     damage: 34,
@@ -181,6 +188,8 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     geode: 1,
     train: 16,
     radius: 0.56,
+    splashRadius: 1.65,
+    siegeBonus: 1.4,
     builtAt: 'armory',
   },
 };

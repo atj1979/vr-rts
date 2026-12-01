@@ -22,6 +22,9 @@ const _quat = new THREE.Quaternion();
 const _pos = new THREE.Vector3();
 const _scale = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _dir = new THREE.Vector3();
+const _start = new THREE.Vector3();
+const _end = new THREE.Vector3();
 const _color = new THREE.Color();
 const _white = new THREE.Color('#ffffff');
 
@@ -52,11 +55,33 @@ interface Bolt {
   color: number;
 }
 
+interface Beam {
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  life: number;
+  maxLife: number;
+  owner: number;
+  secondary: boolean;
+}
+
+interface Wave {
+  x: number;
+  z: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
 interface Ping {
   x: number;
   z: number;
   life: number;
 }
+
+const MAX_ORDER_VERTS = 512;
 
 export class Battlefield {
   readonly table = new THREE.Group();
@@ -71,10 +96,17 @@ export class Battlefield {
   private bars: THREE.InstancedMesh;
   private carries: THREE.InstancedMesh;
   private boltsMesh: THREE.InstancedMesh;
+  private beamsMesh: THREE.InstancedMesh;
+  private wavesMesh: THREE.InstancedMesh;
   private pingsMesh: THREE.InstancedMesh;
+  private orderLines: THREE.LineSegments;
+  private orderPos: Float32Array;
+  private orderCol: Float32Array;
   private ghost: THREE.Group | null = null;
   private cursorRing: THREE.Mesh;
   private bolts: Bolt[] = [];
+  private beams: Beam[] = [];
+  private waves: Wave[] = [];
   private pings: Ping[] = [];
   private time = 0;
   private fogSeen = -1;
@@ -110,10 +142,33 @@ export class Battlefield {
     this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 80);
     this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 80);
     this.boltsMesh = this.makeInstances(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
+    this.beamsMesh = this.makeInstances(
+      new THREE.CylinderGeometry(0.055, 0.055, 1, 6),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }),
+      40,
+    );
+    this.wavesMesh = this.makeInstances(
+      new THREE.RingGeometry(0.22, 0.42, 18),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+      40,
+    );
     this.pingsMesh = this.makeInstances(new THREE.RingGeometry(0.15, 0.28, 12), new THREE.MeshBasicMaterial({ color: '#f0c27a', transparent: true, opacity: 0.9, side: THREE.DoubleSide }), 12);
     this.orientFlat(this.rings);
     this.orientFlat(this.bars);
+    this.orientFlat(this.wavesMesh);
     this.orientFlat(this.pingsMesh);
+    this.orderPos = new Float32Array(MAX_ORDER_VERTS * 3);
+    this.orderCol = new Float32Array(MAX_ORDER_VERTS * 3);
+    const orderGeo = new THREE.BufferGeometry();
+    orderGeo.setAttribute('position', new THREE.BufferAttribute(this.orderPos, 3));
+    orderGeo.setAttribute('color', new THREE.BufferAttribute(this.orderCol, 3));
+    orderGeo.setDrawRange(0, 0);
+    this.orderLines = new THREE.LineSegments(
+      orderGeo,
+      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.65 }),
+    );
+    this.orderLines.frustumCulled = false;
+    this.mapRoot.add(this.orderLines);
     this.cursorRing = new THREE.Mesh(
       new THREE.RingGeometry(0.45, 0.62, 20),
       new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
@@ -129,12 +184,17 @@ export class Battlefield {
     this.sim = sim;
     this.fogSeen = -1;
     this.bolts = [];
+    this.beams = [];
+    this.waves = [];
     this.pings = [];
     this.boltsMesh.count = 0;
+    this.beamsMesh.count = 0;
+    this.wavesMesh.count = 0;
     this.pingsMesh.count = 0;
     this.rings.count = 0;
     this.bars.count = 0;
     this.carries.count = 0;
+    this.orderLines.geometry.setDrawRange(0, 0);
     this.cursorRing.visible = false;
     for (const batch of this.batches.values()) {
       for (const slot of batch.skinnedById.values()) {
@@ -173,7 +233,18 @@ export class Battlefield {
 
   addBolt(x: number, z: number, tx: number, tz: number, owner: number): void {
     this.bolts.push({ x, z, tx, tz, life: 0.22, color: owner });
-    if (this.bolts.length > 40) this.bolts.shift();
+    if (this.bolts.length > 48) this.bolts.shift();
+  }
+
+  addBeam(x: number, z: number, tx: number, tz: number, owner: number, secondary = false): void {
+    const dur = secondary ? 0.22 : 0.28;
+    this.beams.push({ x, z, tx, tz, life: dur, maxLife: dur, owner, secondary });
+    if (this.beams.length > 40) this.beams.shift();
+  }
+
+  addWave(x: number, z: number, radius: number, color: string, dur = 0.36): void {
+    this.waves.push({ x, z, radius, life: dur, maxLife: dur, color });
+    if (this.waves.length > 40) this.waves.shift();
   }
 
   addPing(x: number, z: number): void {
@@ -240,6 +311,7 @@ export class Battlefield {
     this.syncUnits(selected, dt);
     this.syncBuildings(selected);
     this.syncNodes();
+    this.syncOrderLines(selected);
     this.syncFx(dt);
   }
 
@@ -615,6 +687,59 @@ export class Battlefield {
     this.boltsMesh.instanceMatrix.needsUpdate = true;
     if (this.boltsMesh.instanceColor) this.boltsMesh.instanceColor.needsUpdate = true;
 
+    let beamCount = 0;
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const beam = this.beams[i];
+      beam.life -= dt;
+      if (beam.life <= 0) {
+        this.beams.splice(i, 1);
+        continue;
+      }
+      const sy = this.sim.sampleHeight(beam.x, beam.z) + (beam.secondary ? 0.45 : 0.72);
+      const ty = this.sim.sampleHeight(beam.tx, beam.tz) + 0.45;
+      _start.set(beam.x, sy, beam.z);
+      _end.set(beam.tx, ty, beam.tz);
+      _dir.subVectors(_end, _start);
+      const len = _dir.length();
+      if (len < 1e-4) continue;
+      _pos.addVectors(_start, _end).multiplyScalar(0.5);
+      _quat.setFromUnitVectors(_up, _dir.multiplyScalar(1 / len));
+      const fade = beam.life / beam.maxLife;
+      const thick = (beam.secondary ? 0.65 : 1.1) * fade;
+      _scale.set(thick, len, thick);
+      _matrix.compose(_pos, _quat, _scale);
+      this.beamsMesh.setMatrixAt(beamCount, _matrix);
+      const hex = beam.owner === 0 ? (beam.secondary ? '#b5ffd0' : '#7dff9b') : beam.secondary ? '#ffc2ee' : '#ff7ad9';
+      this.beamsMesh.setColorAt(beamCount, _color.set(hex));
+      beamCount++;
+    }
+    this.beamsMesh.count = beamCount;
+    this.beamsMesh.instanceMatrix.needsUpdate = true;
+    if (this.beamsMesh.instanceColor) this.beamsMesh.instanceColor.needsUpdate = true;
+
+    let waveCount = 0;
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const wave = this.waves[i];
+      wave.life -= dt;
+      if (wave.life <= 0) {
+        this.waves.splice(i, 1);
+        continue;
+      }
+      const u = 1 - wave.life / wave.maxLife;
+      const y = this.sim.sampleHeight(wave.x, wave.z) + 0.1;
+      const s = wave.radius * (0.45 + 1.95 * u);
+      _pos.set(wave.x, y, wave.z);
+      _quat.identity();
+      _scale.setScalar(s);
+      _matrix.compose(_pos, _quat, _scale);
+      this.wavesMesh.setMatrixAt(waveCount, _matrix);
+      this.wavesMesh.setColorAt(waveCount, _color.set(wave.color));
+      waveCount++;
+    }
+    this.wavesMesh.count = waveCount;
+    this.wavesMesh.instanceMatrix.needsUpdate = true;
+    if (this.wavesMesh.instanceColor) this.wavesMesh.instanceColor.needsUpdate = true;
+
     let pingCount = 0;
     for (let i = this.pings.length - 1; i >= 0; i--) {
       const ping = this.pings[i];
@@ -634,6 +759,80 @@ export class Battlefield {
     }
     this.pingsMesh.count = pingCount;
     this.pingsMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private syncOrderLines(selected: ReadonlySet<number>): void {
+    if (selected.size === 0) {
+      this.orderLines.geometry.setDrawRange(0, 0);
+      return;
+    }
+    let vert = 0;
+    const pushSeg = (x0: number, z0: number, x1: number, z1: number, hex: string) => {
+      if (vert + 2 > MAX_ORDER_VERTS) return;
+      const y0 = this.sim.sampleHeight(x0, z0) + 0.14;
+      const y1 = this.sim.sampleHeight(x1, z1) + 0.14;
+      const p = vert * 3;
+      this.orderPos[p] = x0;
+      this.orderPos[p + 1] = y0;
+      this.orderPos[p + 2] = z0;
+      this.orderPos[p + 3] = x1;
+      this.orderPos[p + 4] = y1;
+      this.orderPos[p + 5] = z1;
+      _color.set(hex);
+      this.orderCol[p] = _color.r;
+      this.orderCol[p + 1] = _color.g;
+      this.orderCol[p + 2] = _color.b;
+      this.orderCol[p + 3] = _color.r;
+      this.orderCol[p + 4] = _color.g;
+      this.orderCol[p + 5] = _color.b;
+      vert += 2;
+    };
+
+    for (const id of selected) {
+      const unit = this.sim.unitById(id);
+      if (unit && unit.alive && unit.owner === 0 && unit.order) {
+        const order = unit.order;
+        if (order.type === 'move') {
+          pushSeg(unit.x, unit.z, order.x, order.z, order.attackMove ? '#ff9d73' : '#8ee08a');
+        } else if (order.type === 'attack') {
+          const target = this.sim.combatantById(order.targetId);
+          if (target && target.alive) {
+            const tx = 'x' in target ? target.x : target.cx + BUILDING_STATS[target.kind].w / 2;
+            const tz = 'z' in target ? target.z : target.cz + BUILDING_STATS[target.kind].h / 2;
+            pushSeg(unit.x, unit.z, tx, tz, '#ff7373');
+          }
+        } else if (order.type === 'gather') {
+          const node = this.sim.nodeById(order.nodeId);
+          if (node && node.amount > 0) pushSeg(unit.x, unit.z, node.cx + 1, node.cz + 1, RESOURCE_COLOR[node.kind]);
+        } else if (order.type === 'return') {
+          const drop = order.buildingId !== undefined
+            ? this.sim.buildingById(order.buildingId)
+            : this.sim.buildings.find((b) => b.alive && b.owner === 0 && BUILDING_STATS[b.kind].dropoff);
+          if (drop && drop.alive) {
+            const st = BUILDING_STATS[drop.kind];
+            pushSeg(unit.x, unit.z, drop.cx + st.w / 2, drop.cz + st.h / 2, '#ffe066');
+          }
+        } else if (order.type === 'build') {
+          const b = this.sim.buildingById(order.buildingId);
+          if (b && b.alive) {
+            const st = BUILDING_STATS[b.kind];
+            pushSeg(unit.x, unit.z, b.cx + st.w / 2, b.cz + st.h / 2, '#f0c27a');
+          }
+        }
+        continue;
+      }
+      const b = this.sim.buildingById(id);
+      if (b && b.alive && b.owner === 0 && (b.kind === 'foundry' || b.kind === 'armory')) {
+        const st = BUILDING_STATS[b.kind];
+        pushSeg(b.cx + st.w / 2, b.cz + st.h / 2, b.rallyX, b.rallyZ, b.rallyNodeId ? '#7ef0e4' : '#f0c27a');
+      }
+    }
+
+    const posAttr = this.orderLines.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const colAttr = this.orderLines.geometry.getAttribute('color') as THREE.BufferAttribute;
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    this.orderLines.geometry.setDrawRange(0, vert);
   }
 
   private paintBoost(group: THREE.Group, magnitude: number, kind: string): void {
