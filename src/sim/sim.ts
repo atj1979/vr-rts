@@ -141,7 +141,7 @@ export type Order =
 
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number }
-  | { type: 'attack'; owner: Owner; x: number; z: number; tx: number; tz: number; ranged: boolean }
+  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
@@ -777,16 +777,25 @@ export class Simulation {
           unit.anim = 'attack';
           if (unit.attackT <= 0) {
             unit.attackT = stats.cooldown;
-            this.damage(target, this.outgoingDamage(unit), unit);
+            const baseDmg = this.outgoingDamage(unit);
+            const primaryDmg = stats.siegeBonus && !this.isUnit(target) ? baseDmg * stats.siegeBonus : baseDmg;
+            this.damage(target, primaryDmg, unit);
             this.events.push({
               type: 'attack',
               owner: unit.owner,
+              kind: unit.kind,
               x: unit.x,
               z: unit.z,
               tx: point.x,
               tz: point.z,
               ranged: stats.range > 2,
             });
+            if (stats.splashRadius) {
+              this.applySplash(unit, target.id, point.x, point.z, stats.splashRadius, baseDmg * 0.5);
+            }
+            if (stats.chainRange) {
+              this.applyChainArc(unit, target.id, point.x, point.z, stats.chainRange, baseDmg * 0.4);
+            }
           }
         }
         return;
@@ -1463,28 +1472,71 @@ export class Simulation {
     return best;
   }
 
-  private nearestFoe(unit: Unit, radius: number): Unit | Building | null {
-    let best: Unit | Building | null = null;
-    let bestD = radius;
-    const enemyOwner: Owner = unit.owner === 0 ? 1 : 0;
+  private forEachEnemyUnitNear(attackerOwner: Owner, x: number, z: number, radius: number, fn: (foe: Unit, d: number) => void): void {
+    const enemyOwner: Owner = attackerOwner === 0 ? 1 : 0;
     const buckets = this.foeBuckets[enemyOwner];
-    const minGx = Math.max(0, Math.floor((unit.x - radius) / 5));
-    const maxGx = Math.min(7, Math.floor((unit.x + radius) / 5));
-    const minGz = Math.max(0, Math.floor((unit.z - radius) / 5));
-    const maxGz = Math.min(7, Math.floor((unit.z + radius) / 5));
+    const minGx = Math.max(0, Math.floor((x - radius) / 5));
+    const maxGx = Math.min(7, Math.floor((x + radius) / 5));
+    const minGz = Math.max(0, Math.floor((z - radius) / 5));
+    const maxGz = Math.min(7, Math.floor((z + radius) / 5));
     for (let gz = minGz; gz <= maxGz; gz++) {
       for (let gx = minGx; gx <= maxGx; gx++) {
-        const list = buckets[gz * 8 + gx];
-        for (const other of list) {
+        for (const other of buckets[gz * 8 + gx]) {
           if (!other.alive) continue;
-          const d = Math.hypot(other.x - unit.x, other.z - unit.z);
-          if (d < bestD) {
-            bestD = d;
-            best = other;
-          }
+          const d = Math.hypot(other.x - x, other.z - z);
+          if (d <= radius) fn(other, d);
         }
       }
     }
+  }
+
+  private applySplash(attacker: Unit, excludeId: number, x: number, z: number, radius: number, splashDmg: number): void {
+    this.forEachEnemyUnitNear(attacker.owner, x, z, radius, (foe) => {
+      if (foe.id !== excludeId) this.damage(foe, splashDmg, attacker);
+    });
+    for (const building of this.buildings) {
+      if (!building.alive || building.owner === attacker.owner || building.id === excludeId) continue;
+      const stat = BUILDING_STATS[building.kind];
+      if (distToRect(x, z, building.cx, building.cz, stat.w, stat.h) <= radius) {
+        this.damage(building, splashDmg, attacker);
+      }
+    }
+  }
+
+  private applyChainArc(attacker: Unit, excludeId: number, x: number, z: number, range: number, arcDmg: number): void {
+    let closest: Unit | null = null;
+    let bestD = range;
+    this.forEachEnemyUnitNear(attacker.owner, x, z, range, (foe, d) => {
+      if (foe.id !== excludeId && d < bestD) {
+        bestD = d;
+        closest = foe;
+      }
+    });
+    if (!closest) return;
+    const secondary: Unit = closest;
+    this.damage(secondary, arcDmg, attacker);
+    this.events.push({
+      type: 'attack',
+      owner: attacker.owner,
+      kind: attacker.kind,
+      x,
+      z,
+      tx: secondary.x,
+      tz: secondary.z,
+      ranged: true,
+      secondary: true,
+    });
+  }
+
+  private nearestFoe(unit: Unit, radius: number): Unit | Building | null {
+    let best: Unit | Building | null = null;
+    let bestD = radius;
+    this.forEachEnemyUnitNear(unit.owner, unit.x, unit.z, radius, (other, d) => {
+      if (d < bestD) {
+        bestD = d;
+        best = other;
+      }
+    });
     for (const building of this.buildings) {
       if (!building.alive || building.owner === unit.owner) continue;
       const d = this.distanceTo(unit, building);

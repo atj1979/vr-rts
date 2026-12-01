@@ -1418,11 +1418,35 @@ class Match {
 
   private consumeEvents(): void {
     for (const event of this.sim.events) {
-      if (event.type === 'attack' && event.ranged && (event.owner === 0 || this.sim.cellVisible(0, event.x, event.z))) {
-        this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner);
-        if (event.owner === 0) this.sfx.hit();
-      } else if (event.type === 'attack' && event.owner === 0) this.sfx.hit();
-      else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
+      if (event.type === 'attack') {
+        const visible =
+          event.owner === 0 ||
+          this.sim.cellVisible(0, event.x, event.z) ||
+          this.sim.cellVisible(0, event.tx, event.tz);
+        if (visible) {
+          if (event.kind === 'prism') {
+            this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary);
+            if (!event.secondary) {
+              this.view.addWave(event.tx, event.tz, 0.55, event.owner === 0 ? '#7dff9b' : '#ff7ad9', 0.24);
+              if (event.owner === 0) this.sfx.prismBeam();
+            }
+          } else if (event.kind === 'bastion') {
+            this.view.addWave(event.tx, event.tz, 1.65, event.owner === 0 ? '#b48cff' : '#ff7ad9', 0.36);
+            if (event.owner === 0) this.sfx.bastionImpact();
+          } else if (event.kind === 'rampart') {
+            this.view.addWave(event.tx, event.tz, 0.72, '#ffd27a', 0.22);
+            if (event.owner === 0) this.sfx.hit();
+          } else {
+            if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner);
+            if (event.owner === 0) this.sfx.hit();
+          }
+        }
+      } else if (event.type === 'death') {
+        if (event.owner === 0 || this.sim.cellVisible(0, event.x, event.z)) {
+          const r = event.kind === 'foundry' || event.kind === 'armory' ? 2.1 : 0.85;
+          this.view.addWave(event.x, event.z, r, event.owner === 0 ? '#7ef0e4' : '#c4b6ff', 0.4);
+        }
+      } else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
       else if (event.type === 'deliver' && event.owner === 0 && isRelicKind(event.kind)) {
         this.note(`Secured ${RESOURCE_LABEL[event.kind]}!`);
         this.sfx.ready();
