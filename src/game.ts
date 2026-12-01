@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type MapId, type UnitKind } from './sim/defs.ts';
+import { BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type MapId, type UnitKind } from './sim/defs.ts';
 import { Opponent } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
@@ -903,6 +903,11 @@ class Match {
       this.pickEntity(hit.id, additive);
       return;
     }
+    if (hit && hit.kind === 'feature') {
+      this.selected = new Set([hit.id]);
+      this.sfx.select();
+      return;
+    }
     if (!additive) this.selected.clear();
   }
 
@@ -927,6 +932,11 @@ class Match {
     const selectHit = this.pick(pulse, false);
     if (selectHit && (selectHit.kind === 'unit' || selectHit.kind === 'building') && this.owns(selectHit)) {
       this.pickEntity(selectHit.id, this.modifier);
+      return;
+    }
+    if (selectHit && selectHit.kind === 'feature' && this.playerUnits().length === 0) {
+      this.selected = new Set([selectHit.id]);
+      this.sfx.select();
       return;
     }
     if (this.playerUnits().length) {
@@ -1410,6 +1420,11 @@ class Match {
       this.sim.command(0, units, { type: 'attack', targetId: hit.id });
     } else if (hit.kind === 'node') {
       this.sim.command(0, units, { type: 'gather', nodeId: hit.id, x: hit.x, z: hit.z });
+    } else if (hit.kind === 'feature') {
+      const couriers = units.filter((id) => this.sim.unitById(id)?.kind === 'courier');
+      const combat = units.filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+      if (couriers.length) this.sim.command(0, couriers, { type: 'feature', featureId: hit.id, mode: 'harvest' });
+      if (combat.length && !couriers.length) this.sim.command(0, combat, { type: 'feature', featureId: hit.id, mode: 'attack' });
     } else if (hit.kind === 'building' && this.owns(hit)) {
       const building = this.sim.buildingById(hit.id);
       if (building && building.buildLeft > 0) {
@@ -1508,6 +1523,16 @@ class Match {
         this.view.addWave(event.x, event.z, 1.35, '#ff9d73', 0.32);
         this.sfx.ready();
         this.note('Focus mark locked — group volley active');
+      } else if (event.type === 'featureClaimed' && event.owner === 0) {
+        const stat = MAP_FEATURE_STATS[event.kind];
+        this.view.addWave(event.x, event.z, 1.15, stat.color, 0.34);
+        this.sfx.ready();
+        const verb = event.mode === 'harvest' ? (event.kind === 'warden' ? 'restored — Relic Warden joined!' : 'harvested') : 'salvaged';
+        this.note(`${stat.label} ${verb}`);
+      } else if (event.type === 'featureReset') {
+        if (this.sim.cellVisible(0, event.x, event.z)) {
+          this.view.addPing(event.x, event.z);
+        }
       } else if (event.type === 'death') {
         if (event.owner === 0 || this.sim.cellVisible(0, event.x, event.z)) {
           const r = event.kind === 'foundry' || event.kind === 'armory' ? 2.1 : 0.85;
@@ -1683,6 +1708,9 @@ function publicOrder(order: Order | null): Record<string, unknown> | null {
   if (order.type === 'move') return { type: 'move', x: order.x, z: order.z, attackMove: order.attackMove };
   if (order.type === 'gather') return { type: 'gather', nodeId: order.nodeId };
   if (order.type === 'return') return { type: 'return', buildingId: order.buildingId };
+  if (order.type === 'harvestFeature' || order.type === 'attackFeature') {
+    return { type: order.type, featureId: order.featureId };
+  }
   return { type: 'build', buildingId: order.buildingId };
 }
 

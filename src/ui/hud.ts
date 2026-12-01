@@ -2,6 +2,7 @@ import {
   BUILDING_STATS,
   FACTIONS,
   isRelicKind,
+  MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
   RESOURCE_COLOR,
@@ -552,6 +553,10 @@ export class Hud {
       if (!sim.footprintExplored(0, node.cx, node.cz, 2, 2)) continue;
       dot(node.cx + 1, node.cz + 1, RESOURCE_COLOR[node.kind], 2);
     }
+    for (const feat of sim.features) {
+      if (!feat.active || !sim.footprintExplored(0, feat.cx, feat.cz, 1, 1)) continue;
+      dot(feat.cx + 0.5, feat.cz + 0.5, MAP_FEATURE_STATS[feat.kind].color, feat.kind === 'warden' ? 2.5 : 1.75);
+    }
     for (const building of sim.buildings) {
       if (!building.alive) continue;
       if (building.owner !== 0 && !sim.ghosts.has(building.id)) continue;
@@ -796,6 +801,8 @@ function unitOrderLabel(sim: Simulation, unit: Unit): string {
   }
   if (unit.order.type === 'return') return 'Returning cargo';
   if (unit.order.type === 'attack') return 'Engaging foe';
+  if (unit.order.type === 'harvestFeature') return 'Harvesting feature';
+  if (unit.order.type === 'attackFeature') return 'Attacking feature';
   return unit.order.attackMove ? 'Attack-moving' : 'Moving';
 }
 
@@ -808,6 +815,16 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     if (unit?.alive) units.push(unit);
     const building = sim.buildingById(id);
     if (building?.alive) buildings.push(building);
+    const feat = !unit && !building ? sim.featureById(id) : undefined;
+    if (feat && selected.size === 1) {
+      const stat = MAP_FEATURE_STATS[feat.kind];
+      const status = feat.active
+        ? `HP ${Math.ceil(feat.hp)} / ${stat.hp} · Harvest ${feat.harvestLeft.toFixed(1)}s`
+        : feat.respawnLeft > 0
+          ? `Regrowing in ${Math.ceil(feat.respawnLeft)}s`
+          : 'Claimed';
+      return `<b>${stat.label}</b> · Neutral (${stat.category})<br>${status} · ${stat.blurb}`;
+    }
   }
   if (units.length === 1 && !buildings.length) {
     const unit = units[0];

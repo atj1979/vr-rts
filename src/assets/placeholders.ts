@@ -60,6 +60,7 @@ export function unitGeometry(id: string): THREE.BufferGeometry {
   if (id === 'rampart') return rampart();
   if (id === 'prism') return prism();
   if (id === 'bastion') return bastion();
+  if (id === 'warden') return warden();
   return courier();
 }
 
@@ -122,6 +123,19 @@ function bastion(): THREE.BufferGeometry {
   parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), 0.28, 0.12, 0.18), 0, 2));
   parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), -0.28, 0.12, -0.2), 0, 2));
   parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), 0.28, 0.12, -0.2), 0, 1));
+  return merge(parts);
+}
+
+function warden(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  // Floating armored pedestal, tall sentinel chest, winged pauldrons, crown crystal & twin emitters
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.28, 0.34, 0.16, 6), 0, 0.14, 0), 0, 0));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.42, 0.48, 0.32), 0, 0.5, 0), 0, 0));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.14, 0.56, 5), -0.32, 0.68, -0.02, 1, 1, 1, 0, 0, 0.35), 1, 0));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.14, 0.56, 5), 0.32, 0.68, -0.02, 1, 1, 1, 0, 0, -0.35), 1, 0));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.12, 0.34, 4), 0, 0.94, 0.02), 1, 3));
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.05, 0.06, 0.42, 6), -0.14, 0.62, 0.32, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.05, 0.06, 0.42, 6), 0.14, 0.62, 0.32, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
   return merge(parts);
 }
 

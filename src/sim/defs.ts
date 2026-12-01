@@ -7,8 +7,59 @@ export type Owner = 0 | 1;
 export type CoreResourceKind = 'shard' | 'flux' | 'cinder';
 export type RelicResourceKind = 'prism' | 'geode' | 'solar';
 export type ResourceKind = CoreResourceKind | RelicResourceKind;
-export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion';
+export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden';
 export type MapId = 'shattered-mesa' | 'twin-spires' | 'sun-basin';
+export type MapFeatureKind = 'bloom' | 'beetle' | 'warden';
+
+export interface MapFeatureStat {
+  label: string;
+  blurb: string;
+  category: 'flora' | 'fauna' | 'ruin';
+  hp: number;
+  /** Time (seconds) a Courier needs to harvest/repair this feature. */
+  harvestTime: number;
+  /** Seconds after harvest/destruction before regenerating (0 = one-time discovery). */
+  respawnTime: number;
+  color: string;
+  harvestReward: { shard?: number; flux?: number; cinder?: number; unit?: UnitKind };
+  attackReward: { shard?: number; flux?: number; cinder?: number };
+}
+
+export const MAP_FEATURE_STATS: Record<MapFeatureKind, MapFeatureStat> = {
+  bloom: {
+    label: 'Glassbloom Cluster',
+    blurb: 'Bioluminescent flora. Couriers extract Fluxwell & Sunstone; attacking crushes it for scrap. Regrows.',
+    category: 'flora',
+    hp: 45,
+    harvestTime: 2.0,
+    respawnTime: 75,
+    color: '#ff7ad9',
+    harvestReward: { flux: 25, cinder: 15 },
+    attackReward: { flux: 15 },
+  },
+  beetle: {
+    label: 'Glassback Pack',
+    blurb: 'Wild silica-shelled mesa fauna. Hunt for Sunstone & Shardglass, or harvest shed crystal plates. Respawns.',
+    category: 'fauna',
+    hp: 85,
+    harvestTime: 2.2,
+    respawnTime: 85,
+    color: '#ffb84d',
+    harvestReward: { flux: 25, cinder: 25 },
+    attackReward: { shard: 20, cinder: 35 },
+  },
+  warden: {
+    label: 'Dormant Relic Warden',
+    blurb: 'Ancient unpowered construct. Courier repair claims a unique Relic Warden unit; attacking salvages scrap.',
+    category: 'ruin',
+    hp: 160,
+    harvestTime: 2.8,
+    respawnTime: 0,
+    color: '#7dff9b',
+    harvestReward: { unit: 'warden' },
+    attackReward: { shard: 85, cinder: 45 },
+  },
+};
 
 export interface BiomeTheme {
   id: MapId;
@@ -125,6 +176,8 @@ export interface UnitStat extends CostFields {
   siegeBonus?: number;
   /** Max arc bounce range (m) to a second nearby foe (e.g. Prism refractive beam). */
   chainRange?: number;
+  /** Discovered on the mesa rather than trained at a production building. */
+  foundOnly?: boolean;
   /** Trained from this building. */
   builtAt: BuildingKind;
 }
@@ -233,6 +286,24 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     siegeBonus: 1.4,
     builtAt: 'armory',
   },
+  warden: {
+    label: 'Relic Warden',
+    blurb: 'Ancient recovered sentinel. Twin prism-arc emitters, heavy armor, and zero crew cost.',
+    hp: 260,
+    speed: 2.6,
+    damage: 24,
+    range: 5.4,
+    cooldown: 1.1,
+    sight: 9,
+    crew: 0,
+    shard: 0,
+    flux: 0,
+    cinder: 0,
+    train: 1,
+    radius: 0.45,
+    foundOnly: true,
+    builtAt: 'armory',
+  },
 };
 
 export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
@@ -327,7 +398,7 @@ export const FOG_EXPLORED = 1;
 export const FOG_UNKNOWN = 0;
 
 /** Asset ids match folders under public/assets. */
-export const UNIT_KINDS: readonly UnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion'];
+export const UNIT_KINDS: readonly UnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden'];
 export const BUILDING_KINDS: readonly BuildingKind[] = ['foundry', 'armory', 'waystation'];
 
 export interface AttachmentMap {
@@ -361,6 +432,11 @@ export const ATTACHMENTS: Record<string, AttachmentMap> = {
   bastion: {
     muzzle: [0, 0.78, 0.74],
     carry: [0, 0.55, 0],
+    selection_ring: [0, 0.03, 0],
+  },
+  warden: {
+    muzzle: [0, 0.88, 0.52],
+    carry: [0, 0.5, 0],
     selection_ring: [0, 0.03, 0],
   },
   foundry: {

@@ -38,6 +38,12 @@
       "sidecar": "assets/units/bastion/bastion.json"
     },
     {
+      "id": "warden",
+      "category": "units",
+      "glb": "assets/units/warden/warden.glb",
+      "sidecar": "assets/units/warden/warden.json"
+    },
+    {
       "id": "foundry",
       "category": "buildings",
       "glb": "assets/buildings/foundry/foundry.glb",

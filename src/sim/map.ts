@@ -1,10 +1,24 @@
-import { MAP_H, MAP_W, NODE_AMOUNT, type MapId, type ResourceKind } from './defs.ts';
+import { MAP_H, MAP_W, NODE_AMOUNT, type MapFeatureKind, type MapId, type ResourceKind } from './defs.ts';
 
 export interface PropSite {
   x: number;
   z: number;
   scale: number;
   rot: number;
+}
+
+export interface DecorSite {
+  kind: 'rock' | 'tuft';
+  x: number;
+  z: number;
+  scale: number;
+  rot: number;
+}
+
+export interface FeatureSite {
+  kind: MapFeatureKind;
+  cx: number;
+  cz: number;
 }
 
 export interface TerrainMap {
@@ -20,6 +34,8 @@ export interface TerrainMap {
     aiFoundry: { x: number; z: number };
     nodes: { kind: ResourceKind; x: number; z: number; amount: number }[];
     props: PropSite[];
+    decor: DecorSite[];
+    features: FeatureSite[];
     relicAnchors: { x: number; z: number }[];
   };
 }
@@ -59,7 +75,9 @@ export function generateMap(seed: number, mapId: MapId = 'shattered-mesa'): Terr
   }
 
   const nodes = placeBalancedNodes(terrainBlocked, seed, mapId);
+  const features = placeBalancedFeatures(terrainBlocked, nodes, seed, mapId);
   const props = placeBiomeProps(terrainBlocked, heights, nodes, seed, mapId);
+  const decor = placeBiomeDecor(terrainBlocked, heights, nodes, features, seed);
   const relicAnchors = contestedAnchors(mapId);
 
   return {
@@ -73,6 +91,8 @@ export function generateMap(seed: number, mapId: MapId = 'shattered-mesa'): Terr
       aiFoundry: aiCell,
       nodes,
       props,
+      decor,
+      features,
       relicAnchors,
     },
   };
@@ -434,6 +454,89 @@ function placeBiomeProps(
     });
   }
   return props;
+}
+
+/** Places ~30% interactive symmetric landscape features (renewable flora/fauna + dormant Wardens). */
+function placeBalancedFeatures(
+  blocked: Uint8Array,
+  nodes: TerrainMap['sites']['nodes'],
+  seed: number,
+  mapId: MapId,
+): FeatureSite[] {
+  const rng = mulberry32(seed ^ 0x7f4a7c15);
+  const occupied = blocked.slice();
+  // Reserve Foundry aprons and node footprints
+  for (let z = 3; z < 10; z++) {
+    for (let x = 3; x < 10; x++) {
+      occupied[z * MAP_W + x] = 1;
+      occupied[(MAP_H - 1 - z) * MAP_W + (MAP_W - 1 - x)] = 1;
+    }
+  }
+  for (const n of nodes) {
+    for (let dz = -1; dz <= 2; dz++) {
+      for (let dx = -1; dx <= 2; dx++) {
+        const cx = clamp(n.x + dx, 0, MAP_W - 1);
+        const cz = clamp(n.z + dz, 0, MAP_H - 1);
+        occupied[cz * MAP_W + cx] = 1;
+      }
+    }
+  }
+  const wishes: { kind: MapFeatureKind; x: number; z: number }[] = [
+    { kind: 'bloom', x: 11, z: 10 },
+    { kind: 'beetle', x: 16, z: 12 },
+    { kind: 'warden', x: 12, z: 22 },
+  ];
+  if (mapId === 'sun-basin') wishes.push({ kind: 'bloom', x: 17, z: 22 });
+  else if (mapId === 'twin-spires') wishes.push({ kind: 'beetle', x: 18, z: 9 });
+
+  const features: FeatureSite[] = [];
+  for (const wish of wishes) {
+    const spot = findSymmetricPairPad(occupied, wish.x, wish.z, 1, rng);
+    if (!spot) continue;
+    const mx = MAP_W - 1 - spot.x;
+    const mz = MAP_H - 1 - spot.z;
+    occupied[spot.z * MAP_W + spot.x] = 1;
+    occupied[mz * MAP_W + mx] = 1;
+    features.push({ kind: wish.kind, cx: spot.x, cz: spot.z });
+    if (mx !== spot.x || mz !== spot.z) features.push({ kind: wish.kind, cx: mx, cz: mz });
+  }
+  return features;
+}
+
+/** Places non-interactive ~70% biome ground dressing (small scree rocks & flora tufts) away from paths/nodes. */
+function placeBiomeDecor(
+  blocked: Uint8Array,
+  heights: Float32Array,
+  nodes: TerrainMap['sites']['nodes'],
+  features: FeatureSite[],
+  seed: number,
+): DecorSite[] {
+  const rng = mulberry32(seed ^ 0x243f6a88);
+  const candidates: DecorSite[] = [];
+  for (let z = 3; z < MAP_H - 3; z += 3) {
+    for (let x = 3; x < MAP_W - 3; x += 3) {
+      if (blocked[z * MAP_W + x]) continue;
+      if (x < 9 && z < 9) continue;
+      if (x > MAP_W - 9 && z > MAP_H - 9) continue;
+      const wx = x + 0.25 + rng() * 0.5;
+      const wz = z + 0.25 + rng() * 0.5;
+      if (nodes.some((n) => Math.hypot(n.x + 1 - wx, n.z + 1 - wz) < 2.2)) continue;
+      if (features.some((f) => Math.hypot(f.cx + 0.5 - wx, f.cz + 0.5 - wz) < 1.8)) continue;
+      if (sampleHeight(heights, wx, wz) < 0.05) continue;
+      candidates.push({
+        kind: rng() < 0.55 ? 'tuft' : 'rock',
+        x: wx,
+        z: wz,
+        scale: 0.65 + rng() * 0.55,
+        rot: rng() * Math.PI * 2,
+      });
+    }
+  }
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+  }
+  return candidates.slice(0, 38);
 }
 
 function fbm(x: number, y: number): number {
