@@ -3,6 +3,7 @@ import {
   BUILDING_STATS,
   MAP_H,
   MAP_W,
+  type MapFeatureKind,
   type Owner,
   type ResourceKind,
 } from '../sim/defs.ts';
@@ -12,6 +13,7 @@ export type PickHit =
   | { kind: 'unit'; id: number; owner: Owner; t: number; x: number; z: number }
   | { kind: 'building'; id: number; owner: Owner; t: number; x: number; z: number }
   | { kind: 'node'; id: number; resource: ResourceKind; t: number; x: number; z: number }
+  | { kind: 'feature'; id: number; featureKind: MapFeatureKind; t: number; x: number; z: number }
   | { kind: 'ground'; t: number; x: number; z: number; y: number };
 
 const _ray = new THREE.Ray();
@@ -42,7 +44,8 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
     if (unit.alive && !visible) continue;
     if (!unit.alive && !unit.deathVisible) continue;
     const y = sim.sampleHeight(unit.x, unit.z) + 0.45;
-    const radius = unit.kind === 'bastion' ? 0.78 : unit.kind === 'rampart' || unit.kind === 'prism' ? 0.68 : 0.55;
+    const radius =
+      unit.kind === 'bastion' ? 0.78 : unit.kind === 'rampart' || unit.kind === 'prism' || unit.kind === 'warden' ? 0.68 : 0.55;
     const t = raySphere(ray, unit.x, y, unit.z, radius);
     if (t !== null) consider({ kind: 'unit', id: unit.id, owner: unit.owner, t, x: unit.x, z: unit.z });
   }
@@ -77,6 +80,24 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
         t,
         x: node.cx + 1,
         z: node.cz + 1,
+      });
+    }
+  }
+
+  for (const feat of sim.features) {
+    if (!feat.active && feat.respawnLeft <= 0) continue;
+    if (!sim.footprintExplored(0, feat.cx, feat.cz, 1, 1)) continue;
+    if (options.commandOwner !== undefined && !feat.active) continue;
+    const baseY = sim.sampleHeight(feat.cx + 0.5, feat.cz + 0.5);
+    const t = rayAabb(ray, feat.cx - pad, baseY - 0.1, feat.cz - pad, feat.cx + 1 + pad, baseY + 1.25, feat.cz + 1 + pad);
+    if (t !== null) {
+      consider({
+        kind: 'feature',
+        id: feat.id,
+        featureKind: feat.kind,
+        t,
+        x: feat.cx + 0.5,
+        z: feat.cz + 0.5,
       });
     }
   }

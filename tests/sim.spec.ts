@@ -6,6 +6,7 @@ import {
   COMBINED_ARMS_DMG_BONUS,
   HIGH_GROUND_DELTA,
   HIGH_GROUND_DMG_BONUS,
+  MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
   NODE_AMOUNT,
@@ -634,6 +635,83 @@ if (hgDart && hgFoe) {
     }
   }
 }
+
+// --- Landscape flora/fauna/dormant features (~30% interactive, min thresholds, respawn) ---
+const featSim = new Simulation(1979, 'shattered-mesa');
+const totalEnvDecor = featSim.map.sites.props.length + featSim.map.sites.decor.length;
+const interactiveCount = featSim.features.length;
+check(interactiveCount >= 4 && interactiveCount < totalEnvDecor, 'most landscape props are pure decor while a subset is interactive');
+check(!featSim.train(0, 'warden').ok, 'Relic Warden cannot be trained at Armory');
+
+// Stop starting couriers so stock deltas measure only feature rewards cleanly
+featSim.stop(0, featSim.units.filter((u) => u.owner === 0).map((u) => u.id));
+for (const u of featSim.units) if (u.owner === 0) u.carry = null;
+
+// 1. Glassbloom requires full harvest channel before granting output, then regrows after respawnTime
+const bloom = featSim.features.find((f) => f.kind === 'bloom')!;
+const fCourier = featSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+fCourier.x = Math.max(1, bloom.cx - 0.4);
+fCourier.z = Math.max(1, bloom.cz + 0.5);
+const fluxStart = featSim.players[0].flux;
+const cinderStart = featSim.players[0].cinder;
+featSim.command(0, [fCourier.id], { type: 'feature', featureId: bloom.id, mode: 'harvest' });
+for (let i = 0; i < 15; i++) featSim.update(0.05); // 0.75s < 2.0s harvestTotal
+check(bloom.active && bloom.harvestLeft > 0 && featSim.players[0].flux === fluxStart, 'partial harvest yields zero reward before completion');
+for (let i = 0; i < 60; i++) featSim.update(0.05);
+check(
+  !bloom.active &&
+    featSim.players[0].flux === fluxStart + (MAP_FEATURE_STATS.bloom.harvestReward.flux ?? 0) &&
+    featSim.players[0].cinder === cinderStart + (MAP_FEATURE_STATS.bloom.harvestReward.cinder ?? 0),
+  'completed Glassbloom harvest awards Fluxwell & Sunstone',
+);
+// Advance past respawnTime (75s) -> feature regenerates cleanly
+for (let i = 0; i < 1600; i++) featSim.update(0.05);
+check(bloom.active && bloom.hp === bloom.hpMax && bloom.harvestLeft === bloom.harvestTotal, 'depleted Glassbloom regenerates after respawn cooldown');
+
+// 2. Attacking Glassback Pack requires full damage (hp <= 0) before payout
+const beetle = featSim.features.find((f) => f.kind === 'beetle')!;
+const fArmSpot2 = featSim.findBuildSite(0, 'armory', 8, 10)!;
+featSim.players[0].shard = 2000;
+featSim.players[0].flux = 2000;
+featSim.players[0].cinder = 2000;
+const fArm2 = featSim.buildingById(featSim.place(0, 'armory', fArmSpot2.x, fArmSpot2.z).id!)!;
+fArm2.buildLeft = 0;
+featSim.train(0, 'dart', fArm2.id);
+for (let i = 0; i < 200; i++) featSim.update(0.05);
+const hunter = featSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'dart')!;
+hunter.x = Math.max(1, beetle.cx - 2);
+hunter.z = beetle.cz + 0.5;
+hunter.attackT = 0;
+const shardPreHunt = featSim.players[0].shard;
+const cinderPreHunt = featSim.players[0].cinder;
+featSim.command(0, [hunter.id], { type: 'feature', featureId: beetle.id, mode: 'attack' });
+featSim.update(0.05); // 1 Dart shot = 9 dmg < 85 hp
+check(beetle.active && beetle.hp < beetle.hpMax && featSim.players[0].cinder === cinderPreHunt, 'partial attack damage on fauna grants zero payout before destruction');
+let beetleClaimed = false;
+for (let i = 0; i < 200; i++) {
+  featSim.update(0.05);
+  if (featSim.events.some((e) => e.type === 'featureClaimed' && e.kind === 'beetle' && e.mode === 'attack')) {
+    beetleClaimed = true;
+  }
+}
+check(
+  !beetle.active &&
+    beetleClaimed &&
+    featSim.players[0].shard >= shardPreHunt + (MAP_FEATURE_STATS.beetle.attackReward.shard ?? 0) &&
+    featSim.players[0].cinder >= cinderPreHunt + (MAP_FEATURE_STATS.beetle.attackReward.cinder ?? 0),
+  'destroying Glassback Pack awards attack bounty',
+);
+
+// 3. Dormant Relic Warden: Courier repair spawns unique Warden unit (one-time)
+const wardenRuins = featSim.features.filter((f) => f.kind === 'warden');
+check(wardenRuins.length >= 2, 'symmetric Dormant Relic Wardens placed on mesa');
+const wardenRuin = wardenRuins[0];
+fCourier.x = Math.max(1, wardenRuin.cx - 0.4);
+fCourier.z = Math.max(1, wardenRuin.cz + 0.5);
+featSim.command(0, [fCourier.id], { type: 'feature', featureId: wardenRuin.id, mode: 'harvest' });
+for (let i = 0; i < 100; i++) featSim.update(0.05);
+const foundWarden = featSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'warden');
+check(!wardenRuin.active && wardenRuin.respawnLeft === 0 && !!foundWarden, 'repairing Dormant Warden spawns unique zero-crew Relic Warden once');
 
 if (failed) {
   console.error(`${failed} check(s) failed`);

@@ -1,4 +1,12 @@
-import { BUILDING_STATS, isRelicKind, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type CostFields } from '../sim/defs.ts';
+import {
+  BUILDING_STATS,
+  isRelicKind,
+  MAP_FEATURE_STATS,
+  RESOURCE_LABEL,
+  UNIT_STATS,
+  type BuildingKind,
+  type CostFields,
+} from '../sim/defs.ts';
 import type { PickHit } from '../input/pick.ts';
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
 
@@ -280,6 +288,19 @@ export function resolveHoverIntent(
       if (hasCourier) return { label: relic ? `Claim ${RESOURCE_LABEL[hit.resource]} (1-off)` : `Gather ${RESOURCE_LABEL[hit.resource]}`, tone: 'gather' };
       return { label: 'Attack-move', tone: 'attack' };
     }
+    if (hit.kind === 'feature') {
+      const stat = MAP_FEATURE_STATS[hit.featureKind];
+      if (hasCourier) {
+        return {
+          label: hit.featureKind === 'warden' ? `Repair ${stat.label} (claim unit)` : `Harvest ${stat.label}`,
+          tone: 'gather',
+        };
+      }
+      return {
+        label: hit.featureKind === 'beetle' ? `Hunt ${stat.label}` : `Salvage ${stat.label}`,
+        tone: 'attack',
+      };
+    }
     if (hit.kind === 'building' && hit.owner === 0) {
       const building = sim.buildingById(hit.id);
       if (building && building.buildLeft > 0 && hasCourier) {
@@ -301,6 +322,10 @@ export function resolveHoverIntent(
   if (hit.kind === 'node') {
     const relic = isRelicKind(hit.resource);
     return { label: relic ? `${RESOURCE_LABEL[hit.resource]} (1-off)` : `${RESOURCE_LABEL[hit.resource]} vein`, tone: 'gather' };
+  }
+  if (hit.kind === 'feature') {
+    const stat = MAP_FEATURE_STATS[hit.featureKind];
+    return { label: `${stat.label} · Harvest or Attack`, tone: 'gather' };
   }
   return null;
 }

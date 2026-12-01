@@ -4,6 +4,7 @@ import {
   BUILDING_STATS,
   FACTIONS,
   isRelicKind,
+  MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
   RESOURCE_ASSET_ID,
@@ -11,7 +12,7 @@ import {
   UNIT_KINDS,
   type UnitKind,
 } from '../sim/defs.ts';
-import type { ResourceNode, Simulation, Unit } from '../sim/sim.ts';
+import type { MapFeature, ResourceNode, Simulation, Unit } from '../sim/sim.ts';
 import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { createUnitMaterial, paintTeam, setUnitTime } from './materials.ts';
@@ -92,6 +93,7 @@ export class Battlefield {
   private batches = new Map<UnitKind, UnitBatch>();
   private buildings = new Map<number, THREE.Group>();
   private nodeMeshes = new Map<number, THREE.Object3D>();
+  private featureMeshes = new Map<number, THREE.Group>();
   private fogMesh: THREE.Mesh | null = null;
   private fogColors: Float32Array | null = null;
   private rings: THREE.InstancedMesh;
@@ -120,6 +122,7 @@ export class Battlefield {
     rampart: [],
     prism: [],
     bastion: [],
+    warden: [],
   };
   private readonly wantedNodes = new Set<number>();
   private readonly wantedSkinned = new Set<number>();
@@ -322,6 +325,7 @@ export class Battlefield {
     this.syncUnits(selected, dt);
     this.syncBuildings(selected);
     this.syncNodes();
+    this.syncFeatures(selected);
     this.syncOrderLines(selected);
     this.syncFx(dt);
   }
@@ -332,10 +336,12 @@ export class Battlefield {
       this.mapRoot.remove(oldTerrain);
       disposeObject(oldTerrain, true);
     }
-    const oldProps = this.mapRoot.getObjectByName('biome-props');
-    if (oldProps) {
-      this.mapRoot.remove(oldProps);
-      disposeObject(oldProps);
+    for (const name of ['biome-props', 'biome-decor-rocks', 'biome-decor-tufts']) {
+      const old = this.mapRoot.getObjectByName(name);
+      if (old) {
+        this.mapRoot.remove(old);
+        disposeObject(old);
+      }
     }
     if (this.fogMesh) {
       this.mapRoot.remove(this.fogMesh);
@@ -346,10 +352,16 @@ export class Battlefield {
       disposeObject(mesh);
     }
     this.nodeMeshes.clear();
+    for (const group of this.featureMeshes.values()) {
+      this.mapRoot.remove(group);
+      disposeObject(group);
+    }
+    this.featureMeshes.clear();
 
     this.mapRoot.add(buildTerrain(this.sim));
     const props = buildBiomeProps(this.sim);
     if (props) this.mapRoot.add(props);
+    for (const decoMesh of buildBiomeDecor(this.sim)) this.mapRoot.add(decoMesh);
     const fog = buildFog(this.sim);
     this.fogMesh = fog.mesh;
     this.fogColors = fog.colors;
@@ -357,7 +369,63 @@ export class Battlefield {
     for (const node of this.sim.nodes) {
       this.attachNode(node);
     }
+    for (const feat of this.sim.features) {
+      this.attachFeature(feat);
+    }
     this.fogSeen = -1;
+  }
+
+  private attachFeature(feat: MapFeature): void {
+    const group = buildFeatureGroup(feat.kind);
+    group.position.set(feat.cx + 0.5, this.sim.sampleHeight(feat.cx + 0.5, feat.cz + 0.5), feat.cz + 0.5);
+    this.mapRoot.add(group);
+    this.featureMeshes.set(feat.id, group);
+  }
+
+  private syncFeatures(selected: ReadonlySet<number>): void {
+    for (const feat of this.sim.features) {
+      const group = this.featureMeshes.get(feat.id);
+      if (!group) continue;
+      const explored = this.sim.footprintExplored(0, feat.cx, feat.cz, 1, 1);
+      if (!explored || (!feat.active && feat.respawnLeft <= 0)) {
+        group.visible = false;
+        continue;
+      }
+      group.visible = true;
+      const s = feat.active ? 1 : 0.28;
+      group.scale.setScalar(s);
+      if (feat.active && feat.kind === 'bloom') {
+        group.rotation.y = this.time * 0.4 + feat.id;
+      }
+      if (selected.has(feat.id)) {
+        const y = this.sim.sampleHeight(feat.cx + 0.5, feat.cz + 0.5);
+        if (this.rings.count < 96) {
+          const idx = this.rings.count;
+          _pos.set(feat.cx + 0.5, y + 0.06, feat.cz + 0.5);
+          _quat.identity();
+          _scale.set(0.95, 1, 0.95);
+          _matrix.compose(_pos, _quat, _scale);
+          this.rings.setMatrixAt(idx, _matrix);
+          this.rings.setColorAt(idx, _color.set(MAP_FEATURE_STATS[feat.kind].color));
+          this.rings.count = idx + 1;
+          this.rings.instanceMatrix.needsUpdate = true;
+          if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+        }
+        if (feat.active && feat.hp < feat.hpMax && this.bars.count < 80) {
+          const frac = Math.max(0.05, feat.hp / feat.hpMax);
+          const bi = this.bars.count;
+          _pos.set(feat.cx + 0.5, y + 0.95, feat.cz + 0.5);
+          _scale.set(0.7 * frac, 1, 1);
+          _quat.identity();
+          _matrix.compose(_pos, _quat, _scale);
+          this.bars.setMatrixAt(bi, _matrix);
+          this.bars.setColorAt(bi, _color.set(MAP_FEATURE_STATS[feat.kind].color));
+          this.bars.count = bi + 1;
+          this.bars.instanceMatrix.needsUpdate = true;
+          if (this.bars.instanceColor) this.bars.instanceColor.needsUpdate = true;
+        }
+      }
+    }
   }
 
   private attachNode(node: ResourceNode): THREE.Object3D {
@@ -866,6 +934,11 @@ export class Battlefield {
             const st = BUILDING_STATS[b.kind];
             pushSeg(unit.x, unit.z, b.cx + st.w / 2, b.cz + st.h / 2, '#f0c27a');
           }
+        } else if (order.type === 'harvestFeature' || order.type === 'attackFeature') {
+          const f = this.sim.featureById(order.featureId);
+          if (f && f.active) {
+            pushSeg(unit.x, unit.z, f.cx + 0.5, f.cz + 0.5, order.type === 'harvestFeature' ? '#7dff9b' : '#ff7373');
+          }
         }
         continue;
       }
@@ -1077,6 +1150,107 @@ function buildBiomeProps(sim: Simulation): THREE.InstancedMesh | null {
   return mesh;
 }
 
+function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
+  const theme = BIOME_THEMES[sim.map.mapId];
+  const rocks = sim.map.sites.decor.filter((d) => d.kind === 'rock');
+  const tufts = sim.map.sites.decor.filter((d) => d.kind === 'tuft');
+  const out: THREE.InstancedMesh[] = [];
+
+  if (rocks.length) {
+    const mesh = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(0.22, 0),
+      new THREE.MeshStandardMaterial({ color: theme.propColor, roughness: 0.92, metalness: 0.06 }),
+      rocks.length,
+    );
+    mesh.name = 'biome-decor-rocks';
+    mesh.frustumCulled = false;
+    rocks.forEach((d, i) => {
+      const y = sim.sampleHeight(d.x, d.z) + 0.08 * d.scale;
+      _pos.set(d.x, y, d.z);
+      _quat.setFromAxisAngle(_up, d.rot);
+      _scale.set(d.scale, d.scale * 0.62, d.scale);
+      _matrix.compose(_pos, _quat, _scale);
+      mesh.setMatrixAt(i, _matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    out.push(mesh);
+  }
+
+  if (tufts.length) {
+    const mesh = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(0.14, 0.34, 4),
+      new THREE.MeshStandardMaterial({
+        color: theme.propAccent,
+        emissive: theme.propAccent,
+        emissiveIntensity: 0.22,
+        roughness: 0.55,
+      }),
+      tufts.length,
+    );
+    mesh.name = 'biome-decor-tufts';
+    mesh.frustumCulled = false;
+    tufts.forEach((d, i) => {
+      const y = sim.sampleHeight(d.x, d.z) + 0.14 * d.scale;
+      _pos.set(d.x, y, d.z);
+      _quat.setFromAxisAngle(_up, d.rot);
+      _scale.setScalar(d.scale);
+      _matrix.compose(_pos, _quat, _scale);
+      mesh.setMatrixAt(i, _matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    out.push(mesh);
+  }
+  return out;
+}
+
+function buildFeatureGroup(kind: MapFeature['kind']): THREE.Group {
+  const group = new THREE.Group();
+  const stat = MAP_FEATURE_STATS[kind];
+  const baseMat = new THREE.MeshStandardMaterial({ color: '#38322c', roughness: 0.88, metalness: 0.1 });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: stat.color,
+    emissive: stat.color,
+    emissiveIntensity: 0.55,
+    roughness: 0.28,
+    metalness: 0.2,
+  });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.1, 6), baseMat);
+  base.position.y = 0.05;
+  group.add(base);
+
+  if (kind === 'bloom') {
+    for (let i = 0; i < 4; i++) {
+      const angle = (i * Math.PI) / 2;
+      const petal = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 4), accentMat);
+      petal.position.set(Math.cos(angle) * 0.16, 0.26, Math.sin(angle) * 0.16);
+      petal.rotation.z = -Math.cos(angle) * 0.45;
+      petal.rotation.x = Math.sin(angle) * 0.45;
+      group.add(petal);
+    }
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), accentMat);
+    core.position.y = 0.34;
+    group.add(core);
+  } else if (kind === 'beetle') {
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), accentMat);
+    shell.scale.set(1.15, 0.65, 1.35);
+    shell.position.y = 0.22;
+    group.add(shell);
+    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 4), baseMat);
+    crest.position.set(0, 0.42, 0.16);
+    crest.rotation.x = 0.45;
+    group.add(crest);
+  } else {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.28), baseMat);
+    body.position.y = 0.32;
+    body.rotation.z = 0.18;
+    group.add(body);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), accentMat);
+    core.position.set(0, 0.62, 0.08);
+    group.add(core);
+  }
+  return group;
+}
+
 function buildFog(sim: Simulation): { mesh: THREE.Mesh; colors: Float32Array } {
   const positions: number[] = [];
   const colors = new Float32Array(MAP_W * MAP_H * 16);
@@ -1151,13 +1325,13 @@ function gridTexture(): THREE.CanvasTexture {
 function unitScaleFor(kind: UnitKind): number {
   if (kind === 'rampart') return 1.55;
   if (kind === 'prism') return 1.65;
-  if (kind === 'bastion') return 1.72;
+  if (kind === 'bastion' || kind === 'warden') return 1.72;
   return 1.7;
 }
 
 function unitRingScaleFor(kind: UnitKind): number {
   if (kind === 'bastion') return 1.25;
-  if (kind === 'rampart') return 1.15;
+  if (kind === 'rampart' || kind === 'warden') return 1.15;
   if (kind === 'prism') return 1.05;
   return 0.85;
 }

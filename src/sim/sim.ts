@@ -11,6 +11,7 @@ import {
   HIGH_GROUND_DMG_BONUS,
   HIGH_GROUND_RANGE_BONUS,
   isRelicKind,
+  MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
   NODE_AMOUNT,
@@ -27,6 +28,7 @@ import {
   UNIT_STATS,
   type BuildingKind,
   type CostFields,
+  type MapFeatureKind,
   type MapId,
   type Owner,
   type RelicResourceKind,
@@ -130,6 +132,19 @@ export interface ResourceNode {
   initial: number;
 }
 
+export interface MapFeature {
+  id: number;
+  kind: MapFeatureKind;
+  cx: number;
+  cz: number;
+  hp: number;
+  hpMax: number;
+  harvestLeft: number;
+  harvestTotal: number;
+  active: boolean;
+  respawnLeft: number;
+}
+
 export interface BuildingGhost {
   id: number;
   kind: BuildingKind;
@@ -143,7 +158,9 @@ export type Order =
   | { type: 'attack'; targetId: number; resume: Order | null }
   | { type: 'gather'; nodeId: number }
   | { type: 'return'; buildingId?: number }
-  | { type: 'build'; buildingId: number };
+  | { type: 'build'; buildingId: number }
+  | { type: 'harvestFeature'; featureId: number }
+  | { type: 'attackFeature'; featureId: number };
 
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number }
@@ -156,7 +173,9 @@ export type SimEvent =
   | { type: 'gather'; owner: Owner }
   | { type: 'courierIdle'; owner: Owner; unitId: number }
   | { type: 'relicSpawn'; nodeId: number; kind: RelicResourceKind; x: number; z: number }
-  | { type: 'focusMark'; owner: Owner; targetId: number; x: number; z: number };
+  | { type: 'focusMark'; owner: Owner; targetId: number; x: number; z: number }
+  | { type: 'featureClaimed'; owner: Owner; kind: MapFeatureKind; mode: 'harvest' | 'attack'; x: number; z: number }
+  | { type: 'featureReset'; featureId: number; kind: MapFeatureKind; x: number; z: number };
 
 export interface PlayerStock {
   shard: number;
@@ -197,7 +216,8 @@ export type CommandIntent =
   | { type: 'attack'; targetId: number }
   | { type: 'gather'; nodeId: number; x: number; z: number }
   | { type: 'return'; buildingId?: number }
-  | { type: 'assist'; buildingId: number; x: number; z: number };
+  | { type: 'assist'; buildingId: number; x: number; z: number }
+  | { type: 'feature'; featureId: number; mode?: 'harvest' | 'attack' };
 
 /**
  * Authoritative skirmish state. No rendering, no DOM.
@@ -208,6 +228,7 @@ export class Simulation {
   readonly units: Unit[] = [];
   readonly buildings: Building[] = [];
   readonly nodes: ResourceNode[] = [];
+  readonly features: MapFeature[] = [];
   readonly players: [PlayerStock, PlayerStock] = [
     { shard: START_SHARD, flux: START_FLUX, cinder: START_CINDER, prism: 0, geode: 0 },
     { shard: START_SHARD, flux: START_FLUX, cinder: START_CINDER, prism: 0, geode: 0 },
@@ -242,6 +263,7 @@ export class Simulation {
   private readonly unitMap = new Map<number, Unit>();
   private readonly buildingMap = new Map<number, Building>();
   private readonly nodeMap = new Map<number, ResourceNode>();
+  private readonly featureMap = new Map<number, MapFeature>();
   private readonly gatherCounts = new Map<number, number>();
   /** Reusable typed buffers for separation and motion integration (zero per-frame alloc in steady state). */
   private bufCap = 0;
@@ -276,6 +298,23 @@ export class Simulation {
       this.nodes.push(node);
       this.nodeMap.set(node.id, node);
     }
+    for (const site of this.map.sites.features) {
+      const stat = MAP_FEATURE_STATS[site.kind];
+      const feat: MapFeature = {
+        id: this.nextId++,
+        kind: site.kind,
+        cx: site.cx,
+        cz: site.cz,
+        hp: stat.hp,
+        hpMax: stat.hp,
+        harvestLeft: stat.harvestTime,
+        harvestTotal: stat.harvestTime,
+        active: true,
+        respawnLeft: 0,
+      };
+      this.features.push(feat);
+      this.featureMap.set(feat.id, feat);
+    }
     this.addBuilding(0, 'foundry', this.map.sites.playerFoundry.x, this.map.sites.playerFoundry.z, 0);
     this.addBuilding(1, 'foundry', this.map.sites.aiFoundry.x, this.map.sites.aiFoundry.z, 0);
     this.rebuildBlocked();
@@ -294,6 +333,7 @@ export class Simulation {
     this.rebuildFoeGrid();
     this.computeSeparation();
     this.updateRelics();
+    this.updateFeatures(step);
     this.updateBuildings(step);
     for (const unit of this.units) {
       unit.moving = false;
@@ -422,6 +462,7 @@ export class Simulation {
 
   train(owner: Owner, kind: UnitKind, preferredBuildingId?: number): { ok: boolean; reason?: string } {
     const stat = UNIT_STATS[kind];
+    if (stat.foundOnly) return { ok: false, reason: 'Found only on the mesa.' };
     const building = this.pickProduction(owner, stat.builtAt, preferredBuildingId);
     if (!building) return { ok: false, reason: `No finished ${BUILDING_STATS[stat.builtAt].label}.` };
     if (building.queue.length >= QUEUE_LIMIT) return { ok: false, reason: 'Queue is full.' };
@@ -472,6 +513,11 @@ export class Simulation {
           unit.kind === 'courier'
             ? { type: 'build', buildingId: intent.buildingId }
             : { type: 'move', x: intent.x, z: intent.z, attackMove: true };
+      } else if (intent.type === 'feature') {
+        const wantAttack = intent.mode === 'attack' || (intent.mode === undefined && unit.kind !== 'courier');
+        unit.order = wantAttack
+          ? { type: 'attackFeature', featureId: intent.featureId }
+          : { type: 'harvestFeature', featureId: intent.featureId };
       } else {
         unit.order = {
           type: 'move',
@@ -586,6 +632,10 @@ export class Simulation {
 
   nodeById(id: number): ResourceNode | undefined {
     return this.nodeMap.get(id);
+  }
+
+  featureById(id: number): MapFeature | undefined {
+    return this.featureMap.get(id);
   }
 
   combatantById(id: number): Unit | Building | undefined {
@@ -836,6 +886,16 @@ export class Simulation {
           return;
         }
         this.returnCargo(unit, dt, order.buildingId);
+        return;
+      }
+
+      if (order.type === 'harvestFeature') {
+        this.stepHarvestFeature(unit, order.featureId, dt);
+        return;
+      }
+
+      if (order.type === 'attackFeature') {
+        this.stepAttackFeature(unit, order.featureId, dt);
         return;
       }
 
@@ -1682,6 +1742,115 @@ export class Simulation {
     return null;
   }
 
+  private updateFeatures(dt: number): void {
+    for (const feat of this.features) {
+      if (feat.active || feat.respawnLeft <= 0) continue;
+      feat.respawnLeft = Math.max(0, feat.respawnLeft - dt);
+      if (feat.respawnLeft <= 0) {
+        const stat = MAP_FEATURE_STATS[feat.kind];
+        feat.active = true;
+        feat.hp = stat.hp;
+        feat.hpMax = stat.hp;
+        feat.harvestLeft = stat.harvestTime;
+        feat.harvestTotal = stat.harvestTime;
+        this.events.push({ type: 'featureReset', featureId: feat.id, kind: feat.kind, x: feat.cx + 0.5, z: feat.cz + 0.5 });
+      }
+    }
+  }
+
+  private stepHarvestFeature(unit: Unit, featureId: number, dt: number): void {
+    const feat = this.featureById(featureId);
+    if (!feat || !feat.active) {
+      const node = unit.kind === 'courier' ? this.nearestNodeForCourier(unit) : null;
+      unit.order = node ? { type: 'gather', nodeId: node.id } : null;
+      this.clearPath(unit);
+      return;
+    }
+    const stand = this.approachPoint(feat.cx, feat.cz, 1, 1, unit.x, unit.z);
+    if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.72) {
+      this.seek(unit, stand.x, stand.z);
+      return;
+    }
+    unit.path = [];
+    unit.anim = feat.kind === 'warden' ? 'build' : 'gather';
+    unit.yaw = Math.atan2(feat.cx + 0.5 - unit.x, feat.cz + 0.5 - unit.z);
+    // Requires completing the full harvest/repair channel before granting output.
+    feat.harvestLeft -= dt;
+    if (feat.harvestLeft > 0) return;
+    this.completeFeature(feat, unit.owner, 'harvest');
+    const node = unit.kind === 'courier' ? this.nearestNodeForCourier(unit) : null;
+    unit.order = node ? { type: 'gather', nodeId: node.id } : null;
+    this.clearPath(unit);
+  }
+
+  private stepAttackFeature(unit: Unit, featureId: number, dt: number): void {
+    void dt;
+    const feat = this.featureById(featureId);
+    if (!feat || !feat.active) {
+      unit.order = null;
+      this.clearPath(unit);
+      return;
+    }
+    const stats = UNIT_STATS[unit.kind];
+    const tx = feat.cx + 0.5;
+    const tz = feat.cz + 0.5;
+    const dist = distToRect(unit.x, unit.z, feat.cx, feat.cz, 1, 1);
+    if (dist > stats.range) {
+      this.seek(unit, tx, tz);
+      return;
+    }
+    unit.path = [];
+    unit.yaw = Math.atan2(tx - unit.x, tz - unit.z);
+    unit.anim = 'attack';
+    if (unit.attackT > 0) return;
+    unit.attackT = stats.cooldown;
+    const dmg = this.outgoingDamage(unit);
+    feat.hp -= dmg;
+    this.events.push({
+      type: 'attack',
+      owner: unit.owner,
+      kind: unit.kind,
+      x: unit.x,
+      z: unit.z,
+      tx,
+      tz,
+      ranged: stats.range > 2,
+    });
+    // Must reach minimum damage threshold (hp <= 0) before awarding output.
+    if (feat.hp > 0) return;
+    this.completeFeature(feat, unit.owner, 'attack');
+    unit.order = null;
+    this.clearPath(unit);
+  }
+
+  private completeFeature(feat: MapFeature, owner: Owner, mode: 'harvest' | 'attack'): void {
+    if (!feat.active) return;
+    const stat = MAP_FEATURE_STATS[feat.kind];
+    const reward = mode === 'harvest' ? stat.harvestReward : stat.attackReward;
+    const stock = this.players[owner];
+    if (reward.shard) stock.shard += reward.shard;
+    if (reward.flux) stock.flux += reward.flux;
+    if (reward.cinder) stock.cinder += reward.cinder;
+    if (mode === 'harvest' && stat.harvestReward.unit) {
+      const cells = this.adjacentCells(feat.cx, feat.cz, 1, 1);
+      const spot = cells[0] ?? { x: feat.cx, z: feat.cz };
+      const claimed = this.addUnit(owner, stat.harvestReward.unit, spot.x + 0.5, spot.z + 0.5);
+      claimed.yaw = Math.atan2(MAP_W / 2 - claimed.x, MAP_H / 2 - claimed.z);
+    }
+    feat.active = false;
+    feat.hp = 0;
+    feat.harvestLeft = 0;
+    feat.respawnLeft = stat.respawnTime;
+    this.events.push({
+      type: 'featureClaimed',
+      owner,
+      kind: feat.kind,
+      mode,
+      x: feat.cx + 0.5,
+      z: feat.cz + 0.5,
+    });
+  }
+
   private updateRelics(): void {
     if (this.time < this.nextRelicAt) return;
     const active = this.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
@@ -1876,6 +2045,9 @@ export class Simulation {
     for (const node of this.nodes) {
       if (x >= node.cx && x < node.cx + 2 && z >= node.cz && z < node.cz + 2) return true;
     }
+    for (const feat of this.features) {
+      if (x === feat.cx && z === feat.cz) return true;
+    }
     for (const building of this.buildings) {
       if (!building.alive) continue;
       const stat = BUILDING_STATS[building.kind];
@@ -1890,6 +2062,9 @@ export class Simulation {
       for (let z = 0; z < 2; z++) {
         for (let x = 0; x < 2; x++) this.blocked[(node.cz + z) * MAP_W + node.cx + x] = 1;
       }
+    }
+    for (const feat of this.features) {
+      this.blocked[feat.cz * MAP_W + feat.cx] = 1;
     }
     for (const building of this.buildings) {
       if (!building.alive) continue;
