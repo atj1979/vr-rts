@@ -58,6 +58,8 @@ function attach(parent: THREE.Object3D, id: string): void {
 export function unitGeometry(id: string): THREE.BufferGeometry {
   if (id === 'dart') return dart();
   if (id === 'rampart') return rampart();
+  if (id === 'prism') return prism();
+  if (id === 'bastion') return bastion();
   return courier();
 }
 
@@ -95,6 +97,34 @@ function rampart(): THREE.BufferGeometry {
   return merge(parts);
 }
 
+function prism(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  // Tri-strut chassis + elevated crystal prism emitter
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.24, 0.3, 0.14, 6), 0, 0.18, 0), 0, 0));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.08, 0.2, 0.14), -0.2, 0.1, 0.14), 0, 1));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.08, 0.2, 0.14), 0.2, 0.1, 0.14), 0, 2));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.08, 0.2, 0.14), 0, 0.1, -0.2), 0, 1));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.2, 0.28, 4), 0, 0.7, 0.04), 1, 3));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.2, 0.28, 4), 0, 0.42, 0.04, 1, -1, 1), 1, 3));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.06, 0.1, 0.44), -0.14, 0.52, 0.24), 1, 0));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.06, 0.1, 0.44), 0.14, 0.52, 0.24), 1, 0));
+  return merge(parts);
+}
+
+function bastion(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  // Massive armored hull, forward siege shield, twin siege barrels, four stomp treads
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.76, 0.36, 0.64), 0, 0.36, -0.02), 0, 0));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.68, 0.46, 0.12), 0, 0.44, 0.36), 1, 0));
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.07, 0.08, 0.46, 6), -0.18, 0.54, 0.38, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.07, 0.08, 0.46, 6), 0.18, 0.54, 0.38, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), -0.28, 0.12, 0.18), 0, 1));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), 0.28, 0.12, 0.18), 0, 2));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), -0.28, 0.12, -0.2), 0, 2));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), 0.28, 0.12, -0.2), 0, 1));
+  return merge(parts);
+}
+
 export function structureTemplate(id: string, team: THREE.Color): THREE.Group {
   const group = new THREE.Group();
   group.name = id;
@@ -102,6 +132,10 @@ export function structureTemplate(id: string, team: THREE.Color): THREE.Group {
   else if (id === 'armory') armory(group, team);
   else if (id === 'waystation') waystation(group, team);
   else if (id === 'fluxwell') fluxwell(group);
+  else if (id === 'sunstone') sunstone(group);
+  else if (id === 'prismheart') prismheart(group);
+  else if (id === 'voidgeode') voidgeode(group);
+  else if (id === 'suncore') suncore(group);
   else shardglass(group);
   attach(group, id in ATTACHMENTS ? id : 'shardglass');
   return group;
@@ -193,6 +227,81 @@ function fluxwell(group: THREE.Group): void {
   core.rotation.x = Math.PI / 2;
   mesh(new THREE.CylinderGeometry(0.14, 0.26, 0.72, 7), ring, group, 0.44);
   mesh(new THREE.SphereGeometry(0.22, 10, 8), ring, group, 0.88);
+}
+
+function sunstone(group: THREE.Group): void {
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#3b2c20'),
+    roughness: 0.9,
+    metalness: 0.15,
+  });
+  mesh(new THREE.CylinderGeometry(0.78, 0.94, 0.16, 7), rockMat, group, 0.08);
+  const ore = new THREE.MeshStandardMaterial({
+    name: 'sunstone',
+    color: new THREE.Color('#ffb84d'),
+    emissive: new THREE.Color('#a8580e'),
+    emissiveIntensity: 0.65,
+    roughness: 0.22,
+    metalness: 0.3,
+  });
+  const veins: [number, number, number, number, number, number][] = [
+    [0, 0.46, 0, 0.28, 0.74, 0.08],
+    [0.34, 0.34, -0.16, 0.2, 0.56, -0.22],
+    [-0.32, 0.38, 0.2, 0.21, 0.62, 0.24],
+    [-0.14, 0.32, -0.34, 0.16, 0.48, 0.14],
+  ];
+  for (const [x, y, z, r, h, tilt] of veins) {
+    const m = mesh(new THREE.DodecahedronGeometry(r, 0), ore, group, y);
+    m.position.x = x;
+    m.position.z = z;
+    m.scale.set(1, h / Math.max(0.1, r * 2), 1);
+    m.rotation.z = tilt;
+  }
+}
+
+function relicPedestal(group: THREE.Group, baseHex: string, glowName: string, colorHex: string, emissiveHex: string): THREE.MeshStandardMaterial {
+  const baseMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(baseHex),
+    roughness: 0.78,
+    metalness: 0.25,
+  });
+  mesh(new THREE.CylinderGeometry(0.68, 0.86, 0.18, 8), baseMat, group, 0.09);
+  return new THREE.MeshStandardMaterial({
+    name: glowName,
+    color: new THREE.Color(colorHex),
+    emissive: new THREE.Color(emissiveHex),
+    emissiveIntensity: 0.9,
+    roughness: 0.14,
+    metalness: 0.25,
+  });
+}
+
+function prismheart(group: THREE.Group): void {
+  const mat = relicPedestal(group, '#1d2b24', 'prismheart', '#7dff9b', '#1b9146');
+  const ring = mesh(new THREE.TorusGeometry(0.52, 0.055, 6, 16), mat, group, 0.28);
+  ring.rotation.x = Math.PI / 2;
+  const heart = mesh(new THREE.OctahedronGeometry(0.32, 0), mat, group, 0.78);
+  heart.scale.set(0.85, 1.35, 0.85);
+}
+
+function voidgeode(group: THREE.Group): void {
+  const mat = relicPedestal(group, '#251d33', 'voidgeode', '#b48cff', '#5524b8');
+  mesh(new THREE.DodecahedronGeometry(0.36, 0), mat, group, 0.56);
+  const shardA = mesh(new THREE.ConeGeometry(0.14, 0.56, 5), mat, group, 0.88);
+  shardA.position.set(0.18, 0.78, 0.08);
+  shardA.rotation.z = -0.28;
+  const shardB = mesh(new THREE.ConeGeometry(0.12, 0.48, 5), mat, group, 0.72);
+  shardB.position.set(-0.2, 0.68, -0.1);
+  shardB.rotation.z = 0.32;
+}
+
+function suncore(group: THREE.Group): void {
+  const mat = relicPedestal(group, '#362714', 'suncore', '#ffe066', '#ba7e0c');
+  mesh(new THREE.SphereGeometry(0.3, 12, 10), mat, group, 0.74);
+  const orbitA = mesh(new THREE.TorusGeometry(0.48, 0.045, 6, 18), mat, group, 0.74);
+  orbitA.rotation.set(0.6, 0.3, 0);
+  const orbitB = mesh(new THREE.TorusGeometry(0.48, 0.045, 6, 18), mat, group, 0.74);
+  orbitB.rotation.set(-0.6, -0.3, 0.5);
 }
 
 export function attachmentMap(id: string): AttachmentMap {

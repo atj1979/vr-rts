@@ -1,4 +1,4 @@
-import { BUILDING_STATS, RESOURCE_LABEL, UNIT_STATS, type BuildingKind } from '../sim/defs.ts';
+import { BUILDING_STATS, isRelicKind, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type CostFields } from '../sim/defs.ts';
 import type { PickHit } from '../input/pick.ts';
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
 
@@ -10,6 +10,8 @@ export type HudAction =
   | 'train.courier'
   | 'train.dart'
   | 'train.rampart'
+  | 'train.prism'
+  | 'train.bastion'
   | 'train.drill'
   | 'order.gather'
   | 'order.return'
@@ -103,8 +105,8 @@ export function buildContextCommands(
       title: 'Build structure',
       help: '<b>Build Subtree</b> · <b>1</b> Armory · <b>2</b> Waystation · <b>3 / B / Esc</b> Back · WASD pan · Q/E rotate',
       slots: [
-        { id: 'build.armory', label: 'Armory', sub: `${BUILDING_STATS.armory.shard} / ${BUILDING_STATS.armory.flux}`, key: '1', enabled: true },
-        { id: 'build.waystation', label: 'Waystation', sub: `${BUILDING_STATS.waystation.shard}`, key: '2', enabled: true },
+        { id: 'build.armory', label: 'Armory', sub: costLabel(BUILDING_STATS.armory), key: '1', enabled: true },
+        { id: 'build.waystation', label: 'Waystation', sub: costLabel(BUILDING_STATS.waystation), key: '2', enabled: true },
         { id: 'build.menu', label: 'Back', sub: 'close build', key: '3', enabled: true },
       ],
     };
@@ -201,15 +203,29 @@ export function buildContextCommands(
       };
     }
     if (hall.kind === 'armory') {
+      const stock = sim.players[0];
       return {
         kind: 'armory',
         title: 'Armory',
-        help: '<b>Armory</b> · <b>1</b> Dart · <b>2</b> Rampart · <b>3</b> Drill boost · Right-click sets rally · <b>B</b> Build',
+        help: '<b>Armory</b> · <b>1</b> Dart · <b>2</b> Rampart · <b>3</b> Prism (Prism Heart) · <b>4</b> Bastion (Void Geode) · <b>5</b> Drill · <b>B</b> Build',
         slots: [
-          { id: 'train.dart', label: 'Dart', sub: `${UNIT_STATS.dart.shard} / ${UNIT_STATS.dart.flux}`, key: '1', enabled: true },
-          { id: 'train.rampart', label: 'Rampart', sub: `${UNIT_STATS.rampart.shard} / ${UNIT_STATS.rampart.flux}`, key: '2', enabled: true },
-          { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '3', enabled: cd <= 0 },
-          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '4', enabled: true },
+          { id: 'train.dart', label: 'Dart', sub: costLabel(UNIT_STATS.dart), key: '1', enabled: true },
+          { id: 'train.rampart', label: 'Rampart', sub: costLabel(UNIT_STATS.rampart), key: '2', enabled: true },
+          {
+            id: 'train.prism',
+            label: 'Prism',
+            sub: stock.prism > 0 ? `${costLabel(UNIT_STATS.prism)} · 1 Heart` : 'Needs Prism Heart',
+            key: '3',
+            enabled: stock.prism > 0,
+          },
+          {
+            id: 'train.bastion',
+            label: 'Bastion',
+            sub: stock.geode > 0 ? `${costLabel(UNIT_STATS.bastion)} · 1 Geode` : 'Needs Void Geode',
+            key: '4',
+            enabled: stock.geode > 0,
+          },
+          { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '5', enabled: cd <= 0 },
         ],
       };
     }
@@ -257,7 +273,8 @@ export function resolveHoverIntent(
       return { label: 'Attack target', tone: 'attack' };
     }
     if (hit.kind === 'node') {
-      if (hasCourier) return { label: `Gather ${RESOURCE_LABEL[hit.resource]}`, tone: 'gather' };
+      const relic = isRelicKind(hit.resource);
+      if (hasCourier) return { label: relic ? `Claim ${RESOURCE_LABEL[hit.resource]} (1-off)` : `Gather ${RESOURCE_LABEL[hit.resource]}`, tone: 'gather' };
       return { label: 'Attack-move', tone: 'attack' };
     }
     if (hit.kind === 'building' && hit.owner === 0) {
@@ -279,7 +296,14 @@ export function resolveHoverIntent(
     return { label: hit.owner === 0 ? 'Left-click select' : 'Enemy target', tone: hit.owner === 0 ? 'select' : 'attack' };
   }
   if (hit.kind === 'node') {
-    return { label: `${RESOURCE_LABEL[hit.resource]} vein`, tone: 'gather' };
+    const relic = isRelicKind(hit.resource);
+    return { label: relic ? `${RESOURCE_LABEL[hit.resource]} (1-off)` : `${RESOURCE_LABEL[hit.resource]} vein`, tone: 'gather' };
   }
   return null;
+}
+
+function costLabel(cost: CostFields): string {
+  const parts = [String(cost.shard), String(cost.flux)];
+  if (cost.cinder > 0) parts.push(String(cost.cinder));
+  return parts.join(' / ');
 }

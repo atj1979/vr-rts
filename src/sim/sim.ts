@@ -5,15 +5,25 @@ import {
   FOG_VISIBLE,
   GATHER_RESCORE_INTERVAL,
   GATHER_TIME,
+  isRelicKind,
   MAP_H,
   MAP_W,
+  NODE_AMOUNT,
   NODE_SATURATION,
   QUEUE_LIMIT,
+  RELIC_FIRST_SPAWN,
+  RELIC_MAX_ACTIVE,
+  RELIC_RESOURCES,
+  RELIC_SPAWN_INTERVAL,
+  SOLAR_REWARD_CORE,
+  START_CINDER,
   START_FLUX,
   START_SHARD,
   UNIT_STATS,
   type BuildingKind,
+  type CostFields,
   type Owner,
+  type RelicResourceKind,
   type ResourceKind,
   type UnitKind,
 } from './defs.ts';
@@ -138,11 +148,41 @@ export type SimEvent =
   | { type: 'underAttack'; owner: Owner }
   | { type: 'win'; winner: Owner }
   | { type: 'gather'; owner: Owner }
-  | { type: 'courierIdle'; owner: Owner; unitId: number };
+  | { type: 'courierIdle'; owner: Owner; unitId: number }
+  | { type: 'relicSpawn'; nodeId: number; kind: RelicResourceKind; x: number; z: number };
 
 export interface PlayerStock {
   shard: number;
   flux: number;
+  cinder: number;
+  prism: number;
+  geode: number;
+}
+
+export function canAfford(stock: PlayerStock, cost: CostFields): boolean {
+  return (
+    stock.shard >= cost.shard &&
+    stock.flux >= cost.flux &&
+    stock.cinder >= cost.cinder &&
+    stock.prism >= (cost.prism ?? 0) &&
+    stock.geode >= (cost.geode ?? 0)
+  );
+}
+
+function spendCost(stock: PlayerStock, cost: CostFields): void {
+  stock.shard -= cost.shard;
+  stock.flux -= cost.flux;
+  stock.cinder -= cost.cinder;
+  stock.prism -= cost.prism ?? 0;
+  stock.geode -= cost.geode ?? 0;
+}
+
+function refundCost(stock: PlayerStock, cost: CostFields): void {
+  stock.shard += cost.shard;
+  stock.flux += cost.flux;
+  stock.cinder += cost.cinder;
+  stock.prism += cost.prism ?? 0;
+  stock.geode += cost.geode ?? 0;
 }
 
 export type CommandIntent =
@@ -162,8 +202,8 @@ export class Simulation {
   readonly buildings: Building[] = [];
   readonly nodes: ResourceNode[] = [];
   readonly players: [PlayerStock, PlayerStock] = [
-    { shard: START_SHARD, flux: START_FLUX },
-    { shard: START_SHARD, flux: START_FLUX },
+    { shard: START_SHARD, flux: START_FLUX, cinder: START_CINDER, prism: 0, geode: 0 },
+    { shard: START_SHARD, flux: START_FLUX, cinder: START_CINDER, prism: 0, geode: 0 },
   ];
   /** 0 unknown, 1 explored, 2 visible. Index z * MAP_W + x. */
   readonly fog: [Uint8Array, Uint8Array] = [
@@ -183,6 +223,9 @@ export class Simulation {
   private fogDirty = true;
   private lastAlert = -100;
   private lastIdleAlert = -100;
+  private nextRelicAt = RELIC_FIRST_SPAWN;
+  private relicCycle = 0;
+  private solarTieBias = 0;
   private spawnSalt = 0;
   private gridSerial = 0;
   private uploadedSerial = -1;
@@ -242,6 +285,7 @@ export class Simulation {
     this.time += step;
     this.rebuildFoeGrid();
     this.computeSeparation();
+    this.updateRelics();
     this.updateBuildings(step);
     for (const unit of this.units) {
       unit.moving = false;
@@ -346,7 +390,7 @@ export class Simulation {
       if (ux >= cx && ux < cx + stat.w && uz >= cz && uz < cz + stat.h) return 'A unit is standing there.';
     }
     const stock = this.players[owner];
-    if (stock.shard < stat.shard || stock.flux < stat.flux) return 'Not enough resources.';
+    if (!canAfford(stock, stat)) return 'Not enough resources.';
     return null;
   }
 
@@ -354,8 +398,7 @@ export class Simulation {
     const reason = this.placementError(owner, kind, cx, cz);
     if (reason) return { ok: false, reason };
     const stat = BUILDING_STATS[kind];
-    this.players[owner].shard -= stat.shard;
-    this.players[owner].flux -= stat.flux;
+    spendCost(this.players[owner], stat);
     const building = this.addBuilding(owner, kind, cx, cz, stat.build);
     this.rebuildBlocked();
     this.fogDirty = true;
@@ -378,9 +421,8 @@ export class Simulation {
       return { ok: false, reason: 'Crew limit — an Armory or Waystation raises it.' };
     }
     const stock = this.players[owner];
-    if (stock.shard < stat.shard || stock.flux < stat.flux) return { ok: false, reason: 'Not enough resources.' };
-    stock.shard -= stat.shard;
-    stock.flux -= stat.flux;
+    if (!canAfford(stock, stat)) return { ok: false, reason: 'Not enough resources.' };
+    spendCost(stock, stat);
     building.queue.push({ kind, left: stat.train });
     return { ok: true };
   }
@@ -570,30 +612,49 @@ export class Simulation {
   private bootEconomy(owner: Owner): void {
     const couriers = this.units.filter((u) => u.alive && u.owner === owner && u.kind === 'courier');
     const anchor = couriers[0] ?? { x: 8, z: 8 };
-    const shards = this.nodes
-      .filter((n) => n.kind === 'shard')
-      .sort((a, b) => this.nodeDist(anchor.x, anchor.z, a) - this.nodeDist(anchor.x, anchor.z, b));
-    const fluxNodes = this.nodes
-      .filter((n) => n.kind === 'flux')
-      .sort((a, b) => this.nodeDist(anchor.x, anchor.z, a) - this.nodeDist(anchor.x, anchor.z, b));
+    const sortedOf = (kind: ResourceKind) =>
+      this.nodes
+        .filter((n) => n.kind === kind)
+        .sort((a, b) => this.nodeDist(anchor.x, anchor.z, a) - this.nodeDist(anchor.x, anchor.z, b));
+    const shards = sortedOf('shard');
+    const fluxNodes = sortedOf('flux');
+    const cinderNodes = sortedOf('cinder');
 
-    // Assign up to 2 Couriers to flux, the rest to shards with NODE_SATURATION cap per node.
+    // Assign starting Couriers across the 3 core veins (1 flux, 1 cinder, rest shard) under NODE_SATURATION.
     const nodeAssignCount = new Map<number, number>();
+    const pickUnsaturated = (list: ResourceNode[]) =>
+      list.find((n) => (nodeAssignCount.get(n.id) ?? 0) < NODE_SATURATION) ?? list[0];
     const assign = (courier: Unit, node: ResourceNode) => {
       courier.order = { type: 'gather', nodeId: node.id };
       nodeAssignCount.set(node.id, (nodeAssignCount.get(node.id) ?? 0) + 1);
     };
 
-    let fluxAssigned = 0;
-    for (const courier of couriers) {
-      if (fluxAssigned < 2 && fluxNodes.length) {
-        const flux = fluxNodes.find((n) => (nodeAssignCount.get(n.id) ?? 0) < NODE_SATURATION) ?? fluxNodes[0];
-        assign(courier, flux);
-        fluxAssigned++;
-      } else if (shards.length) {
-        const shard = shards.find((n) => (nodeAssignCount.get(n.id) ?? 0) < NODE_SATURATION) ?? shards[0];
-        assign(courier, shard);
+    // Match each core resource target to the closest available Courier so opening lanes don't cross.
+    const remaining = [...couriers];
+    const takeClosest = (node: ResourceNode): Unit | undefined => {
+      let bestIdx = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const d = this.nodeDist(remaining[i].x, remaining[i].z, node);
+        if (d < bestD) {
+          bestD = d;
+          bestIdx = i;
+        }
       }
+      return remaining.splice(bestIdx, 1)[0];
+    };
+
+    const plan: ResourceNode[] = [];
+    if (fluxNodes.length) plan.push(pickUnsaturated(fluxNodes));
+    if (cinderNodes.length) plan.push(pickUnsaturated(cinderNodes));
+
+    for (const target of plan) {
+      const c = takeClosest(target);
+      if (c) assign(c, target);
+    }
+    for (const c of remaining) {
+      const shard = shards.length ? pickUnsaturated(shards) : undefined;
+      if (shard) assign(c, shard);
     }
   }
 
@@ -823,6 +884,7 @@ export class Simulation {
     node.amount -= take;
     unit.carry = { kind: node.kind, amount: take };
     unit.gatherT = GATHER_TIME;
+    if (isRelicKind(node.kind) && node.amount <= 0) this.removeNode(node.id);
     this.events.push({ type: 'gather', owner: unit.owner });
   }
 
@@ -848,13 +910,24 @@ export class Simulation {
       if (unit.returnStallT <= 1.2 || dist > reach * 2.5) return;
     }
     const stock = this.players[unit.owner];
-    if (unit.carry.kind === 'shard') stock.shard += unit.carry.amount;
-    else stock.flux += unit.carry.amount;
+    const carry = unit.carry;
+    if (carry.kind === 'solar') {
+      stock.shard += SOLAR_REWARD_CORE.shard;
+      stock.flux += SOLAR_REWARD_CORE.flux;
+      stock.cinder += SOLAR_REWARD_CORE.cinder;
+      if (stock.prism < stock.geode || (stock.prism === stock.geode && this.solarTieBias++ % 2 === 0)) {
+        stock.prism += 1;
+      } else {
+        stock.geode += 1;
+      }
+    } else {
+      stock[carry.kind] += carry.amount;
+    }
     this.events.push({
       type: 'deliver',
       owner: unit.owner,
-      kind: unit.carry.kind,
-      amount: unit.carry.amount,
+      kind: carry.kind,
+      amount: carry.amount,
     });
     unit.carry = null;
     unit.path = [];
@@ -1151,9 +1224,7 @@ export class Simulation {
       target.boostLeft = 0;
       const refund = target.queue;
       for (const item of refund) {
-        const stat = UNIT_STATS[item.kind];
-        this.players[target.owner].shard += stat.shard;
-        this.players[target.owner].flux += stat.flux;
+        refundCost(this.players[target.owner], UNIT_STATS[item.kind]);
       }
       target.queue = [];
       this.rebuildBlocked();
@@ -1444,11 +1515,102 @@ export class Simulation {
     return Math.max(1, this.nodeDist(unit.x, unit.z, node) * 0.35 + dropDist);
   }
 
+  /** Spawn a 1-off semi-unique relic deposit immediately on an open walkable 2x2 mesa site. */
+  spawnRelicNow(kind?: RelicResourceKind, preferX?: number, preferZ?: number): ResourceNode | null {
+    const relicKind = kind ?? RELIC_RESOURCES[this.relicCycle % RELIC_RESOURCES.length];
+    const anchors: { x: number; z: number }[] = [
+      { x: 19, z: 19 },
+      { x: 12, z: 25 },
+      { x: 26, z: 13 },
+      { x: 15, z: 20 },
+      { x: 23, z: 18 },
+      { x: 17, z: 12 },
+      { x: 21, z: 26 },
+      { x: 10, z: 22 },
+      { x: 28, z: 16 },
+    ];
+    const start = this.relicCycle % anchors.length;
+    const ordered: { x: number; z: number }[] = [];
+    if (preferX !== undefined && preferZ !== undefined) ordered.push({ x: preferX, z: preferZ });
+    for (let i = 0; i < anchors.length; i++) ordered.push(anchors[(start + i) % anchors.length]);
+
+    for (const anchor of ordered) {
+      const spot = this.findRelicPad(anchor.x, anchor.z);
+      if (!spot) continue;
+      const amount = NODE_AMOUNT[relicKind];
+      const node: ResourceNode = {
+        id: this.nextId++,
+        kind: relicKind,
+        cx: spot.x,
+        cz: spot.z,
+        amount,
+        initial: amount,
+      };
+      this.nodes.push(node);
+      this.nodeMap.set(node.id, node);
+      this.rebuildBlocked();
+      this.relicCycle++;
+      this.events.push({ type: 'relicSpawn', nodeId: node.id, kind: relicKind, x: node.cx + 1, z: node.cz + 1 });
+      return node;
+    }
+    return null;
+  }
+
+  private updateRelics(): void {
+    if (this.time < this.nextRelicAt) return;
+    const active = this.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
+    if (active < RELIC_MAX_ACTIVE) this.spawnRelicNow();
+    this.nextRelicAt = this.time + RELIC_SPAWN_INTERVAL;
+  }
+
+  private removeNode(nodeId: number): void {
+    const idx = this.nodes.findIndex((n) => n.id === nodeId);
+    if (idx !== -1) this.nodes.splice(idx, 1);
+    this.nodeMap.delete(nodeId);
+    this.rebuildBlocked();
+  }
+
+  private findRelicPad(ax: number, az: number): { x: number; z: number } | null {
+    for (let r = 0; r <= 6; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const cx = ax + dx;
+          const cz = az + dz;
+          if (this.canPlaceNodePad(cx, cz)) return { x: cx, z: cz };
+        }
+      }
+    }
+    return null;
+  }
+
+  private canPlaceNodePad(cx: number, cz: number): boolean {
+    if (cx < 2 || cz < 2 || cx + 2 > MAP_W - 2 || cz + 2 > MAP_H - 2) return false;
+    for (let z = cz; z < cz + 2; z++) {
+      for (let x = cx; x < cx + 2; x++) {
+        if (this.map.terrainBlocked[z * MAP_W + x] || this.structureAt(x, z)) return false;
+      }
+    }
+    for (const unit of this.units) {
+      if (!unit.alive) continue;
+      if (unit.x >= cx - 0.5 && unit.x < cx + 2.5 && unit.z >= cz - 0.5 && unit.z < cz + 2.5) return false;
+    }
+    let approach = 0;
+    for (let z = cz - 1; z <= cz + 2; z++) {
+      for (let x = cx - 1; x <= cx + 2; x++) {
+        if (x >= cx && x < cx + 2 && z >= cz && z < cz + 2) continue;
+        if (!this.map.terrainBlocked[z * MAP_W + x] && !this.structureAt(x, z)) approach++;
+      }
+    }
+    return approach >= 2;
+  }
+
   /**
    * Score unsaturated nodes by amount / round-trip distance and return the best
    * switch for this Courier, or null if the current node is already optimal within 25%.
    */
   private bestGatherNode(unit: Unit, kind: ResourceKind): ResourceNode | null {
+    if (isRelicKind(kind)) return null;
     const counts = this.fillGatherCounts(unit.owner, unit.id);
     let best: ResourceNode | null = null;
     let bestScore = -Infinity;
@@ -1469,14 +1631,16 @@ export class Simulation {
     return bestScore > currentScore * 1.25 ? best : null;
   }
 
-  /** Prefer unsaturated non-empty nodes nearest to the Courier; fall back to any non-empty node. */
+  /** Prefer unsaturated non-empty nodes nearest to the Courier; fall back to any non-empty core node. */
   private nearestNodeForCourier(unit: Unit, prefer?: ResourceKind): ResourceNode | null {
+    const corePrefer = prefer && isRelicKind(prefer) ? undefined : prefer;
     const counts = this.fillGatherCounts(unit.owner, unit.id);
     let best: ResourceNode | null = null;
     let bestD = Infinity;
     for (const node of this.nodes) {
       if (node.amount <= 0) continue;
-      if (prefer && node.kind !== prefer) continue;
+      if (!corePrefer && isRelicKind(node.kind)) continue;
+      if (corePrefer && node.kind !== corePrefer) continue;
       if ((counts.get(node.id) ?? 0) >= NODE_SATURATION) continue;
       const d = this.nodeDist(unit.x, unit.z, node);
       if (d < bestD) {
@@ -1485,7 +1649,7 @@ export class Simulation {
       }
     }
     if (best) return best;
-    return this.nearestNode(unit.x, unit.z, prefer);
+    return this.nearestNode(unit.x, unit.z, corePrefer);
   }
 
   nearestNode(x: number, z: number, prefer?: ResourceKind): ResourceNode | null {
@@ -1493,6 +1657,7 @@ export class Simulation {
     let bestD = Infinity;
     for (const node of this.nodes) {
       if (node.amount <= 0) continue;
+      if (!prefer && isRelicKind(node.kind)) continue;
       if (prefer && node.kind !== prefer) continue;
       const d = this.nodeDist(x, z, node);
       if (d < bestD) {
@@ -1629,7 +1794,7 @@ export class Simulation {
   }
 
   private isUnit(target: Unit | Building): target is Unit {
-    return target.kind === 'courier' || target.kind === 'dart' || target.kind === 'rampart';
+    return target.kind in UNIT_STATS;
   }
 }
 

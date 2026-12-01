@@ -237,7 +237,17 @@ function assetFromStructure(kind: StructureAssetKind, version: string, id: strin
 }
 
 function isStructure(id: string): boolean {
-  return id === 'foundry' || id === 'armory' || id === 'waystation' || id === 'shardglass' || id === 'fluxwell';
+  return (
+    id === 'foundry' ||
+    id === 'armory' ||
+    id === 'waystation' ||
+    id === 'shardglass' ||
+    id === 'fluxwell' ||
+    id === 'sunstone' ||
+    id === 'prismheart' ||
+    id === 'voidgeode' ||
+    id === 'suncore'
+  );
 }
 
 function bakeStatic(root: THREE.Object3D): THREE.BufferGeometry | null {

@@ -38,7 +38,7 @@ export interface GlassState {
   groups: number[][];
   table: { position: number[]; quaternion: number[]; scale: number[] };
   camera: { target: number[]; yaw: number; pitch: number; dist: number };
-  resources: { shard: number; flux: number; crewUsed: number; crewMax: number };
+  resources: { shard: number; flux: number; cinder: number; prism: number; geode: number; crewUsed: number; crewMax: number };
   profile: { id: string; name: string; wrist: string };
   profiles: { id: string; name: string; wrist: string }[];
   context: string;

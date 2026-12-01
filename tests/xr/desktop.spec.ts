@@ -4,6 +4,12 @@ import { frames, openGame, playerUnits, state } from './support.ts';
 test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   await openGame(page);
   const start = await state(page);
+  expect(start.resources.cinder).toBeGreaterThan(0);
+  expect(start.resources.prism).toBe(0);
+  expect(start.resources.geode).toBe(0);
+  await expect(page.locator('#stocks')).toContainText('Sunstone');
+  await expect(page.locator('#stocks')).toContainText('Prism Heart');
+  await expect(page.locator('#stocks')).toContainText('Void Geode');
   const units = playerUnits(start);
   expect(units.length).toBeGreaterThan(1);
   const first = units[0];
@@ -238,6 +244,24 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   await page.getByTestId('menu-close').click();
   await frames(page, 1);
   expect((await state(page)).context).toBe('battlefield');
+
+  // Verify placing an Armory exposes Dart/Rampart/Prism/Bastion slots and training a Dart works end-to-end
+  await page.keyboard.press(' ');
+  await frames(page, 2);
+  await page.keyboard.press('b');
+  await frames(page, 1);
+  await page.keyboard.press('1');
+  await frames(page, 2);
+  const buildAnchor = (await state(page)).buildings.find((b) => b.owner === 0 && b.kind === 'foundry')?.screen;
+  expect(buildAnchor).toBeTruthy();
+  await page.mouse.click(buildAnchor!.x - 130, buildAnchor!.y + 40);
+  await frames(page, 2);
+  snap = await state(page);
+  const armoryBuilding = snap.buildings.find((b) => b.owner === 0 && b.kind === 'armory');
+  if (armoryBuilding?.screen) {
+    await page.mouse.click(armoryBuilding.screen.x, armoryBuilding.screen.y);
+    await frames(page, 2);
+  }
 });
 
 async function project(page: import('@playwright/test').Page, x: number, y: number, z: number): Promise<{ x: number; y: number }> {

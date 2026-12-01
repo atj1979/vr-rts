@@ -1,6 +1,16 @@
 import * as THREE from 'three';
-import { BUILDING_STATS, FACTIONS, MAP_H, MAP_W, UNIT_KINDS, type UnitKind } from '../sim/defs.ts';
-import type { Simulation, Unit } from '../sim/sim.ts';
+import {
+  BUILDING_STATS,
+  FACTIONS,
+  isRelicKind,
+  MAP_H,
+  MAP_W,
+  RESOURCE_ASSET_ID,
+  RESOURCE_COLOR,
+  UNIT_KINDS,
+  type UnitKind,
+} from '../sim/defs.ts';
+import type { ResourceNode, Simulation, Unit } from '../sim/sim.ts';
 import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { createUnitMaterial, paintTeam, setUnitTime } from './materials.ts';
@@ -69,7 +79,14 @@ export class Battlefield {
   private time = 0;
   private fogSeen = -1;
   private vr = false;
-  private readonly unitBuckets: Record<UnitKind, Unit[]> = { courier: [], dart: [], rampart: [] };
+  private readonly unitBuckets: Record<UnitKind, Unit[]> = {
+    courier: [],
+    dart: [],
+    rampart: [],
+    prism: [],
+    bastion: [],
+  };
+  private readonly wantedNodes = new Set<number>();
   private readonly wantedSkinned = new Set<number>();
   private readonly wantedBuildings = new Set<number>();
   private prevRingCount = 0;
@@ -248,13 +265,34 @@ export class Battlefield {
     this.fogColors = fog.colors;
     this.mapRoot.add(fog.mesh);
     for (const node of this.sim.nodes) {
-      const asset = this.assets.get(node.kind === 'shard' ? 'shardglass' : 'fluxwell');
-      const group = asset ? asset.structure(TEAM[0]) : new THREE.Group();
-      group.position.set(node.cx + 1, this.sim.sampleHeight(node.cx + 1, node.cz + 1), node.cz + 1);
-      this.mapRoot.add(group);
-      this.nodeMeshes.set(node.id, group);
+      this.attachNode(node);
     }
     this.fogSeen = -1;
+  }
+
+  private attachNode(node: ResourceNode): THREE.Object3D {
+    const assetId = RESOURCE_ASSET_ID[node.kind];
+    const asset = this.assets.get(assetId);
+    const group = asset ? asset.structure(TEAM[0]) : new THREE.Group();
+    if (isRelicKind(node.kind)) {
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.24, 3.8, 10, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: RESOURCE_COLOR[node.kind],
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      beacon.name = 'beacon';
+      beacon.position.y = 1.9;
+      group.add(beacon);
+    }
+    group.position.set(node.cx + 1, this.sim.sampleHeight(node.cx + 1, node.cz + 1), node.cz + 1);
+    this.mapRoot.add(group);
+    this.nodeMeshes.set(node.id, group);
+    return group;
   }
 
   private syncFog(): void {
@@ -311,7 +349,7 @@ export class Battlefield {
         const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
         _pos.set(unit.x, y - sink * 0.45, unit.z);
         _quat.setFromAxisAngle(_up, unit.yaw);
-        const s = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * (unit.kind === 'rampart' ? 1.55 : 1.7);
+        const s = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
         _scale.setScalar(s);
         _matrix.compose(_pos, _quat, _scale);
         if (!batch.asset.skinnedTemplate) {
@@ -325,7 +363,8 @@ export class Battlefield {
         }
         if (selected.has(unit.id) && ring < 80) {
           _pos.y = y + 0.05;
-          _scale.set(unit.kind === 'rampart' ? 1.15 : 0.85, 1, unit.kind === 'rampart' ? 1.15 : 0.85);
+          const rs = unitRingScaleFor(unit.kind);
+          _scale.set(rs, 1, rs);
           _quat.identity();
           _matrix.compose(_pos, _quat, _scale);
           this.rings.setMatrixAt(ring, _matrix);
@@ -344,7 +383,7 @@ export class Battlefield {
         }
         if (unit.alive && unit.carry && carry < 80) {
           const at = batch.asset.sidecar.attachments.carry;
-          const unitScale = unit.kind === 'rampart' ? 1.55 : 1.7;
+          const unitScale = unitScaleFor(unit.kind);
           _pos.set(at[0] * unitScale, at[1] * unitScale, at[2] * unitScale).applyQuaternion(_quat.setFromAxisAngle(_up, unit.yaw));
           _pos.x += unit.x;
           _pos.y += y;
@@ -352,7 +391,7 @@ export class Battlefield {
           _scale.setScalar(1);
           _matrix.compose(_pos, _quat, _scale);
           this.carries.setMatrixAt(carry, _matrix);
-          this.carries.setColorAt(carry, unit.carry.kind === 'shard' ? _color.set('#7ef0e4') : _color.set('#ff7ad9'));
+          this.carries.setColorAt(carry, _color.set(RESOURCE_COLOR[unit.carry.kind]));
           carry++;
         }
       }
@@ -421,7 +460,7 @@ export class Battlefield {
       slot.root.visible = true;
       const y = this.sim.sampleHeight(unit.x, unit.z);
       const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
-      const size = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * (unit.kind === 'rampart' ? 1.55 : 1.7);
+      const size = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
       slot.root.position.set(unit.x, y - sink * 0.45, unit.z);
       slot.root.rotation.set(0, unit.yaw, 0);
       slot.root.scale.setScalar(size);
@@ -525,13 +564,29 @@ export class Battlefield {
   }
 
   private syncNodes(): void {
+    const wanted = this.wantedNodes;
+    wanted.clear();
     for (const node of this.sim.nodes) {
-      const mesh = this.nodeMeshes.get(node.id);
-      if (!mesh) continue;
+      wanted.add(node.id);
+      const mesh = this.nodeMeshes.get(node.id) ?? this.attachNode(node);
       const frac = node.initial > 0 ? node.amount / node.initial : 0;
-      mesh.visible = frac > 0.01 && this.sim.footprintExplored(0, node.cx, node.cz, 2, 2);
+      const relic = isRelicKind(node.kind);
+      mesh.visible = frac > 0.01 && (relic || this.sim.footprintExplored(0, node.cx, node.cz, 2, 2));
       const s = 0.35 + 0.65 * frac;
       mesh.scale.setScalar(s);
+      if (relic) {
+        mesh.rotation.y = this.time * 0.85;
+        const beacon = mesh.getObjectByName('beacon') as THREE.Mesh | undefined;
+        if (beacon && beacon.material instanceof THREE.MeshBasicMaterial) {
+          beacon.material.opacity = 0.24 + 0.16 * Math.sin(this.time * 3.4);
+        }
+      }
+    }
+    for (const [id, obj] of this.nodeMeshes) {
+      if (wanted.has(id)) continue;
+      this.mapRoot.remove(obj);
+      disposeObject(obj);
+      this.nodeMeshes.delete(id);
     }
   }
 
@@ -805,6 +860,20 @@ function gridTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function unitScaleFor(kind: UnitKind): number {
+  if (kind === 'rampart') return 1.55;
+  if (kind === 'prism') return 1.65;
+  if (kind === 'bastion') return 1.72;
+  return 1.7;
+}
+
+function unitRingScaleFor(kind: UnitKind): number {
+  if (kind === 'bastion') return 1.25;
+  if (kind === 'rampart') return 1.15;
+  if (kind === 'prism') return 1.05;
+  return 0.85;
 }
 
 function disposeObject(root: THREE.Object3D, disposeMaps = false): void {

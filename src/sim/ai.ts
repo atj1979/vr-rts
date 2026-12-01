@@ -1,5 +1,5 @@
-import { BUILDING_STATS, MAP_H, MAP_W, UNIT_STATS, type UnitKind } from './defs.ts';
-import type { Simulation, Unit } from './sim.ts';
+import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, UNIT_STATS, type CoreResourceKind, type UnitKind } from './defs.ts';
+import { canAfford, type Simulation, type Unit } from './sim.ts';
 
 /** Skirmish opponent for Umbra Compact. Gathers, raises Armories, regroups, and marches. */
 export class Opponent {
@@ -23,6 +23,8 @@ export class Opponent {
     const couriers = this.alive(sim, 'courier');
     if (couriers.length < 7) sim.train(1, 'courier');
     this.balanceFlux(sim, couriers);
+    this.balanceCinder(sim, couriers);
+    this.claimRelic(sim, couriers);
     const armories = sim.buildings.filter((b) => b.alive && b.owner === 1 && b.kind === 'armory');
     const foundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
     if (foundry && this.canAffordBuilding(sim, 'armory')) {
@@ -32,7 +34,7 @@ export class Opponent {
         armories[0].buildLeft <= 0 &&
         armories[0].queue.length >= 2 &&
         couriers.length >= 7 &&
-        this.alive(sim, 'dart').length + this.alive(sim, 'rampart').length < 8;
+        this.combatUnits(sim).length < 8;
       if (wantFirst || wantSecond) {
         const spot = sim.findBuildSite(1, 'armory', foundry.cx - 5, foundry.cz - (wantSecond ? 5 : 1));
         if (spot) sim.place(1, 'armory', spot.x, spot.z);
@@ -63,6 +65,28 @@ export class Opponent {
     sim.command(1, [donor.id], { type: 'gather', nodeId: flux.id, x: flux.cx + 1, z: flux.cz + 1 });
   }
 
+  private balanceCinder(sim: Simulation, couriers: Unit[]): void {
+    if (sim.players[1].cinder > 70) return;
+    const onCinder = couriers.filter((u) => this.gatheringKind(sim, u) === 'cinder').length;
+    if (onCinder >= 1) return;
+    const cinder = this.nearestNode(sim, 'cinder');
+    if (!cinder) return;
+    const donor = couriers.find((u) => !u.carry && this.gatheringKind(sim, u) === 'shard');
+    if (!donor) return;
+    sim.command(1, [donor.id], { type: 'gather', nodeId: cinder.id, x: cinder.cx + 1, z: cinder.cz + 1 });
+  }
+
+  private claimRelic(sim: Simulation, couriers: Unit[]): void {
+    if (couriers.length < 5) return;
+    const relic = sim.nodes.find((n) => n.amount > 0 && isRelicKind(n.kind));
+    if (!relic) return;
+    const claimed = couriers.some((u) => u.order?.type === 'gather' && u.order.nodeId === relic.id);
+    if (claimed) return;
+    const donor = couriers.find((u) => !u.carry && u.order?.type === 'gather');
+    if (!donor) return;
+    sim.command(1, [donor.id], { type: 'gather', nodeId: relic.id, x: relic.cx + 1, z: relic.cz + 1 });
+  }
+
   private sendToMiddle(sim: Simulation, couriers: Unit[]): void {
     if (couriers.length < 6) return;
     const middle = sim.nodes
@@ -77,21 +101,30 @@ export class Opponent {
   }
 
   private army(sim: Simulation): void {
+    const stock = sim.players[1];
+    if (this.combatUnits(sim).length >= 8) return;
+    if (sim.crewUsed(1) >= sim.crewMax(1)) return;
+    if (stock.geode > 0 && canAfford(stock, UNIT_STATS.bastion)) {
+      sim.train(1, 'bastion');
+      return;
+    }
+    if (stock.prism > 0 && canAfford(stock, UNIT_STATS.prism)) {
+      sim.train(1, 'prism');
+      return;
+    }
     const darts = this.alive(sim, 'dart').length;
     const ramparts = this.alive(sim, 'rampart').length;
-    if (darts + ramparts >= 8) return;
-    if (sim.crewUsed(1) >= sim.crewMax(1)) return;
-    if (ramparts * 2 < darts && sim.players[1].shard >= UNIT_STATS.rampart.shard && sim.players[1].flux >= UNIT_STATS.rampart.flux) {
+    if (ramparts * 2 < darts && canAfford(stock, UNIT_STATS.rampart)) {
       sim.train(1, 'rampart');
       return;
     }
-    if (sim.players[1].shard >= UNIT_STATS.dart.shard && sim.players[1].flux >= UNIT_STATS.dart.flux) {
+    if (canAfford(stock, UNIT_STATS.dart)) {
       sim.train(1, 'dart');
     }
   }
 
   private assault(sim: Simulation): void {
-    const fighters = [...this.alive(sim, 'dart'), ...this.alive(sim, 'rampart')];
+    const fighters = this.combatUnits(sim);
     if (this.marching && fighters.length < 2) {
       this.marching = false;
       const aiFoundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
@@ -135,7 +168,7 @@ export class Opponent {
       if (d < 10 && (!threat || d < threat.d)) threat = { id: unit.id, d };
     }
     if (!threat) return;
-    const guards = [...this.alive(sim, 'dart'), ...this.alive(sim, 'rampart')]
+    const guards = this.combatUnits(sim)
       .filter((u) => Math.hypot(u.x - cx, u.z - cz) < 20 && (!u.order || u.order.type === 'move'))
       .map((u) => u.id);
     if (guards.length) sim.command(1, guards, { type: 'attack', targetId: threat.id });
@@ -145,17 +178,21 @@ export class Opponent {
     return sim.units.filter((u) => u.alive && u.owner === 1 && u.kind === kind);
   }
 
+  private combatUnits(sim: Simulation): Unit[] {
+    return sim.units.filter((u) => u.alive && u.owner === 1 && u.kind !== 'courier');
+  }
+
   private canAffordBuilding(sim: Simulation, kind: 'armory' | 'waystation'): boolean {
-    const stat = BUILDING_STATS[kind];
-    return sim.players[1].shard >= stat.shard && sim.players[1].flux >= stat.flux;
+    return canAfford(sim.players[1], BUILDING_STATS[kind]);
   }
 
-  private gatheringKind(sim: Simulation, unit: Unit): 'shard' | 'flux' | null {
+  private gatheringKind(sim: Simulation, unit: Unit): CoreResourceKind | null {
     if (unit.order?.type !== 'gather') return null;
-    return sim.nodeById(unit.order.nodeId)?.kind ?? null;
+    const kind = sim.nodeById(unit.order.nodeId)?.kind;
+    return kind && !isRelicKind(kind) ? kind : null;
   }
 
-  private nearestNode(sim: Simulation, kind: 'shard' | 'flux') {
+  private nearestNode(sim: Simulation, kind: CoreResourceKind) {
     const anchor = sim.buildings.find((b) => b.owner === 1 && b.kind === 'foundry');
     const ax = anchor ? anchor.cx : 30;
     const az = anchor ? anchor.cz : 30;

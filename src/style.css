@@ -63,11 +63,27 @@ canvas.view {
 .title { font-weight: 700; letter-spacing: 0.14em; font-size: 14px; }
 .subtitle { color: #e39b3a; font-size: 12px; }
 
-.stocks { display: flex; gap: 14px; font-size: 14px; }
+.stocks { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; align-items: center; }
 .stocks b { font-variant-numeric: tabular-nums; }
 .stocks i { display: inline-block; width: 8px; height: 8px; margin-right: 4px; }
 .shard { background: #7ef0e4; }
 .flux { background: #ff7ad9; }
+.cinder { background: #ffb84d; }
+.prism { background: #7dff9b; transform: rotate(45deg); }
+.geode { background: #b48cff; transform: rotate(45deg); }
+
+.relic-alert {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #13161b;
+  background: linear-gradient(90deg, #ffe066, #7dff9b);
+  border: 1px solid #fff3b0;
+  cursor: pointer;
+  text-align: left;
+}
+.relic-alert.hidden { display: none; }
 
 .backend { color: #9aa3ad; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 

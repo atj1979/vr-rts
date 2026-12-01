@@ -83,6 +83,8 @@ define({ id: 'build.cancel', label: 'Cancel placement', group: 'Build', kind: 'i
 define({ id: 'train.courier', label: 'Train Courier', group: 'Train', kind: 'instant', contexts: play });
 define({ id: 'train.dart', label: 'Train Dart', group: 'Train', kind: 'instant', contexts: play });
 define({ id: 'train.rampart', label: 'Train Rampart', group: 'Train', kind: 'instant', contexts: play });
+define({ id: 'train.prism', label: 'Train Prism', group: 'Train', kind: 'instant', contexts: play });
+define({ id: 'train.bastion', label: 'Train Bastion', group: 'Train', kind: 'instant', contexts: play });
 export const TRAIN_DRILL = 'train.drill';
 define({ id: TRAIN_DRILL, label: 'Train hall drill', group: 'Train', kind: 'instant', contexts: ['battlefield'] });
 
