@@ -55,6 +55,21 @@ Switching profile or context replaces the whole binding set. Layers do not fall 
 | Left-handed use | Panel on the other wrist, sticks swapped. | The panel was always on the left controller. | Profile `left-handed` sets `wrist: "right"` and mirrors stick hands. | Pass — `tests/bindings.spec.ts` and `tests/xr/remap.spec.ts` |
 | Sticks | Pan, orbit, and zoom from the thumbsticks. | Unbound. In the headset those actions move the table, because the view is your head. | Default: left stick pans, right stick orbits and zooms. | Pass — controllers spec (left stick pans the table) |
 
+## Touch (phones)
+
+Touch is not a remappable input kind. `DesktopControls` (`src/input/desktop.ts`) turns finger gestures into the same mouse edges the router already reads, so the default desktop bindings apply unchanged:
+
+| Gesture | Becomes |
+| --- | --- |
+| Tap | left click (`select`, `build.confirm`, `scene.poke`) |
+| Hold ≥ 420 ms, release | right click (`command`, `build.cancel`) |
+| Two-finger tap | right click at the midpoint |
+| Hold ≥ 420 ms, then drag | left drag (`select.box`) |
+| One-finger drag | camera pan (not a binding; applied by `Match.applyTouchCamera`) |
+| Pinch / twist / two-finger drag | camera zoom / orbit / pan |
+
+In a training scene (`context === 'scene'`) one finger is the left mouse button, so grab and release work by dragging. Remapping the mouse bindings changes what tap and hold do. The camera gestures stay fixed. `pointercancel` releases any held button, which iOS needs when it takes over a gesture.
+
 ## Binding schema
 
 Stored in `localStorage` under `glassreach.controls.v1`. Export writes the same JSON.

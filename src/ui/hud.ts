@@ -484,7 +484,19 @@ export class Hud {
     this.intentEl.textContent = intent.label;
   }
 
-  private syncHelp(html: string): void {
+  private touchUi = false;
+  private static readonly TOUCH_HELP =
+    '<b>Tap</b> select · <b>Drag</b> pan · <b>Pinch</b> zoom · <b>Hold</b> or <b>2-finger tap</b> command · <b>Hold + drag</b> box select';
+
+  /** Phone wording for the help line and dock. */
+  setTouch(on: boolean): void {
+    if (this.touchUi === on) return;
+    this.touchUi = on;
+    this.lastHelpHtml = '';
+  }
+
+  private syncHelp(source: string): void {
+    const html = this.touchUi ? Hud.TOUCH_HELP : source;
     if (html === this.lastHelpHtml) return;
     this.lastHelpHtml = html;
     this.helpEl.innerHTML = html;
