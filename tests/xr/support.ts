@@ -16,7 +16,7 @@ export interface GlassState {
   trainingPhase?: 'table' | 'intro' | 'training' | 'results';
   pauseMatch?: boolean;
   selection: number[];
-  orders: { id: number; kind: string; owner: number; x: number; z: number; hold: boolean; order: { type: string; x?: number; z?: number } | null; screen: { x: number; y: number } | null }[];
+  orders: { id: number; kind: string; owner: number; x: number; z: number; hold: boolean; hp?: number; hpMax?: number; order: { type: string; x?: number; z?: number } | null; screen: { x: number; y: number } | null }[];
   buildings: { id: number; kind: string; owner: number; cx: number; cz: number; finished?: boolean; queue: string[]; screen: { x: number; y: number } | null }[];
   nodes?: { id: number; kind: string; cx: number; cz: number; amount: number; screen: { x: number; y: number } | null }[];
   pads?: { kind: string; screen: { x: number; y: number } | null }[];
@@ -48,6 +48,7 @@ export interface GlassState {
   toast: string | null;
   toasts: string[];
   alerts?: { x: number; z: number; life: number }[];
+  cracks?: number;
   menu: { open: boolean; capturing: boolean; action: string | null; conflict: string[] | null; message: string };
   presenting: boolean;
   winner: number | null;

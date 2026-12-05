@@ -321,6 +321,7 @@ export async function boot(root: HTMLElement): Promise<void> {
       });
     }
     if (params.has('strike')) session.armStrike();
+    if (params.has('nick')) session.armNick();
     if (mode === 'gallery') await ensureGallery();
     applyMode(mode);
   }
@@ -489,6 +490,7 @@ class Match {
   private pauseAi = false;
   private revealMap = false;
   private strikeOnce = false;
+  private nickOnce = false;
   private lookHint = 'L';
   private lastToast = '';
 
@@ -518,6 +520,11 @@ class Match {
   /** Next sim step damages the Lumen Foundry as if Umbra had struck it. */
   armStrike(): void {
     this.strikeOnce = true;
+  }
+
+  /** Next sim step nicks one Lumen Courier, for the wound proof. */
+  armNick(): void {
+    this.nickOnce = true;
   }
 
   private currentContextMenu(): ContextMenuState {
@@ -670,6 +677,8 @@ class Match {
         x: unit.x,
         z: unit.z,
         hold: unit.hold,
+        hp: unit.hp,
+        hpMax: unit.hpMax,
         order: publicOrder(unit.order),
         screen: this.screenOf(unit.x, this.sim.sampleHeight(unit.x, unit.z) + 0.4, unit.z),
       })),
@@ -755,6 +764,7 @@ class Match {
       toast: this.hud.toastText || null,
       toasts: [...this.notes],
       alerts: this.view.contacts(),
+      cracks: this.view.crackCount(),
       menu: {
         open: this.menu.open,
         capturing: this.menu.capturing,
@@ -1706,6 +1716,11 @@ class Match {
       this.strikeOnce = false;
       const foundry = this.sim.buildings.find((building) => building.alive && building.owner === 0 && building.kind === 'foundry');
       if (foundry) this.sim.debugEnemyHit(foundry.id, 80);
+    }
+    if (this.nickOnce && this.sim.winner === null) {
+      this.nickOnce = false;
+      const courier = this.sim.units.find((unit) => unit.alive && unit.owner === 0 && unit.kind === 'courier');
+      if (courier) this.sim.debugEnemyHit(courier.id, 22);
     }
     this.consumeEvents();
   }

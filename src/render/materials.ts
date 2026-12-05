@@ -107,6 +107,25 @@ export function teamMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
   });
 }
 
+const WOUND_GLASS = new THREE.Color('#241c22');
+const WOUND_WHITE = new THREE.Color('#ffffff');
+
+/** Team color pulled toward dark glass as health falls. A hit flash still flares white. */
+export function woundTint(team: THREE.Color, frac: number, flash: number, out: THREE.Color): THREE.Color {
+  out.copy(team);
+  const missing = 1 - Math.min(1, Math.max(0, frac));
+  if (missing > 0) out.lerp(WOUND_GLASS, Math.min(0.84, 0.34 + missing * 0.5));
+  if (flash > 0) out.lerp(WOUND_WHITE, Math.min(1, flash / 0.14));
+  return out;
+}
+
+/** Height of the glass crack. Zero at full health. Halls grow a taller shard than figurines. */
+export function crackHeight(frac: number, hall: boolean): number {
+  const missing = 1 - Math.min(1, Math.max(0, frac));
+  if (missing <= 0.001) return 0;
+  return (hall ? 1.35 : 0.85) + missing * (hall ? 1.6 : 0.9);
+}
+
 export function paintTeam(root: THREE.Object3D, color: THREE.Color, ghost: boolean): void {
   const tint = color.clone();
   if (ghost) tint.lerp(new THREE.Color('#6d7690'), 0.72);

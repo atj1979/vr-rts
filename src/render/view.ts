@@ -15,7 +15,7 @@ import {
 import type { MapFeature, ResourceNode, Simulation, Unit } from '../sim/sim.ts';
 import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { createUnitMaterial, paintTeam, setUnitTime } from './materials.ts';
+import { crackHeight, createUnitMaterial, paintTeam, setUnitTime, woundTint } from './materials.ts';
 
 const MAX = 180;
 const TEAM = [new THREE.Color(FACTIONS[0].color), new THREE.Color(FACTIONS[1].color)];
@@ -28,7 +28,6 @@ const _dir = new THREE.Vector3();
 const _start = new THREE.Vector3();
 const _end = new THREE.Vector3();
 const _color = new THREE.Color();
-const _white = new THREE.Color('#ffffff');
 
 interface SkinnedSlot {
   root: THREE.Object3D;
@@ -36,6 +35,7 @@ interface SkinnedSlot {
   action: string;
   lastOwner: number;
   lastFlash: boolean;
+  lastWound: number;
 }
 
 interface UnitBatch {
@@ -143,6 +143,9 @@ export class Battlefield {
   private prevRingCount = 0;
   private prevBarCount = 0;
   private prevCarryCount = 0;
+  private cracks: THREE.InstancedMesh;
+  private crackCursor = 0;
+  private prevCrackCount = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -159,6 +162,11 @@ export class Battlefield {
     this.dressTable();
     this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 14), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
     this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 80);
+    this.cracks = this.makeInstances(
+      new THREE.BoxGeometry(0.14, 1, 0.045),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.92, depthWrite: false }),
+      96,
+    );
     this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 80);
     this.boltsMesh = this.makeInstances(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
     this.beamsMesh = this.makeInstances(
@@ -215,6 +223,9 @@ export class Battlefield {
     this.waves = [];
     this.pings = [];
     this.clearFlares();
+    this.crackCursor = 0;
+    this.cracks.count = 0;
+    this.prevCrackCount = 0;
     this.boltsMesh.count = 0;
     this.beamsMesh.count = 0;
     this.wavesMesh.count = 0;
@@ -303,6 +314,36 @@ export class Battlefield {
     return this.flares.map((flare) => ({ x: flare.x, z: flare.z, life: flare.life }));
   }
 
+  /** Glass cracks standing in wounded figurines and halls this frame. */
+  crackCount(): number {
+    return this.crackCursor;
+  }
+
+  private pushCrack(x: number, y: number, z: number, height: number): void {
+    this.pushShard(x, y, z, height, 0.45);
+    this.pushShard(x, y, z, height * 0.72, -0.7);
+  }
+
+  private pushShard(x: number, y: number, z: number, height: number, yaw: number): void {
+    if (this.crackCursor >= 96) return;
+    _pos.set(x, y + height * 0.5, z);
+    _quat.setFromAxisAngle(_up, yaw);
+    _scale.set(1, height, 1);
+    _matrix.compose(_pos, _quat, _scale);
+    this.cracks.setMatrixAt(this.crackCursor, _matrix);
+    this.cracks.setColorAt(this.crackCursor, _color.set('#f3fffb'));
+    this.crackCursor++;
+  }
+
+  private finishCracks(): void {
+    this.cracks.count = this.crackCursor;
+    if (this.crackCursor > 0 || this.prevCrackCount > 0) {
+      this.cracks.instanceMatrix.needsUpdate = true;
+      if (this.cracks.instanceColor) this.cracks.instanceColor.needsUpdate = true;
+    }
+    this.prevCrackCount = this.crackCursor;
+  }
+
   showCursor(x: number, z: number, tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null): void {
     if (!tone) {
       this.cursorRing.visible = false;
@@ -360,8 +401,10 @@ export class Battlefield {
     this.time += dt;
     setUnitTime(this.time);
     this.syncFog();
+    this.crackCursor = 0;
     this.syncUnits(selected, dt);
     this.syncBuildings(selected);
+    this.finishCracks();
     this.syncNodes();
     this.syncFeatures(selected);
     this.syncOrderLines(selected);
@@ -613,9 +656,8 @@ export class Battlefield {
         _matrix.compose(_pos, _quat, _scale);
         if (!batch.asset.skinnedTemplate) {
           batch.mesh.setMatrixAt(i, _matrix);
-          const team = TEAM[unit.owner];
-          _color.copy(team);
-          if (unit.flash > 0) _color.lerp(_white, Math.min(1, unit.flash / 0.14));
+          const frac = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
+          woundTint(TEAM[unit.owner], unit.alive ? frac : 1, unit.flash, _color);
           batch.team.setXYZ(i, _color.r, _color.g, _color.b);
           const state = unit.anim === 'walk' ? 1 : unit.anim === 'attack' ? 2 : unit.anim === 'gather' || unit.anim === 'build' ? 3 : 0;
           batch.anim.setXYZ(i, unit.animPhase, state, 0);
@@ -639,6 +681,11 @@ export class Battlefield {
           this.bars.setMatrixAt(bar, _matrix);
           this.bars.setColorAt(bar, _color.setRGB(1 - frac, frac, 0.25));
           bar++;
+        }
+        if (unit.alive && unit.hp < unit.hpMax) {
+          const frac = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
+          const height = crackHeight(frac, false);
+          if (height > 0) this.pushCrack(unit.x, y + 0.05, unit.z, height);
         }
         if (unit.alive && unit.carry && carry < 80) {
           const at = batch.asset.sidecar.attachments.carry;
@@ -712,7 +759,7 @@ export class Battlefield {
           this.applyLod(root);
           const mixer = new THREE.AnimationMixer(root);
           this.mapRoot.add(root);
-          slot = { root, mixer, action: '', lastOwner: -1, lastFlash: false };
+          slot = { root, mixer, action: '', lastOwner: -1, lastFlash: false, lastWound: -1 };
         }
         batch.skinnedById.set(unit.id, slot);
       }
@@ -724,12 +771,14 @@ export class Battlefield {
       slot.root.rotation.set(0, unit.yaw, 0);
       slot.root.scale.setScalar(size);
       const flashing = unit.flash > 0;
-      if (slot.lastOwner !== unit.owner || flashing || slot.lastFlash) {
-        _color.copy(TEAM[unit.owner]);
-        if (flashing) _color.lerp(_white, Math.min(1, unit.flash / 0.14));
+      const frac = unit.alive && unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
+      const woundStep = Math.round((1 - Math.min(1, frac)) * 8);
+      if (slot.lastOwner !== unit.owner || flashing || slot.lastFlash || slot.lastWound !== woundStep) {
+        woundTint(TEAM[unit.owner], frac, unit.flash, _color);
         paintTeam(slot.root, _color, false);
         slot.lastOwner = unit.owner;
         slot.lastFlash = flashing;
+        slot.lastWound = woundStep;
       }
       const clipName = unit.anim;
       if (slot.action !== clipName) {
@@ -774,12 +823,21 @@ export class Battlefield {
       const y = this.sim.sampleHeight(cx + w / 2, cz + h / 2);
       group.position.set(cx + w / 2, y, cz + h / 2);
       group.scale.set(1, 0.2 + 0.8 * progress, 1);
-      if (group.userData.lastOwner !== owner || group.userData.lastGhost !== ghost) {
-        paintTeam(group, TEAM[owner] ?? TEAM[0], ghost);
+      const live = this.sim.buildingById(id);
+      const maxHp = stat?.hp ?? 1;
+      const frac = !ghost && live ? live.hp / maxHp : 1;
+      const woundStep = Math.round((1 - Math.min(1, Math.max(0, frac))) * 8);
+      if (group.userData.lastOwner !== owner || group.userData.lastGhost !== ghost || group.userData.lastWound !== woundStep) {
+        woundTint(TEAM[owner] ?? TEAM[0], frac, 0, _color);
+        paintTeam(group, _color, ghost);
         group.userData.lastOwner = owner;
         group.userData.lastGhost = ghost;
+        group.userData.lastWound = woundStep;
       }
-      const live = this.sim.buildingById(id);
+      if (!ghost && live?.alive && live.hp < maxHp) {
+        const height = crackHeight(frac, true);
+        if (height > 0) this.pushCrack(cx + w / 2, y, cz + h / 2, height);
+      }
       this.paintBoost(group, live && live.boostLeft > 0 ? live.boostMag : 0, kind);
       if (selected.has(id) && this.rings.count < 96) {
         const idx = this.rings.count;
