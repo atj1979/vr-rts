@@ -70,6 +70,18 @@ Touch is not a remappable input kind. `DesktopControls` (`src/input/desktop.ts`)
 
 In a training scene (`context === 'scene'`) one finger is the left mouse button, so grab and release work by dragging. Remapping the mouse bindings changes what tap and hold do. The camera gestures stay fixed. `pointercancel` releases any held button, which iOS needs when it takes over a gesture.
 
+## Contact flares
+
+When Umbra damages something of yours, a glass column rises on that cell and stays up for about twelve seconds. Nearby blows share one column. The first blow in a twelve-second window also plays the alarm and the toast "Umbra is pressing the claim".
+
+| Surface | How you look at the fight |
+| --- | --- |
+| Desktop | Click the **Look** chip, or press `L` (`alert.look`). The orbit camera recenters on the column. |
+| Touch | Tap the **Look** chip. Same camera move as desktop. |
+| VR | The column is on the mesa. The wrist panel shows **Look — Umbra pressing**. Point and trigger, pinch, or poke it. That slides the table so the cell sits in front of you. Your head does not move. |
+
+`L` stays bound while a building ghost is up. It does nothing in the controls menu or during a drill. `?strike=1` forces one blow on your Foundry for tests. Pass — `tests/xr/alert.spec.ts` and `tests/xr/alert-touch.spec.ts`.
+
 ## Binding schema
 
 Stored in `localStorage` under `glassreach.controls.v1`. Export writes the same JSON.
@@ -136,6 +148,7 @@ Two actions may share one input on purpose. Grip hold is both `table.grab` and `
 | `camera.pan.pointer` | Shift + right drag |
 | `camera.zoom.in` / `out` | Wheel, and the right stick Y |
 | `camera.home` / `camera.reset` | Space / V |
+| `alert.look` | L |
 | `camera.focus` | Minimap (no device binding; the widget emits it) |
 | `table.grab` / `table.scale` | Grip hold and fist hold |
 | `menu.toggle` | M, and Esc while not placing |
@@ -219,4 +232,4 @@ window.__glassreach.getState()
 window.__glassreach.project(x, y, z) // desktop screen point of a map position
 ```
 
-`getState()` includes the selection, unit orders, buildings, control groups, table transform, desktop camera, resources, the active profile, every profile name, the context, the active profile's bindings, the placement ghost, the toast history, the menu capture state, and (while presenting) the wrist and menu button positions.
+`getState()` includes the selection, unit orders, buildings, control groups, table transform, desktop camera, resources, the active profile, every profile name, the context, the active profile's bindings, the placement ghost, the toast history, live contact flares (`alerts`), the menu capture state, and (while presenting) the wrist and menu button positions.

@@ -320,6 +320,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         pauseAi: params.has('pauseAi'),
       });
     }
+    if (params.has('strike')) session.armStrike();
     if (mode === 'gallery') await ensureGallery();
     applyMode(mode);
   }
@@ -487,6 +488,8 @@ class Match {
   onPauseChange?: (paused: boolean) => void;
   private pauseAi = false;
   private revealMap = false;
+  private strikeOnce = false;
+  private lookHint = 'L';
   private lastToast = '';
 
   get drilling(): boolean {
@@ -509,6 +512,12 @@ class Match {
       if (bound) hints[slot.id] = bound;
     }
     this.hud.setHints(hints);
+    this.lookHint = primaryHint(profile, 'battlefield', 'alert.look') || 'L';
+  }
+
+  /** Next sim step damages the Lumen Foundry as if Umbra had struck it. */
+  armStrike(): void {
+    this.strikeOnce = true;
   }
 
   private currentContextMenu(): ContextMenuState {
@@ -591,11 +600,7 @@ class Match {
     }
     if (inDrill && actionFrame) {
       this.training.update(dt, actionFrame, snapshot);
-      if (!this.pauseMatch && this.sim.winner === null) {
-        if (!this.pauseAi) this.ai.update(this.sim, dt);
-        this.sim.update(dt);
-        this.consumeEvents();
-      }
+      if (!this.pauseMatch && this.sim.winner === null) this.stepSim(dt);
       const drill = this.training.view();
       this.hud.setDrill(drill ? `${Math.ceil(drill.remaining)}s · score ${drill.score} · ${drill.instruction}` : null);
       this.hud.setSceneChrome(drill ? { phase: drill.phase, showExample: drill.showExample } : null);
@@ -614,11 +619,7 @@ class Match {
         ? this.xrHover(snapshot, commandHover)
         : this.desktopHover(commandHover);
     this.updateGhost();
-    if (this.sim.winner === null && !menuOpen) {
-      if (!this.pauseAi) this.ai.update(this.sim, dt);
-      this.sim.update(dt);
-      this.consumeEvents();
-    }
+    if (this.sim.winner === null && !menuOpen) this.stepSim(dt);
     const hoverIntent: HoverIntent | null =
       menuOpen || inDrill || !this.hover
         ? null
@@ -629,6 +630,7 @@ class Match {
       hoverIntent && this.hover && !this.build ? hoverIntent.tone : null,
     );
     this.view.update(dt, this.selected);
+    this.hud.setContact(this.view.contacts().length > 0, this.lookHint);
     const contextView = {
       menu: this.currentContextMenu(),
       groups: this.groupSizes(),
@@ -752,6 +754,7 @@ class Match {
       slots: this.currentContextMenu().slots.map((slot) => ({ id: slot.id, key: slot.key, label: slot.label, enabled: slot.enabled })),
       toast: this.hud.toastText || null,
       toasts: [...this.notes],
+      alerts: this.view.contacts(),
       menu: {
         open: this.menu.open,
         capturing: this.menu.capturing,
@@ -866,6 +869,10 @@ class Match {
     onAction('camera.home', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusHome(); });
     onAction('camera.reset', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.resetTable(); });
     onAction('camera.focus', (pulse) => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusMap(pulse.x ?? 0, pulse.z ?? 0); });
+    onAction('alert.look', () => {
+      if (this.context() === 'menu' || this.context() === 'scene') return;
+      this.lookAtContact();
+    });
     onAction('table.grab', (pulse) => { if (pulse.index !== undefined) this.grabIds.add(pulse.index); });
     onAction('table.scale', (pulse) => { if (pulse.index !== undefined) this.scaleIds.add(pulse.index); });
     onAction('menu.toggle', () => {
@@ -1359,6 +1366,7 @@ class Match {
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent();
     this.view.bind(this.sim);
+    this.hud.setContact(false, this.lookHint);
     this.selected.clear();
     this.build = null;
     this.buildMenuOpen = false;
@@ -1589,7 +1597,9 @@ class Match {
         this.sfx.relicSpawn();
         this.view.addPing(event.x, event.z);
       } else if (event.type === 'courierIdle' && event.owner === 0) this.note('Courier idle — assign a resource node');
+      else if (event.type === 'contact' && event.owner === 0) this.view.addContact(event.x, event.z);
       else if (event.type === 'underAttack') {
+        this.view.addContact(event.x, event.z);
         this.note('Umbra is pressing the claim');
         this.sfx.alarm();
       } else if (event.type === 'buildComplete' && event.owner === 0) this.sfx.ready();
@@ -1687,6 +1697,34 @@ class Match {
 
   private focusMap(x: number, z: number): void {
     this.desktop.target.copy(this.view.worldPoint(x, 0.3, z));
+  }
+
+  private stepSim(dt: number): void {
+    if (!this.pauseAi) this.ai.update(this.sim, dt);
+    this.sim.update(dt);
+    if (this.strikeOnce && this.sim.winner === null) {
+      this.strikeOnce = false;
+      const foundry = this.sim.buildings.find((building) => building.alive && building.owner === 0 && building.kind === 'foundry');
+      if (foundry) this.sim.debugEnemyHit(foundry.id, 80);
+    }
+    this.consumeEvents();
+  }
+
+  private lookAtContact(): void {
+    const flares = this.view.contacts();
+    if (flares.length === 0) return;
+    const latest = flares.reduce((best, flare) => (flare.life > best.life ? flare : best));
+    if (this.renderer.xr.isPresenting) this.bringToGaze(latest.x, latest.z);
+    else this.focusMap(latest.x, latest.z);
+  }
+
+  /** Slide the table so a map cell sits at the default gaze point. The head stays put. */
+  private bringToGaze(x: number, z: number): void {
+    const table = this.view.table;
+    _proj.set(x - MAP_W / 2, 0, z - MAP_H / 2).multiplyScalar(table.scale.x);
+    _proj.applyQuaternion(table.quaternion);
+    table.position.x = -_proj.x;
+    table.position.z = -0.45 - _proj.z;
   }
 
   private resetTable(): void {

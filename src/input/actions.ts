@@ -112,6 +112,7 @@ define({ id: 'camera.orbit.pointer', label: 'Drag-orbit', group: 'Camera', kind:
 define({ id: 'camera.zoom.in', label: 'Zoom in', group: 'Camera', kind: 'hold', contexts: play });
 define({ id: 'camera.zoom.out', label: 'Zoom out', group: 'Camera', kind: 'hold', contexts: play });
 define({ id: 'camera.home', label: 'Look at Foundry', group: 'Camera', kind: 'instant', contexts: play });
+define({ id: 'alert.look', label: 'Look at contact', group: 'Camera', kind: 'instant', contexts: play });
 define({ id: 'camera.reset', label: 'Reset view', group: 'Camera', kind: 'instant', contexts: play });
 define({ id: 'camera.focus', label: 'Focus minimap point', group: 'Camera', kind: 'instant', contexts: play });
 

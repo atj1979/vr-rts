@@ -84,6 +84,17 @@ interface Ping {
   life: number;
 }
 
+interface Flare {
+  x: number;
+  z: number;
+  life: number;
+  group: THREE.Group;
+}
+
+const FLARE_LIFE = 12;
+const FLARE_CLUSTER = 6;
+const FLARE_CAP = 4;
+
 const MAX_ORDER_VERTS = 512;
 
 export class Battlefield {
@@ -113,6 +124,8 @@ export class Battlefield {
   private beams: Beam[] = [];
   private waves: Wave[] = [];
   private pings: Ping[] = [];
+  private flares: Flare[] = [];
+  private flarePool: THREE.Group[] = [];
   private time = 0;
   private fogSeen = -1;
   private vr = false;
@@ -201,6 +214,7 @@ export class Battlefield {
     this.beams = [];
     this.waves = [];
     this.pings = [];
+    this.clearFlares();
     this.boltsMesh.count = 0;
     this.beamsMesh.count = 0;
     this.wavesMesh.count = 0;
@@ -263,6 +277,30 @@ export class Battlefield {
 
   addPing(x: number, z: number): void {
     this.pings.push({ x, z, life: 0.6 });
+  }
+
+  /** Raise or refresh a glass column at a contact. Nearby hits share one flare. */
+  addContact(x: number, z: number): void {
+    let flare = this.flares.find((item) => Math.hypot(item.x - x, item.z - z) < FLARE_CLUSTER);
+    if (!flare) {
+      if (this.flares.length >= FLARE_CAP) {
+        flare = this.flares.reduce((best, item) => (item.life < best.life ? item : best));
+      } else {
+        const group = this.flarePool.pop() ?? this.makeFlare();
+        group.visible = true;
+        this.mapRoot.add(group);
+        flare = { x, z, life: FLARE_LIFE, group };
+        this.flares.push(flare);
+      }
+    }
+    flare.x = x;
+    flare.z = z;
+    flare.life = FLARE_LIFE;
+    this.placeFlare(flare);
+  }
+
+  contacts(): { x: number; z: number; life: number }[] {
+    return this.flares.map((flare) => ({ x: flare.x, z: flare.z, life: flare.life }));
   }
 
   showCursor(x: number, z: number, tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null): void {
@@ -328,6 +366,69 @@ export class Battlefield {
     this.syncFeatures(selected);
     this.syncOrderLines(selected);
     this.syncFx(dt);
+    this.tickFlares(dt);
+  }
+
+  private makeFlare(): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'contact-flare';
+    const column = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.34, 12, 6),
+      new THREE.MeshBasicMaterial({ color: '#ff5a3c', transparent: true, opacity: 0.88, depthWrite: false }),
+    );
+    column.position.y = 6.15;
+    group.add(column);
+    const tip = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.38, 0),
+      new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.95, depthWrite: false }),
+    );
+    tip.position.y = 12.35;
+    group.add(tip);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.85, 1.2, 16),
+      new THREE.MeshBasicMaterial({ color: '#ffb4a2', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.16;
+    group.add(ring);
+    return group;
+  }
+
+  private placeFlare(flare: Flare): void {
+    const y = this.sim.sampleHeight(flare.x, flare.z);
+    flare.group.position.set(flare.x, y, flare.z);
+  }
+
+  private tickFlares(dt: number): void {
+    const pulse = 0.82 + Math.sin(this.time * 7) * 0.18;
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const flare = this.flares[i];
+      flare.life -= dt;
+      if (flare.life <= 0) {
+        this.releaseFlare(flare);
+        this.flares.splice(i, 1);
+        continue;
+      }
+      flare.group.scale.set(pulse, 1, pulse);
+      const fade = Math.min(1, flare.life / 1.5);
+      flare.group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mat = mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = (mesh.position.y > 10 ? 0.95 : 0.88) * fade;
+      });
+    }
+  }
+
+  private releaseFlare(flare: Flare): void {
+    flare.group.visible = false;
+    this.mapRoot.remove(flare.group);
+    this.flarePool.push(flare.group);
+  }
+
+  private clearFlares(): void {
+    for (const flare of this.flares) this.releaseFlare(flare);
+    this.flares = [];
   }
 
   private rebuildMap(): void {

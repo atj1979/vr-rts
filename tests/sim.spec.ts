@@ -713,6 +713,19 @@ for (let i = 0; i < 100; i++) featSim.update(0.05);
 const foundWarden = featSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'warden');
 check(!wardenRuin.active && wardenRuin.respawnLeft === 0 && !!foundWarden, 'repairing Dormant Warden spawns unique zero-crew Relic Warden once');
 
+const contactSim = new Simulation(1979);
+const lumenFoundry = contactSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry');
+check(!!lumenFoundry && contactSim.debugEnemyHit(lumenFoundry!.id, 40), 'an Umbra blow can be forced onto the Foundry');
+const alarm = contactSim.events.find((e) => e.type === 'underAttack');
+check(alarm?.type === 'underAttack' && alarm.x === 6.5 && alarm.z === 6.5, 'under attack names the Foundry cell');
+check(contactSim.events.filter((e) => e.type === 'contact').length === 1, 'the blow also raises a contact');
+contactSim.debugEnemyHit(lumenFoundry!.id, 10);
+check(contactSim.events.filter((e) => e.type === 'underAttack').length === 1, 'the alarm stays quiet for twelve seconds');
+check(contactSim.events.filter((e) => e.type === 'contact').length === 2, 'later blows still mark the contact');
+const beforeQuiet = contactSim.events.length;
+contactSim.debugDamage(lumenFoundry!.id, 5);
+check(contactSim.events.length === beforeQuiet, 'damage without an attacker does not raise a contact');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

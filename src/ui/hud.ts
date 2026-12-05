@@ -48,9 +48,11 @@ export class Hud {
   onToggleExample: () => void = () => {};
   hints: Partial<Record<HudAction, string>> = {};
   toastText = '';
+  contactLive = false;
   private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
   private trainKey = '';
   private toastEl: HTMLElement;
+  private alertEl: HTMLButtonElement;
   private toastUntil = 0;
   private banner: HTMLElement;
   private selectionEl: HTMLElement;
@@ -95,6 +97,7 @@ export class Hud {
         <button type="button" id="pause-match" class="pause">Training pauses match</button>
       </header>
       <div id="toast" class="toast"></div>
+      <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — Umbra pressing <kbd>L</kbd></button>
       <div id="banner" class="banner hidden"></div>
       <aside class="side">
         <canvas id="minimap" width="168" height="168"></canvas>
@@ -117,6 +120,12 @@ export class Hud {
     `;
     parent.appendChild(this.root);
     this.toastEl = this.root.querySelector('#toast') as HTMLElement;
+    this.alertEl = this.root.querySelector('#alert-look') as HTMLButtonElement;
+    this.alertEl.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.alertEl.blur();
+      this.onAction('alert.look');
+    });
     this.banner = this.root.querySelector('#banner') as HTMLElement;
     this.selectionEl = this.root.querySelector('#selection') as HTMLElement;
     this.helpEl = this.root.querySelector('#help') as HTMLElement;
@@ -206,6 +215,13 @@ export class Hud {
     }
     el.classList.remove('hidden');
     el.textContent = text;
+  }
+
+  setContact(active: boolean, hint = 'L'): void {
+    this.contactLive = active;
+    this.alertEl.classList.toggle('hidden', !active);
+    const kbd = this.alertEl.querySelector('kbd');
+    if (kbd) kbd.textContent = hint;
   }
 
   toast(message: string): void {
@@ -486,7 +502,7 @@ export class Hud {
 
   private touchUi = false;
   private static readonly TOUCH_HELP =
-    '<b>Tap</b> select · <b>Drag</b> pan · <b>Pinch</b> zoom · <b>Hold</b> or <b>2-finger tap</b> command · <b>Hold + drag</b> box select';
+    '<b>Tap</b> select · <b>Drag</b> pan · <b>Pinch</b> zoom · <b>Hold</b> or <b>2-finger tap</b> command · <b>Hold + drag</b> box select · tap <b>Look</b> when the mesa flares';
 
   /** Phone wording for the help line and dock. */
   setTouch(on: boolean): void {
@@ -609,7 +625,7 @@ export class Hud {
     const selKey = this.lastSelectionHtml;
     const stock = sim.players[0];
     const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
-    const wristKey = `${backend}|${sim.winner}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const wristKey = `${backend}|${sim.winner}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${this.contactLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -787,6 +803,16 @@ export class Hud {
         28,
         462,
       );
+    }
+    if (this.contactLive && sim.winner === null) {
+      const hot = hoverAction === 'alert.look';
+      this.vrButtons.unshift({ id: 'alert.look', x: 28, y: 400, w: 456, h: 42 });
+      ctx.fillStyle = hot ? '#ff8f6a' : '#ff5a3c';
+      roundRect(ctx, 28, 400, 456, 42, 10);
+      ctx.fill();
+      ctx.fillStyle = '#1a1208';
+      ctx.font = '700 18px system-ui, sans-serif';
+      ctx.fillText('Look — Umbra pressing', 48, 427);
     }
     ctx.fillStyle = this.toastText ? '#ffb4b4' : ctxView.hoverIntent ? '#7ef0e4' : '#c9d0d6';
     ctx.font = '16px system-ui, sans-serif';

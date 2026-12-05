@@ -223,6 +223,9 @@ const sceneExitKey = withMouse(sceneRouter, 'default', 'scene', {}, { down: ['Es
 check(sceneExitKey.pulses.some((pulse) => pulse.action === 'scene.exit'), 'Escape emits scene.exit in scene context');
 const drillKey = withMouse(sceneRouter, 'default', 'battlefield', {}, { down: ['KeyT'], pressed: ['KeyT'] });
 check(drillKey.pulses.some((pulse) => pulse.action === 'train.drill'), 'T emits train.drill on battlefield');
+const lookKey = withMouse(new InputRouter(), 'default', 'battlefield', {}, { down: ['KeyL'], pressed: ['KeyL'] });
+check(lookKey.pulses.some((pulse) => pulse.action === 'alert.look'), 'L looks at a contact');
+check(builtinProfiles()[0].layers.placement.some((binding) => binding.action === 'alert.look'), 'L still looks while placing');
 
 const conflict = findConflicts(builtinProfiles()[0].layers.battlefield, { kind: 'key', code: 'KeyB', gesture: 'press' }, 'order.stop');
 check(conflict.some((binding) => binding.action === 'build.menu'), 'rebinding B onto Stop reports the Build menu conflict');

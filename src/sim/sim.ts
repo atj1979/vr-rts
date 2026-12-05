@@ -168,7 +168,8 @@ export type SimEvent =
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
-  | { type: 'underAttack'; owner: Owner }
+  | { type: 'underAttack'; owner: Owner; x: number; z: number }
+  | { type: 'contact'; owner: Owner; x: number; z: number }
   | { type: 'win'; winner: Owner }
   | { type: 'gather'; owner: Owner }
   | { type: 'courierIdle'; owner: Owner; unitId: number }
@@ -651,6 +652,15 @@ export class Simulation {
     }
     const building = this.buildingById(id);
     if (building) this.damage(building, amount, null);
+  }
+
+  /** Test hook. Damage as if an Umbra unit landed the blow, so contact flares fire. */
+  debugEnemyHit(id: number, amount: number): boolean {
+    const target = this.unitById(id) ?? this.buildingById(id);
+    const foe = this.units.find((unit) => unit.alive && unit.owner === 1);
+    if (!target || !foe) return false;
+    this.damage(target, amount, foe);
+    return true;
   }
 
   /** Test hook. */
@@ -1292,9 +1302,13 @@ export class Simulation {
     if (!target.alive || this.winner !== null) return;
     target.hp -= amount;
     target.flash = 0.14;
-    if (target.owner === 0 && attacker && attacker.owner === 1 && this.time - this.lastAlert > 12) {
-      this.lastAlert = this.time;
-      this.events.push({ type: 'underAttack', owner: 0 });
+    if (target.owner === 0 && attacker && attacker.owner === 1) {
+      const hit = this.aimPoint(target);
+      this.events.push({ type: 'contact', owner: 0, x: hit.x, z: hit.z });
+      if (this.time - this.lastAlert > 12) {
+        this.lastAlert = this.time;
+        this.events.push({ type: 'underAttack', owner: 0, x: hit.x, z: hit.z });
+      }
     }
     if (target.hp > 0) return;
     target.hp = 0;
