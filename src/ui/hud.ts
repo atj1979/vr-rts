@@ -98,7 +98,6 @@ export class Hud {
         </div>
         <div class="stocks" id="stocks"></div>
         <button type="button" id="coach-skip" data-testid="coach-skip" class="hidden">Skip tip</button>
-        <button type="button" id="lean-step" data-testid="lean-step">Lean</button>
         <button type="button" id="open-controls" data-testid="open-controls">Controls</button>
         <div class="backend" id="backend"></div>
         <button type="button" id="pause-match" class="pause">Training pauses match</button>
@@ -109,6 +108,7 @@ export class Hud {
         <canvas id="minimap" width="168" height="168"></canvas>
         <button type="button" id="relic-alert" data-testid="relic-alert" class="relic-alert hidden"></button>
         <button type="button" id="strike-alert" data-testid="strike-alert" class="strike-alert hidden"></button>
+        <button type="button" id="lean-step" data-testid="lean-step">Lean</button>
         <div id="selection" class="selection">Nothing selected</div>
         <div id="trainbar" class="trainbar"></div>
       </aside>
@@ -270,7 +270,7 @@ export class Hud {
   flashRim(): void {
     this.rimEl.classList.add('on');
     window.clearTimeout(this.rimTimer);
-    this.rimTimer = window.setTimeout(() => this.rimEl.classList.remove('on'), 180);
+    this.rimTimer = window.setTimeout(() => this.rimEl.classList.remove('on'), 700);
   }
 
   toast(message: string): void {

@@ -180,7 +180,7 @@ export class XrRig {
       this.rays.forEach((line, index) => {
         (line.material as THREE.LineBasicMaterial).color.set(index === 0 ? 0xf0c27a : 0x9ad7ff);
       });
-    }, 140);
+    }, 420);
   }
 
   sample(): PointerSample[] {
