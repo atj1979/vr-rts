@@ -51,6 +51,9 @@ export class XrRig {
   private readonly curr = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly prevYaw = [0, 0];
   private readonly currYaw = [0, 0];
+  private readonly prevPitch = [0, 0];
+  private readonly currPitch = [0, 0];
+  private readonly euler = new THREE.Euler();
   private readonly wasGrab = [false, false];
   private readonly wasScale = [false, false];
   private readonly triggerWas = [false, false];
@@ -243,6 +246,7 @@ export class XrRig {
         this.wasScale[i] = false;
         this.prev[i].copy(this.curr[i]);
         this.prevYaw[i] = this.currYaw[i];
+        this.prevPitch[i] = this.currPitch[i];
       }
       return;
     }
@@ -254,6 +258,9 @@ export class XrRig {
       if (this.wasGrab[i]) {
         this.table.position.add(this.curr[i].clone().sub(this.prev[i]));
         this.rotateAround(this.curr[i], yawDelta(this.currYaw[i], this.prevYaw[i]));
+        const dp = yawDelta(this.currPitch[i], this.prevPitch[i]);
+        const step = THREE.MathUtils.clamp(dp, -0.12, 0.12);
+        if (Math.abs(step) > 1e-4) this.tiltBy(step);
       }
     } else if (ids.length === 2) {
       const a = ids[0];
@@ -281,6 +288,7 @@ export class XrRig {
       this.wasScale[i] = scaling.has(i);
       this.prev[i].copy(this.curr[i]);
       this.prevYaw[i] = this.currYaw[i];
+      this.prevPitch[i] = this.currPitch[i];
     }
   }
 
@@ -375,6 +383,8 @@ export class XrRig {
     this.curr[i].copy(origin);
     this.forward.set(0, 0, -1).applyQuaternion(controller.quaternion);
     this.currYaw[i] = Math.atan2(this.forward.x, this.forward.z);
+    this.euler.setFromQuaternion(controller.quaternion, 'YXZ');
+    this.currPitch[i] = this.euler.x;
     return {
       index: i,
       hand: handed,
@@ -547,6 +557,12 @@ export class XrRig {
     this.panel.position.set(0.06 * sign, 0.055, usingHand ? 0.02 : 0.03);
     this.panel.rotation.set(-1.05, 0.42 * sign, 0.18 * sign);
     this.panel.updateWorldMatrix(true, true);
+  }
+
+  private tiltBy(delta: number): void {
+    const pivot = this.table.getObjectByName('table-lean');
+    if (!pivot) return;
+    pivot.rotation.x = THREE.MathUtils.clamp(pivot.rotation.x + delta, -0.62, 0.16);
   }
 
   private rotateAround(point: THREE.Vector3, yaw: number): void {

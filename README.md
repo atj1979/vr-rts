@@ -47,6 +47,7 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Space | Look at your Foundry |
 | G | Look at the latest Umbra strike (camera on desktop, the table slides in VR) |
 | V | Reset the table and camera |
+| [ / ] | Tip the table toward you, or back. L or the Lean button cycles the lean. |
 | M, or Esc when not placing | Open the controls menu |
 | Minimap click | Move the camera |
 
@@ -78,7 +79,7 @@ Enter VR with the on-page button. The session asks for `local-floor` and optiona
 | Input | Action |
 | --- | --- |
 | Point + trigger | Select, box-select if you drag, or command the current selection |
-| Grip (either hand) | Grab the table. One hand slides and yaws it. Two hands also scale it. |
+| Grip (either hand) | Grab the table. One hand slides, yaws, and tips it with the wrist. Two hands also scale it. |
 | Fist (hand tracking) | Same grab as grip. All four fingertips in, index included. |
 | Pinch (hand tracking) | Same as the trigger: thumb to index tip. |
 | Poke | Index tip on a wrist or menu button |

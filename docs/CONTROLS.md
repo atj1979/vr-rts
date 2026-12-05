@@ -210,6 +210,18 @@ The rays and grip flags the gallery reads are filled by the same sampler the mat
 
 `scene.release` is bound to the release of the grab chord (grip click, pinch click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit, which is what #2 already does.
 
+## Table lean
+
+The mesa can tip toward you so a long match is not an hour of looking down. The headset never moves. Lean is kept when you grab, yaw, or scale, and `V` flattens it with the rest of the reset.
+
+| Path | How |
+| --- | --- |
+| Desktop | Hold `[` to tip the near edge up. Hold `]` to tip it back. `L`, or the **Lean** button, cycles flat → a little → a lot. |
+| Touch | Tap **Lean**. The finger verbs (tap, hold, drag, pinch, twist) are unchanged. |
+| Headset | **Lean** on the wrist panel cycles the same three stops. A one-hand grab also tips the mesa with the wrist: pitch the controller, or the fist, and the near edge follows. Two-hand grab still only slides, yaws, and scales. |
+
+The actions are `table.tilt.near`, `table.tilt.far`, and `table.tilt.step`.
+
 ## Haptics
 
 Select, command, placement, a finished building or a trained unit, a hit from your own glass, and an Umbra strike each send a short pulse. In a headset that is the controller motor. On a phone it is `navigator.vibrate` when the pointer is coarse. On a desktop there is no motor, so the same moment flashes an amber rim around the view and, in a headset, brightens the aim line.

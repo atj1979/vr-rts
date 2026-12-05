@@ -442,7 +442,7 @@ body > button {
 
 #scene-start.hidden { display: none; }
 
-#open-controls {
+#open-controls, #lean-step, #coach-skip {
   appearance: none;
   border: 1px solid rgba(227, 155, 58, 0.7);
   background: #241c14;
@@ -949,7 +949,7 @@ input, textarea {
   .topbar .backend,
   .topbar .pause { display: none; }
   .stocks { gap: 4px 8px; font-size: 11px; }
-  #open-controls { padding: 4px 8px; font-size: 11px; }
+  #open-controls, #lean-step { padding: 4px 8px; font-size: 11px; }
 
   .side {
     top: max(6px, env(safe-area-inset-top));

@@ -118,6 +118,9 @@ define({ id: 'camera.focus', label: 'Focus minimap point', group: 'Camera', kind
 
 define({ id: 'table.grab', label: 'Grab table', group: 'Table', kind: 'hold', contexts: play });
 define({ id: 'table.scale', label: 'Scale table', group: 'Table', kind: 'hold', contexts: play });
+define({ id: 'table.tilt.near', label: 'Tip table toward you', group: 'Table', kind: 'hold', contexts: play });
+define({ id: 'table.tilt.far', label: 'Tip table back', group: 'Table', kind: 'hold', contexts: play });
+define({ id: 'table.tilt.step', label: 'Cycle table lean', group: 'Table', kind: 'instant', contexts: play });
 
 define({ id: 'menu.toggle', label: 'Open menu', group: 'Menu', kind: 'instant', contexts: ['battlefield', 'placement'] });
 define({ id: 'menu.close', label: 'Close menu', group: 'Menu', kind: 'instant', contexts: ['menu'] });
