@@ -45,6 +45,7 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Middle drag | Turn the camera |
 | Shift + right drag | Pan |
 | Space | Look at your Foundry |
+| L | Look at the latest contact flare |
 | V | Reset the table and camera |
 | M, or Esc when not placing | Open the controls menu |
 | Minimap click | Move the camera |
@@ -82,7 +83,7 @@ Enter VR with the on-page button. The session asks for `local-floor` and optiona
 | A / B or X / Y | Add the unit you are pointing at. While placing, either face button cancels. |
 | Left stick | Pan the table |
 | Right stick | Orbit and zoom the table |
-| Wrist panel | Resources, crew, build, train, stop, hold, menu, and cancel. Point and click, or poke. |
+| Wrist panel | Resources, crew, build, train, stop, hold, menu, and cancel. Point and click, or poke. While Umbra is hitting you, **Look** slides the table so the flare sits in front of you. |
 | M, Esc, or the wrist Menu button | Controls. In the headset the remap panel floats in front of the table. |
 
 Left-handed swaps the sticks and wears the panel on the right wrist. Hand-tracking drops the controller buttons and uses pinch, fist, and poke. Both are profiles in the controls menu.

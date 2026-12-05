@@ -417,6 +417,7 @@ function desktopPlay(): Binding[] {
     key('KeyQ', 'camera.orbit.left', 'hold'),
     key('KeyE', 'camera.orbit.right', 'hold'),
     key('Space', 'camera.home'),
+    key('KeyL', 'alert.look'),
     key('KeyV', 'camera.reset'),
     key('Escape', 'menu.toggle'),
     key('KeyM', 'menu.toggle'),
