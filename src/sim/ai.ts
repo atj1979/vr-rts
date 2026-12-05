@@ -1,8 +1,18 @@
 import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, UNIT_STATS, type CoreResourceKind, type UnitKind } from './defs.ts';
 import { canAfford, type Simulation, type Unit } from './sim.ts';
 
+export type SkirmishPace = 'brisk' | 'measured' | 'patient';
+
+/** How soon Umbra commits a squad. The rules do not change, only the patience. */
+export function assaultPlan(pace: SkirmishPace): { need: number; late: number; lateCount: number; think: number } {
+  if (pace === 'brisk') return { need: 4, late: 90, lateCount: 3, think: 0.7 };
+  if (pace === 'patient') return { need: 8, late: 240, lateCount: 5, think: 1.45 };
+  return { need: 6, late: 150, lateCount: 4, think: 1 };
+}
+
 /** Skirmish opponent for Umbra Compact. Gathers, raises Armories, regroups, and marches. */
 export class Opponent {
+  pace: SkirmishPace = 'measured';
   private thinkIn = 0.8;
   private thinkCount = 0;
   private marching = false;
@@ -11,8 +21,9 @@ export class Opponent {
     if (sim.winner !== null) return;
     this.thinkIn -= dt;
     if (this.thinkIn > 0) return;
-    // Deterministic jitter (1.0s - 1.4s) avoids lock-step resonance with fixed sim steps.
-    this.thinkIn = 1.0 + (this.thinkCount++ % 5) * 0.1;
+    const plan = assaultPlan(this.pace);
+    // A little deterministic jitter avoids lock-step resonance with fixed sim steps.
+    this.thinkIn = plan.think + (this.thinkCount++ % 5) * 0.1;
     this.defend(sim);
     this.economy(sim);
     this.army(sim);
@@ -138,7 +149,8 @@ export class Opponent {
       }
       return;
     }
-    if (!this.marching && (fighters.length >= 6 || (sim.time > 150 && fighters.length >= 4))) this.marching = true;
+    const plan = assaultPlan(this.pace);
+    if (!this.marching && (fighters.length >= plan.need || (sim.time > plan.late && fighters.length >= plan.lateCount))) this.marching = true;
     if (!this.marching) return;
     const foundry = sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
     if (!foundry) return;

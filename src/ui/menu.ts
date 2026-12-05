@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
+import type { SkirmishPace } from '../sim/ai.ts';
 import { MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
 
 export type FrontMenuView = 'home' | 'maps' | 'settings';
@@ -119,6 +120,8 @@ export class FrontMenu {
     else if (action === 'pick-map' && value) {
       const map = MAP_PRESETS.find((m) => m.id === value);
       if (map) this.onSelectMap(map);
+    } else if (action === 'pace' && (value === 'brisk' || value === 'measured' || value === 'patient')) {
+      this.updateSettings({ pace: value });
     } else if (action === 'cam-speed' && value) {
       const num = Number(value);
       if (Number.isFinite(num)) this.updateSettings({ cameraSpeed: num });
@@ -148,6 +151,10 @@ export class FrontMenu {
       this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
     } else if (id === 'set:haptics') {
       this.updateSettings({ haptics: !this.settings.haptics });
+    } else if (id === 'set:pace') {
+      const order: SkirmishPace[] = ['measured', 'brisk', 'patient'];
+      const index = order.indexOf(this.settings.pace);
+      this.updateSettings({ pace: order[(index + 1) % order.length] ?? 'measured' });
     } else if (id === 'set:controls') this.onOpenControls();
     else if (id === 'set:dev') this.onOpenDev();
   }
@@ -194,6 +201,11 @@ export class FrontMenu {
     }
 
     const volPct = Math.round(this.settings.sfxVolume * 100);
+    const paceButtons = (['brisk', 'measured', 'patient'] as const).map((pace) => {
+      const active = this.settings.pace === pace;
+      const label = pace === 'brisk' ? 'Brisk' : pace === 'patient' ? 'Patient' : 'Measured';
+      return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="pace" data-value="${pace}" data-testid="pace-${pace}">${label}</button>`;
+    }).join('');
     const camButtons = CAM_SPEEDS.map((opt) => {
       const active = Math.abs(this.settings.cameraSpeed - opt.value) < 0.08;
       return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="cam-speed" data-value="${opt.value}" data-testid="cam-speed-${opt.label.toLowerCase()}">${opt.label}</button>`;
@@ -216,6 +228,10 @@ export class FrontMenu {
           <div class="setting-row">
             <span>Camera Speed</span>
             <div class="setting-ctrl seg-group">${camButtons}</div>
+          </div>
+          <div class="setting-row">
+            <span>Skirmish pace</span>
+            <div class="setting-ctrl seg-group">${paceButtons}</div>
           </div>
           <div class="setting-row">
             <span>Haptics</span>
@@ -263,7 +279,9 @@ export class FrontMenu {
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
     this.makeButton('set:mute', this.settings.muted ? 'Sound: Muted' : `Sound: ${Math.round(this.settings.sfxVolume * 100)}%`, -0.26, 1.44, -1.25);
     this.makeButton('set:cam', `Cam: ${camOpt.label}`, 0.26, 1.44, -1.25);
-    this.makeButton('set:haptics', this.settings.haptics ? 'Haptics: On' : 'Haptics: Off', 0, 1.64, -1.25);
+    const paceLabel = this.settings.pace === 'brisk' ? 'Brisk' : this.settings.pace === 'patient' ? 'Patient' : 'Measured';
+    this.makeButton('set:pace', `Pace: ${paceLabel}`, -0.26, 1.64, -1.25);
+    this.makeButton('set:haptics', this.settings.haptics ? 'Haptics: On' : 'Haptics: Off', 0.26, 1.64, -1.25);
     this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', -0.26, 1.24, -1.25);
     this.makeButton('set:controls', 'Controls', 0.26, 1.24, -1.25);
     this.makeButton('set:dev', 'Developer Tools', -0.26, 1.04, -1.25);

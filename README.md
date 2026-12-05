@@ -128,7 +128,7 @@ A live boost glows on the building and shows as an icon on the stock line, the s
 - Crew cap from finished buildings
 - Fog of war: unexplored, explored, visible. Enemy units hide outside vision. Buildings you have seen leave a ghost until you look again
 - Grid A* plus a Dijkstra flow field when several units share a goal, then separation and slide-along-walls movement
-- Umbra gathers, raises an Armory, pushes a Waystation toward the middle, and attack-moves once it has a squad
+- Umbra gathers, raises an Armory, pushes a Waystation toward the middle, and attack-moves once it has a squad. Settings → Skirmish pace makes that march brisk or patient.
 - Destroy the enemy Foundry to win. Lose yours and the mesa is gone
 
 ## What runs in Wasm

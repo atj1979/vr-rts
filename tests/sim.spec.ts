@@ -21,7 +21,7 @@ import { catalogPropIds, scenesForBuilding } from '../src/training/catalog.ts';
 import { effectLine, magnitudeForScore, nextBoost } from '../src/training/boosts.ts';
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
 import { unitGeometry } from '../src/assets/placeholders.ts';
-import { Opponent } from '../src/sim/ai.ts';
+import { assaultPlan, Opponent } from '../src/sim/ai.ts';
 import { Simulation } from '../src/sim/sim.ts';
 import { getNative, loadNative, useJsBackend } from '../src/wasm/native.ts';
 import { pickMap } from '../src/input/pick.ts';
@@ -85,6 +85,9 @@ if (victim && foe) {
   check(!!strike && strike.type === 'underAttack' && strike.kind === 'foundry' && strike.x > 0 && strike.z > 0, 'a strike names the place on the mesa');
   check(victim.alive && victim.hp === BUILDING_STATS.foundry.hp - 30, 'a warning strike leaves the foundry standing');
 }
+
+check(assaultPlan('brisk').need < assaultPlan('measured').need && assaultPlan('brisk').late < assaultPlan('measured').late, 'a brisk skirmish marches sooner');
+check(assaultPlan('patient').need > assaultPlan('measured').need && assaultPlan('patient').late > assaultPlan('measured').late, 'a patient skirmish waits longer');
 
 const long = new Simulation(1979);
 const opponent = new Opponent();

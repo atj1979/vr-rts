@@ -1,3 +1,4 @@
+import type { SkirmishPace } from '../sim/ai.ts';
 import type { MapId } from '../sim/defs.ts';
 
 export interface MapPreset {
@@ -43,6 +44,8 @@ export interface GameSettings {
   pauseTraining: boolean;
   /** Controller and phone pulses on select, command, and alarms. */
   haptics: boolean;
+  /** How soon Umbra marches. Measured is the original skirmish. */
+  pace: SkirmishPace;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -55,6 +58,7 @@ export function defaultSettings(): GameSettings {
     cameraSpeed: 1,
     pauseTraining: true,
     haptics: true,
+    pace: 'measured',
   };
 }
 
@@ -76,6 +80,7 @@ export function loadSettings(): GameSettings {
         : fallback.cameraSpeed,
       pauseTraining: typeof parsed.pauseTraining === 'boolean' ? parsed.pauseTraining : fallback.pauseTraining,
       haptics: typeof parsed.haptics === 'boolean' ? parsed.haptics : fallback.haptics,
+      pace: parsed.pace === 'brisk' || parsed.pace === 'patient' || parsed.pace === 'measured' ? parsed.pace : fallback.pace,
     };
   } catch {
     return fallback;

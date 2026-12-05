@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type MapId, type UnitKind } from './sim/defs.ts';
-import { Opponent } from './sim/ai.ts';
+import { Opponent, type SkirmishPace } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
 import { loadNative } from './wasm/native.ts';
@@ -121,6 +121,8 @@ export async function boot(root: HTMLElement): Promise<void> {
     desktop.panSpeed = settings.cameraSpeed;
     session.pauseMatch = settings.pauseTraining;
     session.haptics.enabled = settings.haptics;
+    session.pace = settings.pace;
+    session.ai.pace = settings.pace;
     hud.setPause(settings.pauseTraining);
     front.setSettings(settings);
   };
@@ -132,6 +134,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   desktop.panSpeed = settings.cameraSpeed;
   session.pauseMatch = settings.pauseTraining;
   session.haptics.enabled = settings.haptics;
+  session.pace = settings.pace;
+  session.ai.pace = settings.pace;
   session.onPauseChange = (paused) => {
     applySettings({ ...settings, pauseTraining: paused });
   };
@@ -491,6 +495,7 @@ class Match {
 
   haptics!: Haptics;
   coach!: Coach;
+  pace: SkirmishPace = 'measured';
 
   pauseMatch = true;
   mapName = 'Shattered Mesa';
@@ -780,6 +785,7 @@ class Match {
       beacon: this.view.beaconState(),
       haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
       coach: { step: this.coach.step, active: this.coach.active, text: this.coach.active ? this.coach.text : '' },
+      pace: this.pace,
       presenting: this.renderer.xr.isPresenting,
       pointers: this.pointers.map((pointer) => ({
         hand: pointer.hand,
@@ -1403,6 +1409,7 @@ class Match {
     this.sim = new Simulation(seed, mapId);
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent();
+    this.ai.pace = this.pace;
     this.view.bind(this.sim);
     this.selected.clear();
     this.build = null;

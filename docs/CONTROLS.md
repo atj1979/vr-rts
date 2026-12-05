@@ -210,6 +210,12 @@ The rays and grip flags the gallery reads are filled by the same sampler the mat
 
 `scene.release` is bound to the release of the grab chord (grip click, pinch click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit, which is what #2 already does.
 
+## Skirmish pace
+
+Settings → **Skirmish pace** is Brisk, Measured, or Patient. Measured is the original Umbra: it thinks about once a second and marches with six fighters, or four after two and a half minutes. Brisk thinks a little faster and marches with four, or three after a minute and a half. Patient thinks slower and waits for eight, or five after four minutes. The units, costs, and map do not change. In the headset the same choice is the **Pace** button, which cycles the three.
+
+The choice is saved with the other settings and applies to the next restart as well as the opponent already on the mesa.
+
 ## First command
 
 The first match, until you finish it or skip it, shows two lines: select a Courier, then send them. Doing the real action clears the line. **Skip tip** dismisses it. The choice is remembered in this browser (`glassreach.coach.v1`).
