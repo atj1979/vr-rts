@@ -210,6 +210,18 @@ The rays and grip flags the gallery reads are filled by the same sampler the mat
 
 `scene.release` is bound to the release of the grab chord (grip click, pinch click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit, which is what #2 already does.
 
+## Strike glance
+
+An Umbra hit on your glass raises a tall amber spire on that spot for about nine seconds, draws a box on the minimap, and shows a **Glance** chip. The spire is on the mesa, so it stays readable when the table is small.
+
+| Path | How to look at the strike |
+| --- | --- |
+| Desktop | `G`, or click the Glance chip. The camera looks at the spire. |
+| Touch | Tap the Glance chip. Same camera look. |
+| Headset | Point at **Glance** on the wrist panel and pull the trigger (or pinch, or poke). The mesa slides so the spire sits at center stage. Your head does not move. |
+
+`camera.alert` is the action. With no spire up it toasts “No strike to look toward”.
+
 ## Test hook
 
 The test hook is read-only:
@@ -217,6 +229,7 @@ The test hook is read-only:
 ```ts
 window.__glassreach.getState()
 window.__glassreach.project(x, y, z) // desktop screen point of a map position
+window.__glassreach.exert() // harness: one Umbra hit on your Foundry, so the strike spire rises
 ```
 
-`getState()` includes the selection, unit orders, buildings, control groups, table transform, desktop camera, resources, the active profile, every profile name, the context, the active profile's bindings, the placement ghost, the toast history, the menu capture state, and (while presenting) the wrist and menu button positions.
+`getState()` includes the selection, unit orders, buildings, control groups, table transform, desktop camera, resources, the active profile, every profile name, the context, the active profile's bindings, the placement ghost, the toast history, the menu capture state, the strike beacon while it is up, and (while presenting) the wrist and menu button positions.

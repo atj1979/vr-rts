@@ -72,6 +72,10 @@ export class Hud {
   private minimapBgCtx: CanvasRenderingContext2D | null;
   private lastMinimapAt = -1000;
   private relicAlertEl: HTMLElement;
+  private strikeEl: HTMLElement;
+  private rimEl: HTMLElement;
+  private rimTimer = 0;
+  private threat: { x: number; z: number; kind: string } | null = null;
   private activeRelicPos: { x: number; z: number } | null = null;
   private lastRelicAlertKey = '';
   private helpEl: HTMLElement;
@@ -99,6 +103,7 @@ export class Hud {
       <aside class="side">
         <canvas id="minimap" width="168" height="168"></canvas>
         <button type="button" id="relic-alert" data-testid="relic-alert" class="relic-alert hidden"></button>
+        <button type="button" id="strike-alert" data-testid="strike-alert" class="strike-alert hidden"></button>
         <div id="selection" class="selection">Nothing selected</div>
         <div id="trainbar" class="trainbar"></div>
       </aside>
@@ -108,6 +113,7 @@ export class Hud {
         <div class="groups-row" id="groups-row"></div>
         <footer class="dock" id="dock"></footer>
       </div>
+      <div id="haptic-rim" data-testid="haptic-rim"></div>
       <div id="marquee" class="marquee"></div>
       <div id="drill" class="drill hidden"></div>
       <div id="scene-chrome" class="scene-chrome hidden">
@@ -124,6 +130,8 @@ export class Hud {
     this.groupsEl = this.root.querySelector('#groups-row') as HTMLElement;
     this.intentEl = this.root.querySelector('#intent-pill') as HTMLElement;
     this.relicAlertEl = this.root.querySelector('#relic-alert') as HTMLElement;
+    this.strikeEl = this.root.querySelector('#strike-alert') as HTMLElement;
+    this.rimEl = this.root.querySelector('#haptic-rim') as HTMLElement;
     this.minimap = this.root.querySelector('#minimap') as HTMLCanvasElement;
     this.minimap.dataset.testid = 'minimap';
     this.vrCanvas = document.createElement('canvas');
@@ -164,6 +172,11 @@ export class Hud {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
       if (this.activeRelicPos) this.onMinimap(this.activeRelicPos.x, this.activeRelicPos.z);
+    });
+    this.strikeEl.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      this.onAction('camera.alert');
     });
   }
 
@@ -206,6 +219,28 @@ export class Hud {
     }
     el.classList.remove('hidden');
     el.textContent = text;
+  }
+
+  setThreat(threat: { x: number; z: number; kind: string } | null): void {
+    const key = threat ? `${threat.kind}:${threat.x.toFixed(1)}:${threat.z.toFixed(1)}` : '';
+    const prev = this.threat ? `${this.threat.kind}:${this.threat.x.toFixed(1)}:${this.threat.z.toFixed(1)}` : '';
+    this.threat = threat;
+    if (key === prev) return;
+    this.lastMinimapAt = -1000;
+    this.lastWristKey = '';
+    if (!threat) {
+      this.strikeEl.classList.add('hidden');
+      this.strikeEl.textContent = '';
+      return;
+    }
+    this.strikeEl.textContent = `▲ Umbra striking the ${threat.kind} · Glance`;
+    this.strikeEl.classList.remove('hidden');
+  }
+
+  flashRim(): void {
+    this.rimEl.classList.add('on');
+    window.clearTimeout(this.rimTimer);
+    this.rimTimer = window.setTimeout(() => this.rimEl.classList.remove('on'), 180);
   }
 
   toast(message: string): void {
@@ -486,7 +521,7 @@ export class Hud {
 
   private touchUi = false;
   private static readonly TOUCH_HELP =
-    '<b>Tap</b> select · <b>Drag</b> pan · <b>Pinch</b> zoom · <b>Hold</b> or <b>2-finger tap</b> command · <b>Hold + drag</b> box select';
+    '<b>Tap</b> select · <b>Drag</b> pan · <b>Pinch</b> zoom · <b>Hold</b> or <b>2-finger tap</b> command · <b>Hold + drag</b> box select · <b>Lean</b> tips the table';
 
   /** Phone wording for the help line and dock. */
   setTouch(on: boolean): void {
@@ -581,6 +616,15 @@ export class Hud {
       const idleCourier = unit.owner === 0 && unit.kind === 'courier' && !unit.order && !unit.hold && !unit.carry;
       dot(unit.x, unit.z, idleCourier ? '#ffe066' : FACTIONS[unit.owner].color, idleCourier ? 2.5 : 1.5);
     }
+    if (this.threat) {
+      const px = (this.threat.x / MAP_W) * w;
+      const pz = (this.threat.z / MAP_H) * w;
+      ctx.strokeStyle = '#ffb84d';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px - 6, pz - 6, 12, 12);
+      ctx.fillStyle = '#ff6a2a';
+      ctx.fillRect(px - 2, pz - 2, 4, 4);
+    }
   }
 
   private drawWrist(
@@ -609,7 +653,8 @@ export class Hud {
     const selKey = this.lastSelectionHtml;
     const stock = sim.players[0];
     const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
-    const wristKey = `${backend}|${sim.winner}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const threatKey = this.threat ? `${this.threat.kind}:${this.threat.x.toFixed(1)}` : '';
+    const wristKey = `${backend}|${sim.winner}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}|${threatKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -679,6 +724,20 @@ export class Hud {
     ctx.fillStyle = '#f4efe4';
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Menu', 406, 40);
+
+    if (this.threat) {
+      const hot = hoverAction === 'camera.alert';
+      this.vrButtons.push({ id: 'camera.alert', x: 28, y: 18, w: 132, h: 34 });
+      ctx.fillStyle = hot ? '#6a3418' : '#3a2014';
+      roundRect(ctx, 28, 18, 132, 34, 8);
+      ctx.fill();
+      ctx.lineWidth = hot ? 3 : 1.5;
+      ctx.strokeStyle = hot ? '#ffffff' : '#ffb84d';
+      ctx.stroke();
+      ctx.fillStyle = '#ffe0b0';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText('Glance', 58, 40);
+    }
 
     // Control group pills row
     ctxView.groups.forEach((count, idx) => {

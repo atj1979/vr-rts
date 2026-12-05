@@ -42,7 +42,9 @@ export type HudAction =
   | 'group.save.2'
   | 'group.save.3'
   | 'menu.toggle'
-  | 'match.restart';
+  | 'match.restart'
+  | 'camera.alert'
+  | 'table.tilt.step';
 
 export type SelectionContext =
   | 'placement'

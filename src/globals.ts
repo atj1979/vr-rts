@@ -1,6 +1,8 @@
 export interface GlassreachHook {
   getState: () => unknown;
   project?: (x: number, y: number, z: number) => { x: number; y: number } | null;
+  /** One scripted Umbra hit on the Lumen Foundry, so the strike spire can be tested. */
+  exert?: () => { x: number; z: number; kind: string } | null;
 }
 
 export interface IwerController {

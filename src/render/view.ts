@@ -107,6 +107,11 @@ export class Battlefield {
   private orderPos: Float32Array;
   private orderCol: Float32Array;
   private focusRing: THREE.Mesh;
+  private beacon: THREE.Group;
+  private beaconMat: THREE.MeshStandardMaterial;
+  private beaconLife = 0;
+  private beaconX = 0;
+  private beaconZ = 0;
   private ghost: THREE.Group | null = null;
   private cursorRing: THREE.Mesh;
   private bolts: Bolt[] = [];
@@ -190,6 +195,27 @@ export class Battlefield {
     );
     this.focusRing.visible = false;
     this.mapRoot.add(this.focusRing);
+    this.beaconMat = new THREE.MeshStandardMaterial({
+      color: '#ffb84d',
+      emissive: '#ff6a2a',
+      emissiveIntensity: 1.5,
+      roughness: 0.22,
+      metalness: 0.2,
+      transparent: true,
+    });
+    this.beacon = new THREE.Group();
+    this.beacon.name = 'strike-beacon';
+    this.beacon.visible = false;
+    const shard = new THREE.Mesh(new THREE.ConeGeometry(0.28, 6.4, 5), this.beaconMat);
+    shard.position.y = 3.2;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.7, 1.05, 5),
+      new THREE.MeshBasicMaterial({ color: '#ffb84d', transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.12;
+    this.beacon.add(shard, ring);
+    this.mapRoot.add(this.beacon);
     for (const kind of UNIT_KINDS) this.batches.set(kind, this.makeBatch(kind));
     this.rebuildMap();
   }
@@ -201,6 +227,8 @@ export class Battlefield {
     this.beams = [];
     this.waves = [];
     this.pings = [];
+    this.beaconLife = 0;
+    this.beacon.visible = false;
     this.boltsMesh.count = 0;
     this.beamsMesh.count = 0;
     this.wavesMesh.count = 0;
@@ -263,6 +291,19 @@ export class Battlefield {
 
   addPing(x: number, z: number): void {
     this.pings.push({ x, z, life: 0.6 });
+  }
+
+  /** Tall glass spire so a strike reads when the mesa is a miniature. */
+  raiseBeacon(x: number, z: number): void {
+    this.beaconX = x;
+    this.beaconZ = z;
+    this.beaconLife = 9;
+    this.beacon.visible = true;
+  }
+
+  beaconState(): { x: number; z: number; life: number } | null {
+    if (this.beaconLife <= 0) return null;
+    return { x: this.beaconX, z: this.beaconZ, life: this.beaconLife };
   }
 
   showCursor(x: number, z: number, tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null): void {
@@ -328,6 +369,23 @@ export class Battlefield {
     this.syncFeatures(selected);
     this.syncOrderLines(selected);
     this.syncFx(dt);
+    this.syncBeacon(dt);
+  }
+
+  private syncBeacon(dt: number): void {
+    if (this.beaconLife <= 0) {
+      this.beacon.visible = false;
+      return;
+    }
+    this.beaconLife = Math.max(0, this.beaconLife - dt);
+    const y = this.sim.sampleHeight(this.beaconX, this.beaconZ);
+    const pulse = 1 + Math.sin(this.time * 7) * 0.06;
+    this.beacon.visible = this.beaconLife > 0;
+    this.beacon.position.set(this.beaconX, y, this.beaconZ);
+    this.beacon.scale.setScalar(pulse);
+    const fade = Math.min(1, this.beaconLife / 1.4);
+    this.beaconMat.opacity = 0.55 + 0.45 * fade;
+    this.beaconMat.emissiveIntensity = 0.8 + Math.sin(this.time * 9) * 0.5 + 0.6;
   }
 
   private rebuildMap(): void {

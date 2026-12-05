@@ -76,6 +76,16 @@ if (own) {
   check(loss.winner === 1, 'losing the Lumen foundry loses');
 }
 
+const strikeSim = new Simulation(1979);
+const victim = strikeSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry');
+const foe = strikeSim.units.find((u) => u.alive && u.owner === 1);
+if (victim && foe) {
+  strikeSim.debugDamage(victim.id, 30, foe.id);
+  const strike = strikeSim.events.find((event) => event.type === 'underAttack');
+  check(!!strike && strike.type === 'underAttack' && strike.kind === 'foundry' && strike.x > 0 && strike.z > 0, 'a strike names the place on the mesa');
+  check(victim.alive && victim.hp === BUILDING_STATS.foundry.hp - 30, 'a warning strike leaves the foundry standing');
+}
+
 const long = new Simulation(1979);
 const opponent = new Opponent();
 for (let i = 0; i < 800; i++) {

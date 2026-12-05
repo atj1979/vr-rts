@@ -111,6 +111,8 @@ function keyName(code: string): string {
   if (code.startsWith('Arrow')) return code.slice(5);
   if (code === 'Space') return 'Space';
   if (code === 'Escape') return 'Esc';
+  if (code === 'BracketLeft') return '[';
+  if (code === 'BracketRight') return ']';
   if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
   return code;
 }
@@ -417,6 +419,7 @@ function desktopPlay(): Binding[] {
     key('KeyQ', 'camera.orbit.left', 'hold'),
     key('KeyE', 'camera.orbit.right', 'hold'),
     key('Space', 'camera.home'),
+    key('KeyG', 'camera.alert'),
     key('KeyV', 'camera.reset'),
     key('Escape', 'menu.toggle'),
     key('KeyM', 'menu.toggle'),

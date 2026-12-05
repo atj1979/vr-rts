@@ -85,6 +85,29 @@ canvas.view {
 }
 .relic-alert.hidden { display: none; }
 
+.strike-alert {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #1a1008;
+  background: linear-gradient(90deg, #ffb84d, #ff6a2a);
+  border: 1px solid #ffe0b0;
+  cursor: pointer;
+  text-align: left;
+}
+.strike-alert.hidden { display: none; }
+
+#haptic-rim {
+  position: fixed;
+  inset: 0;
+  border: 12px solid transparent;
+  pointer-events: none;
+  z-index: 40;
+  transition: border-color 0.08s linear;
+}
+#haptic-rim.on { border-color: rgba(255, 184, 77, 0.92); }
+
 .backend { color: #9aa3ad; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 
 .side {
@@ -937,7 +960,7 @@ input, textarea {
   #minimap { width: 104px; height: 104px; align-self: flex-end; }
   .selection { padding: 5px 6px; min-height: 0; max-height: 74px; overflow: hidden; font-size: 10.5px; line-height: 1.25; }
   .trainbar button { padding: 4px 6px; font-size: 10.5px; }
-  .relic-alert { padding: 3px 6px; font-size: 10px; }
+  .relic-alert, .strike-alert { padding: 3px 6px; font-size: 10px; }
 
   .help {
     left: max(6px, env(safe-area-inset-left));

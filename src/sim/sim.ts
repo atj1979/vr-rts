@@ -168,7 +168,7 @@ export type SimEvent =
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
-  | { type: 'underAttack'; owner: Owner }
+  | { type: 'underAttack'; owner: Owner; x: number; z: number; kind: string }
   | { type: 'win'; winner: Owner }
   | { type: 'gather'; owner: Owner }
   | { type: 'courierIdle'; owner: Owner; unitId: number }
@@ -643,14 +643,15 @@ export class Simulation {
   }
 
   /** Test hook. */
-  debugDamage(id: number, amount: number): void {
+  debugDamage(id: number, amount: number, attackerId?: number): void {
+    const attacker = attackerId !== undefined ? (this.unitById(attackerId) ?? null) : null;
     const unit = this.unitById(id);
     if (unit) {
-      this.damage(unit, amount, null);
+      this.damage(unit, amount, attacker);
       return;
     }
     const building = this.buildingById(id);
-    if (building) this.damage(building, amount, null);
+    if (building) this.damage(building, amount, attacker);
   }
 
   /** Test hook. */
@@ -1292,14 +1293,14 @@ export class Simulation {
     if (!target.alive || this.winner !== null) return;
     target.hp -= amount;
     target.flash = 0.14;
+    const point = this.aimPoint(target);
     if (target.owner === 0 && attacker && attacker.owner === 1 && this.time - this.lastAlert > 12) {
       this.lastAlert = this.time;
-      this.events.push({ type: 'underAttack', owner: 0 });
+      this.events.push({ type: 'underAttack', owner: 0, x: point.x, z: point.z, kind: target.kind });
     }
     if (target.hp > 0) return;
     target.hp = 0;
     target.alive = false;
-    const point = this.aimPoint(target);
     if (this.isUnit(target)) {
       target.deathT = 0;
       target.deathVisible = target.owner === 0 || this.cellVisible(0, target.x, target.z);

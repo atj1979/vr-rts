@@ -386,6 +386,7 @@ export async function boot(root: HTMLElement): Promise<void> {
       return { mode: 'match', mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
     },
     project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
+    exert: () => (mode === 'match' ? session.exert() : null),
   };
 
   let prev = -1;
@@ -488,6 +489,7 @@ class Match {
   private pauseAi = false;
   private revealMap = false;
   private lastToast = '';
+  private threatKind = '';
 
   get drilling(): boolean {
     return this.training.active;
@@ -634,6 +636,8 @@ class Match {
       groups: this.groupSizes(),
       hoverIntent,
     };
+    const beacon = this.view.beaconState();
+    this.hud.setThreat(beacon ? { x: beacon.x, z: beacon.z, kind: this.threatKind || 'claim' } : null);
     const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
     if (this.menu.open) this.menu.draw();
     if (wristDirty) this.xr.texture.needsUpdate = true;
@@ -760,6 +764,7 @@ class Match {
         message: this.menu.message,
         editContext: this.menu.editContext,
       },
+      beacon: this.view.beaconState(),
       presenting: this.renderer.xr.isPresenting,
       pointers: this.pointers.map((pointer) => ({
         hand: pointer.hand,
@@ -864,6 +869,7 @@ class Match {
       else this.desktop.orbit(-(pulse.dx ?? 0) * 0.005, (pulse.dy ?? 0) * 0.005);
     });
     onAction('camera.home', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusHome(); });
+    onAction('camera.alert', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.glanceStrike(); });
     onAction('camera.reset', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.resetTable(); });
     onAction('camera.focus', (pulse) => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusMap(pulse.x ?? 0, pulse.z ?? 0); });
     onAction('table.grab', (pulse) => { if (pulse.index !== undefined) this.grabIds.add(pulse.index); });
@@ -1590,8 +1596,11 @@ class Match {
         this.view.addPing(event.x, event.z);
       } else if (event.type === 'courierIdle' && event.owner === 0) this.note('Courier idle — assign a resource node');
       else if (event.type === 'underAttack') {
+        this.threatKind = event.kind;
+        this.view.raiseBeacon(event.x, event.z);
         this.note('Umbra is pressing the claim');
         this.sfx.alarm();
+        this.hud.flashRim();
       } else if (event.type === 'buildComplete' && event.owner === 0) this.sfx.ready();
       else if (event.type === 'trainComplete' && event.owner === 0) this.sfx.ready();
       else if (event.type === 'win') {
@@ -1687,6 +1696,34 @@ class Match {
 
   private focusMap(x: number, z: number): void {
     this.desktop.target.copy(this.view.worldPoint(x, 0.3, z));
+  }
+
+  private glanceStrike(): void {
+    const beacon = this.view.beaconState();
+    if (!beacon) {
+      this.note('No strike to look toward');
+      return;
+    }
+    if (this.renderer.xr.isPresenting) this.centerTableOn(beacon.x, beacon.z);
+    else this.focusMap(beacon.x, beacon.z);
+    this.sfx.select();
+  }
+
+  /** Slide the mesa so a map point sits at the stage center. The headset stays put. */
+  private centerTableOn(x: number, z: number): void {
+    const world = this.view.worldPoint(x, 0.2, z);
+    this.view.table.position.x += -world.x;
+    this.view.table.position.z += -0.45 - world.z;
+  }
+
+  exert(): { x: number; z: number; kind: string } | null {
+    const foundry = this.sim.buildings.find((building) => building.alive && building.owner === 0 && building.kind === 'foundry');
+    const attacker = this.sim.units.find((unit) => unit.alive && unit.owner === 1);
+    if (!foundry || !attacker) return null;
+    this.sim.debugDamage(foundry.id, 25, attacker.id);
+    this.consumeEvents();
+    const beacon = this.view.beaconState();
+    return beacon ? { x: beacon.x, z: beacon.z, kind: this.threatKind } : null;
   }
 
   private resetTable(): void {
