@@ -5,6 +5,7 @@ import { Opponent } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
 import { loadNative } from './wasm/native.ts';
+import { Haptics, type HapticReason } from './audio/haptics.ts';
 import { Sfx } from './audio/sfx.ts';
 import { DesktopControls } from './input/desktop.ts';
 import { pickMap, rayToMap, type PickHit } from './input/pick.ts';
@@ -118,6 +119,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     sfx.setOutput(settings.sfxVolume, settings.muted);
     desktop.panSpeed = settings.cameraSpeed;
     session.pauseMatch = settings.pauseTraining;
+    session.haptics.enabled = settings.haptics;
     hud.setPause(settings.pauseTraining);
     front.setSettings(settings);
   };
@@ -128,6 +130,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   sfx.setOutput(settings.sfxVolume, settings.muted);
   desktop.panSpeed = settings.cameraSpeed;
   session.pauseMatch = settings.pauseTraining;
+  session.haptics.enabled = settings.haptics;
   session.onPauseChange = (paused) => {
     applySettings({ ...settings, pauseTraining: paused });
   };
@@ -478,8 +481,11 @@ class Match {
       this.hud.setDrill(null);
       this.hud.setSceneChrome(null);
     };
+    this.haptics = new Haptics(() => this.renderer.xr.getSession() ?? null);
     this.bindActions();
   }
+
+  haptics!: Haptics;
 
   pauseMatch = true;
   mapName = 'Shattered Mesa';
@@ -765,6 +771,7 @@ class Match {
         editContext: this.menu.editContext,
       },
       beacon: this.view.beaconState(),
+      haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
       presenting: this.renderer.xr.isPresenting,
       pointers: this.pointers.map((pointer) => ({
         hand: pointer.hand,
@@ -1443,6 +1450,7 @@ class Match {
         if (built) built.buildLeft = 0;
       }
       this.sfx.place();
+      this.feel('place');
       this.build = null;
       this.buildMenuOpen = false;
     }
@@ -1460,6 +1468,7 @@ class Match {
           }
         }
         this.sfx.command();
+        this.feel('command');
         this.view.addPing(hit.x, hit.z);
       }
       return;
@@ -1489,6 +1498,7 @@ class Match {
       this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
     }
     this.sfx.command();
+    this.feel('command');
     this.view.addPing(hit.x, hit.z);
   }
 
@@ -1497,6 +1507,7 @@ class Match {
     else if (additive) this.selected.add(id);
     else this.selected = new Set([id]);
     this.sfx.select();
+    this.feel('select');
   }
 
   private selectScreen(rect: { x: number; y: number; w: number; h: number }, additive: boolean): void {
@@ -1521,6 +1532,7 @@ class Match {
     }
     if (!additive) this.selected.clear();
     for (const id of ids) this.selected.add(id);
+    if (ids.length) this.feel('select');
   }
 
   private selectMap(x0: number, z0: number, x1: number, z1: number, additive: boolean): void {
@@ -1540,6 +1552,7 @@ class Match {
       const cz = building.cz + stat.h / 2;
       if (cx >= minX && cx <= maxX && cz >= minZ && cz <= maxZ) this.selected.add(building.id);
     }
+    if (this.selected.size) this.feel('select');
   }
 
   private consumeEvents(): void {
@@ -1566,6 +1579,7 @@ class Match {
             if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused);
             if (event.owner === 0) this.sfx.hit();
           }
+          if (event.owner === 0) this.feel('hit');
         }
       } else if (event.type === 'focusMark' && event.owner === 0) {
         this.view.addWave(event.x, event.z, 1.35, '#ff9d73', 0.32);
@@ -1600,9 +1614,14 @@ class Match {
         this.view.raiseBeacon(event.x, event.z);
         this.note('Umbra is pressing the claim');
         this.sfx.alarm();
-        this.hud.flashRim();
-      } else if (event.type === 'buildComplete' && event.owner === 0) this.sfx.ready();
-      else if (event.type === 'trainComplete' && event.owner === 0) this.sfx.ready();
+        this.feel('alarm');
+      } else if (event.type === 'buildComplete' && event.owner === 0) {
+        this.sfx.ready();
+        this.feel('ready');
+      } else if (event.type === 'trainComplete' && event.owner === 0) {
+        this.sfx.ready();
+        this.feel('ready');
+      }
       else if (event.type === 'win') {
         if (event.winner === 0) this.sfx.win();
         else this.sfx.lose();
@@ -1751,6 +1770,12 @@ class Match {
       x: (_proj.x * 0.5 + 0.5) * window.innerWidth,
       y: (-_proj.y * 0.5 + 0.5) * window.innerHeight,
     };
+  }
+
+  private feel(reason: HapticReason): void {
+    if (!this.haptics.pulse(reason)) return;
+    this.hud.flashRim();
+    this.xr.flash();
   }
 
   private note(message: string): void {

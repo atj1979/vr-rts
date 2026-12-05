@@ -58,6 +58,8 @@ export class FrontMenu {
         this.updateSettings({ muted: input.checked });
       } else if (input.dataset.action === 'pause-train') {
         this.updateSettings({ pauseTraining: input.checked });
+      } else if (input.dataset.action === 'haptics') {
+        this.updateSettings({ haptics: input.checked });
       }
     });
 
@@ -144,6 +146,8 @@ export class FrontMenu {
       this.updateSettings({ cameraSpeed: next.value });
     } else if (id === 'set:pause') {
       this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
+    } else if (id === 'set:haptics') {
+      this.updateSettings({ haptics: !this.settings.haptics });
     } else if (id === 'set:controls') this.onOpenControls();
     else if (id === 'set:dev') this.onOpenDev();
   }
@@ -214,6 +218,10 @@ export class FrontMenu {
             <div class="setting-ctrl seg-group">${camButtons}</div>
           </div>
           <div class="setting-row">
+            <span>Haptics</span>
+            <label class="toggle-inline"><input type="checkbox" data-action="haptics" data-testid="settings-haptics" ${this.settings.haptics ? 'checked' : ''} /> Pulse on orders</label>
+          </div>
+          <div class="setting-row">
             <span>Training Drills</span>
             <label class="toggle-inline"><input type="checkbox" data-action="pause-train" data-testid="settings-pause-train" ${this.settings.pauseTraining ? 'checked' : ''} /> Pause match during drill</label>
           </div>
@@ -255,6 +263,7 @@ export class FrontMenu {
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
     this.makeButton('set:mute', this.settings.muted ? 'Sound: Muted' : `Sound: ${Math.round(this.settings.sfxVolume * 100)}%`, -0.26, 1.44, -1.25);
     this.makeButton('set:cam', `Cam: ${camOpt.label}`, 0.26, 1.44, -1.25);
+    this.makeButton('set:haptics', this.settings.haptics ? 'Haptics: On' : 'Haptics: Off', 0, 1.64, -1.25);
     this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', -0.26, 1.24, -1.25);
     this.makeButton('set:controls', 'Controls', 0.26, 1.24, -1.25);
     this.makeButton('set:dev', 'Developer Tools', -0.26, 1.04, -1.25);

@@ -210,6 +210,12 @@ The rays and grip flags the gallery reads are filled by the same sampler the mat
 
 `scene.release` is bound to the release of the grab chord (grip click, pinch click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit, which is what #2 already does.
 
+## Haptics
+
+Select, command, placement, a finished building or a trained unit, a hit from your own glass, and an Umbra strike each send a short pulse. In a headset that is the controller motor. On a phone it is `navigator.vibrate` when the pointer is coarse. On a desktop there is no motor, so the same moment flashes an amber rim around the view and, in a headset, brightens the aim line.
+
+Settings → **Haptics** turns the pulses off. The sounds stay. The choice is saved with the other settings.
+
 ## Strike glance
 
 An Umbra hit on your glass raises a tall amber spire on that spot for about nine seconds, draws a box on the minimap, and shows a **Glance** chip. The spire is on the mesa, so it stays readable when the table is small.

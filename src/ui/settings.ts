@@ -41,6 +41,8 @@ export interface GameSettings {
   cameraSpeed: number;
   /** Mirrors existing glassreach.pauseMatch preference. */
   pauseTraining: boolean;
+  /** Controller and phone pulses on select, command, and alarms. */
+  haptics: boolean;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -52,6 +54,7 @@ export function defaultSettings(): GameSettings {
     muted: false,
     cameraSpeed: 1,
     pauseTraining: true,
+    haptics: true,
   };
 }
 
@@ -72,6 +75,7 @@ export function loadSettings(): GameSettings {
         ? Math.max(0.4, Math.min(2, parsed.cameraSpeed))
         : fallback.cameraSpeed,
       pauseTraining: typeof parsed.pauseTraining === 'boolean' ? parsed.pauseTraining : fallback.pauseTraining,
+      haptics: typeof parsed.haptics === 'boolean' ? parsed.haptics : fallback.haptics,
     };
   } catch {
     return fallback;

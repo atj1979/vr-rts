@@ -52,6 +52,8 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 
 The bottom dock has the same build and train orders. **Controls** remaps every action. Profiles are Default, Left-handed, Hand-tracking, and any Custom copies you save in the browser. The full binding list is [docs/CONTROLS.md](docs/CONTROLS.md).
 
+Orders, strikes, and a finished hall also pulse the controller or the phone, and flash an amber rim on screen. Settings can turn the pulse off.
+
 ## Phone and touch controls
 
 iPhone Safari has no immersive WebXR, so on a phone Glassreach runs as the flat-screen game and the **Enter VR** badge is hidden. Everything is playable by finger:

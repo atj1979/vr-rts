@@ -72,6 +72,7 @@ export class XrRig {
   private sceneButtons: THREE.Object3D[] = [];
   private wrist: WristHand = 'left';
   hoverWrist: { u: number; v: number } | null = null;
+  private flashTimer = 0;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -164,6 +165,19 @@ export class XrRig {
 
   setWrist(hand: WristHand): void {
     this.wrist = hand;
+  }
+
+  /** Brief brightening of the aim lines, the visible half of a haptic pulse. */
+  flash(): void {
+    this.rays.forEach((line) => {
+      (line.material as THREE.LineBasicMaterial).color.set('#fff4d2');
+    });
+    window.clearTimeout(this.flashTimer);
+    this.flashTimer = window.setTimeout(() => {
+      this.rays.forEach((line, index) => {
+        (line.material as THREE.LineBasicMaterial).color.set(index === 0 ? 0xf0c27a : 0x9ad7ff);
+      });
+    }, 140);
   }
 
   sample(): PointerSample[] {
