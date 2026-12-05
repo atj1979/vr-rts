@@ -46,6 +46,7 @@ export class Hud {
   onTogglePause: () => void = () => {};
   onSceneStart: () => void = () => {};
   onToggleExample: () => void = () => {};
+  onCoachSkip: () => void = () => {};
   hints: Partial<Record<HudAction, string>> = {};
   toastText = '';
   private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
@@ -74,6 +75,8 @@ export class Hud {
   private relicAlertEl: HTMLElement;
   private strikeEl: HTMLElement;
   private rimEl: HTMLElement;
+  private coachEl: HTMLElement;
+  private coachSkip: HTMLElement;
   private rimTimer = 0;
   private threat: { x: number; z: number; kind: string } | null = null;
   private activeRelicPos: { x: number; z: number } | null = null;
@@ -94,6 +97,7 @@ export class Hud {
           <div class="subtitle">Lumen Foundry</div>
         </div>
         <div class="stocks" id="stocks"></div>
+        <button type="button" id="coach-skip" data-testid="coach-skip" class="hidden">Skip tip</button>
         <button type="button" id="lean-step" data-testid="lean-step">Lean</button>
         <button type="button" id="open-controls" data-testid="open-controls">Controls</button>
         <div class="backend" id="backend"></div>
@@ -114,6 +118,7 @@ export class Hud {
         <div class="groups-row" id="groups-row"></div>
         <footer class="dock" id="dock"></footer>
       </div>
+      <div id="coach" data-testid="coach" class="coach hidden"></div>
       <div id="haptic-rim" data-testid="haptic-rim"></div>
       <div id="marquee" class="marquee"></div>
       <div id="drill" class="drill hidden"></div>
@@ -133,6 +138,8 @@ export class Hud {
     this.relicAlertEl = this.root.querySelector('#relic-alert') as HTMLElement;
     this.strikeEl = this.root.querySelector('#strike-alert') as HTMLElement;
     this.rimEl = this.root.querySelector('#haptic-rim') as HTMLElement;
+    this.coachEl = this.root.querySelector('#coach') as HTMLElement;
+    this.coachSkip = this.root.querySelector('#coach-skip') as HTMLElement;
     this.minimap = this.root.querySelector('#minimap') as HTMLCanvasElement;
     this.minimap.dataset.testid = 'minimap';
     this.vrCanvas = document.createElement('canvas');
@@ -157,6 +164,11 @@ export class Hud {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
       this.onTogglePause();
+    });
+    this.coachSkip.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      this.onCoachSkip();
     });
     this.root.querySelector('#lean-step')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -241,6 +253,18 @@ export class Hud {
     }
     this.strikeEl.textContent = `▲ Umbra striking the ${threat.kind} · Glance`;
     this.strikeEl.classList.remove('hidden');
+  }
+
+  setCoach(text: string | null): void {
+    if (!text) {
+      this.coachEl.classList.add('hidden');
+      this.coachSkip.classList.add('hidden');
+      this.coachEl.textContent = '';
+      return;
+    }
+    if (this.coachEl.textContent !== text) this.coachEl.textContent = text;
+    this.coachEl.classList.remove('hidden');
+    this.coachSkip.classList.remove('hidden');
   }
 
   flashRim(): void {

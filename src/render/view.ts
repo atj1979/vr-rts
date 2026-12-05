@@ -113,6 +113,10 @@ export class Battlefield {
   private beaconLife = 0;
   private beaconX = 0;
   private beaconZ = 0;
+  private coachCanvas: HTMLCanvasElement;
+  private coachTex: THREE.CanvasTexture;
+  private coachMesh: THREE.Mesh;
+  private coachText = '';
   private ghost: THREE.Group | null = null;
   private cursorRing: THREE.Mesh;
   private bolts: Bolt[] = [];
@@ -219,6 +223,19 @@ export class Battlefield {
     ring.position.y = 0.12;
     this.beacon.add(shard, ring);
     this.mapRoot.add(this.beacon);
+    this.coachCanvas = document.createElement('canvas');
+    this.coachCanvas.width = 1024;
+    this.coachCanvas.height = 192;
+    this.coachTex = new THREE.CanvasTexture(this.coachCanvas);
+    this.coachTex.colorSpace = THREE.SRGBColorSpace;
+    this.coachMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 2.6),
+      new THREE.MeshBasicMaterial({ map: this.coachTex, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.coachMesh.name = 'coach-plaque';
+    this.coachMesh.position.set(0, 1.7, MAP_H / 2 + 0.85);
+    this.coachMesh.visible = false;
+    this.leanPivot.add(this.coachMesh);
     for (const kind of UNIT_KINDS) this.batches.set(kind, this.makeBatch(kind));
     this.rebuildMap();
   }
@@ -315,6 +332,28 @@ export class Battlefield {
     this.beaconZ = z;
     this.beaconLife = 9;
     this.beacon.visible = true;
+  }
+
+  setCoach(text: string | null): void {
+    const next = text ?? '';
+    if (next === this.coachText) return;
+    this.coachText = next;
+    this.coachMesh.visible = next.length > 0;
+    if (!next) return;
+    const ctx = this.coachCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 1024, 192);
+    ctx.fillStyle = '#16130f';
+    ctx.fillRect(0, 0, 1024, 192);
+    ctx.strokeStyle = '#e39b3a';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 1008, 176);
+    ctx.fillStyle = '#f4efe4';
+    ctx.font = '58px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(next, 512, 96);
+    this.coachTex.needsUpdate = true;
   }
 
   beaconState(): { x: number; z: number; life: number } | null {

@@ -210,6 +210,14 @@ The rays and grip flags the gallery reads are filled by the same sampler the mat
 
 `scene.release` is bound to the release of the grab chord (grip click, pinch click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit, which is what #2 already does.
 
+## First command
+
+The first match, until you finish it or skip it, shows two lines: select a Courier, then send them. Doing the real action clears the line. **Skip tip** dismisses it. The choice is remembered in this browser (`glassreach.coach.v1`).
+
+The line sits on the flat HUD, and the same words are on a plaque along the near edge of the mesa so a headset can read them. It does not take pointer events except the skip button, and the headset hides the flat copy.
+
+A harness URL stays quiet unless it asks for `coach=1`. `coach=0` hides it everywhere.
+
 ## Table lean
 
 The mesa can tip toward you so a long match is not an hour of looking down. The headset never moves. Lean is kept when you grab, yaw, or scale, and `V` flattens it with the rest of the reset.

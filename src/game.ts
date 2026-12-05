@@ -24,6 +24,7 @@ import {
   type DeviceSnapshot,
 } from './input/index.ts';
 import { Battlefield } from './render/view.ts';
+import { Coach } from './ui/coach.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
 import {
   buildContextCommands,
@@ -302,6 +303,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_TOGGLE_EXAMPLE);
   };
   hud.setPause(session.pauseMatch);
+  hud.onCoachSkip = () => session.dismissCoach();
   hud.onMinimap = (x, z) => {
     const ctx = session.context();
     if (mode !== 'match' || (ctx !== 'battlefield' && ctx !== 'placement')) return;
@@ -482,10 +484,13 @@ class Match {
       this.hud.setSceneChrome(null);
     };
     this.haptics = new Haptics(() => this.renderer.xr.getSession() ?? null);
+    this.coach = new Coach(new URLSearchParams(location.search));
+    this.syncCoach();
     this.bindActions();
   }
 
   haptics!: Haptics;
+  coach!: Coach;
 
   pauseMatch = true;
   mapName = 'Shattered Mesa';
@@ -644,6 +649,7 @@ class Match {
     };
     const beacon = this.view.beaconState();
     this.hud.setThreat(beacon ? { x: beacon.x, z: beacon.z, kind: this.threatKind || 'claim' } : null);
+    this.syncCoach();
     const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
     if (this.menu.open) this.menu.draw();
     if (wristDirty) this.xr.texture.needsUpdate = true;
@@ -773,6 +779,7 @@ class Match {
       },
       beacon: this.view.beaconState(),
       haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
+      coach: { step: this.coach.step, active: this.coach.active, text: this.coach.active ? this.coach.text : '' },
       presenting: this.renderer.xr.isPresenting,
       pointers: this.pointers.map((pointer) => ({
         hand: pointer.hand,
@@ -1498,6 +1505,7 @@ class Match {
       }
       return;
     }
+    this.coach.note('command');
     if ((hit.kind === 'unit' || hit.kind === 'building') && !this.owns(hit)) {
       this.sim.command(0, units, { type: 'attack', targetId: hit.id });
     } else if (hit.kind === 'node') {
@@ -1533,6 +1541,7 @@ class Match {
     else this.selected = new Set([id]);
     this.sfx.select();
     this.feel('select');
+    if (this.sim.unitById(id)?.owner === 0) this.coach.note('select');
   }
 
   private selectScreen(rect: { x: number; y: number; w: number; h: number }, additive: boolean): void {
@@ -1558,6 +1567,7 @@ class Match {
     if (!additive) this.selected.clear();
     for (const id of ids) this.selected.add(id);
     if (ids.length) this.feel('select');
+    if (ids.some((id) => this.sim.unitById(id)?.owner === 0)) this.coach.note('select');
   }
 
   private selectMap(x0: number, z0: number, x1: number, z1: number, additive: boolean): void {
@@ -1578,6 +1588,7 @@ class Match {
       if (cx >= minX && cx <= maxX && cz >= minZ && cz <= maxZ) this.selected.add(building.id);
     }
     if (this.selected.size) this.feel('select');
+    if ([...this.selected].some((id) => this.sim.unitById(id)?.owner === 0)) this.coach.note('select');
   }
 
   private consumeEvents(): void {
@@ -1796,6 +1807,17 @@ class Match {
       x: (_proj.x * 0.5 + 0.5) * window.innerWidth,
       y: (-_proj.y * 0.5 + 0.5) * window.innerHeight,
     };
+  }
+
+  dismissCoach(): void {
+    this.coach.dismiss();
+    this.syncCoach();
+  }
+
+  private syncCoach(): void {
+    const text = this.coach.active ? this.coach.text : null;
+    this.hud.setCoach(text);
+    this.view.setCoach(text);
   }
 
   private feel(reason: HapticReason): void {
