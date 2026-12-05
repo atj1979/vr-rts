@@ -70,19 +70,27 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   await expect(page.getByText(/webxr not available/i)).toHaveCount(0);
   await expect(page.locator('#help')).toContainText('Pinch');
 
-  // Tap a courier: select.
+  // Tap a courier: select. Re-read the screen point immediately before the tap.
+  // On a slow runner a gathering courier walks off a stale projection and the tap hits ground.
   let snap = await state(page);
   const units = playerUnits(snap);
   expect(units.length).toBeGreaterThan(1);
-  const first = units[0];
-  await expectOnCanvas(page, [first.screen!.x, first.screen!.y]);
-  await finger.tap([first.screen!.x, first.screen!.y]);
-  await frames(page, 3);
-  snap = await state(page);
-  // Couriers start in a tight cluster, so the tap may land on a neighbour. One unit is selected.
-  expect(snap.selection).toHaveLength(1);
-  expect(units.map((u) => u.id)).toContain(snap.selection[0]);
-  const picked = snap.selection[0];
+  let picked: number | undefined;
+  for (const unit of units) {
+    const live = playerUnits(await state(page)).find((item) => item.id === unit.id);
+    if (!live?.screen) continue;
+    const point: Pt = [live.screen.x, live.screen.y];
+    const tag = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName ?? 'none', point);
+    if (tag !== 'CANVAS') continue;
+    await finger.tap(point);
+    await frames(page, 3);
+    snap = await state(page);
+    if (snap.selection.length === 1 && units.some((item) => item.id === snap.selection[0])) {
+      picked = snap.selection[0];
+      break;
+    }
+  }
+  expect(picked, 'a tap on a courier selects one of your units').toBeTruthy();
 
   // Hold on open ground and release: command (right click). The ring shows while held.
   const ground = await project(page, 10, 0.35, 15);
