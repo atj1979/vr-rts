@@ -326,6 +326,30 @@ export async function boot(root: HTMLElement): Promise<void> {
 
   const vrButton = VRButton.createButton(renderer, { optionalFeatures: ['hand-tracking', 'local-floor'] });
   document.body.appendChild(vrButton);
+  // iPhone Safari has no immersive WebXR. three's "WEBXR NOT AVAILABLE" badge would sit on top of
+  // the dock and menu, so drop it on touch devices that cannot enter VR. Desktop keeps the badge.
+  const touchDevice = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  const xrApi = (navigator as Navigator & { xr?: { isSessionSupported(mode: string): Promise<boolean> } }).xr;
+  if (!xrApi) {
+    if (touchDevice) vrButton.remove();
+  } else if (touchDevice) {
+    xrApi.isSessionSupported('immersive-vr').then((ok) => { if (!ok) vrButton.remove(); }, () => vrButton.remove());
+  }
+  const markTouchUi = () => {
+    document.documentElement.classList.add('touch-ui');
+    hud.setTouch(true);
+    session.refreshHints();
+  };
+  if (window.matchMedia('(pointer: coarse)').matches) markTouchUi();
+  desktop.onTouchSeen = markTouchUi;
+  // iOS blocks audio until a gesture it counts as activation. pointerdown is not one; touchend and click are.
+  const unlockAudio = () => sfx.resume();
+  window.addEventListener('touchend', unlockAudio, { passive: true });
+  window.addEventListener('click', unlockAudio, { passive: true });
+  // Stop Safari's pinch / double-tap page zoom from taking the gesture away from the game.
+  for (const name of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(name, (ev) => ev.preventDefault(), { passive: false });
+  }
   renderer.xr.addEventListener('sessionstart', () => {
     hud.setVr(true);
     view.setVr(true);
@@ -340,12 +364,16 @@ export async function boot(root: HTMLElement): Promise<void> {
     syncChrome();
   });
   window.addEventListener('pointerdown', () => sfx.resume());
-  window.addEventListener('resize', () => {
+  const resizeView = () => {
     if (renderer.xr.isPresenting) return;
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+  };
+  window.addEventListener('resize', resizeView);
+  // iOS reports the old size at orientationchange and the new one a beat later.
+  window.addEventListener('orientationchange', () => { window.setTimeout(resizeView, 250); });
+  window.visualViewport?.addEventListener('resize', resizeView);
 
   window.__glassreach = {
     getState: () => {
@@ -512,7 +540,9 @@ class Match {
     this.xr.grabEnabled = false;
     this.xr.panelEnabled = false;
     this.xr.panel.visible = false;
+    this.desktop.touchDragMode = 'mouse';
     const sampled = this.desktop.sample();
+    this.desktop.takeTouchCamera();
     const snapshot: DeviceSnapshot = { presenting, ...sampled, xr: this.xr.sample() };
     this.pointers = snapshot.xr;
     const actionFrame = this.router.update(snapshot, profile, 'scene');
@@ -536,7 +566,10 @@ class Match {
     this.view.table.visible = !inDrill;
     this.xr.grabEnabled = !inDrill;
     this.xr.panelEnabled = !inDrill;
+    // Training scenes need real drags (grab props); the battlefield uses a finger drag for the camera.
+    this.desktop.touchDragMode = inDrill ? 'mouse' : 'camera';
     const sampled = this.desktop.sample();
+    this.applyTouchCamera(presenting);
     const snapshot: DeviceSnapshot = { presenting, ...sampled, xr: this.xr.sample() };
     this.pointers = snapshot.xr;
     let actionFrame: ActionFrame | null = null;
@@ -1268,6 +1301,15 @@ class Match {
     if (!action) return false;
     emitAction(action);
     return true;
+  }
+
+  /** Pinch zoom, two-finger orbit and drag-pan from a phone. Only on the open battlefield. */
+  private applyTouchCamera(presenting: boolean): void {
+    const touch = this.desktop.takeTouchCamera();
+    if (presenting || this.context() === 'menu' || this.context() === 'scene') return;
+    if (touch.zoom !== 1) this.desktop.zoom(touch.zoom);
+    if (touch.yaw !== 0) this.desktop.orbit(touch.yaw, 0);
+    if (touch.panX !== 0 || touch.panY !== 0) this.desktop.panByPixels(touch.panX, touch.panY);
   }
 
   private viewMove(pulse: ActionPulse, forward: number, strafe: number): void {

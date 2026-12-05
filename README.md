@@ -51,6 +51,23 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 
 The bottom dock has the same build and train orders. **Controls** remaps every action. Profiles are Default, Left-handed, Hand-tracking, and any Custom copies you save in the browser. The full binding list is [docs/CONTROLS.md](docs/CONTROLS.md).
 
+## Phone and touch controls
+
+iPhone Safari has no immersive WebXR, so on a phone Glassreach runs as the flat-screen game and the **Enter VR** badge is hidden. Everything is playable by finger:
+
+| Gesture | Action |
+| --- | --- |
+| Tap | Select a unit or building. Tap empty ground to clear. Confirms a placement. |
+| Hold, then release | Command (move, attack-move, gather). Cancels a placement. A ring shows once the hold registers. |
+| Two-finger tap | Same command, at the midpoint |
+| Drag | Pan the camera |
+| Hold, then drag | Box-select |
+| Pinch | Zoom |
+| Twist two fingers | Orbit |
+| Minimap tap | Move the camera |
+
+The HUD shrinks on landscape and portrait phones. Landscape is the better way to play. iOS silent mode mutes WebAudio, so flip the ring switch if there is no sound. `npm run test:xr` includes `tests/xr/touch.spec.ts`, which drives these gestures with an iPhone viewport and no `navigator.xr`, and records a WebM.
+
 ## VR controls
 
 Enter VR with the on-page button. The session asks for `local-floor` and optional hand-tracking. Tested target: Meta Quest browser and any WebXR browser. Desktop mouse and keyboard stay available for development.
