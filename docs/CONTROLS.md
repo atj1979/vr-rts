@@ -80,7 +80,7 @@ When Umbra damages something of yours, a glass column rises on that cell and sta
 | Touch | Tap the **Look** chip. Same camera move as desktop. |
 | VR | The column is on the mesa. The wrist panel shows **Look — Umbra pressing**. Point and trigger, pinch, or poke it. That slides the table so the cell sits in front of you. Your head does not move. |
 
-`L` stays bound while a building ghost is up. It does nothing in the controls menu or during a drill. `?strike=1` forces one blow on your Foundry for tests. Pass — `tests/xr/alert.spec.ts` and `tests/xr/alert-touch.spec.ts`.
+`L` stays bound while a building ghost is up. It does nothing in the controls menu or during a drill. `?strike=1` forces one blow on your Foundry for tests. `?nick=1` also nicks one Courier so a figurine crack can be checked. Pass — `tests/xr/alert.spec.ts` and `tests/xr/alert-touch.spec.ts`.
 
 ## Binding schema
 

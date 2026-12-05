@@ -21,6 +21,7 @@ import { catalogPropIds, scenesForBuilding } from '../src/training/catalog.ts';
 import { effectLine, magnitudeForScore, nextBoost } from '../src/training/boosts.ts';
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
 import { unitGeometry } from '../src/assets/placeholders.ts';
+import { crackHeight, woundTint } from '../src/render/materials.ts';
 import { Opponent } from '../src/sim/ai.ts';
 import { Simulation } from '../src/sim/sim.ts';
 import { getNative, loadNative, useJsBackend } from '../src/wasm/native.ts';
@@ -725,6 +726,18 @@ check(contactSim.events.filter((e) => e.type === 'contact').length === 2, 'later
 const beforeQuiet = contactSim.events.length;
 contactSim.debugDamage(lumenFoundry!.id, 5);
 check(contactSim.events.length === beforeQuiet, 'damage without an attacker does not raise a contact');
+
+const amber = new THREE.Color('#e39b3a');
+const tint = new THREE.Color();
+woundTint(amber, 1, 0, tint);
+check(Math.abs(tint.r - amber.r) < 1e-4 && Math.abs(tint.g - amber.g) < 1e-4, 'full health keeps the team color');
+const healthySum = tint.r + tint.g + tint.b;
+woundTint(amber, 0.2, 0, tint);
+check(tint.r + tint.g + tint.b < healthySum - 0.25, 'a deep wound darkens the team tint');
+woundTint(amber, 0.2, 0.14, tint);
+check(tint.r + tint.g + tint.b > 2.2, 'a hit flash still flares toward white');
+check(crackHeight(1, false) === 0, 'a healthy figurine grows no crack');
+check(crackHeight(0.4, true) > crackHeight(0.4, false), 'a wounded hall grows a taller crack than a figurine');
 
 if (failed) {
   console.error(`${failed} check(s) failed`);
