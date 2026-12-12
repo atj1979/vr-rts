@@ -74,7 +74,7 @@ In a training scene (`context === 'scene'`) one finger is the left mouse button,
 
 ## First command
 
-The first match, until you finish it or skip it, shows two lines: select a Courier, then send them. Doing the action clears that line. **Skip tip** dismisses the rest. The choice is remembered in this browser (`glassreach.coach.v1`).
+The first match, until you finish it or skip it, shows four lines: select a Courier, send them, raise an Armory, then answer the contact with **Look**. Doing the action clears that line. **Skip tip** dismisses the rest. The choice is remembered in this browser (`glassreach.coach.v1`).
 
 The line sits on the flat HUD. The same words are on a plaque along the near edge of the mesa, which is what a headset reads. The flat copy does not take pointer events. The headset hides it and shows **Skip tip** on the wrist panel instead.
 
