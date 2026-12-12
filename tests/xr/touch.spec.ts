@@ -178,11 +178,22 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   const minY = Math.min(...points.map((p) => p.y)) - 24;
   const maxX = Math.max(...points.map((p) => p.x)) + 24;
   const maxY = Math.max(...points.map((p) => p.y)) + 24;
-  await expectOnCanvas(page, [minX, minY]);
+  const midX = (minX + maxX) / 2;
+  const midY = (minY + maxY) / 2;
+  // The padded corner can sit under the top bar. Walk it toward the units until it is on the mesa.
+  let originX = minX;
+  let originY = minY;
+  for (let step = 0; step < 8; step++) {
+    const tag = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName ?? 'none', [originX, originY]);
+    if (tag === 'CANVAS') break;
+    originX += (midX - originX) * 0.35;
+    originY += (midY - originY) * 0.35;
+  }
+  await expectOnCanvas(page, [originX, originY]);
   // Hold first, then move.
-  await finger.down([minX, minY]);
+  await finger.down([originX, originY]);
   await pause(600);
-  for (let i = 1; i <= 8; i++) { await finger.move([minX + ((maxX - minX) * i) / 8, minY + ((maxY - minY) * i) / 8]); await pause(30); }
+  for (let i = 1; i <= 8; i++) { await finger.move([originX + ((maxX - originX) * i) / 8, originY + ((maxY - originY) * i) / 8]); await pause(30); }
   await frames(page, 2);
   await expect(page.locator('#marquee')).toBeVisible();
   await finger.up();
