@@ -62,7 +62,7 @@ iPhone Safari has no immersive WebXR, so on a phone Glassreach runs as the flat-
 | --- | --- |
 | Tap | Select a unit or building. Tap empty ground to clear. Confirms a placement. |
 | Hold, then release | Command (move, attack-move, gather). Cancels a placement. A ring shows once the hold registers. |
-| Two-finger tap | Same command, at the midpoint |
+| Two-finger tap | Same command, at the midpoint. A little spread, drift, or a slow lift still counts. |
 | Drag | Pan the camera |
 | Hold, then drag | Box-select |
 | Pinch | Zoom |
