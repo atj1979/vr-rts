@@ -44,7 +44,8 @@ export type HudAction =
   | 'menu.toggle'
   | 'match.restart'
   | 'alert.look'
-  | 'table.tilt.step';
+  | 'table.tilt.step'
+  | 'coach.skip';
 
 export type SelectionContext =
   | 'placement'

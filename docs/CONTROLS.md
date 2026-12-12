@@ -70,6 +70,14 @@ Touch is not a remappable input kind. `DesktopControls` (`src/input/desktop.ts`)
 
 In a training scene (`context === 'scene'`) one finger is the left mouse button, so grab and release work by dragging. Remapping the mouse bindings changes what tap and hold do. The camera gestures stay fixed. `pointercancel` releases any held button, which iOS needs when it takes over a gesture.
 
+## First command
+
+The first match, until you finish it or skip it, shows two lines: select a Courier, then send them. Doing the action clears that line. **Skip tip** dismisses the rest. The choice is remembered in this browser (`glassreach.coach.v1`).
+
+The line sits on the flat HUD. The same words are on a plaque along the near edge of the mesa, which is what a headset reads. The flat copy does not take pointer events. The headset hides it and shows **Skip tip** on the wrist panel instead.
+
+A harness page stays quiet unless the URL asks for `coach=1`. `coach=0` hides the tip everywhere.
+
 ## Table lean
 
 The mesa can tip toward you so a long match is not an hour of looking down. The headset never moves. Lean stays while you grab, yaw, or scale. `V` flattens it with the rest of the reset. `L` is still Look.

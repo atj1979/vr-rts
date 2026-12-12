@@ -38,6 +38,7 @@ import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL 
 import { ControlsMenu } from './ui/controls-menu.ts';
 import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
+import { Coach } from './ui/coach.ts';
 import { loadSettings, pickRandomMap, saveSettings, type GameSettings, type MapPreset } from './ui/settings.ts';
 import type { Gallery } from './gallery/showroom.ts';
 import './globals.ts';
@@ -298,6 +299,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   hud.onSceneStart = () => {
     if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_START);
   };
+  hud.onCoachSkip = () => session.dismissCoach();
   hud.onToggleExample = () => {
     if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_TOGGLE_EXAMPLE);
   };
@@ -484,7 +486,11 @@ class Match {
     };
     this.bindActions();
     this.haptics = new Haptics(() => this.renderer.xr.getSession() ?? null);
+    this.coach = new Coach();
+    this.syncCoach();
   }
+
+  readonly coach!: Coach;
 
   readonly haptics!: Haptics;
 
@@ -618,6 +624,7 @@ class Match {
       this.hud.setDrill(drill ? `${Math.ceil(drill.remaining)}s · score ${drill.score} · ${drill.instruction}` : null);
       this.hud.setSceneChrome(drill ? { phase: drill.phase, showExample: drill.showExample } : null);
       this.view.update(dt, this.selected);
+      this.syncCoach();
       this.hud.update(this.sim, this.selected, this.backend, false);
       return;
     }
@@ -651,6 +658,7 @@ class Match {
       groups: this.groupSizes(),
       hoverIntent,
     };
+    this.syncCoach();
     const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
     if (this.menu.open) this.menu.draw();
     if (wristDirty) this.xr.texture.needsUpdate = true;
@@ -775,6 +783,7 @@ class Match {
       alerts: this.view.contacts(),
       cracks: this.view.crackCount(),
       haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
+      coach: { step: this.coach.step, active: this.coach.active, text: this.coach.active ? this.coach.text : '' },
       menu: {
         open: this.menu.open,
         capturing: this.menu.capturing,
@@ -1245,6 +1254,7 @@ class Match {
     }
     this.selected = new Set(pick);
     this.sfx.select(); this.feel('select');
+    this.coach.note('select');
   }
 
   private selectCombat(): void {
@@ -1279,7 +1289,7 @@ class Match {
     const uv = this.xr.raycastWrist(ray);
     if (!uv) return;
     const action = this.hud.hitVr(uv.u, uv.v);
-    if (action) emitAction(action);
+    if (action) this.runHud(action);
   }
 
   private poke(pulse: ActionPulse): void {
@@ -1297,7 +1307,7 @@ class Match {
         return;
       }
       const action = this.hud.hitVr(pointer.u, pointer.v);
-      if (action) emitAction(action);
+      if (action) this.runHud(action);
     }
   }
 
@@ -1329,8 +1339,16 @@ class Match {
     }
     const action = this.hud.hitVr(uv.u, uv.v);
     if (!action) return false;
-    emitAction(action);
+    this.runHud(action);
     return true;
+  }
+
+  private runHud(action: HudAction): void {
+    if (action === 'coach.skip') {
+      this.dismissCoach();
+      return;
+    }
+    emitAction(action);
   }
 
   /** Pinch zoom, two-finger orbit and drag-pan from a phone. Only on the open battlefield. */
@@ -1535,6 +1553,7 @@ class Match {
     }
     this.sfx.command(); this.feel('command');
     this.view.addPing(hit.x, hit.z);
+    this.coach.note('command');
   }
 
   private pickEntity(id: number, additive: boolean): void {
@@ -1542,6 +1561,8 @@ class Match {
     else if (additive) this.selected.add(id);
     else this.selected = new Set([id]);
     this.sfx.select(); this.feel('select');
+    const unit = this.sim.unitById(id);
+    if (unit?.alive && unit.owner === 0 && unit.kind === 'courier') this.coach.note('select');
   }
 
   private selectScreen(rect: { x: number; y: number; w: number; h: number }, additive: boolean): void {
@@ -1802,6 +1823,17 @@ class Match {
       x: (_proj.x * 0.5 + 0.5) * window.innerWidth,
       y: (-_proj.y * 0.5 + 0.5) * window.innerHeight,
     };
+  }
+
+  dismissCoach(): void {
+    this.coach.dismiss();
+    this.syncCoach();
+  }
+
+  private syncCoach(): void {
+    const text = this.coach.active ? this.coach.text : null;
+    this.hud.setCoach(text);
+    this.view.setCoach(text);
   }
 
   private feel(reason: HapticReason): void {
