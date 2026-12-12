@@ -905,6 +905,7 @@ class Match {
     onAction('camera.focus', (pulse) => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusMap(pulse.x ?? 0, pulse.z ?? 0); });
     onAction('alert.look', () => {
       if (this.context() === 'menu' || this.context() === 'scene') return;
+      if (this.view.contacts().length > 0) this.coach.note('contact');
       this.lookAtContact();
     });
     onAction('table.tilt.near', () => this.tipTable(-1));
@@ -1510,6 +1511,7 @@ class Match {
         const built = this.sim.buildingById(result.id);
         if (built) built.buildLeft = 0;
       }
+      if (this.build === 'armory') this.coach.note('armory');
       this.sfx.place(); this.feel('place');
       this.build = null;
       this.buildMenuOpen = false;

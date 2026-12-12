@@ -1,9 +1,9 @@
 const KEY = 'glassreach.coach.v1';
 
-export type CoachStep = 'select' | 'command' | 'done';
+export type CoachStep = 'select' | 'command' | 'armory' | 'contact' | 'done';
 
 /**
- * Two real actions, then it gets out of the way.
+ * Four real actions, then it gets out of the way.
  * A harness page stays quiet unless the URL asks for `coach=1`.
  */
 export class Coach {
@@ -37,13 +37,17 @@ export class Coach {
   get text(): string {
     if (this.step === 'select') return 'Select a Courier. Tap, click, or point.';
     if (this.step === 'command') return 'Send them. Hold and release, right-click, or point again.';
+    if (this.step === 'armory') return 'Raise an Armory. Open Build, then place it.';
+    if (this.step === 'contact') return 'Answer the contact. Tap Look, or press L.';
     return '';
   }
 
-  note(event: 'select' | 'command'): void {
+  note(event: 'select' | 'command' | 'armory' | 'contact'): void {
     if (this.dismissed || this.step === 'done') return;
     if (event === 'select' && this.step === 'select') this.step = 'command';
-    else if (event === 'command' && this.step === 'command') this.finish();
+    else if (event === 'command' && this.step === 'command') this.step = 'armory';
+    else if (event === 'armory' && this.step === 'armory') this.step = 'contact';
+    else if (event === 'contact' && this.step === 'contact') this.finish();
   }
 
   dismiss(): void {
