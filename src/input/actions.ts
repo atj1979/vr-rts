@@ -116,6 +116,9 @@ define({ id: 'alert.look', label: 'Look at contact', group: 'Camera', kind: 'ins
 define({ id: 'camera.reset', label: 'Reset view', group: 'Camera', kind: 'instant', contexts: play });
 define({ id: 'camera.focus', label: 'Focus minimap point', group: 'Camera', kind: 'instant', contexts: play });
 
+define({ id: 'table.tilt.near', label: 'Tip table toward you', group: 'Table', kind: 'hold', contexts: play });
+define({ id: 'table.tilt.far', label: 'Tip table back', group: 'Table', kind: 'hold', contexts: play });
+define({ id: 'table.tilt.step', label: 'Cycle table lean', group: 'Table', kind: 'instant', contexts: play });
 define({ id: 'table.grab', label: 'Grab table', group: 'Table', kind: 'hold', contexts: play });
 define({ id: 'table.scale', label: 'Scale table', group: 'Table', kind: 'hold', contexts: play });
 

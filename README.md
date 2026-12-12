@@ -46,7 +46,9 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Shift + right drag | Pan |
 | Space | Look at your Foundry |
 | L | Look at the latest contact flare |
-| V | Reset the table and camera |
+| G | Cycle the table lean (flat, a little, a lot) |
+| [ / ] | Tip the table toward you, or back |
+| V | Reset the table, the lean, and the camera |
 | M, or Esc when not placing | Open the controls menu |
 | Minimap click | Move the camera |
 
@@ -76,7 +78,7 @@ Enter VR with the on-page button. The session asks for `local-floor` and optiona
 | Input | Action |
 | --- | --- |
 | Point + trigger | Select, box-select if you drag, or command the current selection |
-| Grip (either hand) | Grab the table. One hand slides and yaws it. Two hands also scale it. |
+| Grip (either hand) | Grab the table. One hand slides, yaws, and leans it with wrist pitch. Two hands slide, yaw, and scale, without leaning. |
 | Fist (hand tracking) | Same grab as grip. All four fingertips in, index included. |
 | Pinch (hand tracking) | Same as the trigger: thumb to index tip. |
 | Poke | Index tip on a wrist or menu button |

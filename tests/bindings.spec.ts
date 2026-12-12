@@ -225,6 +225,10 @@ const drillKey = withMouse(sceneRouter, 'default', 'battlefield', {}, { down: ['
 check(drillKey.pulses.some((pulse) => pulse.action === 'train.drill'), 'T emits train.drill on battlefield');
 const lookKey = withMouse(new InputRouter(), 'default', 'battlefield', {}, { down: ['KeyL'], pressed: ['KeyL'] });
 check(lookKey.pulses.some((pulse) => pulse.action === 'alert.look'), 'L looks at a contact');
+const leanKey = withMouse(new InputRouter(), 'default', 'battlefield', {}, { down: ['KeyG'], pressed: ['KeyG'] });
+check(leanKey.pulses.some((pulse) => pulse.action === 'table.tilt.step'), 'G cycles the table lean');
+const tip = withMouse(new InputRouter(), 'default', 'battlefield', {}, { down: ['BracketLeft'] });
+check(tip.holding.some((pulse) => pulse.action === 'table.tilt.near'), 'left bracket holds the near-edge tip');
 check(builtinProfiles()[0].layers.placement.some((binding) => binding.action === 'alert.look'), 'L still looks while placing');
 
 const conflict = findConflicts(builtinProfiles()[0].layers.battlefield, { kind: 'key', code: 'KeyB', gesture: 'press' }, 'order.stop');

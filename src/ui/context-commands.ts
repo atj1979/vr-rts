@@ -43,7 +43,8 @@ export type HudAction =
   | 'group.save.3'
   | 'menu.toggle'
   | 'match.restart'
-  | 'alert.look';
+  | 'alert.look'
+  | 'table.tilt.step';
 
 export type SelectionContext =
   | 'placement'
