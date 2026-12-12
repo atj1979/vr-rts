@@ -50,6 +50,9 @@ const _rayOrigin = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
 const _yaw = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
+const _ear = new THREE.Vector3();
+const _earForward = new THREE.Vector3();
+const _earUp = new THREE.Vector3();
 
 export async function boot(root: HTMLElement): Promise<void> {
   const canvas = document.createElement('canvas');
@@ -631,6 +634,7 @@ class Match {
     this.hud.setDrill(null);
     this.hud.setSceneChrome(null);
     if (!presenting) this.desktop.updateCamera();
+    this.placeEars();
     const menuOpen = this.menu.open;
     const commandHover = this.hasSelectedUnit() && !this.build;
     this.hover = menuOpen
@@ -783,6 +787,7 @@ class Match {
       alerts: this.view.contacts(),
       cracks: this.view.crackCount(),
       haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
+      hear: this.sfx.heard,
       coach: { step: this.coach.step, active: this.coach.active, text: this.coach.active ? this.coach.text : '' },
       menu: {
         open: this.menu.open,
@@ -1627,10 +1632,10 @@ class Match {
             if (event.owner === 0) this.sfx.bastionImpact();
           } else if (event.kind === 'rampart') {
             this.view.addWave(event.tx, event.tz, 0.72, event.focused ? '#ffe066' : '#ffd27a', 0.22);
-            if (event.owner === 0) { this.sfx.hit(); this.feel('hit'); }
+            if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
           } else {
             if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused);
-            if (event.owner === 0) { this.sfx.hit(); this.feel('hit'); }
+            if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
           }
         }
       } else if (event.type === 'focusMark' && event.owner === 0) {
@@ -1665,9 +1670,9 @@ class Match {
       else if (event.type === 'underAttack') {
         this.view.addContact(event.x, event.z);
         this.note('Umbra is pressing the claim');
-        this.sfx.alarm();
+        this.sfx.alarm(this.cueAt(event.x, event.z));
         this.feel('alarm');
-      } else if (event.type === 'buildComplete' && event.owner === 0) { this.sfx.ready(); this.feel('ready'); }
+      } else if (event.type === 'buildComplete' && event.owner === 0) { this.sfx.ready(this.cueAt(event.x, event.z)); this.feel('ready'); }
       else if (event.type === 'trainComplete' && event.owner === 0) { this.sfx.ready(); this.feel('ready'); }
       else if (event.type === 'win') {
         if (event.winner === 0) this.sfx.win();
@@ -1758,6 +1763,21 @@ class Match {
       });
     }
     return pads;
+  }
+
+  /** Put the listener on the current head, desktop orbit or headset pose. */
+  private placeEars(): void {
+    this.camera.updateMatrixWorld();
+    this.camera.getWorldPosition(_ear);
+    this.camera.getWorldDirection(_earForward);
+    _earUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    this.sfx.follow(_ear.x, _ear.y, _ear.z, _earForward.x, _earForward.y, _earForward.z, _earUp.x, _earUp.y, _earUp.z);
+  }
+
+  /** A mesa cell, in the same world space as the head. */
+  private cueAt(x: number, z: number) {
+    const world = this.view.worldPoint(x, 0.45, z);
+    return { x: world.x, y: world.y, z: world.z, cellX: x, cellZ: z };
   }
 
   private focusMap(x: number, z: number): void {
