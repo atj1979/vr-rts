@@ -150,6 +150,9 @@ export class Battlefield {
   private prevCarryCount = 0;
   private cracks: THREE.InstancedMesh;
   private crackCursor = 0;
+  private crackMarks: { x: number; z: number; hall: boolean }[] = [];
+  private motes: THREE.InstancedMesh;
+  private moteCursor = 0;
   private prevCrackCount = 0;
 
   constructor(
@@ -186,6 +189,12 @@ export class Battlefield {
       new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.92, depthWrite: false }),
       96,
     );
+    this.motes = this.makeInstances(
+      new THREE.OctahedronGeometry(0.11, 0),
+      new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.95, depthWrite: false }),
+      48,
+    );
+    this.motes.name = 'idle-motes';
     this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 80);
     this.boltsMesh = this.makeInstances(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
     this.beamsMesh = this.makeInstances(
@@ -373,13 +382,42 @@ export class Battlefield {
     return this.crackCursor;
   }
 
-  private pushCrack(x: number, y: number, z: number, height: number): void {
-    this.pushShard(x, y, z, height, 0.45);
-    this.pushShard(x, y, z, height * 0.72, -0.7);
+  /** Where each shard stands, so a hall crack can be checked against the contact column. */
+  crackSites(): { x: number; z: number; hall: boolean }[] {
+    return this.crackMarks;
   }
 
-  private pushShard(x: number, y: number, z: number, height: number, yaw: number): void {
+  /** Yellow motes over idle Couriers. The headset has no minimap. */
+  moteCount(): number {
+    return this.moteCursor;
+  }
+
+  private pushCrack(x: number, y: number, z: number, height: number, hall = false): void {
+    let sx = x;
+    let sz = z;
+    if (hall) {
+      const flare = this.flares.find((item) => Math.hypot(item.x - x, item.z - z) < 1.6);
+      if (flare) {
+        const dx = x - flare.x;
+        const dz = z - flare.z;
+        const dist = Math.hypot(dx, dz);
+        const reach = 0.72;
+        if (dist < 0.08) {
+          sx = flare.x + reach;
+          sz = flare.z;
+        } else if (dist < reach) {
+          sx = flare.x + (dx / dist) * reach;
+          sz = flare.z + (dz / dist) * reach;
+        }
+      }
+    }
+    this.pushShard(sx, y, sz, height, 0.45, hall);
+    this.pushShard(sx, y, sz, height * 0.72, -0.7, hall);
+  }
+
+  private pushShard(x: number, y: number, z: number, height: number, yaw: number, hall = false): void {
     if (this.crackCursor >= 96) return;
+    this.crackMarks.push({ x, z, hall });
     _pos.set(x, y + height * 0.5, z);
     _quat.setFromAxisAngle(_up, yaw);
     _scale.set(1, height, 1);
@@ -396,6 +434,11 @@ export class Battlefield {
       if (this.cracks.instanceColor) this.cracks.instanceColor.needsUpdate = true;
     }
     this.prevCrackCount = this.crackCursor;
+  }
+
+  private finishMotes(): void {
+    this.motes.count = this.moteCursor;
+    if (this.moteCursor > 0) this.motes.instanceMatrix.needsUpdate = true;
   }
 
   showCursor(x: number, z: number, tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null): void {
@@ -456,7 +499,10 @@ export class Battlefield {
     setUnitTime(this.time);
     this.syncFog();
     this.crackCursor = 0;
+    this.crackMarks = [];
+    this.moteCursor = 0;
     this.syncUnits(selected, dt);
+    this.finishMotes();
     this.syncBuildings(selected);
     this.finishCracks();
     this.syncNodes();
@@ -741,6 +787,18 @@ export class Battlefield {
           const height = crackHeight(frac, false);
           if (height > 0) this.pushCrack(unit.x, y + 0.05, unit.z, height);
         }
+        if (
+          unit.alive && unit.owner === 0 && unit.kind === 'courier'
+          && !unit.order && !unit.hold && !unit.carry && this.moteCursor < 48
+        ) {
+          const bob = Math.sin(this.time * 3 + unit.id) * 0.05;
+          _pos.set(unit.x, y + 1.05 + bob, unit.z);
+          _quat.identity();
+          _scale.setScalar(1);
+          _matrix.compose(_pos, _quat, _scale);
+          this.motes.setMatrixAt(this.moteCursor, _matrix);
+          this.moteCursor++;
+        }
         if (unit.alive && unit.carry && carry < 80) {
           const at = batch.asset.sidecar.attachments.carry;
           const unitScale = unitScaleFor(unit.kind);
@@ -890,7 +948,7 @@ export class Battlefield {
       }
       if (!ghost && live?.alive && live.hp < maxHp) {
         const height = crackHeight(frac, true);
-        if (height > 0) this.pushCrack(cx + w / 2, y, cz + h / 2, height);
+        if (height > 0) this.pushCrack(cx + w / 2, y, cz + h / 2, height, true);
       }
       this.paintBoost(group, live && live.boostLeft > 0 ? live.boostMag : 0, kind);
       if (selected.has(id) && this.rings.count < 96) {
