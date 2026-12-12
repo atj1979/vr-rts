@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import type { DeviceSnapshot } from './router.ts';
+import { TOUCH_TWO_DRIFT_PX, TOUCH_TWO_SPREAD_PX, TOUCH_TWO_TWIST, twoFingerTap } from './touch-tap.ts';
 
 /** A tap shorter than this is a left click; held longer (without moving) it becomes a command. */
 export const TOUCH_LONG_PRESS_MS = 420;
 /** Finger travel in CSS px before a press counts as a drag. */
 const TOUCH_SLOP_PX = 10;
-/** Two fingers that lift within this long, without moving, are a command tap. */
-const TOUCH_TWO_TAP_MS = 320;
 
 interface TouchPoint {
   x: number;
@@ -42,10 +41,10 @@ export interface TouchCameraDelta {
  * Touch (iPhone Safari has no immersive WebXR, so this is the phone path):
  *   tap                 left click (select, confirm placement)
  *   hold, release       right click (command, cancel placement)
- *   two-finger tap      right click at the midpoint
+ *   two-finger tap      right click at the midpoint. A little spread, drift, or a slow lift still counts.
  *   drag                pan the camera
  *   hold, then drag     box select
- *   pinch / twist       zoom / orbit; two-finger drag pans
+ *   pinch / twist       zoom / orbit; two-finger drag pans. These start only past the tap thresholds.
  * In `touchDragMode = 'mouse'` (training scenes) one finger is the left mouse button.
  */
 export class DesktopControls {
@@ -87,9 +86,15 @@ export class DesktopControls {
   private pinchAngle = 0;
   private pinchMidX = 0;
   private pinchMidY = 0;
+  private pinchOriginDist = 0;
+  private pinchOriginX = 0;
+  private pinchOriginY = 0;
   private pinchStart = 0;
-  private pinchTravel = 0;
   private pinchTwist = 0;
+  /** Samples in a row that the twist has stayed past the tap threshold. One finger updating first is a single spike. */
+  private pinchTwistHot = 0;
+  /** True once the two-finger gesture is a camera move, so the lift is not also a command. */
+  private pinchLive = false;
   private twistActive = false;
   private touchCam: TouchCameraDelta = { panX: 0, panY: 0, zoom: 1, yaw: 0 };
   private laggedPos: { x: number; y: number } | null = null;
@@ -338,14 +343,18 @@ export class DesktopControls {
       this.touchMode = 'pinch';
       this.pinchStart = performance.now();
       this.touchMoved = false;
-      this.pinchTravel = 0;
       this.pinchTwist = 0;
+      this.pinchTwistHot = 0;
+      this.pinchLive = false;
       this.twistActive = false;
       const m = this.pinchMetrics();
       this.pinchDist = m.dist;
       this.pinchAngle = m.angle;
       this.pinchMidX = m.x;
       this.pinchMidY = m.y;
+      this.pinchOriginDist = m.dist;
+      this.pinchOriginX = m.x;
+      this.pinchOriginY = m.y;
       return;
     }
     this.touchMode = 'spent';
@@ -390,22 +399,37 @@ export class DesktopControls {
     }
     if (this.touchMode === 'pinch' && this.touches.size >= 2) {
       const m = this.pinchMetrics();
-      this.pinchTravel += Math.abs(m.dist - this.pinchDist) + Math.hypot(m.x - this.pinchMidX, m.y - this.pinchMidY);
-      if (this.pinchTravel > TOUCH_SLOP_PX) this.touchMoved = true;
-      if (this.pinchDist > 1 && m.dist > 1) this.touchCam.zoom *= this.pinchDist / m.dist;
+      const prevDist = this.pinchDist;
+      const prevX = this.pinchMidX;
+      const prevY = this.pinchMidY;
       let dAngle = m.angle - this.pinchAngle;
       if (dAngle > Math.PI) dAngle -= Math.PI * 2;
       if (dAngle < -Math.PI) dAngle += Math.PI * 2;
-      // A normal pinch wobbles a little. Only a deliberate twist (about 12 degrees) orbits.
       this.pinchTwist += dAngle;
-      if (!this.twistActive && Math.abs(this.pinchTwist) > 0.2) this.twistActive = true;
-      if (this.twistActive) this.touchCam.yaw += dAngle;
-      this.touchCam.panX += m.x - this.pinchMidX;
-      this.touchCam.panY += m.y - this.pinchMidY;
       this.pinchDist = m.dist;
       this.pinchAngle = m.angle;
       this.pinchMidX = m.x;
       this.pinchMidY = m.y;
+      const spread = Math.abs(m.dist - this.pinchOriginDist);
+      const drift = Math.hypot(m.x - this.pinchOriginX, m.y - this.pinchOriginY);
+      if (Math.abs(this.pinchTwist) > TOUCH_TWO_TWIST) this.pinchTwistHot++;
+      else this.pinchTwistHot = 0;
+      // Hold the camera until the gesture is clearly a pinch, a drag, or a twist.
+      // The crossing frame is the slop itself, so it does not jump the view.
+      // Twist has to hold for two samples: one finger's pointer event arrives first and spikes the angle.
+      if (!this.pinchLive) {
+        if (spread > TOUCH_TWO_SPREAD_PX || drift > TOUCH_TWO_DRIFT_PX || this.pinchTwistHot >= 2) {
+          this.pinchLive = true;
+          this.touchMoved = true;
+          this.twistActive = this.pinchTwistHot >= 2;
+        }
+        return;
+      }
+      if (prevDist > 1 && m.dist > 1) this.touchCam.zoom *= prevDist / m.dist;
+      if (!this.twistActive && Math.abs(this.pinchTwist) > TOUCH_TWO_TWIST) this.twistActive = true;
+      if (this.twistActive) this.touchCam.yaw += dAngle;
+      this.touchCam.panX += m.x - prevX;
+      this.touchCam.panY += m.y - prevY;
     }
   }
 
@@ -420,12 +444,15 @@ export class DesktopControls {
       window.clearTimeout(this.touchTimer);
       this.hideRing();
       this.clickAt(this.touchLong ? 'right' : 'left', point.x, point.y);
-    } else if (mode === 'pinch' && !cancelled) {
-      const elapsed = performance.now() - this.pinchStart;
-      if (!this.touchMoved && elapsed < TOUCH_TWO_TAP_MS) {
-        const m = this.pinchMetrics();
-        this.clickAt('right', m.x, m.y);
-      }
+    } else if (mode === 'pinch' && !cancelled && !this.pinchLive) {
+      const m = this.pinchMetrics();
+      const tap = twoFingerTap({
+        elapsed: performance.now() - this.pinchStart,
+        spread: Math.abs(m.dist - this.pinchOriginDist),
+        drift: Math.hypot(m.x - this.pinchOriginX, m.y - this.pinchOriginY),
+        twist: this.pinchTwist,
+      });
+      if (tap) this.clickAt('right', m.x, m.y);
     } else if (mode === 'box' || mode === 'mouse') {
       this.track(ev);
       this.releaseLeft();

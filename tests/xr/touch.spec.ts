@@ -105,21 +105,26 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   expect(holdOrder?.type).toBe('move');
   await expect(page.locator('.touch-ring.on')).toHaveCount(0);
 
-  // Two-finger tap: command at the midpoint. Retry if the synthetic lift is classified as a pinch
-  // and the previous order is left in place. The second order still has to be a new command.
-  let order = holdOrder;
-  for (let attempt = 0; attempt < 3 && JSON.stringify(order) === JSON.stringify(holdOrder); attempt++) {
-    const ground2 = await project(page, 14 + attempt * 4, 0.35, 8 + attempt * 3);
-    await expectOnCanvas(page, ground2);
-    await finger.down([ground2[0] - 16, ground2[1]], [ground2[0] + 16, ground2[1]]);
-    await pause(50);
-    await finger.up();
-    await frames(page, 3);
-    snap = await state(page);
-    order = playerUnits(snap).find((u) => u.id === picked)?.order ?? null;
-  }
+  // Two-finger tap with the lift jitter that used to be read as a pinch: the fingers
+  // spread a little, the midpoint drifts, and the lift is not instant. The order changes
+  // and the camera stays put. A real pinch, later in this test, still zooms.
+  const ground2 = await project(page, 18, 0.35, 12);
+  await expectOnCanvas(page, ground2);
+  const camTap = (await state(page)).camera;
+  const left: Pt = [ground2[0] - 16, ground2[1]];
+  const right: Pt = [ground2[0] + 16, ground2[1]];
+  await finger.down(left, right);
+  await finger.move([left[0] - 12, left[1] + 14], [right[0] + 12, right[1] + 14]);
+  await pause(80);
+  await finger.up();
+  await frames(page, 3);
+  snap = await state(page);
+  const order = playerUnits(snap).find((u) => u.id === picked)?.order ?? null;
   expect(['move', 'gather', 'harvestFeature', 'attackFeature']).toContain(order?.type);
   expect(JSON.stringify(order)).not.toBe(JSON.stringify(holdOrder));
+  expect(Math.abs(snap.camera.dist - camTap.dist)).toBeLessThan(0.02);
+  expect(Math.abs(snap.camera.yaw - camTap.yaw)).toBeLessThan(0.02);
+  expect(Math.hypot(snap.camera.target[0] - camTap.target[0], snap.camera.target[2] - camTap.target[2])).toBeLessThan(0.05);
 
   // One-finger drag pans the camera and leaves the selection alone.
   const camBefore = (await state(page)).camera;
@@ -193,14 +198,14 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   await frames(page, 3);
   expect((await state(page)).selection.length).toBeGreaterThan(0);
 
-  // iOS cancels touches when it grabs a gesture. A cancel must not leave a button stuck down.
+  // iOS cancels touches when it grabs a gesture. The cancel must not click, and the next tap must still click.
   await finger.down([700, 360]);
   await finger.cancel();
   await frames(page, 3);
-  const again = (await state(page)).orders.find((u) => u.id === picked)!.screen!;
-  await finger.tap([again.x, again.y]);
+  expect((await state(page)).selection.length, 'a cancelled touch does not clear the selection').toBeGreaterThan(0);
+  await finger.tap([700, 360]);
   await frames(page, 3);
-  expect((await state(page)).selection).toHaveLength(1);
+  expect((await state(page)).selection, 'a tap after a cancelled touch still clicks').toEqual([]);
 
   expect(errors).toEqual([]);
 });
