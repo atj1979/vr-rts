@@ -50,6 +50,7 @@ export interface GlassState {
   alerts?: { x: number; z: number; life: number }[];
   cracks?: number;
   haptics?: { enabled: boolean; count: number; last: { reason: string; intensity: number; duration: number } | null };
+  hear?: { kind: string; x: number; z: number; side: number } | null;
   coach?: { step: string; active: boolean; text: string };
   menu: { open: boolean; capturing: boolean; action: string | null; conflict: string[] | null; message: string };
   presenting: boolean;

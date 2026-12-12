@@ -166,7 +166,7 @@ export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number }
   | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
-  | { type: 'buildComplete'; owner: Owner; kind: BuildingKind }
+  | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
   | { type: 'underAttack'; owner: Owner; x: number; z: number }
   | { type: 'contact'; owner: Owner; x: number; z: number }
@@ -752,7 +752,14 @@ export class Simulation {
         building.buildLeft -= dt * (1 + Math.min(3, assistants));
         if (building.buildLeft <= 0) {
           building.buildLeft = 0;
-          this.events.push({ type: 'buildComplete', owner: building.owner, kind: building.kind });
+          const stat = BUILDING_STATS[building.kind];
+          this.events.push({
+            type: 'buildComplete',
+            owner: building.owner,
+            kind: building.kind,
+            x: building.cx + stat.w / 2,
+            z: building.cz + stat.h / 2,
+          });
           this.fogDirty = true;
           for (const unit of this.units) {
             if (unit.order?.type === 'build' && unit.order.buildingId === building.id) {

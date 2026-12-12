@@ -2,7 +2,7 @@
 
 A tabletop VR real-time strategy skirmish. Two foundries — **Lumen** and **Umbra** — contest a glass mesa for **Shardglass** and **Fluxwell**. The battlefield is a diorama you can pick up, turn, and lean over.
 
-Everything you see and hear is generated in the repo: three.js geometry, canvas textures, and WebAudio tones. No third-party models, textures, sounds, or font files.
+Everything you see and hear is generated in the repo: three.js geometry, canvas textures, and WebAudio tones. No third-party models, textures, sounds, or font files. Hits, the contact alarm, and a finished hall play from that cell, so a turned head still points at them.
 
 ## Run
 

@@ -92,6 +92,10 @@ The mesa can tip toward you so a long match is not an hour of looking down. The 
 
 The actions are `table.tilt.near`, `table.tilt.far`, and `table.tilt.step`.
 
+## Where sound sits
+
+Hits, the contact alarm, and a finished hall are synthesized from the cell they belong to. The listener sits on the head: the orbit camera on a screen, the headset pose in VR. Turning toward the fight moves that cue into the front of the mix. Select, command, and the other interface tones stay unplaced. Master volume and mute still own the whole bus, including the placed cues. iOS silent mode still mutes WebAudio.
+
 ## Pulses
 
 Select, command, placement, a finished hall, one of your hits, and the contact alarm each pulse the controller. On a phone the same moments use `navigator.vibrate` (a double pulse for the alarm). Desktop has no motor, so the screen rim flashes amber and, in a headset, the aim line brightens. Settings → **Pulse on orders** turns the pulse off. The rim and the aim line stay with the pulse, so turning it off turns those off too. No new battlefield binding.
