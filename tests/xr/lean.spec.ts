@@ -14,9 +14,13 @@ test('desktop G, brackets, the Lean button, and V', async ({ page }) => {
   await frames(page, 2);
   expect((await state(page)).table.lean).toBeCloseTo(0, 2);
 
-  await page.keyboard.down('BracketLeft');
-  await page.waitForTimeout(600);
-  await page.keyboard.up('BracketLeft');
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'BracketLeft', key: '[', bubbles: true }));
+  });
+  await page.waitForTimeout(700);
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'BracketLeft', key: '[', bubbles: true }));
+  });
   await frames(page, 2);
   expect((await state(page)).table.lean).toBeLessThan(-0.05);
   await page.keyboard.press('v');

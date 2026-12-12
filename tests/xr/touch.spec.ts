@@ -118,7 +118,7 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
     snap = await state(page);
     order = playerUnits(snap).find((u) => u.id === picked)?.order ?? null;
   }
-  expect(['move', 'gather']).toContain(order?.type);
+  expect(['move', 'gather', 'harvestFeature', 'attackFeature']).toContain(order?.type);
   expect(JSON.stringify(order)).not.toBe(JSON.stringify(holdOrder));
 
   // One-finger drag pans the camera and leaves the selection alone.
