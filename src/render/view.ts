@@ -101,6 +101,10 @@ export class Battlefield {
   readonly table = new THREE.Group();
   readonly mapRoot = new THREE.Group();
   private readonly leanPivot = new THREE.Group();
+  private coachCanvas = document.createElement('canvas');
+  private coachTex: THREE.CanvasTexture;
+  private coachMesh: THREE.Mesh;
+  private coachText = '';
   private sim: Simulation;
   private batches = new Map<UnitKind, UnitBatch>();
   private buildings = new Map<number, THREE.Group>();
@@ -162,6 +166,18 @@ export class Battlefield {
     this.table.add(this.leanPivot);
     this.mapRoot.position.set(-MAP_W / 2, 0, -MAP_H / 2);
     this.leanPivot.add(this.mapRoot);
+    this.coachCanvas.width = 1024;
+    this.coachCanvas.height = 192;
+    this.coachTex = new THREE.CanvasTexture(this.coachCanvas);
+    this.coachTex.colorSpace = THREE.SRGBColorSpace;
+    this.coachMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 2.6),
+      new THREE.MeshBasicMaterial({ map: this.coachTex, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.coachMesh.name = 'coach-plaque';
+    this.coachMesh.position.set(0, 1.7, MAP_H / 2 + 0.85);
+    this.coachMesh.visible = false;
+    this.leanPivot.add(this.coachMesh);
     this.dressTable();
     this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 14), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
     this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 80);
@@ -280,6 +296,28 @@ export class Battlefield {
 
   nudgeLean(sign: number, dt: number): void {
     this.setLean(this.leanAngle + sign * dt * 0.85);
+  }
+
+  setCoach(text: string | null): void {
+    const next = text ?? '';
+    if (next === this.coachText) return;
+    this.coachText = next;
+    this.coachMesh.visible = next.length > 0;
+    if (!next) return;
+    const ctx = this.coachCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 1024, 192);
+    ctx.fillStyle = '#16130f';
+    ctx.fillRect(0, 0, 1024, 192);
+    ctx.strokeStyle = '#e39b3a';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, 1008, 176);
+    ctx.fillStyle = '#f4efe4';
+    ctx.font = '54px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(next, 512, 96);
+    this.coachTex.needsUpdate = true;
   }
 
   worldPoint(x: number, y: number, z: number, target = new THREE.Vector3()): THREE.Vector3 {

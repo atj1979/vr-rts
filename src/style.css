@@ -112,6 +112,24 @@ canvas.view {
 .alert-look.hidden { display: none; }
 #hud.vr .alert-look { display: none; }
 
+.coach {
+  position: absolute;
+  left: max(8px, env(safe-area-inset-left));
+  top: 78px;
+  max-width: min(460px, 52vw);
+  padding: 8px 12px;
+  background: rgba(18, 16, 12, 0.9);
+  border: 1px solid rgba(227, 155, 58, 0.85);
+  color: #f4efe4;
+  font-size: 14px;
+  line-height: 1.35;
+  pointer-events: none;
+  z-index: 6;
+}
+.coach.hidden, #coach-skip.hidden { display: none; }
+#hud.vr .coach, #hud.vr #coach-skip { display: none; }
+#coach-skip { margin-right: 8px; }
+
 #haptic-rim {
   position: fixed;
   inset: 0;

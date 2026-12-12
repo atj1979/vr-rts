@@ -46,6 +46,8 @@ export class Hud {
   onTogglePause: () => void = () => {};
   onSceneStart: () => void = () => {};
   onToggleExample: () => void = () => {};
+  onCoachSkip: () => void = () => {};
+  coachLive = false;
   hints: Partial<Record<HudAction, string>> = {};
   toastText = '';
   contactLive = false;
@@ -55,6 +57,8 @@ export class Hud {
   private toastEl: HTMLElement;
   private alertEl: HTMLButtonElement;
   private rimEl!: HTMLElement;
+  private coachEl!: HTMLElement;
+  private coachSkip!: HTMLButtonElement;
   private rimTimer = 0;
   private toastUntil = 0;
   private banner: HTMLElement;
@@ -95,6 +99,7 @@ export class Hud {
           <div class="subtitle">Lumen Foundry</div>
         </div>
         <div class="stocks" id="stocks"></div>
+        <button type="button" id="coach-skip" data-testid="coach-skip" class="hidden">Skip tip</button>
         <button type="button" id="open-controls" data-testid="open-controls">Controls</button>
         <div class="backend" id="backend"></div>
         <button type="button" id="pause-match" class="pause">Training pauses match</button>
@@ -115,6 +120,7 @@ export class Hud {
         <div class="groups-row" id="groups-row"></div>
         <footer class="dock" id="dock"></footer>
       </div>
+      <div id="coach" data-testid="coach" class="coach hidden"></div>
       <div id="marquee" class="marquee"></div>
       <div id="drill" class="drill hidden"></div>
       <div id="scene-chrome" class="scene-chrome hidden">
@@ -128,6 +134,13 @@ export class Hud {
     parent.appendChild(this.rimEl);
     this.toastEl = this.root.querySelector('#toast') as HTMLElement;
     this.alertEl = this.root.querySelector('#alert-look') as HTMLButtonElement;
+    this.coachEl = this.root.querySelector('#coach') as HTMLElement;
+    this.coachSkip = this.root.querySelector('#coach-skip') as HTMLButtonElement;
+    this.coachSkip.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.coachSkip.blur();
+      this.onCoachSkip();
+    });
     this.alertEl.addEventListener('click', (ev) => {
       ev.stopPropagation();
       this.alertEl.blur();
@@ -238,6 +251,19 @@ export class Hud {
     this.alertEl.classList.toggle('hidden', !active);
     const kbd = this.alertEl.querySelector('kbd');
     if (kbd) kbd.textContent = hint;
+  }
+
+  setCoach(text: string | null): void {
+    this.coachLive = !!text;
+    if (!text) {
+      this.coachEl.classList.add('hidden');
+      this.coachSkip.classList.add('hidden');
+      this.coachEl.textContent = '';
+      return;
+    }
+    if (this.coachEl.textContent !== text) this.coachEl.textContent = text;
+    this.coachEl.classList.remove('hidden');
+    this.coachSkip.classList.remove('hidden');
   }
 
   flashRim(): void {
@@ -662,7 +688,7 @@ export class Hud {
     const selKey = this.lastSelectionHtml;
     const stock = sim.players[0];
     const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
-    const wristKey = `${backend}|${sim.winner}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${this.contactLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const wristKey = `${backend}|${sim.winner}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -744,6 +770,19 @@ export class Hud {
     ctx.fillStyle = '#f4efe4';
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Lean', 282, 40);
+
+    if (this.coachLive && sim.winner === null) {
+      const hot = hoverAction === 'coach.skip';
+      this.vrButtons.unshift({ id: 'coach.skip', x: 28, y: 352, w: 220, h: 36 });
+      ctx.fillStyle = hot ? '#f0c27a' : '#2a241c';
+      roundRect(ctx, 28, 352, 220, 36, 8);
+      ctx.fill();
+      ctx.strokeStyle = hot ? '#ffffff' : '#e39b3a';
+      ctx.stroke();
+      ctx.fillStyle = '#f4efe4';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText('Skip tip', 44, 375);
+    }
 
     // Control group pills row
     ctxView.groups.forEach((count, idx) => {
