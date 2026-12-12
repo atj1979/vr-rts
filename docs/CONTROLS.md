@@ -72,7 +72,7 @@ In a training scene (`context === 'scene'`) one finger is the left mouse button,
 
 ## Contact flares
 
-When Umbra damages something of yours, a glass column rises on that cell and stays up for about twelve seconds. Nearby blows share one column. The first blow in a twelve-second window also plays the alarm and the toast "Umbra is pressing the claim".
+When Umbra damages something of yours, a glass column rises on that cell and stays up for about twelve seconds. Nearby blows share one column. The same cell is a coral diamond on the minimap. The first blow in a twelve-second window also plays the alarm and the toast "Umbra is pressing the claim". There is one Look chip and one `alert.look` action. Clicking the diamond is the existing minimap focus.
 
 | Surface | How you look at the fight |
 | --- | --- |
