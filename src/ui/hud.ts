@@ -49,6 +49,7 @@ export class Hud {
   hints: Partial<Record<HudAction, string>> = {};
   toastText = '';
   contactLive = false;
+  private contactMark: { x: number; z: number } | null = null;
   private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
   private trainKey = '';
   private toastEl: HTMLElement;
@@ -217,8 +218,12 @@ export class Hud {
     el.textContent = text;
   }
 
-  setContact(active: boolean, hint = 'L'): void {
+  setContact(active: boolean, hint = 'L', mark: { x: number; z: number } | null = null): void {
+    const next = active && mark ? mark : null;
+    const moved = next?.x !== this.contactMark?.x || next?.z !== this.contactMark?.z;
     this.contactLive = active;
+    this.contactMark = next;
+    if (moved) this.lastMinimapAt = -1000;
     this.alertEl.classList.toggle('hidden', !active);
     const kbd = this.alertEl.querySelector('kbd');
     if (kbd) kbd.textContent = hint;
@@ -596,6 +601,21 @@ export class Hud {
       if (unit.owner !== 0 && !sim.cellVisible(0, unit.x, unit.z)) continue;
       const idleCourier = unit.owner === 0 && unit.kind === 'courier' && !unit.order && !unit.hold && !unit.carry;
       dot(unit.x, unit.z, idleCourier ? '#ffe066' : FACTIONS[unit.owner].color, idleCourier ? 2.5 : 1.5);
+    }
+    if (this.contactMark) {
+      const px = (this.contactMark.x / MAP_W) * w;
+      const pz = (this.contactMark.z / MAP_H) * w;
+      ctx.fillStyle = '#ff5a3c';
+      ctx.strokeStyle = '#fff4d2';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px, pz - 7);
+      ctx.lineTo(px + 7, pz);
+      ctx.lineTo(px, pz + 7);
+      ctx.lineTo(px - 7, pz);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
   }
 

@@ -637,7 +637,9 @@ class Match {
       hoverIntent && this.hover && !this.build ? hoverIntent.tone : null,
     );
     this.view.update(dt, this.selected);
-    this.hud.setContact(this.view.contacts().length > 0, this.lookHint);
+    const flares = this.view.contacts();
+    const latest = flares.reduce<{ x: number; z: number; life: number } | null>((best, flare) => (!best || flare.life > best.life ? flare : best), null);
+    this.hud.setContact(flares.length > 0, this.lookHint, latest);
     const contextView = {
       menu: this.currentContextMenu(),
       groups: this.groupSizes(),
