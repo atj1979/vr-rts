@@ -49,6 +49,7 @@ export interface GlassState {
   toasts: string[];
   alerts?: { x: number; z: number; life: number }[];
   cracks?: number;
+  haptics?: { enabled: boolean; count: number; last: { reason: string; intensity: number; duration: number } | null };
   menu: { open: boolean; capturing: boolean; action: string | null; conflict: string[] | null; message: string };
   presenting: boolean;
   winner: number | null;

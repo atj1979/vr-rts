@@ -54,6 +54,8 @@ export class Hud {
   private trainKey = '';
   private toastEl: HTMLElement;
   private alertEl: HTMLButtonElement;
+  private rimEl!: HTMLElement;
+  private rimTimer = 0;
   private toastUntil = 0;
   private banner: HTMLElement;
   private selectionEl: HTMLElement;
@@ -120,6 +122,9 @@ export class Hud {
       </div>
     `;
     parent.appendChild(this.root);
+    this.rimEl = document.createElement('div');
+    this.rimEl.id = 'haptic-rim';
+    parent.appendChild(this.rimEl);
     this.toastEl = this.root.querySelector('#toast') as HTMLElement;
     this.alertEl = this.root.querySelector('#alert-look') as HTMLButtonElement;
     this.alertEl.addEventListener('click', (ev) => {
@@ -227,6 +232,12 @@ export class Hud {
     this.alertEl.classList.toggle('hidden', !active);
     const kbd = this.alertEl.querySelector('kbd');
     if (kbd) kbd.textContent = hint;
+  }
+
+  flashRim(): void {
+    this.rimEl.classList.add('on');
+    window.clearTimeout(this.rimTimer);
+    this.rimTimer = window.setTimeout(() => this.rimEl.classList.remove('on'), 1600);
   }
 
   toast(message: string): void {

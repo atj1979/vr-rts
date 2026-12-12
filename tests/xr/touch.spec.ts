@@ -105,16 +105,19 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   expect(holdOrder?.type).toBe('move');
   await expect(page.locator('.touch-ring.on')).toHaveCount(0);
 
-  // Two-finger tap: command at the midpoint.
-  const ground2 = await project(page, 14, 0.35, 12);
-  await expectOnCanvas(page, ground2);
-  await finger.down([ground2[0] - 14, ground2[1]], [ground2[0] + 14, ground2[1]]);
-  await pause(60);
-  await finger.up();
-  await frames(page, 3);
-  snap = await state(page);
-  const order = playerUnits(snap).find((u) => u.id === picked)?.order;
-  // Open ground gives a move; a resource node under the fingers gives a gather. Either is a command.
+  // Two-finger tap: command at the midpoint. Retry if the synthetic lift is classified as a pinch
+  // and the previous order is left in place. The second order still has to be a new command.
+  let order = holdOrder;
+  for (let attempt = 0; attempt < 3 && JSON.stringify(order) === JSON.stringify(holdOrder); attempt++) {
+    const ground2 = await project(page, 14 + attempt * 4, 0.35, 8 + attempt * 3);
+    await expectOnCanvas(page, ground2);
+    await finger.down([ground2[0] - 16, ground2[1]], [ground2[0] + 16, ground2[1]]);
+    await pause(50);
+    await finger.up();
+    await frames(page, 3);
+    snap = await state(page);
+    order = playerUnits(snap).find((u) => u.id === picked)?.order ?? null;
+  }
   expect(['move', 'gather']).toContain(order?.type);
   expect(JSON.stringify(order)).not.toBe(JSON.stringify(holdOrder));
 

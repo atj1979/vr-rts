@@ -58,6 +58,8 @@ export class FrontMenu {
         this.updateSettings({ muted: input.checked });
       } else if (input.dataset.action === 'pause-train') {
         this.updateSettings({ pauseTraining: input.checked });
+      } else if (input.dataset.action === 'haptics') {
+        this.updateSettings({ haptics: input.checked });
       }
     });
 
@@ -144,6 +146,8 @@ export class FrontMenu {
       this.updateSettings({ cameraSpeed: next.value });
     } else if (id === 'set:pause') {
       this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
+    } else if (id === 'set:haptics') {
+      this.updateSettings({ haptics: !this.settings.haptics });
     } else if (id === 'set:controls') this.onOpenControls();
     else if (id === 'set:dev') this.onOpenDev();
   }
@@ -218,6 +222,10 @@ export class FrontMenu {
             <label class="toggle-inline"><input type="checkbox" data-action="pause-train" data-testid="settings-pause-train" ${this.settings.pauseTraining ? 'checked' : ''} /> Pause match during drill</label>
           </div>
           <div class="setting-row">
+            <span>Pulses</span>
+            <label class="toggle-inline"><input type="checkbox" data-action="haptics" data-testid="settings-haptics" ${this.settings.haptics ? 'checked' : ''} /> Pulse on orders</label>
+          </div>
+          <div class="setting-row">
             <span>Input Bindings</span>
             <button type="button" data-action="controls" data-testid="settings-controls">Open Controls</button>
           </div>
@@ -258,7 +266,8 @@ export class FrontMenu {
     this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', -0.26, 1.24, -1.25);
     this.makeButton('set:controls', 'Controls', 0.26, 1.24, -1.25);
     this.makeButton('set:dev', 'Developer Tools', -0.26, 1.04, -1.25);
-    this.makeButton('nav:home', 'Back', 0.26, 1.04, -1.25);
+    this.makeButton('set:haptics', this.settings.haptics ? 'Haptics: On' : 'Haptics: Off', 0.26, 1.04, -1.25);
+    this.makeButton('nav:home', 'Back', 0, 0.84, -1.25);
   }
 
   private hit(ray: THREE.Ray): string | null {
