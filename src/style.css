@@ -134,6 +134,24 @@ canvas.view {
   gap: 8px;
 }
 
+#lean-step {
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #f4efe4;
+  background: #241c14;
+  border: 1px solid rgba(227, 155, 58, 0.7);
+  cursor: pointer;
+}
+#lean-step kbd {
+  margin-left: 6px;
+  color: #e39b3a;
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  #lean-step { padding: 3px 6px; font-size: 11px; }
+  #lean-step kbd { display: none; }
+}
+
 #minimap {
   width: 168px;
   height: 168px;

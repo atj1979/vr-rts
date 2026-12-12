@@ -104,6 +104,7 @@ export class Hud {
       <div id="banner" class="banner hidden"></div>
       <aside class="side">
         <canvas id="minimap" width="168" height="168"></canvas>
+        <button type="button" id="lean-step" data-testid="lean-step">Lean <kbd>G</kbd></button>
         <button type="button" id="relic-alert" data-testid="relic-alert" class="relic-alert hidden"></button>
         <div id="selection" class="selection">Nothing selected</div>
         <div id="trainbar" class="trainbar"></div>
@@ -163,6 +164,11 @@ export class Hud {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
       this.onTogglePause();
+    });
+    this.root.querySelector('#lean-step')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      this.onAction('table.tilt.step');
     });
     this.root.querySelector('#open-controls')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -726,6 +732,18 @@ export class Hud {
     ctx.fillStyle = '#f4efe4';
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Menu', 406, 40);
+
+    const leanHot = hoverAction === 'table.tilt.step';
+    this.vrButtons.push({ id: 'table.tilt.step', x: 248, y: 18, w: 116, h: 34 });
+    ctx.fillStyle = leanHot ? '#453726' : '#241c14';
+    roundRect(ctx, 248, 18, 116, 34, 8);
+    ctx.fill();
+    ctx.lineWidth = leanHot ? 3 : 1.5;
+    ctx.strokeStyle = leanHot ? '#ffffff' : '#e39b3a';
+    ctx.stroke();
+    ctx.fillStyle = '#f4efe4';
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText('Lean', 282, 40);
 
     // Control group pills row
     ctxView.groups.forEach((count, idx) => {

@@ -746,6 +746,7 @@ class Match {
         position: this.view.table.position.toArray(),
         quaternion: this.view.table.quaternion.toArray(),
         scale: this.view.table.scale.toArray(),
+        lean: this.view.leanAngle,
       },
       camera: {
         target: this.desktop.target.toArray(),
@@ -892,6 +893,9 @@ class Match {
       if (this.context() === 'menu' || this.context() === 'scene') return;
       this.lookAtContact();
     });
+    onAction('table.tilt.near', () => this.tipTable(-1));
+    onAction('table.tilt.far', () => this.tipTable(1));
+    onAction('table.tilt.step', () => this.stepLean());
     onAction('table.grab', (pulse) => { if (pulse.index !== undefined) this.grabIds.add(pulse.index); });
     onAction('table.scale', (pulse) => { if (pulse.index !== undefined) this.scaleIds.add(pulse.index); });
     onAction('menu.toggle', () => {
@@ -1367,6 +1371,26 @@ class Match {
     this.desktop.zoom(Math.exp(sign * magnitude));
   }
 
+  private tipTable(sign: number): void {
+    if (this.context() === 'menu' || this.context() === 'scene') return;
+    this.view.nudgeLean(sign, this.dt);
+  }
+
+  private stepLean(): void {
+    if (this.context() === 'menu' || this.context() === 'scene') return;
+    const stops = [0, -0.34, -0.58];
+    let index = 0;
+    let best = Infinity;
+    stops.forEach((stop, i) => {
+      const distance = Math.abs(stop - this.view.leanAngle);
+      if (distance < best) {
+        best = distance;
+        index = i;
+      }
+    });
+    this.view.setLean(stops[(index + 1) % stops.length] ?? 0);
+  }
+
   private slideTable(x: number, z: number): void {
     this.view.table.position.x += x;
     this.view.table.position.z += z;
@@ -1757,6 +1781,7 @@ class Match {
     this.view.table.rotation.set(0, 0, 0);
     this.view.table.quaternion.identity();
     this.view.table.scale.setScalar(0.04);
+    this.view.setLean(0);
     this.desktop.yaw = 0.72;
     this.desktop.pitch = 0.96;
     this.desktop.dist = 1.7;

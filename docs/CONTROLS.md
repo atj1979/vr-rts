@@ -70,6 +70,18 @@ Touch is not a remappable input kind. `DesktopControls` (`src/input/desktop.ts`)
 
 In a training scene (`context === 'scene'`) one finger is the left mouse button, so grab and release work by dragging. Remapping the mouse bindings changes what tap and hold do. The camera gestures stay fixed. `pointercancel` releases any held button, which iOS needs when it takes over a gesture.
 
+## Table lean
+
+The mesa can tip toward you so a long match is not an hour of looking down. The headset never moves. Lean stays while you grab, yaw, or scale. `V` flattens it with the rest of the reset. `L` is still Look.
+
+| Path | How |
+| --- | --- |
+| Desktop | Hold `[` to tip the near edge up. Hold `]` to tip it back. `G`, or the side-panel **Lean** button, cycles flat, a little, and a lot. |
+| Touch | Tap **Lean**. Tap, hold, drag, pinch, and twist are unchanged. |
+| Headset | **Lean** on the wrist panel cycles the same three stops. A one-hand grab also tips the mesa with the wrist: pitch the controller, or the fist, and the near edge follows. Two-hand grab still only slides, yaws, and scales. |
+
+The actions are `table.tilt.near`, `table.tilt.far`, and `table.tilt.step`.
+
 ## Pulses
 
 Select, command, placement, a finished hall, one of your hits, and the contact alarm each pulse the controller. On a phone the same moments use `navigator.vibrate` (a double pulse for the alarm). Desktop has no motor, so the screen rim flashes amber and, in a headset, the aim line brightens. Settings → **Pulse on orders** turns the pulse off. The rim and the aim line stay with the pulse, so turning it off turns those off too. No new battlefield binding.

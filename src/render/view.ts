@@ -100,6 +100,7 @@ const MAX_ORDER_VERTS = 512;
 export class Battlefield {
   readonly table = new THREE.Group();
   readonly mapRoot = new THREE.Group();
+  private readonly leanPivot = new THREE.Group();
   private sim: Simulation;
   private batches = new Map<UnitKind, UnitBatch>();
   private buildings = new Map<number, THREE.Group>();
@@ -157,8 +158,10 @@ export class Battlefield {
     this.table.position.set(0, 0.92, -0.45);
     this.table.scale.setScalar(0.04);
     scene.add(this.table);
+    this.leanPivot.name = 'table-lean';
+    this.table.add(this.leanPivot);
     this.mapRoot.position.set(-MAP_W / 2, 0, -MAP_H / 2);
-    this.table.add(this.mapRoot);
+    this.leanPivot.add(this.mapRoot);
     this.dressTable();
     this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 14), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
     this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 80);
@@ -264,6 +267,19 @@ export class Battlefield {
       for (const slot of batch.skinnedPool) this.applyLod(slot.root);
     }
     for (const group of this.buildings.values()) this.applyLod(group);
+  }
+
+  get leanAngle(): number {
+    return this.leanPivot.rotation.x;
+  }
+
+  /** Pitch the mesa toward the player (negative) or back. The headset does not move. */
+  setLean(radians: number): void {
+    this.leanPivot.rotation.x = THREE.MathUtils.clamp(radians, -0.62, 0.16);
+  }
+
+  nudgeLean(sign: number, dt: number): void {
+    this.setLean(this.leanAngle + sign * dt * 0.85);
   }
 
   worldPoint(x: number, y: number, z: number, target = new THREE.Vector3()): THREE.Vector3 {
