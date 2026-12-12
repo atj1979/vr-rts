@@ -112,6 +112,16 @@ canvas.view {
 .alert-look.hidden { display: none; }
 #hud.vr .alert-look { display: none; }
 
+#haptic-rim {
+  position: fixed;
+  inset: 0;
+  border: 12px solid transparent;
+  pointer-events: none;
+  z-index: 40;
+  transition: border-color 0.08s linear;
+}
+#haptic-rim.on { border-color: rgba(255, 184, 77, 0.92); }
+
 .backend { color: #9aa3ad; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 
 .side {

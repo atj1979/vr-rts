@@ -60,6 +60,7 @@ export class XrRig {
   private readonly pinchWas = [false, false];
   private readonly fistWas = [false, false];
   private readonly pokeWas = [false, false];
+  private flashTimer = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
   private readonly tmpC = new THREE.Vector3();
@@ -164,6 +165,19 @@ export class XrRig {
 
   setWrist(hand: WristHand): void {
     this.wrist = hand;
+  }
+
+  /** Brief brightening of the aim lines, the visible half of a haptic pulse in the headset. */
+  flash(): void {
+    this.rays.forEach((line) => {
+      (line.material as THREE.LineBasicMaterial).color.set('#fff4d2');
+    });
+    window.clearTimeout(this.flashTimer);
+    this.flashTimer = window.setTimeout(() => {
+      this.rays.forEach((line, index) => {
+        (line.material as THREE.LineBasicMaterial).color.set(index === 0 ? 0xf0c27a : 0x9ad7ff);
+      });
+    }, 420);
   }
 
   sample(): PointerSample[] {

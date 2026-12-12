@@ -6,6 +6,7 @@ import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
 import { loadNative } from './wasm/native.ts';
 import { Sfx } from './audio/sfx.ts';
+import { Haptics, type HapticReason } from './audio/haptics.ts';
 import { DesktopControls } from './input/desktop.ts';
 import { pickMap, rayToMap, type PickHit } from './input/pick.ts';
 import { XrRig } from './input/xr.ts';
@@ -116,6 +117,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     settings = { ...next };
     saveSettings(settings);
     sfx.setOutput(settings.sfxVolume, settings.muted);
+    session.haptics.enabled = settings.haptics;
     desktop.panSpeed = settings.cameraSpeed;
     session.pauseMatch = settings.pauseTraining;
     hud.setPause(settings.pauseTraining);
@@ -126,6 +128,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   const front = new FrontMenu(root, settings);
   scene.add(front.group);
   sfx.setOutput(settings.sfxVolume, settings.muted);
+  session.haptics.enabled = settings.haptics;
   desktop.panSpeed = settings.cameraSpeed;
   session.pauseMatch = settings.pauseTraining;
   session.onPauseChange = (paused) => {
@@ -480,7 +483,10 @@ class Match {
       this.hud.setSceneChrome(null);
     };
     this.bindActions();
+    this.haptics = new Haptics(() => this.renderer.xr.getSession() ?? null);
   }
+
+  readonly haptics!: Haptics;
 
   pauseMatch = true;
   mapName = 'Shattered Mesa';
@@ -767,6 +773,7 @@ class Match {
       toasts: [...this.notes],
       alerts: this.view.contacts(),
       cracks: this.view.crackCount(),
+      haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
       menu: {
         open: this.menu.open,
         capturing: this.menu.capturing,
@@ -816,8 +823,8 @@ class Match {
       play(`slot.${index + 1}`, () => this.triggerSlot(index));
     }
     play('build.menu', () => this.toggleBuildMenu());
-    play('order.stop', () => { this.sim.stop(0, this.playerUnits()); this.sfx.command(); });
-    play('order.hold', () => { this.sim.hold(0, this.playerUnits()); this.sfx.command(); });
+    play('order.stop', () => { this.sim.stop(0, this.playerUnits()); this.sfx.command(); this.feel('command'); });
+    play('order.hold', () => { this.sim.hold(0, this.playerUnits()); this.sfx.command(); this.feel('command'); });
     play('order.gather', () => this.orderGatherNearest());
     play('order.return', () => this.orderReturnCargo());
     play('order.engage', () => this.orderEngage());
@@ -841,10 +848,10 @@ class Match {
     play('select.combat', () => this.selectCombat());
     play('select.couriers', () => this.selectCouriers(false));
     for (let index = 0; index < 3; index++) {
-      play(`group.save.${index + 1}`, () => { this.groups[index] = [...this.selected]; this.sfx.select(); });
+      play(`group.save.${index + 1}`, () => { this.groups[index] = [...this.selected]; this.sfx.select(); this.feel('select'); });
       play(`group.recall.${index + 1}`, () => {
         this.selected = new Set(this.groups[index].filter((id) => this.alive(id)));
-        this.sfx.select();
+        this.sfx.select(); this.feel('select');
       });
       play(`group.smart.${index + 1}`, () => {
         const live = this.groups[index].filter((id) => this.alive(id));
@@ -853,7 +860,7 @@ class Match {
         } else if (this.selected.size > 0) {
           this.groups[index] = [...this.selected];
         }
-        this.sfx.select();
+        this.sfx.select(); this.feel('select');
       });
     }
     onAction(SCENE_START, () => { if (this.context() === 'scene') this.training.confirm(); });
@@ -890,7 +897,7 @@ class Match {
     onAction('menu.toggle', () => {
       if (this.buildMenuOpen) {
         this.buildMenuOpen = false;
-        this.sfx.select();
+        this.sfx.select(); this.feel('select');
         return;
       }
       this.menu.toggle();
@@ -957,7 +964,7 @@ class Match {
     }
     if (hit && hit.kind === 'feature') {
       this.selected = new Set([hit.id]);
-      this.sfx.select();
+      this.sfx.select(); this.feel('select');
       return;
     }
     if (!additive) this.selected.clear();
@@ -969,14 +976,14 @@ class Match {
     const rect = pulse.pointer?.rect;
     if (rect && !pulse.pointer?.rayOrigin) {
       this.selectScreen(rect, additive);
-      this.sfx.select();
+      this.sfx.select(); this.feel('select');
       return;
     }
     const start = this.pickRay(pulse.pointer?.startRayOrigin, pulse.pointer?.startRayDir);
     const end = this.pickRay(pulse.pointer?.rayOrigin, pulse.pointer?.rayDir);
     if (!start || !end) return;
     this.selectMap(start.x, start.z, end.x, end.z, additive);
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private pointerUse(pulse: ActionPulse): void {
@@ -988,7 +995,7 @@ class Match {
     }
     if (selectHit && selectHit.kind === 'feature' && this.playerUnits().length === 0) {
       this.selected = new Set([selectHit.id]);
-      this.sfx.select();
+      this.sfx.select(); this.feel('select');
       return;
     }
     if (this.playerUnits().length) {
@@ -1017,17 +1024,17 @@ class Match {
       this.build = null;
       this.view.showGhost(null, 0, 0, false);
       this.buildMenuOpen = true;
-      this.sfx.select();
+      this.sfx.select(); this.feel('select');
       return;
     }
     this.buildMenuOpen = !this.buildMenuOpen;
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private toggleBuild(kind: BuildingKind): void {
     this.buildMenuOpen = false;
     this.build = this.build === kind ? null : kind;
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private triggerSlot(index: number): void {
@@ -1050,7 +1057,7 @@ class Match {
       return;
     }
     this.sim.command(0, couriers, { type: 'gather', nodeId: node.id, x: node.cx + 1, z: node.cz + 1 });
-    this.sfx.command();
+    this.sfx.command(); this.feel('command');
     this.view.addPing(node.cx + 1, node.cz + 1);
   }
 
@@ -1064,7 +1071,7 @@ class Match {
       return;
     }
     this.sim.command(0, hauling, { type: 'return' });
-    this.sfx.command();
+    this.sfx.command(); this.feel('command');
   }
 
   private orderEngage(): void {
@@ -1099,7 +1106,7 @@ class Match {
       }
     }
     this.sim.command(0, squad, { type: 'move', x: targetX, z: targetZ, attackMove: true });
-    this.sfx.command();
+    this.sfx.command(); this.feel('command');
     this.view.addPing(targetX, targetZ);
   }
 
@@ -1156,7 +1163,7 @@ class Match {
     }
     this.sim.setFocusTarget(0, targetId);
     this.sim.command(0, squad, { type: 'attack', targetId });
-    this.sfx.command();
+    this.sfx.command(); this.feel('command');
   }
 
   private orderRetreat(): void {
@@ -1167,7 +1174,7 @@ class Match {
     const tx = foundry.cx + 1.5;
     const tz = foundry.cz + BUILDING_STATS.foundry.h + 1.2;
     this.sim.command(0, squad, { type: 'move', x: tx, z: tz, attackMove: false });
-    this.sfx.command();
+    this.sfx.command(); this.feel('command');
     this.view.addPing(tx, tz);
   }
 
@@ -1187,7 +1194,7 @@ class Match {
       return;
     }
     this.sim.command(0, [idleFirst.id], { type: 'assist', buildingId: site.id, x: cx, z: cz });
-    this.sfx.command();
+    this.sfx.command(); this.feel('command');
     this.view.addPing(cx, cz);
   }
 
@@ -1205,7 +1212,7 @@ class Match {
     const node = this.sim.nearestNode(ax, az);
     if (!node) return;
     this.sim.command(0, idle.map((u) => u.id), { type: 'gather', nodeId: node.id, x: node.cx + 1, z: node.cz + 1 });
-    this.sfx.command();
+    this.sfx.command(); this.feel('command');
     this.view.addPing(node.cx + 1, node.cz + 1);
   }
 
@@ -1217,7 +1224,7 @@ class Match {
       return;
     }
     this.selected = new Set([hall.id]);
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private selectCouriers(preferIdle: boolean): void {
@@ -1233,7 +1240,7 @@ class Match {
       return;
     }
     this.selected = new Set(pick);
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private selectCombat(): void {
@@ -1246,7 +1253,7 @@ class Match {
       return;
     }
     this.selected = new Set(pick);
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private train(kind: UnitKind): void {
@@ -1254,7 +1261,7 @@ class Match {
     const preferred = [...this.selected].find((id) => this.sim.buildingById(id)?.kind === stat.builtAt);
     const result = this.sim.train(0, kind, preferred);
     if (!result.ok) this.note(result.reason ?? 'Cannot train');
-    else this.sfx.command();
+    else this.sfx.command(); this.feel('command');
   }
 
   private menuPoint(pulse: ActionPulse): void {
@@ -1384,7 +1391,7 @@ class Match {
     this.buildMenuOpen = false;
     this.groups = [[], [], []];
     this.menu.close();
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private desktopHover(commandMode = false): PickHit | null {
@@ -1456,7 +1463,7 @@ class Match {
         const built = this.sim.buildingById(result.id);
         if (built) built.buildLeft = 0;
       }
-      this.sfx.place();
+      this.sfx.place(); this.feel('place');
       this.build = null;
       this.buildMenuOpen = false;
     }
@@ -1473,7 +1480,7 @@ class Match {
             this.sim.setRally(id, hit.x, hit.z, hit.kind === 'node' ? hit.id : undefined);
           }
         }
-        this.sfx.command();
+        this.sfx.command(); this.feel('command');
         this.view.addPing(hit.x, hit.z);
       }
       return;
@@ -1502,7 +1509,7 @@ class Match {
     } else {
       this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
     }
-    this.sfx.command();
+    this.sfx.command(); this.feel('command');
     this.view.addPing(hit.x, hit.z);
   }
 
@@ -1510,7 +1517,7 @@ class Match {
     if (additive && this.selected.has(id)) this.selected.delete(id);
     else if (additive) this.selected.add(id);
     else this.selected = new Set([id]);
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private selectScreen(rect: { x: number; y: number; w: number; h: number }, additive: boolean): void {
@@ -1575,10 +1582,10 @@ class Match {
             if (event.owner === 0) this.sfx.bastionImpact();
           } else if (event.kind === 'rampart') {
             this.view.addWave(event.tx, event.tz, 0.72, event.focused ? '#ffe066' : '#ffd27a', 0.22);
-            if (event.owner === 0) this.sfx.hit();
+            if (event.owner === 0) { this.sfx.hit(); this.feel('hit'); }
           } else {
             if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused);
-            if (event.owner === 0) this.sfx.hit();
+            if (event.owner === 0) { this.sfx.hit(); this.feel('hit'); }
           }
         }
       } else if (event.type === 'focusMark' && event.owner === 0) {
@@ -1614,8 +1621,9 @@ class Match {
         this.view.addContact(event.x, event.z);
         this.note('Umbra is pressing the claim');
         this.sfx.alarm();
-      } else if (event.type === 'buildComplete' && event.owner === 0) this.sfx.ready();
-      else if (event.type === 'trainComplete' && event.owner === 0) this.sfx.ready();
+        this.feel('alarm');
+      } else if (event.type === 'buildComplete' && event.owner === 0) { this.sfx.ready(); this.feel('ready'); }
+      else if (event.type === 'trainComplete' && event.owner === 0) { this.sfx.ready(); this.feel('ready'); }
       else if (event.type === 'win') {
         if (event.winner === 0) this.sfx.win();
         else this.sfx.lose();
@@ -1675,7 +1683,7 @@ class Match {
     }
     this.training.enter(building.id, building.kind, sceneId);
     this.sfx.resume();
-    this.sfx.select();
+    this.sfx.select(); this.feel('select');
   }
 
   private finishedHall() {
@@ -1769,6 +1777,12 @@ class Match {
       x: (_proj.x * 0.5 + 0.5) * window.innerWidth,
       y: (-_proj.y * 0.5 + 0.5) * window.innerHeight,
     };
+  }
+
+  private feel(reason: HapticReason): void {
+    if (!this.haptics.pulse(reason)) return;
+    this.hud.flashRim();
+    this.xr.flash();
   }
 
   private note(message: string): void {
