@@ -14,11 +14,19 @@ test('desktop G, brackets, the Lean button, and V', async ({ page }) => {
   await frames(page, 2);
   expect((await state(page)).table.lean).toBeCloseTo(0, 2);
 
-  await page.evaluate(() => {
+  // Hold the bracket across real animation frames. A wall-clock wait can be a single
+  // throttled frame on CI, which is not enough tip to see.
+  await page.evaluate(async () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'BracketLeft', key: '[', bubbles: true }));
-  });
-  await page.waitForTimeout(700);
-  await page.evaluate(() => {
+    await new Promise<void>((resolve) => {
+      let left = 20;
+      const step = () => {
+        left -= 1;
+        if (left <= 0) resolve();
+        else requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'BracketLeft', key: '[', bubbles: true }));
   });
   await frames(page, 2);
