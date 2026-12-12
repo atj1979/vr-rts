@@ -68,6 +68,8 @@ Touch is not a remappable input kind. `DesktopControls` (`src/input/desktop.ts`)
 | One-finger drag | camera pan (not a binding; applied by `Match.applyTouchCamera`) |
 | Pinch / twist / two-finger drag | camera zoom / orbit / pan |
 
+A two-finger tap still commands when the lift is a little slow, or the fingers spread or drift a little before they come up. That jitter is not a pinch. A wider spread zooms, a two-finger drag pans, and a twist orbits, and those are not commands.
+
 In a training scene (`context === 'scene'`) one finger is the left mouse button, so grab and release work by dragging. Remapping the mouse bindings changes what tap and hold do. The camera gestures stay fixed. `pointercancel` releases any held button, which iOS needs when it takes over a gesture.
 
 ## First command
