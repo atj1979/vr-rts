@@ -786,6 +786,8 @@ class Match {
       toasts: [...this.notes],
       alerts: this.view.contacts(),
       cracks: this.view.crackCount(),
+      cracksAt: this.view.crackSites(),
+      motes: this.view.moteCount(),
       haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
       hear: this.sfx.heard,
       coach: { step: this.coach.step, active: this.coach.active, text: this.coach.active ? this.coach.text : '' },

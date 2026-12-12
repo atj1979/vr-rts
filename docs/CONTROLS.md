@@ -110,7 +110,11 @@ When Umbra damages something of yours, a glass column rises on that cell and sta
 | Touch | Tap the **Look** chip. Same camera move as desktop. |
 | VR | The column is on the mesa. The wrist panel shows **Look — Umbra pressing**. Point and trigger, pinch, or poke it. That slides the table so the cell sits in front of you. Your head does not move. |
 
-`L` stays bound while a building ghost is up. It does nothing in the controls menu or during a drill. `?strike=1` forces one blow on your Foundry for tests. `?nick=1` also nicks one Courier so a figurine crack can be checked. Pass — `tests/xr/alert.spec.ts` and `tests/xr/alert-touch.spec.ts`.
+`L` stays bound while a building ghost is up. It does nothing in the controls menu or during a drill. `?strike=1` forces one blow on your Foundry for tests. `?nick=1` also nicks one Courier so a figurine crack can be checked. A hall's glass shards stand just outside that column, so the column does not hide the wound. Pass — `tests/xr/alert.spec.ts` and `tests/xr/alert-touch.spec.ts`.
+
+## Idle Couriers
+
+A Courier with no order, no hold, and nothing in hand carries a small yellow mote above the figurine. The minimap already paints that Courier yellow. The mote is what a headset sees, because the headset hides the minimap. Stop, or a finished order, raises the mote. A new order puts it away. No new binding.
 
 ## Binding schema
 
