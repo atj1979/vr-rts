@@ -24,6 +24,7 @@ import { unitGeometry } from '../src/assets/placeholders.ts';
 import { crackHeight, woundTint } from '../src/render/materials.ts';
 import { Opponent } from '../src/sim/ai.ts';
 import { Simulation } from '../src/sim/sim.ts';
+import { buildContextCommands } from '../src/ui/context-commands.ts';
 import { getNative, loadNative, useJsBackend } from '../src/wasm/native.ts';
 import { pickMap } from '../src/input/pick.ts';
 
@@ -220,7 +221,38 @@ const broke = new Simulation(1979);
 broke.players[0].shard = 10;
 broke.players[0].flux = 0;
 const brokeTrain = broke.train(0, 'courier');
-check(!brokeTrain.ok && brokeTrain.reason === 'Not enough resources.', 'training with empty stocks says not enough resources');
+check(!brokeTrain.ok && brokeTrain.reason === 'Need 30 Shardglass.', 'training names the missing Shardglass');
+const noDart = broke.train(0, 'dart');
+check(noDart.reason === 'Needs a finished Armory.', 'dart training names the missing Armory');
+
+const forge = new Simulation(1979);
+const forgeSite = forge.findBuildSite(0, 'armory', 10, 10);
+check(!!forgeSite, 'an armory site exists for the shortage checks');
+if (forgeSite) {
+  const placed = forge.place(0, 'armory', forgeSite.x, forgeSite.z);
+  check(placed.ok === true, 'armory places for the shortage checks');
+  const arm = forge.buildings.find((b) => b.owner === 0 && b.kind === 'armory');
+  if (arm) arm.buildLeft = 0;
+  const rising = forge.train(0, 'dart');
+  check(rising.ok === true, 'a finished armory can queue a dart');
+  forge.players[0].flux = 0;
+  const fluxDenied = forge.train(0, 'dart');
+  check(fluxDenied.reason === 'Need 25 Fluxwell.', 'dart training names the missing Fluxwell');
+}
+
+const card = new Simulation(1979);
+const cardHall = card.buildings.find((b) => b.owner === 0 && b.kind === 'foundry');
+check(!!cardHall, 'foundry card has a hall');
+if (cardHall) {
+  const offer = buildContextCommands(card, new Set([cardHall.id]), false, null).slots.find((s) => s.id === 'train.courier');
+  check(!!offer && offer.sub.includes('Shardglass') && offer.sub.includes('crew') && !offer.warn, 'the courier button shows Shardglass and crew when it can be queued');
+  card.players[0].shard = 0;
+  const blocked = buildContextCommands(card, new Set([cardHall.id]), false, null).slots.find((s) => s.id === 'train.courier');
+  check(!!blocked?.why?.includes('Shardglass') && blocked.warn === true, 'the courier button states the Shardglass shortage');
+  const idle = buildContextCommands(card, new Set(), false, null);
+  check(idle.slots.some((s) => s.id === 'select.foundry' && s.sub.includes('Courier')), 'the closed dock points at the Foundry');
+  check(idle.slots.some((s) => s.id === 'select.armory' && (s.why ?? '').includes('Armory')), 'a missing Armory says to build one');
+}
 
 const padSim = new Simulation(1979);
 const pad = padSim.findBuildSite(0, 'waystation', 8, 8);

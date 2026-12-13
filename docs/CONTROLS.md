@@ -25,7 +25,7 @@ Switching profile or context replaces the whole binding set. Layers do not fall 
 | B / N | Start or leave Armory / Waystation placement. | Worked. | Actions `build.armory`, `build.waystation`. | Pass — desktop spec |
 | Left click while placing | Confirm the pad. | Worked on desktop. | Placement layer binds left click to `build.confirm`. | Pass — desktop spec |
 | Right click or Esc while placing | Cancel the ghost. | Worked on desktop. Esc on the battlefield also cleared the selection, which the table did not ask for. | Placement layer: right click and Esc are `build.cancel`. Battlefield Esc opens the menu. | Pass — desktop spec |
-| C / D / F and the dock | Train Courier, Dart, Rampart. Failures must be visible. | Keys and dock called `train` and toasted on desktop. | Actions `train.courier`, `train.dart`, `train.rampart`. Dock buttons emit those actions. | Pass — desktop spec |
+| C / D / F and the dock | Train Courier, Dart, Rampart. Failures must be visible. | Keys and dock called `train` and toasted on desktop. | Actions `train.courier`, `train.dart`, `train.rampart`. The dock and the wrist show the cost and the reason. The side card shows the queue. Letter keys C/D/F were already taken, so the live keys are slots 1–5. | Pass — `tests/xr/make.spec.ts` |
 | S / H | Stop, or hold. | Worked, including while a future menu would have wanted them ignored. | Actions `order.stop`, `order.hold`. The menu layer does not bind them. | Pass — desktop spec |
 | 1–3 / Ctrl+1–3 | Recall or save a control group. | Worked for groups 1–3. | Actions `group.recall.N` and `group.save.N`. | Pass — desktop spec |
 | Arrow keys | Pan. | Worked. Left and right did not call `preventDefault`. | Hold actions `camera.pan.*`. All four arrows are prevented. | Pass — desktop spec |
@@ -71,6 +71,27 @@ Touch is not a remappable input kind. `DesktopControls` (`src/input/desktop.ts`)
 A two-finger tap still commands when the lift is a little slow, or the fingers spread or drift a little before they come up. That jitter is not a pinch. A wider spread zooms, a two-finger drag pans, and a twist orbits, and those are not commands.
 
 In a training scene (`context === 'scene'`) one finger is the left mouse button, so grab and release work by dragging. Remapping the mouse bindings changes what tap and hold do. The camera gestures stay fixed. `pointercancel` releases any held button, which iOS needs when it takes over a gesture.
+
+## Making units
+
+Select the hall, then press the unit on the dock (desktop and phone) or the wrist (headset). The hall drill is the separate **Drill** button on the side card. It does not queue a unit.
+
+| Hall | Makes | How you open it |
+| --- | --- | --- |
+| Foundry | Courier | Click, tap, or point at the Foundry, or press the **Foundry** button (1 when nothing is selected) |
+| Armory | Dart, Rampart, and the relic frames | Same, once an Armory is finished. Until then the Armory button says to build one, and the Foundry card says Darts and Ramparts need an Armory |
+
+Each unit button shows the price in Shardglass, Fluxwell, and Sunstone, plus the crew it takes. If it cannot be queued, the button turns coral and says why, in the same words as the toast:
+
+- `Need 30 Shardglass.` (and Fluxwell or Sunstone, when those are the shortage)
+- `Crew limit — an Armory or Waystation raises it.`
+- `Needs a finished Armory.` or `Armory is still rising.`
+- `Queue is full.`
+- `Need a Prism Heart.` or `Need a Void Geode.`
+
+The strip above the dock, the selection card, and the bottom line of the wrist show the queue with seconds left and a filling bar. Keys 1–5 fire whatever button is in that slot. C, D, and F do not train: C is group 3, D pans, and F focuses.
+
+`?harness=1` exposes `window.__glassreach.advance(seconds)` so a proof can finish a queue without waiting out the train time. It does nothing in a normal match.
 
 ## First command
 
@@ -172,7 +193,8 @@ Two actions may share one input on purpose. Grip hold is both `table.grab` and `
 | `pointer.use` | Trigger click, pinch click |
 | `ui.poke` | Poke |
 | `build.armory` / `build.waystation` | B / N |
-| `train.courier` / `train.dart` / `train.rampart` | C / D / F |
+| `slot.1`–`slot.5` | 1–5. With a Foundry selected, 1 queues a Courier. With an Armory selected, 1 is Dart and 2 is Rampart. |
+| `train.courier` `train.dart` `train.rampart` `train.prism` `train.bastion` | Make buttons on the dock and the wrist. No default letter key. |
 | `order.stop` / `order.hold` | S / H |
 | `group.save.1`–`3` | Ctrl + 1–3 |
 | `group.recall.1`–`3` | 1–3 |

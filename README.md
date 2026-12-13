@@ -35,7 +35,7 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Drag left | Box-select your units and buildings |
 | Right click | Move, attack-move, gather, or assist a construction. Combat units attack-move. Couriers gather from a node. |
 | B / N | Place an Armory or a Waystation. Left click confirms, right click or Esc cancels. |
-| C / D / F | Train Courier, Dart, Rampart from a finished Foundry or Armory |
+| 1, with the hall selected | Train the first unit that hall makes. Select the Foundry, then 1 queues a Courier. Select an Armory, then 1 is a Dart and 2 is a Rampart. The button shows the cost. |
 | T | Train a selected hall in a timed drill |
 | S / H | Stop, or hold (no chase) |
 | 1–3 / Ctrl+1–3 | Recall or save a control group |
@@ -52,7 +52,7 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | M, or Esc when not placing | Open the controls menu |
 | Minimap click | Move the camera |
 
-The bottom dock has the same build and train orders. **Controls** remaps every action. Profiles are Default, Left-handed, Hand-tracking, and any Custom copies you save in the browser. The full binding list is [docs/CONTROLS.md](docs/CONTROLS.md).
+The bottom dock has the same build and train orders. Select a Foundry or Armory and the dock names each unit with its Shardglass, Fluxwell, Sunstone, and crew. If training is blocked, the button says why. **Controls** remaps every action. Profiles are Default, Left-handed, Hand-tracking, and any Custom copies you save in the browser. The full binding list is [docs/CONTROLS.md](docs/CONTROLS.md).
 
 ## Phone and touch controls
 
