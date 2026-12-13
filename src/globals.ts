@@ -1,6 +1,8 @@
 export interface GlassreachHook {
   getState: () => unknown;
   project?: (x: number, y: number, z: number) => { x: number; y: number } | null;
+  /** Harness only. Moves the match clock forward without changing rules. */
+  advance?: (seconds: number) => void;
 }
 
 export interface IwerController {

@@ -396,6 +396,7 @@ export async function boot(root: HTMLElement): Promise<void> {
       return { mode: 'match', mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
     },
     project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
+    advance: (seconds: number) => session.advance(seconds),
   };
 
   let prev = -1;
@@ -716,6 +717,7 @@ class Match {
           finished: building.buildLeft <= 0,
           hp: building.hp,
           queue: building.queue.map((item) => item.kind),
+          queueLeft: building.queue.map((item) => item.left),
           world: { x: world.x, y: world.y, z: world.z },
           screen: this.screenOf(building.cx + stat.w / 2, 1, building.cz + stat.h / 2),
           boostMag: building.boostMag,
@@ -781,7 +783,15 @@ class Match {
       bindings: profile.layers,
       build: this.build,
       buildMenu: this.buildMenuOpen,
-      slots: this.currentContextMenu().slots.map((slot) => ({ id: slot.id, key: slot.key, label: slot.label, enabled: slot.enabled })),
+      slots: this.currentContextMenu().slots.map((slot) => ({
+        id: slot.id,
+        key: slot.key,
+        label: slot.label,
+        sub: slot.sub,
+        why: slot.why ?? '',
+        enabled: slot.enabled,
+        warn: !!slot.warn,
+      })),
       toast: this.hud.toastText || null,
       toasts: [...this.notes],
       alerts: this.view.contacts(),
@@ -1062,7 +1072,7 @@ class Match {
     const slot = this.currentContextMenu().slots[index];
     if (!slot) return;
     if (!slot.enabled) {
-      this.note(`${slot.label}: ${slot.sub}`);
+      this.note(slot.why || `${slot.label}: ${slot.sub}`);
       return;
     }
     emitAction(slot.id);
@@ -1871,6 +1881,13 @@ class Match {
     this.hud.toast(message);
     this.notes.push(message);
     if (this.notes.length > 8) this.notes.shift();
+  }
+
+  /** Harness clock. Skips the wait in a proof without changing match rules. */
+  advance(seconds: number): void {
+    if (!this.harness.enabled) return;
+    const steps = Math.max(0, Math.min(2400, Math.round(seconds / 0.05)));
+    for (let i = 0; i < steps; i++) this.sim.update(0.05);
   }
 }
 

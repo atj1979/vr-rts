@@ -6,6 +6,7 @@ import {
   UNIT_STATS,
   type BuildingKind,
   type CostFields,
+  type UnitKind,
 } from '../sim/defs.ts';
 import type { PickHit } from '../input/pick.ts';
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
@@ -62,9 +63,14 @@ export type SelectionContext =
 export interface ContextSlot {
   id: HudAction;
   label: string;
+  /** Cost, or a short description when this is not a unit. */
   sub: string;
+  /** Plain block reason. Empty when the order can run. */
+  why?: string;
   key: string;
   enabled: boolean;
+  /** True when the button should wear the blocked color. Still clickable if enabled. */
+  warn?: boolean;
 }
 
 export interface ContextMenuState {
@@ -206,9 +212,9 @@ export function buildContextCommands(
       return {
         kind: 'foundry',
         title: 'Foundry',
-        help: '<b>Foundry</b> · <b>1</b> Train Courier · <b>2</b> Drill boost · Right-click sets rally (or node to auto-gather) · <b>B</b> Build',
+        help: '<b>Foundry</b> · <b>1</b> queues a Courier · the button shows Shardglass and crew · <b>2</b> Drill · Right-click sets rally',
         slots: [
-          { id: 'train.courier', label: 'Courier', sub: `${UNIT_STATS.courier.shard}`, key: '1', enabled: true },
+          trainOffer(sim, 'courier', '1'),
           { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost gather', key: '2', enabled: cd <= 0 },
           { id: 'select.idle', label: 'Workers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} busy`, key: '3', enabled: totalCouriers > 0 },
           { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '4', enabled: true },
@@ -216,28 +222,15 @@ export function buildContextCommands(
       };
     }
     if (hall.kind === 'armory') {
-      const stock = sim.players[0];
       return {
         kind: 'armory',
         title: 'Armory',
-        help: '<b>Armory</b> · <b>1</b> Dart · <b>2</b> Rampart · <b>3</b> Prism (Prism Heart) · <b>4</b> Bastion (Void Geode) · <b>5</b> Drill · <b>B</b> Build',
+        help: '<b>Armory</b> · <b>1</b> Dart · <b>2</b> Rampart · costs and crew sit on the button · <b>3</b> Prism · <b>4</b> Bastion · <b>5</b> Drill',
         slots: [
-          { id: 'train.dart', label: 'Dart', sub: costLabel(UNIT_STATS.dart), key: '1', enabled: true },
-          { id: 'train.rampart', label: 'Rampart', sub: costLabel(UNIT_STATS.rampart), key: '2', enabled: true },
-          {
-            id: 'train.prism',
-            label: 'Prism',
-            sub: stock.prism > 0 ? `${costLabel(UNIT_STATS.prism)} · 1 Heart` : 'Needs Prism Heart',
-            key: '3',
-            enabled: stock.prism > 0,
-          },
-          {
-            id: 'train.bastion',
-            label: 'Bastion',
-            sub: stock.geode > 0 ? `${costLabel(UNIT_STATS.bastion)} · 1 Geode` : 'Needs Void Geode',
-            key: '4',
-            enabled: stock.geode > 0,
-          },
+          trainOffer(sim, 'dart', '1'),
+          trainOffer(sim, 'rampart', '2'),
+          trainOffer(sim, 'prism', '3'),
+          trainOffer(sim, 'bastion', '4'),
           { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '5', enabled: cd <= 0 },
         ],
       };
@@ -257,12 +250,20 @@ export function buildContextCommands(
   return {
     kind: 'none',
     title: 'Command overview',
-    help: 'Left-click/drag select · <b>1–4</b> quick select · <b>B</b> Build · <b>Z/X/C</b> groups · WASD pan · Q/E rotate · M controls',
+    help: '<b>Select the Foundry</b> to make Couriers. An Armory forges Darts and Ramparts. <b>1</b> Foundry · <b>B</b> Build · WASD pan · Q/E rotate',
     slots: [
-      { id: 'select.foundry', label: 'Foundry', sub: 'select hall', key: '1', enabled: sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
+      { id: 'select.foundry', label: 'Foundry', sub: 'make a Courier', key: '1', enabled: sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
       { id: 'select.idle', label: 'Couriers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} workers`, key: '2', enabled: totalCouriers > 0 },
       { id: 'select.combat', label: 'Squad', sub: combatCount > 0 ? `${combatCount} ready` : 'none trained', key: '3', enabled: combatCount > 0 },
-      { id: 'select.armory', label: 'Armory', sub: hasArmory ? 'select hall' : 'not built', key: '4', enabled: hasArmory },
+      {
+        id: 'select.armory',
+        label: 'Armory',
+        sub: hasArmory ? 'make Darts' : 'Darts and Ramparts',
+        why: hasArmory ? '' : 'Build an Armory first',
+        key: '4',
+        enabled: hasArmory,
+        warn: !hasArmory,
+      },
       { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: 'B', enabled: true },
     ],
   };
@@ -331,6 +332,31 @@ export function resolveHoverIntent(
     return { label: `${stat.label} · Harvest or Attack`, tone: 'gather' };
   }
   return null;
+}
+
+function trainOffer(sim: Simulation, kind: UnitKind, key: string): ContextSlot {
+  const stat = UNIT_STATS[kind];
+  const why = sim.trainBlock(0, kind);
+  return {
+    id: `train.${kind}` as HudAction,
+    label: stat.label,
+    sub: unitCostLine(stat),
+    why: why ? why.replace(/\.$/, '') : '',
+    key,
+    enabled: true,
+    warn: !!why,
+  };
+}
+
+function unitCostLine(cost: CostFields & { crew?: number }): string {
+  const parts: string[] = [];
+  if (cost.shard) parts.push(`${cost.shard} ${RESOURCE_LABEL.shard}`);
+  if (cost.flux) parts.push(`${cost.flux} ${RESOURCE_LABEL.flux}`);
+  if (cost.cinder) parts.push(`${cost.cinder} ${RESOURCE_LABEL.cinder}`);
+  if (cost.prism) parts.push('1 Prism Heart');
+  if (cost.geode) parts.push('1 Void Geode');
+  if (cost.crew) parts.push(`${cost.crew} crew`);
+  return parts.join(' · ');
 }
 
 function costLabel(cost: CostFields): string {

@@ -29,7 +29,8 @@ canvas.view {
 #hud.vr .topbar,
 #hud.vr .side,
 #hud.vr .dock,
-#hud.vr .toast {
+#hud.vr .toast,
+#hud.vr .queue-strip {
   display: none;
 }
 
@@ -280,10 +281,40 @@ canvas.view {
 }
 
 .cmd span { font-size: 13px; font-weight: 650; }
-.cmd small { color: #c9b89a; font-size: 11px; }
+.cmd small { color: #c9b89a; font-size: 11px; line-height: 1.25; }
+.cmd .why { color: #ffb4b4; }
 .cmd kbd { color: #7ecfc4; font-size: 10px; font-family: inherit; }
 .cmd:hover:not(.disabled) { background: #3a2c1c; }
-.cmd.disabled { opacity: 0.45; cursor: default; border-color: rgba(227, 155, 58, 0.25); }
+.cmd.warn { border-color: #ff8f8f; background: #2a1614; }
+.cmd.warn:hover:not(.disabled) { background: #3a2220; }
+.cmd.disabled { opacity: 0.72; cursor: default; }
+
+.queue-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 12px;
+  max-width: min(760px, calc(100vw - 24px));
+  padding: 6px 10px;
+  background: rgba(16, 18, 24, 0.9);
+  border: 1px solid rgba(126, 207, 196, 0.55);
+  color: #f4efe4;
+  font-size: 13px;
+  pointer-events: none;
+}
+.queue-strip.hidden { display: none; }
+.qempty { color: #d5d0c6; }
+.need-hall { color: #f0c27a; }
+.qbar {
+  display: inline-block;
+  width: 64px;
+  height: 6px;
+  margin-left: 6px;
+  background: #1c282c;
+  vertical-align: middle;
+}
+.qbar > i { display: block; height: 100%; background: #7ef0e4; }
+#hud.vr .queue-strip { display: none; }
 
 .toast {
   position: absolute;
@@ -982,6 +1013,15 @@ input, textarea {
 .touch-ui .cmd kbd,
 .touch-ui .group-pill kbd { display: none; }
 .touch-ui .cmd:hover:not(.disabled) { background: #241c14; }
+
+@media (pointer: coarse) {
+  .cmd { min-height: 44px; }
+  .side {
+    max-height: calc(100dvh - 88px);
+    overflow-y: auto;
+    touch-action: pan-y;
+  }
+}
 
 /* Landscape phone: the desktop HUD fills most of a 390 px tall screen. Shrink it to the edges. */
 @media (pointer: coarse) and (max-height: 520px) {

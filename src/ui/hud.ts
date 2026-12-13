@@ -85,6 +85,9 @@ export class Hud {
   private lastRelicAlertKey = '';
   private helpEl: HTMLElement;
   private dockEl: HTMLElement;
+  private drillEl: HTMLElement;
+  private queueEl: HTMLElement;
+  private lastQueueKey = '';
   private groupsEl: HTMLElement;
   private intentEl: HTMLElement;
 
@@ -111,11 +114,14 @@ export class Hud {
         <canvas id="minimap" width="168" height="168"></canvas>
         <button type="button" id="lean-step" data-testid="lean-step">Lean <kbd>G</kbd></button>
         <button type="button" id="relic-alert" data-testid="relic-alert" class="relic-alert hidden"></button>
-        <div id="selection" class="selection">Nothing selected</div>
-        <div id="trainbar" class="trainbar"></div>
+        <div id="selection" class="selection">Select the Foundry to make a Courier.</div>
+        <div id="trainbar" class="trainbar">
+          <div id="drillbar"></div>
+        </div>
       </aside>
       <div class="help" id="help"></div>
       <div class="bottom-bar">
+        <div id="queue-strip" class="queue-strip hidden" data-testid="queue-strip"></div>
         <div class="intent-pill hidden" id="intent-pill"></div>
         <div class="groups-row" id="groups-row"></div>
         <footer class="dock" id="dock"></footer>
@@ -150,6 +156,8 @@ export class Hud {
     this.selectionEl = this.root.querySelector('#selection') as HTMLElement;
     this.helpEl = this.root.querySelector('#help') as HTMLElement;
     this.dockEl = this.root.querySelector('#dock') as HTMLElement;
+    this.drillEl = this.root.querySelector('#drillbar') as HTMLElement;
+    this.queueEl = this.root.querySelector('#queue-strip') as HTMLElement;
     this.groupsEl = this.root.querySelector('#groups-row') as HTMLElement;
     this.intentEl = this.root.querySelector('#intent-pill') as HTMLElement;
     this.relicAlertEl = this.root.querySelector('#relic-alert') as HTMLElement;
@@ -369,6 +377,7 @@ export class Hud {
       this.selectionEl.innerHTML = selectionHtml;
     }
     this.syncDock(ctxView.menu);
+    this.syncQueue(sim, selected);
     this.syncGroups(ctxView.groups, selected.size > 0);
     this.syncIntent(ctxView.hoverIntent);
     this.syncHelp(ctxView.menu.help);
@@ -427,7 +436,7 @@ export class Hud {
   }
 
   private syncTrain(sim: Simulation, selected: ReadonlySet<number>): void {
-    const bar = this.root.querySelector('#trainbar') as HTMLElement | null;
+    const bar = this.drillEl;
     if (!bar) return;
     const building = soleHall(sim, selected);
     const unfinished = !building ? unfinishedHall(sim, selected) : null;
@@ -466,30 +475,73 @@ export class Hud {
       });
       bar.appendChild(button);
     };
-    add('any', 'Train');
+    const head = document.createElement('p');
+    head.className = 'muted';
+    head.textContent = 'Hall drill';
+    bar.appendChild(head);
+    add('any', 'Drill');
     for (const scene of scenes) add(scene.id, scene.title);
   }
 
+  private syncQueue(sim: Simulation, selected: ReadonlySet<number>): void {
+    const hall = soleHall(sim, selected);
+    const producing = hall && (hall.kind === 'foundry' || hall.kind === 'armory') ? hall : null;
+    const empty = selected.size === 0;
+    const needsArmory = !!producing && producing.kind === 'foundry' && !sim.hasStructure(0, 'armory', false);
+    const queueKey = producing
+      ? producing.queue.map((item) => `${item.kind}:${Math.ceil(item.left)}`).join(',')
+      : '';
+    const key = `${empty ? 'empty' : ''}|${producing?.id ?? ''}|${queueKey}|${needsArmory ? 1 : 0}`;
+    if (key === this.lastQueueKey) return;
+    this.lastQueueKey = key;
+    if (!empty && !producing) {
+      this.queueEl.classList.add('hidden');
+      this.queueEl.replaceChildren();
+      return;
+    }
+    this.queueEl.classList.remove('hidden');
+    const parts: string[] = [];
+    if (empty) parts.push('<span class="qempty">Select the Foundry to make Couriers</span>');
+    if (producing) {
+      if (!producing.queue.length) parts.push('<span class="qempty">Queue empty</span>');
+      for (const item of producing.queue) {
+        const stat = UNIT_STATS[item.kind];
+        const pct = Math.max(4, Math.min(100, Math.round((1 - item.left / stat.train) * 100)));
+        parts.push(
+          `<span class="qitem">${stat.label} <b>${Math.ceil(item.left)}s</b><i class="qbar"><i style="width:${pct}%"></i></i></span>`,
+        );
+      }
+    }
+    if (needsArmory) parts.push('<span class="need-hall">Darts and Ramparts need an Armory</span>');
+    this.queueEl.innerHTML = parts.join('');
+  }
+
   private syncDock(menu: ContextMenuState): void {
-    const key = menu.slots.map((s) => `${s.id}:${s.label}:${s.sub}:${s.key}:${s.enabled}`).join('|');
+    const key = menu.slots.map((s) => `${s.id}:${s.label}:${s.sub}:${s.why ?? ''}:${s.key}:${s.enabled}:${s.warn ? 1 : 0}`).join('|');
     if (key === this.lastDockKey) return;
     this.lastDockKey = key;
-    this.dockEl.replaceChildren();
-    for (const slot of menu.slots) {
+    this.fillCommands(this.dockEl, menu.slots, 'dock');
+  }
+
+  private fillCommands(parent: HTMLElement, slots: ContextMenuState['slots'], prefix: string): void {
+    if (prefix === 'dock') parent.replaceChildren();
+    for (const slot of slots) {
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = slot.enabled ? 'cmd' : 'cmd disabled';
+      el.className = slot.warn ? 'cmd warn' : 'cmd';
+      if (!slot.enabled) el.classList.add('disabled');
       el.dataset.action = slot.id;
-      el.dataset.testid = `dock-${slot.id}`;
+      el.dataset.testid = `${prefix}-${slot.id}`;
       el.disabled = !slot.enabled;
       const hint = this.hints[slot.id] ?? slot.key;
-      el.innerHTML = `<span>${slot.label}</span><small>${slot.sub}</small><kbd>${hint}</kbd>`;
-      el.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      const why = slot.why ? `<small class="why">${slot.why}</small>` : '';
+      el.innerHTML = `<span>${slot.label}</span><small>${slot.sub}</small>${why}<kbd>${hint}</kbd>`;
+      el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
         this.onAction(slot.id);
       });
-      this.dockEl.appendChild(el);
+      parent.appendChild(el);
     }
   }
 
@@ -683,7 +735,7 @@ export class Hud {
       .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
       .map((b) => `${b.id}:${Math.round(b.boostMag * 100)}`)
       .join(',');
-    const slotsKey = ctxView.menu.slots.map((s) => `${s.id}:${s.sub}:${s.enabled}`).join('|');
+    const slotsKey = ctxView.menu.slots.map((s) => `${s.id}:${s.sub}:${s.why ?? ''}:${s.enabled}:${s.warn ? 1 : 0}`).join('|');
     const hoverKey = hover ? `${Math.round(hover.u * 128)},${Math.round(hover.v * 128)}` : '';
     const selKey = this.lastSelectionHtml;
     const stock = sim.players[0];
@@ -802,52 +854,16 @@ export class Hud {
       ctx.fillText(count > 0 ? `G${idx + 1} · ${count}` : `G${idx + 1} +`, x + 16, y + 21);
     });
 
-    let slotsY = 136;
-    if (hall) {
-      const scenes = scenesForBuilding(hall.kind);
-      const choices = [{ id: 'any', label: 'Drill' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
-      const choiceRows = Math.ceil(choices.length / 2);
-      ctx.fillStyle = '#f0c27a';
-      ctx.font = '17px system-ui, sans-serif';
-      ctx.fillText(`${ctxView.menu.title} · Drills`, 28, 146);
-      if (hall.boostCooldown > 0) {
-        ctx.fillStyle = '#d5d0c6';
-        ctx.font = '16px system-ui, sans-serif';
-        ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, 174);
-        slotsY = 192;
-      } else {
-        const rowH = choiceRows > 2 ? 36 : 42;
-        const btnH = choiceRows > 2 ? 32 : 36;
-        choices.forEach((choice, index) => {
-          const col = index % 2;
-          const row = Math.floor(index / 2);
-          const x = 28 + col * 236;
-          const y = 156 + row * rowH;
-          const hot = hoverTrain === choice.id;
-          this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: btnH });
-          ctx.fillStyle = hot ? '#1f3f3c' : '#24292b';
-          roundRect(ctx, x, y, 220, btnH, 8);
-          ctx.fill();
-          ctx.lineWidth = hot ? 3 : 1.5;
-          ctx.strokeStyle = hot ? '#ffffff' : '#7ef0e4';
-          ctx.stroke();
-          ctx.fillStyle = '#f4efe4';
-          ctx.font = '15px system-ui, sans-serif';
-          ctx.fillText(choice.label.slice(0, 22), x + 10, y + (btnH - 11));
-        });
-        slotsY = 156 + choiceRows * rowH + 12;
-      }
-    } else {
-      ctx.fillStyle = '#f0c27a';
-      ctx.font = '17px system-ui, sans-serif';
-      ctx.fillText(ctxView.menu.title, 28, 146);
-      slotsY = 158;
-    }
+    const producing = hall && (hall.kind === 'foundry' || hall.kind === 'armory');
+    ctx.fillStyle = '#f0c27a';
+    ctx.font = '17px system-ui, sans-serif';
+    ctx.fillText(producing ? `${ctxView.menu.title} · Make` : hall ? `${ctxView.menu.title} · Drill` : ctxView.menu.title, 28, 146);
 
     const slots = ctxView.menu.slots;
     const singleWide = slots.length === 1;
-    const slotRowH = slotsY > 240 ? 48 : 64;
-    const slotBtnH = slotsY > 240 ? 42 : 54;
+    const slotBtnH = 64;
+    const slotRowH = 68;
+    const slotsY = 156;
     slots.forEach((slot, index) => {
       const col = singleWide ? 0 : index % 2;
       const row = singleWide ? 0 : Math.floor(index / 2);
@@ -855,25 +871,65 @@ export class Hud {
       const y = slotsY + row * slotRowH;
       const btnW = singleWide ? 456 : 220;
       const hot = hoverAction === slot.id;
+      const blocked = !!slot.warn || !slot.enabled;
       this.vrButtons.push({ id: slot.id, x, y, w: btnW, h: slotBtnH });
-      ctx.fillStyle = !slot.enabled ? '#1a1c22' : hot ? '#453726' : '#2a241c';
+      ctx.fillStyle = blocked ? (hot ? '#3a2424' : '#241816') : hot ? '#453726' : '#2a241c';
       roundRect(ctx, x, y, btnW, slotBtnH, 10);
       ctx.fill();
       ctx.lineWidth = hot ? 4 : 2;
-      ctx.strokeStyle = !slot.enabled ? '#4a505c' : hot ? '#ffffff' : '#e39b3a';
+      ctx.strokeStyle = blocked ? '#ff8f8f' : hot ? '#ffffff' : '#e39b3a';
       ctx.stroke();
-      ctx.fillStyle = !slot.enabled ? '#6e7685' : '#f4efe4';
-      ctx.font = slotBtnH < 46 ? '17px system-ui, sans-serif' : '19px system-ui, sans-serif';
-      ctx.fillText(`${slot.label}`, x + 12, y + (slotBtnH < 46 ? 25 : 26));
-      if (slotBtnH >= 50) {
-        ctx.fillStyle = !slot.enabled ? '#555b66' : '#c9b89a';
-        ctx.font = '13px system-ui, sans-serif';
-        ctx.fillText(slot.sub, x + 12, y + 44);
+      ctx.fillStyle = blocked ? '#f4efe4' : '#f4efe4';
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillText(slot.label, x + 12, y + 18);
+      ctx.font = '12px system-ui, sans-serif';
+      const costLines = wrapCanvasText(ctx, slot.sub, btnW - 28).slice(0, slot.why ? 1 : 2);
+      costLines.forEach((line, lineIndex) => {
+        ctx.fillStyle = blocked ? '#c9b89a' : '#c9b89a';
+        ctx.fillText(line, x + 12, y + 34 + lineIndex * 13);
+      });
+      if (slot.why) {
+        ctx.fillStyle = '#ffb4b4';
+        const whyLines = wrapCanvasText(ctx, slot.why, btnW - 28).slice(0, 2);
+        whyLines.forEach((line, lineIndex) => ctx.fillText(line, x + 12, y + 34 + costLines.length * 13 + lineIndex * 12));
       }
       ctx.fillStyle = '#7ecfc4';
-      ctx.font = '13px system-ui, sans-serif';
-      ctx.fillText(slot.key, x + btnW - 22, y + 20);
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText(slot.key, x + btnW - 22, y + 16);
     });
+    let slotsEnd = slotsY + Math.ceil(slots.length / (singleWide ? 1 : 2)) * slotRowH;
+
+    if (hall && hall.boostCooldown <= 0 && slotsEnd < 310) {
+      const scenes = scenesForBuilding(hall.kind);
+      const choices = [{ id: 'any', label: 'Drill' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
+      ctx.fillStyle = '#9aa3ad';
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.fillText('Hall drill', 28, slotsEnd + 14);
+      const rowH = 30;
+      const btnH = 26;
+      choices.forEach((choice, index) => {
+        const col = index % 2;
+        const row = Math.floor(index / 2);
+        const x = 28 + col * 236;
+        const y = slotsEnd + 20 + row * rowH;
+        const hot = hoverTrain === choice.id;
+        this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: btnH });
+        ctx.fillStyle = hot ? '#1f3f3c' : '#24292b';
+        roundRect(ctx, x, y, 220, btnH, 6);
+        ctx.fill();
+        ctx.lineWidth = hot ? 3 : 1.5;
+        ctx.strokeStyle = hot ? '#ffffff' : '#7ef0e4';
+        ctx.stroke();
+        ctx.fillStyle = '#f4efe4';
+        ctx.font = '13px system-ui, sans-serif';
+        ctx.fillText(choice.label.slice(0, 26), x + 8, y + 17);
+      });
+      slotsEnd += 20 + Math.ceil(choices.length / 2) * rowH;
+    } else if (hall && hall.boostCooldown > 0) {
+      ctx.fillStyle = '#d5d0c6';
+      ctx.font = '15px system-ui, sans-serif';
+      ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, Math.min(430, slotsEnd + 18));
+    }
 
     if (unfinished) {
       ctx.fillStyle = '#9aa3ad';
@@ -902,12 +958,14 @@ export class Hud {
       ctx.font = '700 18px system-ui, sans-serif';
       ctx.fillText('Look — Umbra pressing', 48, 427);
     }
-    ctx.fillStyle = this.toastText ? '#ffb4b4' : ctxView.hoverIntent ? '#7ef0e4' : '#c9d0d6';
-    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillStyle = this.toastText ? '#ffb4b4' : '#c9d0d6';
+    ctx.font = '15px system-ui, sans-serif';
+    const queueLine = hall && (hall.kind === 'foundry' || hall.kind === 'armory') ? wristQueueLine(sim, hall) : '';
     const text =
       this.toastText ||
+      queueLine ||
       (ctxView.hoverIntent ? ctxView.hoverIntent.label : describeSelection(sim, selected).replace(/<[^>]+>/g, ' '));
-    ctx.fillText(text.slice(0, 48), 28, 490);
+    ctx.fillText(text.slice(0, 52), 28, 490);
     if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
     return true;
   }
@@ -933,7 +991,7 @@ function unitOrderLabel(sim: Simulation, unit: Unit): string {
 }
 
 function describeSelection(sim: Simulation, selected: ReadonlySet<number>): string {
-  if (!selected.size) return 'Nothing selected. Point at your own glass.';
+  if (!selected.size) return 'Select the Foundry to make Couriers.';
   const units: Unit[] = [];
   const buildings: Building[] = [];
   for (const id of selected) {
@@ -962,11 +1020,22 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
   if (buildings.length === 1 && !units.length) {
     const building = buildings[0];
     const stat = BUILDING_STATS[building.kind];
-    const queue = building.queue.map((item) => UNIT_STATS[item.kind].label).join(', ');
+    const queue = building.queue
+      .map((item) => `${UNIT_STATS[item.kind].label} ${Math.ceil(item.left)}s`)
+      .join(', ');
     const assisting = building.buildLeft > 0 ? sim.countAssistants(building) : 0;
     const progress =
       building.buildLeft > 0
         ? `<br>Raising… ${Math.ceil(building.buildLeft)}s${assisting > 0 ? ` · ${assisting} assisting` : ''}`
+        : '';
+    const needsArmory =
+      building.kind === 'foundry' && building.buildLeft <= 0 && !sim.hasStructure(0, 'armory', false)
+        ? '<br>Darts and Ramparts need an Armory.'
+        : '';
+    const queueLine = building.buildLeft <= 0 && (building.kind === 'foundry' || building.kind === 'armory')
+      ? `<br>${queue ? `Queue: ${queue}` : 'Queue empty'}`
+      : queue
+        ? `<br>Queue: ${queue}`
         : '';
     const boost =
       building.boostLeft > 0
@@ -974,7 +1043,7 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
         : building.boostCooldown > 0
           ? `<br>Crew resting ${Math.ceil(building.boostCooldown)}s`
           : '';
-    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queue ? `<br>Queue: ${queue}` : ''}${progress}${boost}`;
+    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queueLine}${needsArmory}${progress}${boost}`;
   }
   const counts = new Map<string, number>();
   for (const unit of units) counts.set(UNIT_STATS[unit.kind].label, (counts.get(UNIT_STATS[unit.kind].label) ?? 0) + 1);
@@ -1007,6 +1076,31 @@ function unfinishedHall(sim: Simulation, selected: ReadonlySet<number>): Buildin
   if (!building || !building.alive || building.owner !== 0 || building.buildLeft <= 0) return null;
   if (sim.unitById(id)?.alive) return null;
   return building;
+}
+
+function wristQueueLine(sim: Simulation, hall: Building): string {
+  const queue = hall.queue.map((item) => `${UNIT_STATS[item.kind].label} ${Math.ceil(item.left)}s`).join(', ');
+  if (queue) return `Queue: ${queue}`;
+  if (hall.kind === 'foundry' && !sim.hasStructure(0, 'armory', false)) return 'Darts and Ramparts need an Armory';
+  return 'Queue empty';
+}
+
+function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  if (!text) return [];
+  const words = text.split(' ');
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > maxW) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {

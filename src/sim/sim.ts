@@ -17,6 +17,7 @@ import {
   NODE_AMOUNT,
   NODE_SATURATION,
   QUEUE_LIMIT,
+  RESOURCE_LABEL,
   RELIC_FIRST_SPAWN,
   RELIC_MAX_ACTIVE,
   RELIC_RESOURCES,
@@ -187,13 +188,21 @@ export interface PlayerStock {
 }
 
 export function canAfford(stock: PlayerStock, cost: CostFields): boolean {
-  return (
-    stock.shard >= cost.shard &&
-    stock.flux >= cost.flux &&
-    stock.cinder >= cost.cinder &&
-    stock.prism >= (cost.prism ?? 0) &&
-    stock.geode >= (cost.geode ?? 0)
-  );
+  return resourceNeed(stock, cost) === null;
+}
+
+/** What the stock is short, or null when the cost can be paid. Names the resource. */
+export function resourceNeed(stock: PlayerStock, cost: CostFields): string | null {
+  const missing: string[] = [];
+  if (stock.shard < cost.shard) missing.push(`${Math.ceil(cost.shard - stock.shard)} ${RESOURCE_LABEL.shard}`);
+  if (stock.flux < cost.flux) missing.push(`${Math.ceil(cost.flux - stock.flux)} ${RESOURCE_LABEL.flux}`);
+  if (stock.cinder < cost.cinder) missing.push(`${Math.ceil(cost.cinder - stock.cinder)} ${RESOURCE_LABEL.cinder}`);
+  if ((cost.prism ?? 0) > stock.prism) missing.push('a Prism Heart');
+  if ((cost.geode ?? 0) > stock.geode) missing.push('a Void Geode');
+  if (!missing.length) return null;
+  if (missing.length === 1) return `Need ${missing[0]}.`;
+  const last = missing[missing.length - 1];
+  return `Need ${missing.slice(0, -1).join(', ')} and ${last}.`;
 }
 
 function spendCost(stock: PlayerStock, cost: CostFields): void {
@@ -461,18 +470,31 @@ export class Simulation {
     return { ok: true, id: building.id };
   }
 
-  train(owner: Owner, kind: UnitKind, preferredBuildingId?: number): { ok: boolean; reason?: string } {
+  /**
+   * Why this unit cannot be queued, or null when `train` would succeed.
+   * The same sentence is shown on the Make button and in the toast.
+   */
+  trainBlock(owner: Owner, kind: UnitKind): string | null {
     const stat = UNIT_STATS[kind];
-    if (stat.foundOnly) return { ok: false, reason: 'Found only on the mesa.' };
-    const building = this.pickProduction(owner, stat.builtAt, preferredBuildingId);
-    if (!building) return { ok: false, reason: `No finished ${BUILDING_STATS[stat.builtAt].label}.` };
-    if (building.queue.length >= QUEUE_LIMIT) return { ok: false, reason: 'Queue is full.' };
+    if (stat.foundOnly) return 'Found only on the mesa.';
+    const label = BUILDING_STATS[stat.builtAt].label;
+    const halls = this.buildings.filter((b) => b.alive && b.owner === owner && b.kind === stat.builtAt);
+    const ready = halls.filter((b) => b.buildLeft <= 0);
+    if (!ready.length) return halls.length ? `${label} is still rising.` : `Needs a finished ${label}.`;
+    if (!ready.some((b) => b.queue.length < QUEUE_LIMIT)) return 'Queue is full.';
     if (this.crewUsed(owner) + stat.crew > this.crewMax(owner)) {
-      return { ok: false, reason: 'Crew limit — an Armory or Waystation raises it.' };
+      return 'Crew limit — an Armory or Waystation raises it.';
     }
-    const stock = this.players[owner];
-    if (!canAfford(stock, stat)) return { ok: false, reason: 'Not enough resources.' };
-    spendCost(stock, stat);
+    return resourceNeed(this.players[owner], stat);
+  }
+
+  train(owner: Owner, kind: UnitKind, preferredBuildingId?: number): { ok: boolean; reason?: string } {
+    const reason = this.trainBlock(owner, kind);
+    if (reason) return { ok: false, reason };
+    const stat = UNIT_STATS[kind];
+    const building = this.pickProduction(owner, stat.builtAt, preferredBuildingId);
+    if (!building) return { ok: false, reason: `Needs a finished ${BUILDING_STATS[stat.builtAt].label}.` };
+    spendCost(this.players[owner], stat);
     building.queue.push({ kind, left: stat.train });
     return { ok: true };
   }

@@ -17,9 +17,10 @@ export interface GlassState {
   pauseMatch?: boolean;
   selection: number[];
   orders: { id: number; kind: string; owner: number; x: number; z: number; hold: boolean; hp?: number; hpMax?: number; order: { type: string; x?: number; z?: number } | null; screen: { x: number; y: number } | null }[];
-  buildings: { id: number; kind: string; owner: number; cx: number; cz: number; finished?: boolean; queue: string[]; screen: { x: number; y: number } | null }[];
+  buildings: { id: number; kind: string; owner: number; cx: number; cz: number; finished?: boolean; queue: string[]; queueLeft?: number[]; screen: { x: number; y: number } | null; world?: { x: number; y: number; z: number } }[];
+  slots?: { id: string; key: string; label: string; sub: string; why: string; enabled: boolean; warn: boolean }[];
+  pads?: { kind: string; screen: { x: number; y: number } | null; world?: { x: number; y: number; z: number } }[];
   nodes?: { id: number; kind: string; cx: number; cz: number; amount: number; screen: { x: number; y: number } | null }[];
-  pads?: { kind: string; screen: { x: number; y: number } | null }[];
   training?: {
     anchor: string;
     sceneId: string;
@@ -75,6 +76,13 @@ export async function openGame(page: Page, harness = false, query = 'match'): Pr
 
 export async function state(page: Page): Promise<GlassState> {
   return page.evaluate(() => (window as unknown as { __glassreach: { getState: () => GlassState } }).__glassreach.getState());
+}
+
+export async function advance(page: Page, seconds: number): Promise<void> {
+  await page.evaluate((span) => {
+    (window as unknown as { __glassreach?: { advance?: (seconds: number) => void } }).__glassreach?.advance?.(span);
+  }, seconds);
+  await frames(page, 2);
 }
 
 export async function frames(page: Page, count = 2): Promise<void> {
