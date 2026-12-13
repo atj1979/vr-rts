@@ -22,6 +22,8 @@ export type HudAction =
   | 'train.prism'
   | 'train.bastion'
   | 'train.drill'
+  | 'kiln.lance'
+  | 'kiln.plate'
   | 'order.gather'
   | 'order.return'
   | 'order.engage'
@@ -222,10 +224,25 @@ export function buildContextCommands(
       };
     }
     if (hall.kind === 'armory') {
+      const kiln = sim.kilnOf(0);
+      if (!kiln) {
+        return {
+          kind: 'armory',
+          title: 'Armory',
+          help: '<b>Kiln</b> · one fire for the match · <b>1</b> Lance (Darts and a Prism) · <b>2</b> Plate (Ramparts and a Bastion) · the other line closes',
+          slots: [
+            { id: 'kiln.lance', label: 'Lance fire', sub: 'Darts + Prism · closes plates', key: '1', enabled: true },
+            { id: 'kiln.plate', label: 'Plate fire', sub: 'Ramparts + Bastion · closes lances', key: '2', enabled: true },
+            { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '3', enabled: cd <= 0 },
+          ],
+        };
+      }
       return {
         kind: 'armory',
-        title: 'Armory',
-        help: '<b>Armory</b> · <b>1</b> Dart · <b>2</b> Rampart · costs and crew sit on the button · <b>3</b> Prism · <b>4</b> Bastion · <b>5</b> Drill',
+        title: kiln === 'lance' ? 'Lance fire' : 'Plate fire',
+        help: kiln === 'lance'
+          ? '<b>Lance fire</b> · Darts and a Prism · plates stay closed · costs sit on the button'
+          : '<b>Plate fire</b> · Ramparts and a Bastion · lances stay closed · costs sit on the button',
         slots: [
           trainOffer(sim, 'dart', '1'),
           trainOffer(sim, 'rampart', '2'),
@@ -250,7 +267,7 @@ export function buildContextCommands(
   return {
     kind: 'none',
     title: 'Command overview',
-    help: '<b>Select the Foundry</b> to make Couriers. An Armory forges Darts and Ramparts. <b>1</b> Foundry · <b>B</b> Build · WASD pan · Q/E rotate',
+    help: '<b>Select the Foundry</b> to make Couriers. An Armory takes one fire, lances or plates. <b>1</b> Foundry · <b>B</b> Build · WASD pan · Q/E rotate',
     slots: [
       { id: 'select.foundry', label: 'Foundry', sub: 'make a Courier', key: '1', enabled: sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
       { id: 'select.idle', label: 'Couriers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} workers`, key: '2', enabled: totalCouriers > 0 },
@@ -258,7 +275,7 @@ export function buildContextCommands(
       {
         id: 'select.armory',
         label: 'Armory',
-        sub: hasArmory ? 'make Darts' : 'Darts and Ramparts',
+        sub: !hasArmory ? 'Darts and Ramparts' : sim.kilnOf(0) === 'lance' ? 'Lance fire' : sim.kilnOf(0) === 'plate' ? 'Plate fire' : 'choose a fire',
         why: hasArmory ? '' : 'Build an Armory first',
         key: '4',
         enabled: hasArmory,

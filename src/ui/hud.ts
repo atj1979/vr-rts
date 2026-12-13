@@ -491,7 +491,7 @@ export class Hud {
     const queueKey = producing
       ? producing.queue.map((item) => `${item.kind}:${Math.ceil(item.left)}`).join(',')
       : '';
-    const key = `${empty ? 'empty' : ''}|${producing?.id ?? ''}|${queueKey}|${needsArmory ? 1 : 0}`;
+    const key = `${empty ? 'empty' : ''}|${producing?.id ?? ''}|${queueKey}|${needsArmory ? 1 : 0}|${sim.kilnOf(0) ?? ''}`;
     if (key === this.lastQueueKey) return;
     this.lastQueueKey = key;
     if (!empty && !producing) {
@@ -513,6 +513,9 @@ export class Hud {
       }
     }
     if (needsArmory) parts.push('<span class="need-hall">Darts and Ramparts need an Armory</span>');
+    if (producing?.kind === 'armory' && !sim.kilnOf(0)) {
+      parts.push('<span class="need-hall">One fire for the match — lances or plates</span>');
+    }
     this.queueEl.innerHTML = parts.join('');
   }
 
@@ -1032,6 +1035,14 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
       building.kind === 'foundry' && building.buildLeft <= 0 && !sim.hasStructure(0, 'armory', false)
         ? '<br>Darts and Ramparts need an Armory.'
         : '';
+    const kilnLine =
+      building.kind === 'armory' && building.owner === 0 && building.buildLeft <= 0
+        ? sim.kilnOf(0) === 'lance'
+          ? '<br>Lance fire. Darts and Prisms.'
+          : sim.kilnOf(0) === 'plate'
+            ? '<br>Plate fire. Ramparts and Bastions.'
+            : '<br>Kiln unlit. One fire for the match.'
+        : '';
     const queueLine = building.buildLeft <= 0 && (building.kind === 'foundry' || building.kind === 'armory')
       ? `<br>${queue ? `Queue: ${queue}` : 'Queue empty'}`
       : queue
@@ -1043,7 +1054,7 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
         : building.boostCooldown > 0
           ? `<br>Crew resting ${Math.ceil(building.boostCooldown)}s`
           : '';
-    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queueLine}${needsArmory}${progress}${boost}`;
+    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queueLine}${needsArmory}${kilnLine}${progress}${boost}`;
   }
   const counts = new Map<string, number>();
   for (const unit of units) counts.set(UNIT_STATS[unit.kind].label, (counts.get(UNIT_STATS[unit.kind].label) ?? 0) + 1);
@@ -1082,6 +1093,7 @@ function wristQueueLine(sim: Simulation, hall: Building): string {
   const queue = hall.queue.map((item) => `${UNIT_STATS[item.kind].label} ${Math.ceil(item.left)}s`).join(', ');
   if (queue) return `Queue: ${queue}`;
   if (hall.kind === 'foundry' && !sim.hasStructure(0, 'armory', false)) return 'Darts and Ramparts need an Armory';
+  if (hall.kind === 'armory' && !sim.kilnOf(0)) return 'One fire for the match — lances or plates';
   return 'Queue empty';
 }
 

@@ -52,23 +52,17 @@ test('desktop: costs, queue, crew cap, and the missing resources', async ({ page
   await page.mouse.click(arm!.screen!.x, arm!.screen!.y);
   await frames(page, 3);
   expect((await state(page)).selection).toContain(arm!.id);
+  await page.getByTestId('dock-kiln.lance').click();
+  await frames(page, 3);
   const dart = page.getByTestId('dock-train.dart');
   await expect(dart).toContainText('Shardglass');
   await expect(dart).toContainText('Fluxwell');
-  await expect(page.getByTestId('dock-train.rampart')).toContainText('Sunstone');
+  await expect(page.getByTestId('dock-train.rampart')).toContainText('Lance');
   await expect(page.getByTestId('dock-train.prism')).toContainText('Prism Heart');
   await dart.click();
-  await frames(page, 2);
-  await page.getByTestId('dock-train.rampart').click();
   await frames(page, 3);
   await expect(page.getByTestId('queue-strip')).toContainText('Dart');
-  await expect(page.getByTestId('queue-strip')).toContainText('Rampart');
-  await page.getByTestId('dock-train.rampart').click();
-  await frames(page, 3);
-  await expect(page.getByTestId('dock-train.rampart')).toContainText('Shardglass');
-  const why = (await state(page)).slots?.find((slot) => slot.id === 'train.rampart')?.why ?? '';
-  expect(why).toMatch(/Shardglass/);
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(600);
 });
 
 async function fillCrew(page: Page): Promise<void> {

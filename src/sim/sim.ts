@@ -29,6 +29,7 @@ import {
   UNIT_STATS,
   type BuildingKind,
   type CostFields,
+  type KilnFire,
   type MapFeatureKind,
   type MapId,
   type Owner,
@@ -205,6 +206,13 @@ export function resourceNeed(stock: PlayerStock, cost: CostFields): string | nul
   return `Need ${missing.slice(0, -1).join(', ')} and ${last}.`;
 }
 
+/** Which Armory heat forges this unit. Couriers and found relics have none. */
+export function kilnFireFor(kind: UnitKind): KilnFire | null {
+  if (kind === 'dart' || kind === 'prism') return 'lance';
+  if (kind === 'rampart' || kind === 'bastion') return 'plate';
+  return null;
+}
+
 function spendCost(stock: PlayerStock, cost: CostFields): void {
   stock.shard -= cost.shard;
   stock.flux -= cost.flux;
@@ -265,6 +273,8 @@ export class Simulation {
   private relicCycle = 0;
   private solarTieBias = 0;
   private focusMarks: [{ targetId: number; until: number } | null, { targetId: number; until: number } | null] = [null, null];
+  /** Player kilns. Umbra is not gated, so index 1 stays empty unless a test sets it. */
+  private kilnFire: [KilnFire | null, KilnFire | null] = [null, null];
   private spawnSalt = 0;
   private gridSerial = 0;
   private uploadedSerial = -1;
@@ -481,6 +491,18 @@ export class Simulation {
     const halls = this.buildings.filter((b) => b.alive && b.owner === owner && b.kind === stat.builtAt);
     const ready = halls.filter((b) => b.buildLeft <= 0);
     if (!ready.length) return halls.length ? `${label} is still rising.` : `Needs a finished ${label}.`;
+    if (owner === 0) {
+      const fire = kilnFireFor(kind);
+      if (fire) {
+        const chosen = this.kilnFire[0];
+        if (!chosen) return 'Choose a kiln fire first.';
+        if (chosen !== fire) {
+          return chosen === 'lance'
+            ? 'Lance fire — this kiln draws lances, not plates.'
+            : 'Plate fire — this kiln anneals plates, not lances.';
+        }
+      }
+    }
     if (!ready.some((b) => b.queue.length < QUEUE_LIMIT)) return 'Queue is full.';
     if (this.crewUsed(owner) + stat.crew > this.crewMax(owner)) {
       return 'Crew limit — an Armory or Waystation raises it.';
@@ -496,6 +518,19 @@ export class Simulation {
     if (!building) return { ok: false, reason: `Needs a finished ${BUILDING_STATS[stat.builtAt].label}.` };
     spendCost(this.players[owner], stat);
     building.queue.push({ kind, left: stat.train });
+    return { ok: true };
+  }
+
+  kilnOf(owner: Owner): KilnFire | null {
+    return this.kilnFire[owner];
+  }
+
+  /** Permanent for the match. A second call does not change the heat. */
+  chooseKiln(owner: Owner, fire: KilnFire): { ok: boolean; reason?: string } {
+    if (this.kilnFire[owner]) return { ok: false, reason: 'The kiln is already fired.' };
+    const ready = this.buildings.some((b) => b.alive && b.owner === owner && b.kind === 'armory' && b.buildLeft <= 0);
+    if (!ready) return { ok: false, reason: 'Needs a finished Armory.' };
+    this.kilnFire[owner] = fire;
     return { ok: true };
   }
 
@@ -901,7 +936,7 @@ export class Simulation {
               this.applySplash(unit, target.id, point.x, point.z, stats.splashRadius, baseDmg * 0.5);
             }
             if (stats.chainRange) {
-              this.applyChainArc(unit, target.id, point.x, point.z, stats.chainRange, baseDmg * 0.4, tactical.focused);
+              this.applyChainArc(unit, target.id, point.x, point.z, stats.chainRange, baseDmg * (stats.chainFraction ?? 0.4), tactical.focused);
             }
           }
         }

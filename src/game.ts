@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type MapId, type UnitKind } from './sim/defs.ts';
+import { BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type KilnFire, type MapId, type UnitKind } from './sim/defs.ts';
 import { Opponent } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
@@ -777,6 +777,7 @@ class Match {
         crewUsed: this.sim.crewUsed(0),
         crewMax: this.sim.crewMax(0),
       },
+      kiln: this.sim.kilnOf(0),
       profile: { id: profile.id, name: profile.name, wrist: profile.wrist },
       profiles: store.profiles.map((item) => ({ id: item.id, name: item.name, wrist: item.wrist })),
       context: this.context(),
@@ -868,6 +869,8 @@ class Match {
     play('train.rampart', () => this.train('rampart'));
     play('train.prism', () => this.train('prism'));
     play('train.bastion', () => this.train('bastion'));
+    play('kiln.lance', () => this.chooseKiln('lance'));
+    play('kiln.plate', () => this.chooseKiln('plate'));
     play(TRAIN_DRILL, () => this.startTraining('any'));
     play('select.foundry', () => this.selectByHall('foundry'));
     play('select.armory', () => this.selectByHall('armory'));
@@ -1294,6 +1297,17 @@ class Match {
     const result = this.sim.train(0, kind, preferred);
     if (!result.ok) this.note(result.reason ?? 'Cannot train');
     else this.sfx.command(); this.feel('command');
+  }
+
+  private chooseKiln(fire: KilnFire): void {
+    const result = this.sim.chooseKiln(0, fire);
+    if (!result.ok) {
+      this.note(result.reason ?? 'The kiln stays');
+      return;
+    }
+    this.note(fire === 'lance' ? 'Lance fire. Darts and Prisms for the match.' : 'Plate fire. Ramparts and Bastions for the match.');
+    this.sfx.command();
+    this.feel('command');
   }
 
   private menuPoint(pulse: ActionPulse): void {

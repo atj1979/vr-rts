@@ -122,7 +122,7 @@ A live boost glows on the building and shows as an icon on the stock line, the s
 
 - 40×40 mesa, procedural height, cliffs that block movement, two starting Foundries
 - Shardglass and Fluxwell nodes. Couriers haul loads back to a Foundry or Waystation
-- Foundry trains Couriers. Armory trains Darts (long glass lance) and Ramparts (slow bulwark)
+- Foundry trains Couriers. A finished Armory takes one fire for the match: Lance (Darts and a Prism) or Plate (Ramparts and a Bastion)
 - Placement checks slope, occupancy, explored fog, and cost. Buildings finish on their own; Couriers sent to the site speed them up
 - Crew cap from finished buildings
 - Fog of war: unexplored, explored, visible. Enemy units hide outside vision. Buildings you have seen leave a ghost until you look again

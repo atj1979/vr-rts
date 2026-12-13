@@ -189,6 +189,7 @@ if (temperedPad) {
   if (armory) {
     armory.buildLeft = 0;
     tempered.applyTrainingBoost(armory.id, 80, 'armory-lance');
+    tempered.chooseKiln(0, 'lance');
     tempered.train(0, 'dart', armory.id);
   for (let i = 0; i < 200; i++) tempered.update(0.05);
     const dart = tempered.units.find((u) => u.owner === 0 && u.kind === 'dart' && u.alive);
@@ -233,6 +234,7 @@ if (forgeSite) {
   check(placed.ok === true, 'armory places for the shortage checks');
   const arm = forge.buildings.find((b) => b.owner === 0 && b.kind === 'armory');
   if (arm) arm.buildLeft = 0;
+  forge.chooseKiln(0, 'lance');
   const rising = forge.train(0, 'dart');
   check(rising.ok === true, 'a finished armory can queue a dart');
   forge.players[0].flux = 0;
@@ -441,8 +443,14 @@ tierSim.players[0].cinder = 2000;
 const armPlaced = tierSim.place(0, 'armory', armSpot.x, armSpot.z);
 const armoryB = tierSim.buildingById(armPlaced.id ?? -1)!;
 armoryB.buildLeft = 0;
-check(!tierSim.train(0, 'prism', armoryB.id).ok, 'prism requires Prism Heart catalyst');
-check(!tierSim.train(0, 'bastion', armoryB.id).ok, 'bastion requires Void Geode catalyst');
+const unlit = tierSim.train(0, 'prism', armoryB.id);
+check(!unlit.ok && (unlit.reason ?? '').includes('kiln'), 'an unlit Armory asks for a fire before a Prism');
+check(tierSim.chooseKiln(0, 'lance').ok === true, 'lance fire lights once');
+check(tierSim.chooseKiln(0, 'plate').ok === false, 'the kiln does not take a second fire');
+const noHeart = tierSim.train(0, 'prism', armoryB.id);
+check(!noHeart.ok && (noHeart.reason ?? '').includes('Prism Heart'), 'prism requires Prism Heart catalyst');
+const closedPlate = tierSim.train(0, 'bastion', armoryB.id);
+check(!closedPlate.ok && (closedPlate.reason ?? '').includes('Lance'), 'lance fire closes Bastion');
 
 // Harvest & deliver a 1-off Prism Heart relic, then train and command a Prism unit
 const prismRelic = tierSim.spawnRelicNow('prism', 12, 12)!;
@@ -465,7 +473,8 @@ cHarvester.z = Math.max(1, geodeRelic.cz + 0.5);
 tierSim.command(0, [cHarvester.id], { type: 'gather', nodeId: geodeRelic.id, x: geodeRelic.cx + 1, z: geodeRelic.cz + 1 });
 for (let i = 0; i < 400; i++) tierSim.update(0.05);
 check(tierSim.players[0].geode === 1, 'delivering Void Geode grants 1 catalyst');
-check(tierSim.train(0, 'bastion', armoryB.id).ok && tierSim.players[0].geode === 0, 'void geode unlocks and consumes when training Bastion');
+const stillClosed = tierSim.train(0, 'bastion', armoryB.id);
+check(!stillClosed.ok && tierSim.players[0].geode === 1, 'a geode does not open Bastion under lance fire');
 
 const solarBeforeShard = tierSim.players[0].shard;
 const solarBeforeCat = tierSim.players[0].prism + tierSim.players[0].geode;
@@ -484,8 +493,7 @@ check(
 // Finish queued Prism & Bastion training and verify attack order hits enemy unit
 for (let i = 0; i < 700; i++) tierSim.update(0.05);
 const trainedPrism = tierSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'prism');
-const trainedBastion = tierSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'bastion');
-check(!!trainedPrism && !!trainedBastion, 'Armory produces both Tier-2 Prism and Bastion units');
+check(!!trainedPrism && !tierSim.units.some((u) => u.owner === 0 && u.kind === 'bastion'), 'lance kiln produces a Prism and not a Bastion');
 if (trainedPrism) {
   const aiEnemies = tierSim.units.filter((u) => u.alive && u.owner === 1);
   const primaryFoe = aiEnemies[0];
@@ -519,9 +527,35 @@ if (trainedPrism) {
   }
 }
 
+const plate = new Simulation(1979);
+plate.players[0].shard = 2000;
+plate.players[0].flux = 2000;
+plate.players[0].cinder = 2000;
+const plateSpot = plate.findBuildSite(0, 'armory', 8, 10)!;
+const plateHall = plate.buildingById(plate.place(0, 'armory', plateSpot.x, plateSpot.z).id ?? -1)!;
+plateHall.buildLeft = 0;
+check(plate.chooseKiln(0, 'plate').ok === true, 'plate fire lights');
+check(!plate.train(0, 'dart').ok, 'plate fire closes Darts');
+plate.players[0].geode = 1;
+check(plate.train(0, 'bastion').ok === true && plate.players[0].geode === 0, 'plate fire forges a Bastion and spends the geode');
+for (let i = 0; i < 400; i++) plate.update(0.05);
+const trainedBastion = plate.units.find((u) => u.alive && u.owner === 0 && u.kind === 'bastion');
+check(!!trainedBastion, 'plate kiln finishes a Bastion');
+const umbra = new Simulation(1979);
+umbra.players[1].shard = 2000;
+umbra.players[1].flux = 2000;
+umbra.players[1].cinder = 2000;
+const umbraFoundry = umbra.buildings.find((b) => b.owner === 1 && b.kind === 'foundry')!;
+const umbraSpot = umbra.findBuildSite(1, 'armory', umbraFoundry.cx - 4, umbraFoundry.cz - 1)!;
+const umbraHall = umbra.buildingById(umbra.place(1, 'armory', umbraSpot.x, umbraSpot.z).id ?? -1)!;
+umbraHall.buildLeft = 0;
+check(umbra.kilnOf(1) === null && umbra.train(1, 'dart').ok === true, 'Umbra still forges Darts without a player kiln');
+check(UNIT_STATS.prism.damage * 2 >= UNIT_STATS.dart.hp, 'two Prism beams drop a Dart');
+check(UNIT_STATS.bastion.hp > UNIT_STATS.rampart.hp && UNIT_STATS.bastion.hp < 320, 'a Bastion outlasts a Rampart without becoming a hall');
+
 if (trainedBastion) {
-  const aiFoundry = tierSim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry')!;
-  const splashTarget = tierSim.units.find((u) => u.alive && u.owner === 1 && u.hp > 20)!;
+  const aiFoundry = plate.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry')!;
+  const splashTarget = plate.units.find((u) => u.alive && u.owner === 1 && u.hp > 20)!;
   trainedBastion.x = aiFoundry.cx - 0.8;
   trainedBastion.z = aiFoundry.cz + 1.5;
   trainedBastion.attackT = 0;
@@ -532,8 +566,8 @@ if (trainedBastion) {
   }
   const foundryHpBefore = aiFoundry.hp;
   const splashHpBefore = splashTarget ? splashTarget.hp : 0;
-  tierSim.command(0, [trainedBastion.id], { type: 'attack', targetId: aiFoundry.id });
-  tierSim.update(0.05);
+  plate.command(0, [trainedBastion.id], { type: 'attack', targetId: aiFoundry.id });
+  plate.update(0.05);
   const expectedSiege = UNIT_STATS.bastion.damage * (UNIT_STATS.bastion.siegeBonus ?? 1);
   check(
     Math.abs(foundryHpBefore - aiFoundry.hp - expectedSiege) < 0.5,
@@ -576,20 +610,21 @@ for (const [mapId, seed] of [
 
 // --- Manual Focus-Fire, Combined Arms & High-Ground bonuses ---
 const focusSim = new Simulation(1979, 'shattered-mesa');
-const fArmSpot = focusSim.findBuildSite(0, 'armory', 8, 10)!;
-focusSim.players[0].shard = 2000;
-focusSim.players[0].flux = 2000;
-focusSim.players[0].cinder = 2000;
-const fArmId = focusSim.place(0, 'armory', fArmSpot.x, fArmSpot.z).id!;
+const focusFoundry = focusSim.buildings.find((b) => b.owner === 1 && b.kind === 'foundry')!;
+const fArmSpot = focusSim.findBuildSite(1, 'armory', focusFoundry.cx - 4, focusFoundry.cz - 1)!;
+focusSim.players[1].shard = 2000;
+focusSim.players[1].flux = 2000;
+focusSim.players[1].cinder = 2000;
+const fArmId = focusSim.place(1, 'armory', fArmSpot.x, fArmSpot.z).id!;
 const fArm = focusSim.buildingById(fArmId)!;
 fArm.buildLeft = 0;
-focusSim.train(0, 'dart', fArm.id);
-focusSim.train(0, 'dart', fArm.id);
-focusSim.train(0, 'rampart', fArm.id);
+focusSim.train(1, 'dart', fArm.id);
+focusSim.train(1, 'dart', fArm.id);
+focusSim.train(1, 'rampart', fArm.id);
 for (let i = 0; i < 650; i++) focusSim.update(0.05);
-const fDarts = focusSim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'dart');
-const fRampart = focusSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'rampart')!;
-const fTarget = focusSim.units.find((u) => u.alive && u.owner === 1)!;
+const fDarts = focusSim.units.filter((u) => u.alive && u.owner === 1 && u.kind === 'dart');
+const fRampart = focusSim.units.find((u) => u.alive && u.owner === 1 && u.kind === 'rampart')!;
+const fTarget = focusSim.units.find((u) => u.alive && u.owner === 0)!;
 check(fDarts.length >= 2 && !!fRampart && !!fTarget, 'prepared squad for focus-fire & combined arms check');
 if (fDarts.length >= 2 && fRampart && fTarget) {
   fTarget.x = 18;
@@ -606,8 +641,8 @@ if (fDarts.length >= 2 && fRampart && fTarget) {
   fRampart.x = 17.2;
   fRampart.z = 18;
   fRampart.attackT = 0;
-  focusSim.command(0, [fDarts[0].id, fDarts[1].id, fRampart.id], { type: 'attack', targetId: fTarget.id });
-  check(focusSim.focusTargetId(0) === fTarget.id, 'commanding 2+ combat units marks enemy with Focus Target');
+  focusSim.command(1, [fDarts[0].id, fDarts[1].id, fRampart.id], { type: 'attack', targetId: fTarget.id });
+  check(focusSim.focusTargetId(1) === fTarget.id, 'commanding 2+ combat units marks enemy with Focus Target');
   const hpBeforeFocus = fTarget.hp;
   focusSim.update(0.05);
   const sawFocusedEvent = focusSim.events.some((e) => e.type === 'attack' && e.focused);
@@ -627,6 +662,7 @@ hgSim.players[0].flux = 2000;
 hgSim.players[0].cinder = 2000;
 const hgArm = hgSim.buildingById(hgSim.place(0, 'armory', hgArmSpot.x, hgArmSpot.z).id!)!;
 hgArm.buildLeft = 0;
+hgSim.chooseKiln(0, 'lance');
 hgSim.train(0, 'dart', hgArm.id);
 for (let i = 0; i < 200; i++) hgSim.update(0.05);
 const hgDart = hgSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'dart');
@@ -709,6 +745,7 @@ featSim.players[0].flux = 2000;
 featSim.players[0].cinder = 2000;
 const fArm2 = featSim.buildingById(featSim.place(0, 'armory', fArmSpot2.x, fArmSpot2.z).id!)!;
 fArm2.buildLeft = 0;
+featSim.chooseKiln(0, 'lance');
 featSim.train(0, 'dart', fArm2.id);
 for (let i = 0; i < 200; i++) featSim.update(0.05);
 const hunter = featSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'dart')!;
