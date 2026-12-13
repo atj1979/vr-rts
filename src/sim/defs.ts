@@ -288,7 +288,7 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     train: 16,
     radius: 0.56,
     splashRadius: 1.35,
-    siegeBonus: 1.25,
+    siegeBonus: 1.6,
     builtAt: 'armory',
   },
   warden: {
@@ -315,7 +315,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   foundry: {
     label: 'Foundry',
     blurb: 'Heart of a claim. Trains Couriers and takes deliveries. Lose it and the mesa is lost.',
-    hp: 1500,
+    hp: 6000,
     sight: 12,
     w: 3,
     h: 3,
@@ -330,7 +330,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   armory: {
     label: 'Armory',
     blurb: 'Kiln-hall that forges combat units and Tier-2 relic frames. Expands crew allotment.',
-    hp: 820,
+    hp: 1800,
     sight: 8,
     w: 3,
     h: 3,
@@ -388,8 +388,8 @@ export const NODE_SATURATION = 2;
 /** Interval (sim seconds) between re-scoring a Courier's gathering node. */
 export const GATHER_RESCORE_INTERVAL = 10;
 /** Timing & cap for periodic semi-unique mesa resource spawns (sim seconds). */
-export const RELIC_FIRST_SPAWN = 30;
-export const RELIC_SPAWN_INTERVAL = 55;
+export const RELIC_FIRST_SPAWN = 45;
+export const RELIC_SPAWN_INTERVAL = 65;
 export const RELIC_MAX_ACTIVE = 3;
 export const SOLAR_REWARD_CORE = { shard: 75, flux: 50, cinder: 50 } as const;
 /** Tactical combat multipliers (focus volley, combined arms, and high ground). */

@@ -1,11 +1,11 @@
 import type { BuildingKind } from '../sim/defs.ts';
 
-/** A drill lasts one minute of real time. Harness runs may shorten it. */
-export const TRAINING_SECONDS = 60;
+/** A drill lasts twenty seconds of real time (tuned for snappy VR sessions). Harness runs may override it. */
+export const TRAINING_SECONDS = 20;
 /** Match-seconds a successful boost stays up. Retraining refreshes this. */
 export const BOOST_DURATION = 90;
 /** Match-seconds before the same building can be drilled again. */
-export const BOOST_COOLDOWN = 50;
+export const BOOST_COOLDOWN = 45;
 export const PLACE_POINTS = 10;
 export const STACK_CAP = 3;
 export const MAGNITUDE_CAP = 0.38;
@@ -25,15 +25,15 @@ export interface ResolvedBoost {
 }
 
 /**
- * Score is points from completed placements.
- * A short shift still leaves a small glint; a full minute of steady work reaches the beacon tier.
+ * Score is points from completed placements (10 pts each).
+ * Tuned for a snappy 20-second VR drill: 2 placements earn a glint, 10+ reach beacon.
  * Retraining while a boost is still up adds a stack and a little more strength, capped.
  */
 export function magnitudeForScore(score: number): number {
-  if (score < 30) return 0;
-  if (score < 80) return 0.08;
-  if (score < 150) return 0.14;
-  if (score < 240) return 0.2;
+  if (score < 20) return 0;
+  if (score < 40) return 0.08;
+  if (score < 70) return 0.14;
+  if (score < 100) return 0.2;
   return 0.26;
 }
 

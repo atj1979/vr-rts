@@ -24,7 +24,7 @@ export interface EnterOptions {
 
 export interface HarnessOptions {
   enabled: boolean;
-  /** Drill length in seconds. Production is always 60. */
+  /** Drill length in seconds. Production defaults to TRAINING_SECONDS (20s). */
   trainingSeconds: number;
   /** When set, the drill clock waits until the headset is on. */
   clockOnVr: boolean;

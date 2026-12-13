@@ -744,7 +744,8 @@ export class Hud {
     const selKey = this.lastSelectionHtml;
     const stock = sim.players[0];
     const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
-    const wristKey = `${backend}|${sim.winner}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const clockSec = Math.floor(sim.time);
+    const wristKey = `${backend}|${sim.winner}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -756,8 +757,13 @@ export class Hud {
     ctx.stroke();
 
     ctx.fillStyle = '#f4efe4';
-    ctx.font = '600 24px system-ui, sans-serif';
-    ctx.fillText('GLASSREACH', 28, 44);
+    ctx.font = '600 22px system-ui, sans-serif';
+    ctx.fillText('GLASSREACH', 28, 43);
+    const cMin = Math.floor(clockSec / 60);
+    const cSec = clockSec % 60;
+    ctx.fillStyle = '#f0c27a';
+    ctx.font = '600 16px system-ui, sans-serif';
+    ctx.fillText(`${cMin}:${String(cSec).padStart(2, '0')}`, 182, 42);
     ctx.font = '15px system-ui, sans-serif';
     ctx.fillStyle = '#7ef0e4';
     ctx.fillText(`${Math.floor(stock.shard)}S`, 28, 72);
@@ -771,9 +777,21 @@ export class Hud {
     ctx.fillText(`G:${stock.geode}`, 248, 72);
     ctx.fillStyle = '#f4efe4';
     ctx.fillText(`crew ${sim.crewUsed(0)}/${sim.crewMax(0)}`, 304, 72);
-    ctx.fillStyle = activeRelics > 0 ? '#ffe066' : '#9aa3ad';
-    ctx.font = '14px system-ui, sans-serif';
-    ctx.fillText(activeRelics > 0 ? `${activeRelics} relic` : backend === 'wasm' ? 'wasm' : 'js', 432, 72);
+    if (activeRelics > 0) {
+      ctx.save();
+      ctx.translate(422, 67);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#ffe066';
+      ctx.fillRect(-4.5, -4.5, 9, 9);
+      ctx.restore();
+      ctx.fillStyle = '#ffe066';
+      ctx.font = '700 14px system-ui, sans-serif';
+      ctx.fillText(`${activeRelics} relic!`, 434, 72);
+    } else {
+      ctx.fillStyle = '#9aa3ad';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText(backend === 'wasm' ? 'wasm' : 'js', 432, 72);
+    }
 
     this.vrButtons = [];
     this.trainBoxes = [];

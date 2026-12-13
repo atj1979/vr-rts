@@ -80,7 +80,7 @@ export class CarryScene {
   }
 
   update(dt: number, hands: readonly HandSample[], elapsed: number, duration: number): void {
-    if (!this.escalated && duration > 0 && elapsed >= duration * 0.62) {
+    if (!this.escalated && duration > 0 && elapsed >= duration * 0.5) {
       this.escalated = true;
       this.instruction = this.meta.escalation;
       this.revealExtra();

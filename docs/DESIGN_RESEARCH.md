@@ -1,5 +1,7 @@
 # Glassreach design research
 
+> **Locked Product Targets**: **Quest VR is #1 priority** (Desktop and Touch are 1 step down). Target **~8-minute** skirmish match arcs and **15–25 second** (20s default) training drills.
+
 What a tabletop VR strategy game needs, checked against the match that is already on `main` (through the iPhone touch pass, `b95643b`). This is a design note for later slices. It does not change rules, controls, or art.
 
 Sources are the public postmortems and hands-on writeups linked at the bottom: Brass Tactics (Hidden Path / Resolution), Final Assault (Phaser Lock), Little Cities, Townsmen VR, and Demeo (Resolution). Demeo is turn-based. It is here because it is the clearest tabletop-in-a-headset reference for scale, comfort, haptics, and session length.
