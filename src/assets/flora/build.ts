@@ -100,17 +100,17 @@ function makeBloomParts(p: TierProfile, lod: 0 | 1): StructurePart[] {
 
   if (p.tier >= 3 && lod === 0) {
     // Pass 3: Guarding stem ribs, curved tendril shoots & orbiting bioluminescent spore-beads
-    add(torus(0.22, 0.022, 5, 12, 0, 0.24, 0, Math.PI / 2, 0, 0), false);
+    add(torus(0.23, 0.026, 5, 12, 0, 0.25, 0, Math.PI / 2, 0, 0), false);
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.25;
-      add(along([Math.cos(a) * 0.16, 0.26, Math.sin(a) * 0.16], [Math.cos(a) * 0.34, 0.56, Math.sin(a) * 0.34], 0.018, 5), false);
-      add(sph(0.042, 6, 5, Math.cos(a) * 0.35, 0.6, Math.sin(a) * 0.35), true);
+      add(along([Math.cos(a) * 0.16, 0.26, Math.sin(a) * 0.16], [Math.cos(a) * 0.36, 0.6, Math.sin(a) * 0.36], 0.022, 5), false);
+      add(sph(0.052, 6, 5, Math.cos(a) * 0.37, 0.64, Math.sin(a) * 0.37), true);
     }
-    // Delicate upper stamen filaments
+    // Bold upper stamen filaments & bright crown tips for tabletop readability
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2;
-      add(along([0, 0.52, 0], [Math.cos(a) * 0.12, 0.78, Math.sin(a) * 0.12], 0.014, 4), false);
-      add(sph(0.032, 6, 5, Math.cos(a) * 0.12, 0.81, Math.sin(a) * 0.12), true);
+      add(along([0, 0.54, 0], [Math.cos(a) * 0.14, 0.84, Math.sin(a) * 0.14], 0.018, 4), false);
+      add(sph(0.042, 6, 5, Math.cos(a) * 0.14, 0.88, Math.sin(a) * 0.14), true);
     }
   }
 
@@ -156,45 +156,45 @@ function addSingleBeetle(
     oz + (-lx * sin + lz * cos) * scale,
   ];
 
-  // Main domed armored carapace + thorax
-  const [bx, by, bz] = pt(0, 0.2, -0.02);
-  add(sph(0.22 * scale, lod === 0 ? 8 : 6, lod === 0 ? 6 : 4, bx, by, bz, 1.05, 0.62, 1.32), true);
-  const [hx, hy, hz] = pt(0, 0.15, 0.22);
-  add(box(0.16 * scale, 0.11 * scale, 0.15 * scale, hx, hy, hz, 0.12, yaw, 0), false);
+  // Main domed armored carapace + thorax (elevated for miniature-scale silhouette pop)
+  const [bx, by, bz] = pt(0, 0.24, -0.02);
+  add(sph(0.24 * scale, lod === 0 ? 8 : 6, lod === 0 ? 6 : 4, bx, by, bz, 1.05, 0.76, 1.32), true);
+  const [hx, hy, hz] = pt(0, 0.18, 0.23);
+  add(box(0.18 * scale, 0.13 * scale, 0.16 * scale, hx, hy, hz, 0.12, yaw, 0), false);
   // Horn crest
-  const [cx, cy, cz] = pt(0, 0.26, 0.27);
-  add(cone(0.045 * scale, 0.18 * scale, 4, cx, cy, cz, 0.55, yaw, 0), false);
+  const [cx, cy, cz] = pt(0, 0.32, 0.28);
+  add(cone(0.055 * scale, 0.24 * scale, 4, cx, cy, cz, 0.52, yaw, 0), true);
 
   if (detail >= 2 && lod === 0) {
     // 6 splayed articulated legs
     for (const side of [-1, 1] as const) {
       for (const zOff of [-0.14, 0.0, 0.14]) {
-        const knee = pt(side * 0.24, 0.14, zOff);
-        const foot = pt(side * 0.32, 0.02, zOff + 0.03);
-        const hip = pt(side * 0.12, 0.16, zOff);
-        add(along(hip, knee, 0.024 * scale, 4), false);
-        add(along(knee, foot, 0.02 * scale, 4), false);
+        const knee = pt(side * 0.26, 0.17, zOff);
+        const foot = pt(side * 0.35, 0.02, zOff + 0.03);
+        const hip = pt(side * 0.13, 0.19, zOff);
+        add(along(hip, knee, 0.03 * scale, 4), false);
+        add(along(knee, foot, 0.024 * scale, 4), false);
       }
       // Curved mandibles
-      const mBase = pt(side * 0.06, 0.12, 0.28);
-      const mTip = pt(side * 0.03, 0.1, 0.37);
-      add(along(mBase, mTip, 0.018 * scale, 4), false);
+      const mBase = pt(side * 0.06, 0.14, 0.28);
+      const mTip = pt(side * 0.03, 0.12, 0.39);
+      add(along(mBase, mTip, 0.022 * scale, 4), false);
     }
     // Layered dark shell collar across thorax
-    const [tx, ty, tz] = pt(0, 0.23, 0.08);
-    add(taperBox(0.24 * scale, 0.1 * scale, 0.32 * scale, 0.12 * scale, 0.16 * scale, tx, ty, tz, 0, yaw, 0), false);
+    const [tx, ty, tz] = pt(0, 0.28, 0.08);
+    add(taperBox(0.25 * scale, 0.11 * scale, 0.34 * scale, 0.13 * scale, 0.17 * scale, tx, ty, tz, 0, yaw, 0), false);
   }
 
   if (detail >= 3 && lod === 0) {
-    // Faceted dorsal crystal spines sprouting from carapace
-    for (const [lx, lz, h] of [[0, -0.04, 0.26], [-0.09, -0.1, 0.19], [0.09, -0.1, 0.19], [0, -0.18, 0.16]] as const) {
-      const [sx, sy, sz] = pt(lx, 0.28, lz);
-      add(crystalSpire(0.042 * scale, h * scale, 4, sx, sy, sz, -0.18, yaw, lx * 2.2), true);
+    // Bold faceted dorsal crystal spines sprouting from carapace
+    for (const [lx, lz, h] of [[0, -0.04, 0.38], [-0.1, -0.1, 0.27], [0.1, -0.1, 0.27], [0, -0.18, 0.22]] as const) {
+      const [sx, sy, sz] = pt(lx, 0.35, lz);
+      add(crystalSpire(0.052 * scale, h * scale, 4, sx, sy, sz, -0.16, yaw, lx * 2.2), true);
     }
     // Glowing eye beads
     for (const side of [-1, 1] as const) {
-      const [ex, ey, ez] = pt(side * 0.065, 0.19, 0.27);
-      add(sph(0.022 * scale, 5, 4, ex, ey, ez), true);
+      const [ex, ey, ez] = pt(side * 0.07, 0.22, 0.28);
+      add(sph(0.028 * scale, 5, 4, ex, ey, ez), true);
     }
   }
 }
@@ -279,11 +279,13 @@ function makeDormantWardenParts(p: TierProfile, lod: 0 | 1): StructurePart[] {
     // Pass 3: Fractured stone arch ribs framing the ruin, creeping glass-vines, and tilted broken halo crown
     add(along([-0.38, 0.14, -0.3], [-0.26, 0.78, -0.2], 0.045, 5), false);
     add(along([0.38, 0.14, -0.3], [0.28, 0.62, -0.18], 0.045, 5), false);
-    // Tilted ancient halo ring behind head
-    add(torus(0.24, 0.024, 5, 14, -0.06, 0.72, -0.08, 0.25, 0.15, 0.28), true);
+    // Tilted ancient halo ring behind head (thickened & raised for tabletop contrast)
+    add(torus(0.27, 0.034, 6, 14, -0.06, 0.76, -0.08, 0.24, 0.14, 0.26), true);
+    // Glowing shoulder trim accents so the buried torso reads against dark basalt
+    add(box(0.46, 0.04, 0.08, -0.02, 0.58, 0.08, 0.08, 0.1, 0.16), true);
     // Overgrown crystal vine tendrils climbing the plinth & chest
-    add(along([-0.34, 0.12, 0.32], [-0.14, 0.36, 0.14], 0.022, 4), true);
-    add(along([0.32, 0.12, 0.28], [0.16, 0.32, 0.12], 0.022, 4), true);
+    add(along([-0.34, 0.12, 0.32], [-0.14, 0.36, 0.14], 0.024, 4), true);
+    add(along([0.32, 0.12, 0.28], [0.16, 0.32, 0.12], 0.024, 4), true);
     // Corner rubble stones
     for (const [rx, rz] of [[-0.36, 0.32], [0.36, 0.34], [0.34, -0.34]] as const) {
       add(box(0.11, 0.09, 0.1, rx, 0.12, rz, 0.2, rx * 3, 0.15), false);

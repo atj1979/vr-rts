@@ -93,9 +93,22 @@ interface Flare {
   group: THREE.Group;
 }
 
+interface Callout {
+  x: number;
+  baseY: number;
+  z: number;
+  life: number;
+  maxLife: number;
+  sprite: THREE.Sprite;
+  canvas: HTMLCanvasElement;
+  tex: THREE.CanvasTexture;
+}
+
 const FLARE_LIFE = 12;
 const FLARE_CLUSTER = 6;
 const FLARE_CAP = 4;
+const CALLOUT_CAP = 12;
+const CALLOUT_LIFE = 1.5;
 
 const MAX_ORDER_VERTS = 512;
 
@@ -133,6 +146,8 @@ export class Battlefield {
   private pings: Ping[] = [];
   private flares: Flare[] = [];
   private flarePool: THREE.Group[] = [];
+  private callouts: Callout[] = [];
+  private calloutPool: Callout[] = [];
   private time = 0;
   private fogSeen = -1;
   private vr = false;
@@ -354,6 +369,65 @@ export class Battlefield {
 
   addPing(x: number, z: number): void {
     this.pings.push({ x, z, life: 0.6 });
+  }
+
+  /** Spawn a rising diegetic world-space callout pill on the mesa (works on Desktop, Touch, and VR). */
+  addCallout(x: number, z: number, text: string, color = '#ffe066'): void {
+    if (typeof document === 'undefined') return;
+    let item = this.calloutPool.pop();
+    if (!item) {
+      if (this.callouts.length >= CALLOUT_CAP) {
+        item = this.callouts.shift()!;
+      } else {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 64;
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false });
+        const sprite = new THREE.Sprite(mat);
+        sprite.renderOrder = 25;
+        this.mapRoot.add(sprite);
+        item = { x, baseY: 0, z, life: 0, maxLife: CALLOUT_LIFE, sprite, canvas, tex };
+      }
+    }
+    const ctx = item.canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 256, 64);
+      ctx.fillStyle = 'rgba(14, 17, 24, 0.86)';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      const r = 14;
+      ctx.beginPath();
+      ctx.moveTo(8 + r, 8);
+      ctx.lineTo(248 - r, 8);
+      ctx.quadraticCurveTo(248, 8, 248, 8 + r);
+      ctx.lineTo(248, 56 - r);
+      ctx.quadraticCurveTo(248, 56, 248 - r, 56);
+      ctx.lineTo(8 + r, 56);
+      ctx.quadraticCurveTo(8, 56, 8, 56 - r);
+      ctx.lineTo(8, 8 + r);
+      ctx.quadraticCurveTo(8, 8, 8 + r, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.font = 'bold 26px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text.slice(0, 22), 128, 33);
+      item.tex.needsUpdate = true;
+    }
+    item.x = x;
+    item.z = z;
+    item.baseY = this.sim.sampleHeight(x, z) + 1.05;
+    item.life = CALLOUT_LIFE;
+    item.maxLife = CALLOUT_LIFE;
+    item.sprite.visible = true;
+    item.sprite.position.set(x, item.baseY, z);
+    item.sprite.scale.set(2.8, 0.7, 1);
+    (item.sprite.material as THREE.SpriteMaterial).opacity = 1;
+    this.callouts.push(item);
   }
 
   /** Raise or refresh a glass column at a contact. Nearby hits share one flare. */
@@ -1179,6 +1253,22 @@ export class Battlefield {
       }
     } else {
       this.focusRing.visible = false;
+    }
+
+    for (let i = this.callouts.length - 1; i >= 0; i--) {
+      const c = this.callouts[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        c.sprite.visible = false;
+        this.callouts.splice(i, 1);
+        this.calloutPool.push(c);
+        continue;
+      }
+      const u = 1 - c.life / c.maxLife;
+      const pop = u < 0.14 ? 0.72 + (u / 0.14) * 0.28 : 1;
+      c.sprite.position.set(c.x, c.baseY + u * 1.45, c.z);
+      c.sprite.scale.set(2.8 * pop, 0.7 * pop, 1);
+      (c.sprite.material as THREE.SpriteMaterial).opacity = u > 0.65 ? Math.max(0, (1 - u) / 0.35) : 1;
     }
   }
 

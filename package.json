@@ -13,6 +13,8 @@
     "render:asset": "node --experimental-strip-types tools/render-asset.ts",
     "check:assets": "node --experimental-strip-types tools/iterate-assets.ts --check-only",
     "iterate:assets": "node --experimental-strip-types tools/iterate-assets.ts",
+    "snap": "npm run build:wasm && node --experimental-strip-types tools/snap.ts",
+    "test:smoke": "npm run build:wasm && playwright test -c tests/xr/playwright.config.ts desktop.spec.ts dev.spec.ts controllers.spec.ts wrist.spec.ts",
     "test:xr": "npm run build:wasm && playwright test -c tests/xr/playwright.config.ts"
   },
   "engines": {

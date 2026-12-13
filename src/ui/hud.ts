@@ -538,7 +538,8 @@ export class Hud {
       el.disabled = !slot.enabled;
       const hint = this.hints[slot.id] ?? slot.key;
       const why = slot.why ? `<small class="why">${slot.why}</small>` : '';
-      el.innerHTML = `<span>${slot.label}</span><small>${slot.sub}</small>${why}<kbd>${hint}</kbd>`;
+      const badge = slot.badge ? `<i class="cmd-badge ${slot.badge.kind}" aria-hidden="true"></i>` : '';
+      el.innerHTML = `<span>${badge}${slot.label}</span><small>${slot.sub}</small>${why}<kbd>${hint}</kbd>`;
       el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -884,7 +885,18 @@ export class Hud {
       ctx.stroke();
       ctx.fillStyle = blocked ? '#f4efe4' : '#f4efe4';
       ctx.font = '16px system-ui, sans-serif';
-      ctx.fillText(slot.label, x + 12, y + 18);
+      let labelX = x + 12;
+      if (slot.badge) {
+        ctx.save();
+        ctx.translate(x + 18, y + 13);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = slot.badge.color;
+        ctx.fillRect(-4.5, -4.5, 9, 9);
+        ctx.restore();
+        labelX = x + 29;
+      }
+      ctx.fillStyle = '#f4efe4';
+      ctx.fillText(slot.label, labelX, y + 18);
       ctx.font = '12px system-ui, sans-serif';
       const costLines = wrapCanvasText(ctx, slot.sub, btnW - 28).slice(0, slot.why ? 1 : 2);
       costLines.forEach((line, lineIndex) => {

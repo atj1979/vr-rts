@@ -21,5 +21,8 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    watch: {
+      ignored: ['**/tests/xr/artifacts/**', '**/tests/xr/results/**', '**/test-results/**', '**/playwright-report/**'],
+    },
   },
 });

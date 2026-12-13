@@ -15,6 +15,14 @@ import { buildDart, DART_VERSIONS } from './dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from './foundry/build.ts';
 import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
+import {
+  BEETLE_VERSIONS,
+  BLOOM_VERSIONS,
+  buildBeetle,
+  buildBloom,
+  buildDormantWarden,
+  DORMANT_WARDEN_VERSIONS,
+} from './flora/build.ts';
 import type { AssetStats, BuiltModel } from './rigkit.ts';
 
 export const UNIT_RIGS: Record<
@@ -35,6 +43,15 @@ export const STRUCTURE_RIGS: Record<
   waystation: { versions: WAYSTATION_VERSIONS, build: buildWaystation },
 };
 
+export const FEATURE_RIGS: Record<
+  'bloom' | 'beetle' | 'dormant-warden',
+  { versions: readonly string[]; build: (version: string) => BuiltModel }
+> = {
+  bloom: { versions: BLOOM_VERSIONS, build: buildBloom },
+  beetle: { versions: BEETLE_VERSIONS, build: buildBeetle },
+  'dormant-warden': { versions: DORMANT_WARDEN_VERSIONS, build: buildDormantWarden },
+};
+
 const loader = new GLTFLoader();
 
 /** Procedural builder or glTF, for the render studio and the showroom. */
@@ -51,6 +68,13 @@ export async function loadShowcase(id: string, version?: string): Promise<BuiltM
     const kind = parsed.base as StructureAssetKind;
     const spec = STRUCTURE_RIGS[kind];
     const which = parsed.version ?? APPROVED_STRUCTURE_VERSION[kind];
+    if (!spec.versions.includes(which)) throw new Error(`Unknown ${kind} version ${which}`);
+    return spec.build(which);
+  }
+  if (parsed.base in FEATURE_RIGS) {
+    const kind = parsed.base as keyof typeof FEATURE_RIGS;
+    const spec = FEATURE_RIGS[kind];
+    const which = parsed.version ?? spec.versions[spec.versions.length - 1];
     if (!spec.versions.includes(which)) throw new Error(`Unknown ${kind} version ${which}`);
     return spec.build(which);
   }

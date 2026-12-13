@@ -165,7 +165,7 @@ export type Order =
   | { type: 'attackFeature'; featureId: number };
 
 export type SimEvent =
-  | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number }
+  | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number; x: number; z: number }
   | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
@@ -178,7 +178,8 @@ export type SimEvent =
   | { type: 'relicSpawn'; nodeId: number; kind: RelicResourceKind; x: number; z: number }
   | { type: 'focusMark'; owner: Owner; targetId: number; x: number; z: number }
   | { type: 'featureClaimed'; owner: Owner; kind: MapFeatureKind; mode: 'harvest' | 'attack'; x: number; z: number }
-  | { type: 'featureReset'; featureId: number; kind: MapFeatureKind; x: number; z: number };
+  | { type: 'featureReset'; featureId: number; kind: MapFeatureKind; x: number; z: number }
+  | { type: 'aiPush'; x: number; z: number; temperament: 'scout' | 'balanced' | 'siege'; wave: number };
 
 export interface PlayerStock {
   shard: number;
@@ -1089,6 +1090,8 @@ export class Simulation {
       owner: unit.owner,
       kind: carry.kind,
       amount: carry.amount,
+      x: unit.x,
+      z: unit.z,
     });
     unit.carry = null;
     unit.path = [];

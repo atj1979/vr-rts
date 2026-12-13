@@ -808,6 +808,35 @@ check(tint.r + tint.g + tint.b > 2.2, 'a hit flash still flares toward white');
 check(crackHeight(1, false) === 0, 'a healthy figurine grows no crack');
 check(crackHeight(0.4, true) > crackHeight(0.4, false), 'a wounded hall grows a taller crack than a figurine');
 
+// --- AI Temperaments, Feature Claiming & Telegraphed Wave Push ---
+const scoutSim = new Simulation(1979);
+const scoutAi = new Opponent('scout');
+scoutSim.players[1].shard = 1800;
+scoutSim.players[1].flux = 900;
+scoutSim.players[1].cinder = 600;
+let pushSeen = false;
+let featureOrdered = false;
+for (let i = 0; i < 1200; i++) {
+  scoutSim.update(0.1);
+  scoutAi.update(scoutSim, 0.1);
+  if (scoutSim.events.some((ev) => ev.type === 'aiPush' && ev.temperament === 'scout' && ev.wave >= 1)) {
+    pushSeen = true;
+  }
+  if (scoutSim.units.some((u) => u.owner === 1 && (u.order?.type === 'harvestFeature' || u.order?.type === 'attackFeature'))) {
+    featureOrdered = true;
+  }
+}
+check(pushSeen, 'Scout AI telegraphs an aiPush wave event when marching');
+check(featureOrdered, 'AI actively sends units to claim mesa flora/fauna/wardens');
+
+// --- Armory catalyst badges match Prism Heart / Void Geode ---
+const badgeArmory = tierSim.buildings.find((b) => b.owner === 0 && b.kind === 'armory')!;
+const badgeMenu = buildContextCommands(tierSim, new Set([badgeArmory.id]), false, null);
+const prismSlot = badgeMenu.slots.find((s) => s.id === 'train.prism');
+const bastionSlot = badgeMenu.slots.find((s) => s.id === 'train.bastion');
+check(prismSlot?.badge?.kind === 'prism', 'Armory Prism slot carries Prism Heart badge');
+check(bastionSlot?.badge?.kind === 'geode', 'Armory Bastion slot carries Void Geode badge');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

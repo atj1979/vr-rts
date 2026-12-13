@@ -40,12 +40,14 @@ canvas.view {
 
 .topbar {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: 12px;
+  left: 12px;
+  max-width: calc(100vw - 232px);
   display: flex;
-  gap: 14px;
+  flex-wrap: nowrap;
+  gap: 8px;
   align-items: center;
-  padding: 10px 14px;
+  padding: 6px 10px;
   background: rgba(16, 18, 24, 0.78);
   border: 1px solid rgba(227, 155, 58, 0.45);
   clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
@@ -64,7 +66,7 @@ canvas.view {
 .title { font-weight: 700; letter-spacing: 0.14em; font-size: 14px; }
 .subtitle { color: #e39b3a; font-size: 12px; }
 
-.stocks { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; align-items: center; }
+.stocks { display: flex; gap: 8px; flex-wrap: nowrap; font-size: 12px; align-items: center; white-space: nowrap; }
 .stocks b { font-variant-numeric: tabular-nums; }
 .stocks i { display: inline-block; width: 8px; height: 8px; margin-right: 4px; }
 .shard { background: #7ef0e4; }
@@ -72,6 +74,17 @@ canvas.view {
 .cinder { background: #ffb84d; }
 .prism { background: #7dff9b; transform: rotate(45deg); }
 .geode { background: #b48cff; transform: rotate(45deg); }
+.cmd-badge {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  transform: rotate(45deg);
+  vertical-align: middle;
+  box-shadow: 0 0 6px currentColor;
+}
+.cmd-badge.prism { background: #7dff9b; color: #7dff9b; }
+.cmd-badge.geode { background: #b48cff; color: #b48cff; }
 
 .relic-alert {
   padding: 6px 10px;
@@ -533,6 +546,14 @@ body > button {
   font: inherit;
   font-size: 12px;
   font-weight: 700;
+}
+
+#VRButton {
+  top: auto !important;
+  bottom: 16px !important;
+  right: 16px !important;
+  left: auto !important;
+  z-index: 4 !important;
 }
 
 .controls-menu {
