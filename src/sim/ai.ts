@@ -188,8 +188,10 @@ export class Opponent {
 
   private army(sim: Simulation): void {
     const tune = TUNING[this.temperament];
+    const lateClimax = sim.time >= 330; // 5:30+ climax push for an ~8-minute VR match arc
+    const armyCap = tune.armyCap + (lateClimax ? 2 : 0);
     const stock = sim.players[1];
-    if (this.combatUnits(sim).length >= tune.armyCap) return;
+    if (this.combatUnits(sim).length >= armyCap) return;
     if (sim.crewUsed(1) >= sim.crewMax(1)) return;
     if (stock.geode > 0 && canAfford(stock, UNIT_STATS.bastion)) {
       sim.train(1, 'bastion');
@@ -216,6 +218,7 @@ export class Opponent {
 
   private assault(sim: Simulation): void {
     const tune = TUNING[this.temperament];
+    const lateClimax = sim.time >= 330;
     const fighters = this.combatUnits(sim);
     if (this.marching && fighters.length < 2) {
       this.marching = false;
@@ -230,7 +233,8 @@ export class Opponent {
       }
       return;
     }
-    if (!this.marching && (fighters.length >= tune.waveMin || (sim.time > tune.earlyWaveTime && fighters.length >= tune.earlyWaveMin))) {
+    const waveNeed = lateClimax ? Math.max(4, tune.waveMin - 1) : tune.waveMin;
+    if (!this.marching && (fighters.length >= waveNeed || (sim.time > tune.earlyWaveTime && fighters.length >= tune.earlyWaveMin))) {
       this.marching = true;
       if (sim.time - this.lastPushAt >= 25 && fighters.length > 0) {
         this.lastPushAt = sim.time;

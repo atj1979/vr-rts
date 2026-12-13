@@ -388,8 +388,8 @@ export const NODE_SATURATION = 2;
 /** Interval (sim seconds) between re-scoring a Courier's gathering node. */
 export const GATHER_RESCORE_INTERVAL = 10;
 /** Timing & cap for periodic semi-unique mesa resource spawns (sim seconds). */
-export const RELIC_FIRST_SPAWN = 30;
-export const RELIC_SPAWN_INTERVAL = 55;
+export const RELIC_FIRST_SPAWN = 45;
+export const RELIC_SPAWN_INTERVAL = 65;
 export const RELIC_MAX_ACTIVE = 3;
 export const SOLAR_REWARD_CORE = { shard: 75, flux: 50, cinder: 50 } as const;
 /** Tactical combat multipliers (focus volley, combined arms, and high ground). */

@@ -18,7 +18,7 @@ import {
   type MapId,
 } from '../src/sim/defs.ts';
 import { catalogPropIds, scenesForBuilding } from '../src/training/catalog.ts';
-import { effectLine, magnitudeForScore, nextBoost } from '../src/training/boosts.ts';
+import { BOOST_COOLDOWN, effectLine, magnitudeForScore, nextBoost, TRAINING_SECONDS } from '../src/training/boosts.ts';
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
 import { unitGeometry } from '../src/assets/placeholders.ts';
 import { crackHeight, woundTint } from '../src/render/materials.ts';
@@ -159,17 +159,18 @@ for (const id of catalogPropIds()) {
   const sidecar = JSON.parse(readFileSync(`public/assets/props/${id}/${id}.json`, 'utf8')) as { id: string; attachments: { carry: number[] } };
   check(sidecar.id === id && sidecar.attachments.carry.length === 3, `${id} sidecar carry point`);
 }
-check(magnitudeForScore(0) === 0 && magnitudeForScore(40) === 0.08 && magnitudeForScore(240) === 0.26, 'score tiers');
-const stacked = nextBoost({ magnitude: 0.08, stacks: 1, remaining: 40 }, 40);
+check(TRAINING_SECONDS >= 15 && TRAINING_SECONDS <= 25, 'training drills sit in 15-25s VR sweet spot');
+check(magnitudeForScore(0) === 0 && magnitudeForScore(20) === 0.08 && magnitudeForScore(100) === 0.26, 'score tiers');
+const stacked = nextBoost({ magnitude: 0.08, stacks: 1, remaining: 40 }, 20);
 check(stacked.stacks === 2 && stacked.magnitude === 0.12 && stacked.remaining === 90, 'retraining stacks and refreshes');
 const missed = nextBoost({ magnitude: 0.14, stacks: 1, remaining: 20 }, 0);
-check(missed.magnitude === 0.14 && missed.remaining === 20 && missed.cooldown === 50, 'a light shift keeps the live boost');
+check(missed.magnitude === 0.14 && missed.remaining === 20 && missed.cooldown === BOOST_COOLDOWN, 'a light shift keeps the live boost');
 check(effectLine('foundry', 0.08, 1).includes('courier training'), 'foundry effect names training');
 
 const boosted = new Simulation(1979);
 const hall = boosted.buildings.find((b) => b.owner === 0 && b.kind === 'foundry');
 if (hall) {
-  const grant = boosted.applyTrainingBoost(hall.id, 40, 'foundry-pour');
+  const grant = boosted.applyTrainingBoost(hall.id, 20, 'foundry-pour');
   check(grant.ok && grant.magnitude === 0.08, 'foundry drill grants a glint');
   boosted.players[0].shard = 500;
   boosted.train(0, 'courier', hall.id);
