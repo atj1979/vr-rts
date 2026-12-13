@@ -288,7 +288,7 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     train: 16,
     radius: 0.56,
     splashRadius: 1.35,
-    siegeBonus: 1.25,
+    siegeBonus: 1.6,
     builtAt: 'armory',
   },
   warden: {
@@ -315,7 +315,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   foundry: {
     label: 'Foundry',
     blurb: 'Heart of a claim. Trains Couriers and takes deliveries. Lose it and the mesa is lost.',
-    hp: 1500,
+    hp: 6000,
     sight: 12,
     w: 3,
     h: 3,
@@ -330,7 +330,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   armory: {
     label: 'Armory',
     blurb: 'Kiln-hall that forges combat units and Tier-2 relic frames. Expands crew allotment.',
-    hp: 820,
+    hp: 1800,
     sight: 8,
     w: 3,
     h: 3,

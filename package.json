@@ -14,6 +14,9 @@
     "check:assets": "node --experimental-strip-types tools/iterate-assets.ts --check-only",
     "iterate:assets": "node --experimental-strip-types tools/iterate-assets.ts",
     "snap": "npm run build:wasm && node --experimental-strip-types tools/snap.ts",
+    "playtest:sim": "npm run build:wasm && node --experimental-strip-types tools/playtest.ts",
+    "playtest:vr": "npm run build:wasm && playwright test -c tests/xr/playwright.config.ts vr-playtest.spec.ts",
+    "playtest": "npm run playtest:sim && npm run playtest:vr",
     "test:smoke": "npm run build:wasm && playwright test -c tests/xr/playwright.config.ts desktop.spec.ts dev.spec.ts controllers.spec.ts wrist.spec.ts",
     "test:xr": "npm run build:wasm && playwright test -c tests/xr/playwright.config.ts"
   },
