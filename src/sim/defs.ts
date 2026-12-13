@@ -8,6 +8,8 @@ export type CoreResourceKind = 'shard' | 'flux' | 'cinder';
 export type RelicResourceKind = 'prism' | 'geode' | 'solar';
 export type ResourceKind = CoreResourceKind | RelicResourceKind;
 export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden';
+/** One heat for a player's Armory, for the whole match. */
+export type KilnFire = 'lance' | 'plate';
 export type MapId = 'shattered-mesa' | 'twin-spires' | 'sun-basin';
 export type MapFeatureKind = 'bloom' | 'beetle' | 'warden';
 
@@ -176,6 +178,8 @@ export interface UnitStat extends CostFields {
   siegeBonus?: number;
   /** Max arc bounce range (m) to a second nearby foe (e.g. Prism refractive beam). */
   chainRange?: number;
+  /** Fraction of the primary hit carried by the arc. */
+  chainFraction?: number;
   /** Discovered on the mesa rather than trained at a production building. */
   foundOnly?: boolean;
   /** Trained from this building. */
@@ -249,41 +253,42 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
   },
   prism: {
     label: 'Prism',
-    blurb: 'Tier-2 arc artillery. Long-range refracting beams chain to a second foe; forged with a Prism Heart.',
-    hp: 95,
+    blurb: 'Lance-kiln beam. Two shots drop a Dart, and the arc catches a second foe. Forged with a Prism Heart.',
+    hp: 140,
     speed: 2.9,
-    damage: 28,
+    damage: 40,
     range: 7.5,
     cooldown: 1.6,
     sight: 10,
     crew: 2,
-    shard: 120,
-    flux: 90,
-    cinder: 60,
+    shard: 80,
+    flux: 40,
+    cinder: 20,
     prism: 1,
     train: 14,
     radius: 0.42,
-    chainRange: 2.8,
+    chainRange: 3.2,
+    chainFraction: 0.5,
     builtAt: 'armory',
   },
   bastion: {
     label: 'Bastion',
-    blurb: 'Tier-2 siege colossus. Heavy splash slams crush squads and structures; forged with a Void Geode.',
-    hp: 380,
+    blurb: 'Plate-kiln siege frame. A short slam and a heavier hit on halls. Forged with a Void Geode.',
+    hp: 260,
     speed: 1.75,
-    damage: 34,
+    damage: 28,
     range: 2.0,
     cooldown: 1.45,
     sight: 7,
     crew: 3,
-    shard: 150,
-    flux: 60,
-    cinder: 110,
+    shard: 120,
+    flux: 40,
+    cinder: 70,
     geode: 1,
     train: 16,
     radius: 0.56,
-    splashRadius: 1.65,
-    siegeBonus: 1.4,
+    splashRadius: 1.35,
+    siegeBonus: 1.25,
     builtAt: 'armory',
   },
   warden: {

@@ -66,6 +66,7 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   );
   await tap(page, 'right', 'trigger');
   await frames(page, 4);
+  await poke(page, 'kiln.lance');
   const priced = await state(page);
   expect(priced.slots?.find((slot) => slot.id === 'train.dart')?.sub).toContain('Fluxwell');
   expect(priced.slots?.find((slot) => slot.id === 'train.rampart')?.sub).toContain('Sunstone');

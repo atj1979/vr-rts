@@ -91,6 +91,8 @@ Each unit button shows the price in Shardglass, Fluxwell, and Sunstone, plus the
 
 The strip above the dock, the selection card, and the bottom line of the wrist show the queue with seconds left and a filling bar. Keys 1–5 fire whatever button is in that slot. C, D, and F do not train: C is group 3, D pans, and F focuses.
 
+A finished Armory does not offer every unit at once. Until you choose, slot 1 is **Lance fire** and slot 2 is **Plate fire**. The button says what that fire keeps and what it closes. The choice is permanent. After it, the closed line stays on the dock in coral with the reason. See [TECH_TREE.md](TECH_TREE.md).
+
 `?harness=1` exposes `window.__glassreach.advance(seconds)` so a proof can finish a queue without waiting out the train time. It does nothing in a normal match.
 
 ## First command

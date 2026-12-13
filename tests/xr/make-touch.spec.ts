@@ -59,17 +59,14 @@ test('iPhone: tap a hall, read the price, and see why training stops', async ({ 
   await page.touchscreen.tap(arm!.screen!.x, arm!.screen!.y);
   await frames(page, 3);
   expect((await state(page)).selection).toContain(arm!.id);
-  await expect(page.getByTestId('dock-train.dart')).toContainText('Fluxwell');
-  await expect(page.getByTestId('dock-train.rampart')).toContainText('Sunstone');
-  await page.getByTestId('dock-train.dart').tap();
-  await frames(page, 2);
-  await page.getByTestId('dock-train.rampart').tap();
-  await frames(page, 2);
-  await expect(page.getByTestId('queue-strip')).toContainText('Dart');
-  await page.getByTestId('dock-train.rampart').tap();
+  await page.getByTestId('dock-kiln.lance').tap();
   await frames(page, 3);
-  await expect(page.getByTestId('dock-train.rampart')).toContainText('Shardglass');
-  await page.waitForTimeout(900);
+  await expect(page.getByTestId('dock-train.dart')).toContainText('Fluxwell');
+  await expect(page.getByTestId('dock-train.rampart')).toContainText('Lance');
+  await page.getByTestId('dock-train.dart').tap();
+  await frames(page, 3);
+  await expect(page.getByTestId('queue-strip')).toContainText('Dart');
+  await page.waitForTimeout(600);
 });
 
 async function fillCrew(page: Page): Promise<void> {
