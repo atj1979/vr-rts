@@ -100,42 +100,84 @@ function rampart(): THREE.BufferGeometry {
 
 function prism(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  // Tri-strut chassis + elevated crystal prism emitter
-  parts.push(tagged(xform(new THREE.CylinderGeometry(0.24, 0.3, 0.14, 6), 0, 0.18, 0), 0, 0));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.08, 0.2, 0.14), -0.2, 0.1, 0.14), 0, 1));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.08, 0.2, 0.14), 0.2, 0.1, 0.14), 0, 2));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.08, 0.2, 0.14), 0, 0.1, -0.2), 0, 1));
-  parts.push(tagged(xform(new THREE.ConeGeometry(0.2, 0.28, 4), 0, 0.7, 0.04), 1, 3));
-  parts.push(tagged(xform(new THREE.ConeGeometry(0.2, 0.28, 4), 0, 0.42, 0.04, 1, -1, 1), 1, 3));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.06, 0.1, 0.44), -0.14, 0.52, 0.24), 1, 0));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.06, 0.1, 0.44), 0.14, 0.52, 0.24), 1, 0));
+  // Hovering crystal striker: beveled hex thruster base, tri-fin stabilizer cradle,
+  // suspended bipyramid crystal core, angled focusing halo ring, and twin tapered tuning prongs.
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.22, 0.3, 0.12, 6), 0, 0.14, 0), 0, 0));
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.14, 0.2, 0.08, 6), 0, 0.24, 0), 0, 0));
+  // 3 swept stabilizer fins
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+    parts.push(
+      tagged(
+        xform(new THREE.BoxGeometry(0.06, 0.22, 0.24), Math.cos(a) * 0.24, 0.22, Math.sin(a) * 0.24, 1, 1, 1, 0, -a, 0.32),
+        0,
+        i === 1 ? 2 : 1,
+      ),
+    );
+  }
+  // Central suspended crystal spire
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.17, 0.38, 4), 0, 0.74, 0.02), 1, 3));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.17, 0.28, 4), 0, 0.41, 0.02, 1, -1, 1), 1, 3));
+  // Angled focusing ring orbiting the crystal
+  parts.push(tagged(xform(new THREE.TorusGeometry(0.24, 0.026, 6, 12), 0, 0.56, 0.02, 1, 1, 1, Math.PI / 2 - 0.38, 0, 0), 0, 0));
+  // Twin tapered forward beam prongs + emitter tips
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.055, 0.48, 4), -0.15, 0.52, 0.26, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.055, 0.48, 4), 0.15, 0.52, 0.26, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.05, 0.08, 0.22), -0.15, 0.48, 0.08), 0, 0));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.05, 0.08, 0.22), 0.15, 0.48, 0.08), 0, 0));
   return merge(parts);
 }
 
 function bastion(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  // Massive armored hull, forward siege shield, twin siege barrels, four stomp treads
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.76, 0.36, 0.64), 0, 0.36, -0.02), 0, 0));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.68, 0.46, 0.12), 0, 0.44, 0.36), 1, 0));
-  parts.push(tagged(xform(new THREE.CylinderGeometry(0.07, 0.08, 0.46, 6), -0.18, 0.54, 0.38, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
-  parts.push(tagged(xform(new THREE.CylinderGeometry(0.07, 0.08, 0.46, 6), 0.18, 0.54, 0.38, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), -0.28, 0.12, 0.18), 0, 1));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), 0.28, 0.12, 0.18), 0, 2));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), -0.28, 0.12, -0.2), 0, 2));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.16, 0.22, 0.18), 0.28, 0.12, -0.2), 0, 1));
+  // Heavy siege crawler: wide twin tread sponsons, sloped armored hull, forward siege prow,
+  // rear reactor housing, elevated armored turret, and dual collared siege mortar barrels.
+  // Left & right armored tread pods
+  for (const side of [-1, 1] as const) {
+    parts.push(tagged(xform(new THREE.BoxGeometry(0.18, 0.22, 0.78), side * 0.34, 0.13, 0), 0, side < 0 ? 1 : 2));
+    parts.push(tagged(xform(new THREE.CylinderGeometry(0.11, 0.11, 0.19, 6), side * 0.34, 0.13, 0.38, 1, 1, 1, 0, 0, Math.PI / 2), 0, side < 0 ? 1 : 2));
+    parts.push(tagged(xform(new THREE.CylinderGeometry(0.11, 0.11, 0.19, 6), side * 0.34, 0.13, -0.38, 1, 1, 1, 0, 0, Math.PI / 2), 0, side < 0 ? 1 : 2));
+    // Side armor skirt trim
+    parts.push(tagged(xform(new THREE.BoxGeometry(0.05, 0.12, 0.64), side * 0.44, 0.2, 0), 1, 0));
+  }
+  // Core sloped chassis + rear reactor bustle
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.56, 0.26, 0.68), 0, 0.26, -0.02), 0, 0));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.46, 0.16, 0.24), 0, 0.42, -0.24), 0, 0));
+  // Sloped forward siege dozer prow
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.64, 0.26, 0.12), 0, 0.24, 0.38, 1, 1, 1, -0.35, 0, 0), 1, 0));
+  // Heavy elevated mortar turret + brow shield
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.24, 0.3, 0.22, 6), 0, 0.48, 0.04), 0, 0));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.46, 0.2, 0.12), 0, 0.52, 0.24, 1, 1, 1, -0.18, 0, 0), 1, 0));
+  // Twin siege cannons with heavy muzzle brakes
+  for (const side of [-1, 1] as const) {
+    parts.push(tagged(xform(new THREE.CylinderGeometry(0.06, 0.075, 0.56, 6), side * 0.14, 0.54, 0.42, 1, 1, 1, Math.PI / 2 - 0.12, 0, 0), 1, 3));
+    parts.push(tagged(xform(new THREE.CylinderGeometry(0.082, 0.082, 0.1, 6), side * 0.14, 0.57, 0.66, 1, 1, 1, Math.PI / 2 - 0.12, 0, 0), 0, 3));
+  }
   return merge(parts);
 }
 
 function warden(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  // Floating armored pedestal, tall sentinel chest, winged pauldrons, crown crystal & twin emitters
-  parts.push(tagged(xform(new THREE.CylinderGeometry(0.28, 0.34, 0.16, 6), 0, 0.14, 0), 0, 0));
-  parts.push(tagged(xform(new THREE.BoxGeometry(0.42, 0.48, 0.32), 0, 0.5, 0), 0, 0));
-  parts.push(tagged(xform(new THREE.ConeGeometry(0.14, 0.56, 5), -0.32, 0.68, -0.02, 1, 1, 1, 0, 0, 0.35), 1, 0));
-  parts.push(tagged(xform(new THREE.ConeGeometry(0.14, 0.56, 5), 0.32, 0.68, -0.02, 1, 1, 1, 0, 0, -0.35), 1, 0));
-  parts.push(tagged(xform(new THREE.ConeGeometry(0.12, 0.34, 4), 0, 0.94, 0.02), 1, 3));
-  parts.push(tagged(xform(new THREE.CylinderGeometry(0.05, 0.06, 0.42, 6), -0.14, 0.62, 0.32, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
-  parts.push(tagged(xform(new THREE.CylinderGeometry(0.05, 0.06, 0.42, 6), 0.14, 0.62, 0.32, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
+  // Awakened Relic Golem matching the dormant statue motif: hovering basalt thruster plinth,
+  // sculpted sentinel torso, glowing chest core, broad winged pauldrons, crowned floating halo,
+  // and twin heavy relic lance emitter arms.
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.24, 0.34, 0.14, 6), 0, 0.16, 0), 0, 0));
+  parts.push(tagged(xform(new THREE.TorusGeometry(0.27, 0.032, 6, 12), 0, 0.12, 0, 1, 1, 1, Math.PI / 2, 0, 0), 1, 0));
+  // Sculpted waist + broad armored torso
+  parts.push(tagged(xform(new THREE.CylinderGeometry(0.2, 0.15, 0.22, 6), 0, 0.34, 0), 0, 0));
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.46, 0.34, 0.3), 0, 0.58, 0), 0, 0));
+  // Glowing diamond chest relic core
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.1, 0.16, 4), 0, 0.58, 0.18, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
+  // Armored head + crest + floating halo ring
+  parts.push(tagged(xform(new THREE.BoxGeometry(0.18, 0.2, 0.18), 0, 0.84, 0.02), 0, 0));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.07, 0.22, 4), 0, 1.02, 0.02), 1, 3));
+  parts.push(tagged(xform(new THREE.TorusGeometry(0.24, 0.032, 6, 14), 0, 0.88, -0.1, 1, 1, 1, 0.18, 0, 0), 1, 0));
+  // Winged shoulder pauldrons + twin relic lance arms
+  for (const side of [-1, 1] as const) {
+    parts.push(tagged(xform(new THREE.ConeGeometry(0.14, 0.44, 5), side * 0.34, 0.72, -0.02, 1, 1, 1, 0, 0, -side * 0.42), 1, 0));
+    parts.push(tagged(xform(new THREE.BoxGeometry(0.12, 0.18, 0.2), side * 0.3, 0.52, 0.08), 0, side < 0 ? 1 : 2));
+    parts.push(tagged(xform(new THREE.CylinderGeometry(0.048, 0.062, 0.5, 6), side * 0.3, 0.54, 0.36, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
+  }
   return merge(parts);
 }
 

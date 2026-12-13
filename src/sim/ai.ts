@@ -1,11 +1,45 @@
 import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, UNIT_STATS, type CoreResourceKind, type UnitKind } from './defs.ts';
 import { canAfford, type Simulation, type Unit } from './sim.ts';
 
-/** Skirmish opponent for Umbra Compact. Gathers, raises Armories, regroups, and marches. */
+export type AiTemperament = 'scout' | 'balanced' | 'siege';
+
+export const AI_TEMPERAMENT_LABEL: Record<AiTemperament, string> = {
+  scout: 'Scout',
+  balanced: 'Balanced',
+  siege: 'Siege',
+};
+
+interface TemperamentTuning {
+  courierCap: number;
+  armyCap: number;
+  waveMin: number;
+  earlyWaveTime: number;
+  earlyWaveMin: number;
+  rampartRatio: number; // desired ramparts per darts (higher = tankier)
+}
+
+const TUNING: Record<AiTemperament, TemperamentTuning> = {
+  scout: { courierCap: 6, armyCap: 8, waveMin: 4, earlyWaveTime: 90, earlyWaveMin: 3, rampartRatio: 0.25 },
+  balanced: { courierCap: 7, armyCap: 8, waveMin: 6, earlyWaveTime: 140, earlyWaveMin: 4, rampartRatio: 0.5 },
+  siege: { courierCap: 8, armyCap: 10, waveMin: 7, earlyWaveTime: 165, earlyWaveMin: 5, rampartRatio: 1.0 },
+};
+
+/** Skirmish opponent for Umbra Compact. Gathers, claims features/relics, raises Armories, and telegraphs waves. */
 export class Opponent {
   private thinkIn = 0.8;
   private thinkCount = 0;
   private marching = false;
+  private waveCount = 0;
+  private lastPushAt = -60;
+  temperament: AiTemperament;
+
+  constructor(temperament: AiTemperament = 'balanced') {
+    this.temperament = temperament;
+  }
+
+  setTemperament(next: AiTemperament): void {
+    this.temperament = next;
+  }
 
   update(sim: Simulation, dt: number): void {
     if (sim.winner !== null) return;
@@ -15,13 +49,15 @@ export class Opponent {
     this.thinkIn = 1.0 + (this.thinkCount++ % 5) * 0.1;
     this.defend(sim);
     this.economy(sim);
+    this.claimFeatures(sim);
     this.army(sim);
     this.assault(sim);
   }
 
   private economy(sim: Simulation): void {
+    const tune = TUNING[this.temperament];
     const couriers = this.alive(sim, 'courier');
-    if (couriers.length < 7) sim.train(1, 'courier');
+    if (couriers.length < tune.courierCap) sim.train(1, 'courier');
     this.balanceFlux(sim, couriers);
     this.balanceCinder(sim, couriers);
     this.claimRelic(sim, couriers);
@@ -33,8 +69,8 @@ export class Opponent {
         armories.length === 1 &&
         armories[0].buildLeft <= 0 &&
         armories[0].queue.length >= 2 &&
-        couriers.length >= 7 &&
-        this.combatUnits(sim).length < 8;
+        couriers.length >= tune.courierCap &&
+        this.combatUnits(sim).length < tune.armyCap;
       if (wantFirst || wantSecond) {
         const spot = sim.findBuildSite(1, 'armory', foundry.cx - 5, foundry.cz - (wantSecond ? 5 : 1));
         if (spot) sim.place(1, 'armory', spot.x, spot.z);
@@ -52,6 +88,56 @@ export class Opponent {
       }
     }
     this.sendToMiddle(sim, couriers);
+  }
+
+  private claimFeatures(sim: Simulation): void {
+    const couriers = this.alive(sim, 'courier');
+    if (couriers.length < 4) return;
+    const foundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
+    const ax = foundry ? foundry.cx + 1.5 : 30;
+    const az = foundry ? foundry.cz + 1.5 : 30;
+
+    // Prioritize awakening a Dormant Relic Warden within reach.
+    const warden = sim.features
+      .filter((f) => f.active && f.kind === 'warden')
+      .sort((a, b) => Math.hypot(a.cx - ax, a.cz - az) - Math.hypot(b.cx - ax, b.cz - az))[0];
+    if (warden && Math.hypot(warden.cx - ax, warden.cz - az) < 22) {
+      const already = couriers.some((u) => u.order?.type === 'harvestFeature' && u.order.featureId === warden.id);
+      if (!already) {
+        const donor = couriers.find((u) => !u.carry && (!u.order || u.order.type === 'gather'));
+        if (donor) {
+          sim.command(1, [donor.id], { type: 'feature', featureId: warden.id, mode: 'harvest' });
+          return;
+        }
+      }
+    }
+
+    // Harvest nearby Luminous Blooms for free Fluxwell bursts.
+    const bloom = sim.features.find((f) => f.active && f.kind === 'bloom' && Math.hypot(f.cx - ax, f.cz - az) < 16);
+    if (bloom) {
+      const already = couriers.some((u) => u.order?.type === 'harvestFeature' && u.order.featureId === bloom.id);
+      if (!already) {
+        const donor = couriers.find((u) => !u.carry && (!u.order || u.order.type === 'gather'));
+        if (donor) {
+          sim.command(1, [donor.id], { type: 'feature', featureId: bloom.id, mode: 'harvest' });
+        }
+      }
+    }
+
+    // Scout/Balanced squads hunt nearby Glassback Beetle packs while staging.
+    if (!this.marching && this.temperament !== 'siege') {
+      const beetle = sim.features.find((f) => f.active && f.kind === 'beetle' && Math.hypot(f.cx - ax, f.cz - az) < 16);
+      if (beetle) {
+        const idleFighters = this.combatUnits(sim).filter((u) => !u.order).slice(0, 2);
+        if (idleFighters.length >= 2) {
+          sim.command(
+            1,
+            idleFighters.map((u) => u.id),
+            { type: 'feature', featureId: beetle.id, mode: 'attack' },
+          );
+        }
+      }
+    }
   }
 
   private balanceFlux(sim: Simulation, couriers: Unit[]): void {
@@ -101,8 +187,9 @@ export class Opponent {
   }
 
   private army(sim: Simulation): void {
+    const tune = TUNING[this.temperament];
     const stock = sim.players[1];
-    if (this.combatUnits(sim).length >= 8) return;
+    if (this.combatUnits(sim).length >= tune.armyCap) return;
     if (sim.crewUsed(1) >= sim.crewMax(1)) return;
     if (stock.geode > 0 && canAfford(stock, UNIT_STATS.bastion)) {
       sim.train(1, 'bastion');
@@ -114,7 +201,11 @@ export class Opponent {
     }
     const darts = this.alive(sim, 'dart').length;
     const ramparts = this.alive(sim, 'rampart').length;
-    if (ramparts * 2 < darts && canAfford(stock, UNIT_STATS.rampart)) {
+    if (ramparts < darts * tune.rampartRatio && canAfford(stock, UNIT_STATS.rampart)) {
+      sim.train(1, 'rampart');
+      return;
+    }
+    if (this.temperament === 'siege' && ramparts < 2 && canAfford(stock, UNIT_STATS.rampart)) {
       sim.train(1, 'rampart');
       return;
     }
@@ -124,6 +215,7 @@ export class Opponent {
   }
 
   private assault(sim: Simulation): void {
+    const tune = TUNING[this.temperament];
     const fighters = this.combatUnits(sim);
     if (this.marching && fighters.length < 2) {
       this.marching = false;
@@ -138,7 +230,26 @@ export class Opponent {
       }
       return;
     }
-    if (!this.marching && (fighters.length >= 6 || (sim.time > 150 && fighters.length >= 4))) this.marching = true;
+    if (!this.marching && (fighters.length >= tune.waveMin || (sim.time > tune.earlyWaveTime && fighters.length >= tune.earlyWaveMin))) {
+      this.marching = true;
+      if (sim.time - this.lastPushAt >= 25 && fighters.length > 0) {
+        this.lastPushAt = sim.time;
+        this.waveCount += 1;
+        let wx = 0;
+        let wz = 0;
+        for (const f of fighters) {
+          wx += f.x;
+          wz += f.z;
+        }
+        sim.events.push({
+          type: 'aiPush',
+          x: wx / fighters.length,
+          z: wz / fighters.length,
+          temperament: this.temperament,
+          wave: this.waveCount,
+        });
+      }
+    }
     if (!this.marching) return;
     const foundry = sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
     if (!foundry) return;

@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
 import { MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
+import { AI_TEMPERAMENT_LABEL, type AiTemperament } from '../sim/ai.ts';
 
 export type FrontMenuView = 'home' | 'maps' | 'settings';
+
+const AI_TEMPERAMENTS: { value: AiTemperament; label: string; hint: string }[] = [
+  { value: 'scout', label: 'Scout', hint: 'Fast early pressure & raids' },
+  { value: 'balanced', label: 'Balanced', hint: 'Adaptive skirmish & relics' },
+  { value: 'siege', label: 'Siege', hint: 'Heavy Rampart & Bastion waves' },
+];
 
 const CAM_SPEEDS: { value: number; label: string }[] = [
   { value: 0.65, label: 'Slow' },
@@ -122,6 +129,8 @@ export class FrontMenu {
     } else if (action === 'cam-speed' && value) {
       const num = Number(value);
       if (Number.isFinite(num)) this.updateSettings({ cameraSpeed: num });
+    } else if (action === 'ai-temp' && (value === 'scout' || value === 'balanced' || value === 'siege')) {
+      this.updateSettings({ aiTemperament: value });
     } else if (action === 'controls') this.onOpenControls();
     else if (action === 'dev') this.onOpenDev();
   }
@@ -148,6 +157,10 @@ export class FrontMenu {
       this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
     } else if (id === 'set:haptics') {
       this.updateSettings({ haptics: !this.settings.haptics });
+    } else if (id === 'set:ai') {
+      const idx = AI_TEMPERAMENTS.findIndex((t) => t.value === this.settings.aiTemperament);
+      const next = AI_TEMPERAMENTS[(idx + 1) % AI_TEMPERAMENTS.length] ?? AI_TEMPERAMENTS[1];
+      this.updateSettings({ aiTemperament: next.value });
     } else if (id === 'set:controls') this.onOpenControls();
     else if (id === 'set:dev') this.onOpenDev();
   }
@@ -174,6 +187,10 @@ export class FrontMenu {
     }
 
     if (this.view === 'maps') {
+      const aiButtons = AI_TEMPERAMENTS.map((opt) => {
+        const active = this.settings.aiTemperament === opt.value;
+        return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="ai-temp" data-value="${opt.value}" data-testid="ai-temp-${opt.value}" title="${opt.hint}">${opt.label}</button>`;
+      }).join('');
       const cards = MAP_PRESETS.map(
         (m, idx) => `
           <button type="button" class="map-option${idx === 0 ? ' primary-outline' : ''}" data-action="pick-map" data-value="${m.id}" data-testid="map-${m.id}">
@@ -186,6 +203,10 @@ export class FrontMenu {
           <div class="menu-subhead">
             <h2>Select Map</h2>
             <button type="button" class="back-btn" data-action="back" data-testid="maps-back">Back</button>
+          </div>
+          <div class="setting-row">
+            <span>Umbra AI Style</span>
+            <div class="setting-ctrl seg-group">${aiButtons}</div>
           </div>
           <p>Choose a prebuilt mesa sector to launch skirmish mode.</p>
           <div class="map-grid">${cards}</div>
@@ -257,7 +278,8 @@ export class FrontMenu {
       MAP_PRESETS.forEach((m, i) => {
         this.makeButton(`map:${m.id}`, m.name, (i - 1) * 0.48, 1.32, -1.25, i === 0);
       });
-      this.makeButton('nav:home', 'Back', 0, 1.08, -1.25);
+      this.makeButton('set:ai', `AI: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, -0.25, 1.08, -1.25);
+      this.makeButton('nav:home', 'Back', 0.25, 1.08, -1.25);
       return;
     }
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];

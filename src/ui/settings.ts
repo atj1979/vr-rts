@@ -1,4 +1,5 @@
 import type { MapId } from '../sim/defs.ts';
+import type { AiTemperament } from '../sim/ai.ts';
 
 export interface MapPreset {
   id: MapId;
@@ -43,6 +44,8 @@ export interface GameSettings {
   pauseTraining: boolean;
   /** Controller and phone pulses. Desktop falls back to the screen rim. */
   haptics: boolean;
+  /** Skirmish opponent personality (Scout / Balanced / Siege). */
+  aiTemperament: AiTemperament;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -55,6 +58,7 @@ export function defaultSettings(): GameSettings {
     cameraSpeed: 1,
     pauseTraining: true,
     haptics: true,
+    aiTemperament: 'balanced',
   };
 }
 
@@ -76,6 +80,10 @@ export function loadSettings(): GameSettings {
         : fallback.cameraSpeed,
       pauseTraining: typeof parsed.pauseTraining === 'boolean' ? parsed.pauseTraining : fallback.pauseTraining,
       haptics: typeof parsed.haptics === 'boolean' ? parsed.haptics : fallback.haptics,
+      aiTemperament:
+        parsed.aiTemperament === 'scout' || parsed.aiTemperament === 'balanced' || parsed.aiTemperament === 'siege'
+          ? parsed.aiTemperament
+          : fallback.aiTemperament,
     };
   } catch {
     return fallback;

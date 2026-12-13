@@ -73,6 +73,8 @@ export interface ContextSlot {
   enabled: boolean;
   /** True when the button should wear the blocked color. Still clickable if enabled. */
   warn?: boolean;
+  /** Optional catalyst relic icon matching the mesa relic color/shape. */
+  badge?: { kind: 'prism' | 'geode'; color: string };
 }
 
 export interface ContextMenuState {
@@ -231,8 +233,8 @@ export function buildContextCommands(
           title: 'Armory',
           help: '<b>Kiln</b> · one fire for the match · <b>1</b> Lance (Darts and a Prism) · <b>2</b> Plate (Ramparts and a Bastion) · the other line closes',
           slots: [
-            { id: 'kiln.lance', label: 'Lance fire', sub: 'Darts + Prism · closes plates', key: '1', enabled: true },
-            { id: 'kiln.plate', label: 'Plate fire', sub: 'Ramparts + Bastion · closes lances', key: '2', enabled: true },
+            { id: 'kiln.lance', label: 'Lance fire', sub: 'Darts + Prism · closes plates', key: '1', enabled: true, badge: { kind: 'prism', color: '#7dff9b' } },
+            { id: 'kiln.plate', label: 'Plate fire', sub: 'Ramparts + Bastion · closes lances', key: '2', enabled: true, badge: { kind: 'geode', color: '#b48cff' } },
             { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '3', enabled: cd <= 0 },
           ],
         };
@@ -354,6 +356,11 @@ export function resolveHoverIntent(
 function trainOffer(sim: Simulation, kind: UnitKind, key: string): ContextSlot {
   const stat = UNIT_STATS[kind];
   const why = sim.trainBlock(0, kind);
+  const badge = stat.prism
+    ? { kind: 'prism' as const, color: '#7dff9b' }
+    : stat.geode
+      ? { kind: 'geode' as const, color: '#b48cff' }
+      : undefined;
   return {
     id: `train.${kind}` as HudAction,
     label: stat.label,
@@ -362,6 +369,7 @@ function trainOffer(sim: Simulation, kind: UnitKind, key: string): ContextSlot {
     key,
     enabled: true,
     warn: !!why,
+    badge,
   };
 }
 

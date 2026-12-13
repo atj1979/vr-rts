@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type KilnFire, type MapId, type UnitKind } from './sim/defs.ts';
-import { Opponent } from './sim/ai.ts';
+import { AI_TEMPERAMENT_LABEL, Opponent, type AiTemperament } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
 import { loadNative } from './wasm/native.ts';
@@ -124,6 +124,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.haptics.enabled = settings.haptics;
     desktop.panSpeed = settings.cameraSpeed;
     session.pauseMatch = settings.pauseTraining;
+    session.setAiTemperament(settings.aiTemperament);
     hud.setPause(settings.pauseTraining);
     front.setSettings(settings);
   };
@@ -135,6 +136,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   session.haptics.enabled = settings.haptics;
   desktop.panSpeed = settings.cameraSpeed;
   session.pauseMatch = settings.pauseTraining;
+  session.setAiTemperament(settings.aiTemperament);
   session.onPauseChange = (paused) => {
     applySettings({ ...settings, pauseTraining: paused });
   };
@@ -319,10 +321,14 @@ export async function boot(root: HTMLElement): Promise<void> {
       skipIntro: params.has('skipIntro'),
     });
   } else {
-    if (params.has('reveal') || params.has('pauseAi') || params.has('seed')) {
+    if (params.has('reveal') || params.has('pauseAi') || params.has('seed') || params.has('map')) {
       const seedNum = Number(params.get('seed'));
+      const rawMap = params.get('map');
+      const mapId: MapId | undefined =
+        rawMap === 'shattered-mesa' || rawMap === 'twin-spires' || rawMap === 'sun-basin' ? rawMap : undefined;
       session.startMatchWith({
         seed: Number.isFinite(seedNum) && seedNum > 0 ? Math.floor(seedNum) : 1979,
+        mapId,
         instantBuild: params.has('instantBuild'),
         revealMap: params.has('reveal'),
         pauseAi: params.has('pauseAi'),
@@ -553,6 +559,13 @@ class Match {
       this.groups[1].filter((id) => this.alive(id)).length,
       this.groups[2].filter((id) => this.alive(id)).length,
     ];
+  }
+
+  private aiTemperament: AiTemperament = 'balanced';
+
+  setAiTemperament(next: AiTemperament): void {
+    this.aiTemperament = next;
+    this.ai.setTemperament(next);
   }
 
   startMatchWith(opts: DevMatchOptions, mapName = 'Shattered Mesa'): void {
@@ -1457,7 +1470,7 @@ class Match {
     this.mapId = mapId;
     this.sim = new Simulation(seed, mapId);
     if (this.revealMap) this.sim.revealAll(0);
-    this.ai = new Opponent();
+    this.ai = new Opponent(this.aiTemperament);
     this.view.bind(this.sim);
     this.hud.setContact(false, this.lookHint);
     this.selected.clear();
@@ -1668,11 +1681,21 @@ class Match {
         }
       } else if (event.type === 'focusMark' && event.owner === 0) {
         this.view.addWave(event.x, event.z, 1.35, '#ff9d73', 0.32);
+        this.view.addCallout(event.x, event.z, 'FOCUS VOLLEY!', '#ffe066');
         this.sfx.ready();
         this.note('Focus mark locked — group volley active');
       } else if (event.type === 'featureClaimed' && event.owner === 0) {
         const stat = MAP_FEATURE_STATS[event.kind];
         this.view.addWave(event.x, event.z, 1.15, stat.color, 0.34);
+        const callout =
+          event.kind === 'warden'
+            ? event.mode === 'harvest'
+              ? 'WARDEN AWOKEN!'
+              : '+60 SHARD'
+            : event.kind === 'bloom'
+              ? '+25 FLUX'
+              : '+35 SHARD';
+        this.view.addCallout(event.x, event.z, callout, stat.color);
         this.sfx.ready();
         const verb = event.mode === 'harvest' ? (event.kind === 'warden' ? 'restored — Relic Warden joined!' : 'harvested') : 'salvaged';
         this.note(`${stat.label} ${verb}`);
@@ -1686,13 +1709,21 @@ class Match {
           this.view.addWave(event.x, event.z, r, event.owner === 0 ? '#7ef0e4' : '#c4b6ff', 0.4);
         }
       } else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
-      else if (event.type === 'deliver' && event.owner === 0 && isRelicKind(event.kind)) {
-        this.note(`Secured ${RESOURCE_LABEL[event.kind]}!`);
-        this.sfx.ready();
+      else if (event.type === 'deliver' && event.owner === 0) {
+        if (isRelicKind(event.kind)) {
+          const color = event.kind === 'prism' ? '#7dff9b' : event.kind === 'geode' ? '#b48cff' : '#ffe066';
+          this.view.addCallout(event.x, event.z, `+1 ${RESOURCE_LABEL[event.kind].toUpperCase()}`, color);
+          this.note(`Secured ${RESOURCE_LABEL[event.kind]}!`);
+          this.sfx.ready();
+        } else {
+          const color = event.kind === 'shard' ? '#7ef0e4' : event.kind === 'flux' ? '#ff7ad9' : '#ffb84d';
+          this.view.addCallout(event.x, event.z, `+${event.amount} ${RESOURCE_LABEL[event.kind].slice(0, 6).toUpperCase()}`, color);
+        }
       } else if (event.type === 'relicSpawn') {
         this.note(`${RESOURCE_LABEL[event.kind]} appeared on the mesa!`);
         this.sfx.relicSpawn();
         this.view.addPing(event.x, event.z);
+        this.view.addCallout(event.x, event.z, `${RESOURCE_LABEL[event.kind].toUpperCase()}!`, '#ffe066');
       } else if (event.type === 'courierIdle' && event.owner === 0) this.note('Courier idle — assign a resource node');
       else if (event.type === 'contact' && event.owner === 0) this.view.addContact(event.x, event.z);
       else if (event.type === 'underAttack') {
@@ -1700,7 +1731,18 @@ class Match {
         this.note('Umbra is pressing the claim');
         this.sfx.alarm(this.cueAt(event.x, event.z));
         this.feel('alarm');
-      } else if (event.type === 'buildComplete' && event.owner === 0) { this.sfx.ready(this.cueAt(event.x, event.z)); this.feel('ready'); }
+      } else if (event.type === 'aiPush') {
+        this.view.addContact(event.x, event.z);
+        this.view.addPing(event.x, event.z);
+        this.view.addCallout(event.x, event.z, `UMBRA WAVE ${event.wave}!`, '#ff7a6b');
+        this.note(`Umbra (${AI_TEMPERAMENT_LABEL[event.temperament]}) launching wave ${event.wave}!`);
+        this.sfx.alarm(this.cueAt(event.x, event.z));
+        this.feel('alarm');
+      } else if (event.type === 'buildComplete' && event.owner === 0) {
+        this.view.addCallout(event.x, event.z, 'READY', '#7ef0e4');
+        this.sfx.ready(this.cueAt(event.x, event.z));
+        this.feel('ready');
+      }
       else if (event.type === 'trainComplete' && event.owner === 0) { this.sfx.ready(); this.feel('ready'); }
       else if (event.type === 'win') {
         if (event.winner === 0) this.sfx.win();
