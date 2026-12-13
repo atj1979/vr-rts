@@ -1267,7 +1267,12 @@ class Match {
     this.buildMenuOpen = false;
     const hall = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === kind);
     if (!hall) {
-      this.note(`No ${BUILDING_STATS[kind].label} built`);
+      if (BUILDING_STATS[kind].placeable) {
+        this.toggleBuild(kind);
+        this.note(`Place ${BUILDING_STATS[kind].label} on the mesa`);
+      } else {
+        this.note(`No ${BUILDING_STATS[kind].label} built`);
+      }
       return;
     }
     this.selected = new Set([hall.id]);
@@ -1308,8 +1313,19 @@ class Match {
     const stat = UNIT_STATS[kind];
     const preferred = [...this.selected].find((id) => this.sim.buildingById(id)?.kind === stat.builtAt);
     const result = this.sim.train(0, kind, preferred);
-    if (!result.ok) this.note(result.reason ?? 'Cannot train');
-    else this.sfx.command(); this.feel('command');
+    if (!result.ok) {
+      this.note(result.reason ?? 'Cannot train');
+      return;
+    }
+    const hall = (preferred !== undefined ? this.sim.buildingById(preferred) : undefined)
+      ?? this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === stat.builtAt && b.buildLeft <= 0);
+    if (hall) {
+      const bStat = BUILDING_STATS[hall.kind];
+      this.view.addCallout(hall.cx + bStat.w / 2, hall.cz + bStat.h / 2, `+${stat.label.toUpperCase()}`, '#7ef0e4');
+    }
+    this.note(`Training ${stat.label} (${stat.train}s)`);
+    this.sfx.command();
+    this.feel('command');
   }
 
   private chooseKiln(fire: KilnFire): void {
@@ -1550,7 +1566,16 @@ class Match {
         const built = this.sim.buildingById(result.id);
         if (built) built.buildLeft = 0;
       }
+      if (result.id !== undefined) {
+        this.selected = new Set([result.id]);
+      }
       if (this.build === 'armory') this.coach.note('armory');
+      this.view.addCallout(cx + stat.w / 2, cz + stat.h / 2, `BUILDING ${stat.label.toUpperCase()}`, '#f0c27a');
+      this.note(
+        this.harness.instantBuild
+          ? `${stat.label} ready`
+          : `${stat.label} placed — Courier building (${stat.build}s)`,
+      );
       this.sfx.place(); this.feel('place');
       this.build = null;
       this.buildMenuOpen = false;
@@ -1739,11 +1764,24 @@ class Match {
         this.sfx.alarm(this.cueAt(event.x, event.z));
         this.feel('alarm');
       } else if (event.type === 'buildComplete' && event.owner === 0) {
-        this.view.addCallout(event.x, event.z, 'READY', '#7ef0e4');
+        const label = BUILDING_STATS[event.kind].label;
+        this.view.addCallout(event.x, event.z, `${label.toUpperCase()} READY!`, '#7ef0e4');
+        this.note(
+          event.kind === 'armory' && !this.sim.kilnOf(0)
+            ? 'Armory ready — select to pick Lance or Plate fire!'
+            : `${label} ready!`,
+        );
         this.sfx.ready(this.cueAt(event.x, event.z));
         this.feel('ready');
+      } else if (event.type === 'trainComplete' && event.owner === 0) {
+        const hall = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === UNIT_STATS[event.kind].builtAt);
+        if (hall) {
+          const bStat = BUILDING_STATS[hall.kind];
+          this.view.addCallout(hall.cx + bStat.w / 2, hall.cz + bStat.h / 2, `${UNIT_STATS[event.kind].label.toUpperCase()} READY`, '#ffe066');
+        }
+        this.sfx.ready();
+        this.feel('ready');
       }
-      else if (event.type === 'trainComplete' && event.owner === 0) { this.sfx.ready(); this.feel('ready'); }
       else if (event.type === 'win') {
         if (event.winner === 0) this.sfx.win();
         else this.sfx.lose();
