@@ -15,6 +15,8 @@ import {
 import type { MapFeature, ResourceNode, Simulation, Unit } from '../sim/sim.ts';
 import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildFeatureModel } from '../assets/flora/build.ts';
 import { crackHeight, createUnitMaterial, paintTeam, setUnitTime, woundTint } from './materials.ts';
 
 const MAX = 180;
@@ -292,6 +294,7 @@ export class Battlefield {
       for (const slot of batch.skinnedPool) this.applyLod(slot.root);
     }
     for (const group of this.buildings.values()) this.applyLod(group);
+    for (const group of this.featureMeshes.values()) this.applyLod(group);
   }
 
   get leanAngle(): number {
@@ -620,8 +623,17 @@ export class Battlefield {
   }
 
   private attachFeature(feat: MapFeature): void {
-    const group = buildFeatureGroup(feat.kind);
-    group.position.set(feat.cx + 0.5, this.sim.sampleHeight(feat.cx + 0.5, feat.cz + 0.5), feat.cz + 0.5);
+    const built = buildFeatureModel(feat.kind, 'v3');
+    const group = built.root;
+    paintTeam(group, new THREE.Color(MAP_FEATURE_STATS[feat.kind].color), false);
+    this.applyLod(group);
+    const bx = feat.cx + 0.5;
+    const bz = feat.cz + 0.5;
+    const by = this.sim.sampleHeight(bx, bz);
+    group.position.set(bx, by, bz);
+    group.userData.baseX = bx;
+    group.userData.baseY = by;
+    group.userData.baseZ = bz;
     this.mapRoot.add(group);
     this.featureMeshes.set(feat.id, group);
   }
@@ -636,10 +648,32 @@ export class Battlefield {
         continue;
       }
       group.visible = true;
+      const bx = (group.userData.baseX as number | undefined) ?? feat.cx + 0.5;
+      const by = (group.userData.baseY as number | undefined) ?? this.sim.sampleHeight(bx, feat.cz + 0.5);
+      const bz = (group.userData.baseZ as number | undefined) ?? feat.cz + 0.5;
       const s = feat.active ? 1 : 0.28;
-      group.scale.setScalar(s);
       if (feat.active && feat.kind === 'bloom') {
-        group.rotation.y = this.time * 0.4 + feat.id;
+        group.position.set(bx, by, bz);
+        group.scale.setScalar(1 + 0.03 * Math.sin(this.time * 2.1 + feat.id));
+        group.rotation.y = this.time * 0.28 + feat.id;
+        group.rotation.z = Math.sin(this.time * 1.4 + feat.id) * 0.05;
+      } else if (feat.active && feat.kind === 'beetle') {
+        const phase = this.time * 0.75 + feat.id * 1.7;
+        const dx = Math.cos(phase) * 0.14;
+        const dz = Math.sin(phase * 0.72) * 0.11;
+        const vx = -Math.sin(phase) * 0.14 * 0.75;
+        const vz = Math.cos(phase * 0.72) * 0.11 * 0.75 * 0.72;
+        const hurtShake = feat.hp < feat.hpMax ? Math.sin(this.time * 24) * 0.025 : 0;
+        group.position.set(bx + dx + hurtShake, this.sim.sampleHeight(bx + dx, bz + dz), bz + dz);
+        group.rotation.set(0, Math.atan2(vx, vz), 0);
+        group.scale.setScalar(1);
+      } else if (feat.active && feat.kind === 'warden') {
+        group.position.set(bx, by, bz);
+        group.scale.setScalar(1 + 0.022 * Math.sin(this.time * 1.9 + feat.id));
+      } else {
+        group.position.set(bx, by, bz);
+        group.scale.setScalar(s);
+        group.rotation.z = 0;
       }
       if (selected.has(feat.id)) {
         const y = this.sim.sampleHeight(feat.cx + 0.5, feat.cz + 0.5);
@@ -1421,6 +1455,16 @@ function buildBiomeProps(sim: Simulation): THREE.InstancedMesh | null {
   return mesh;
 }
 
+function mergeDecorParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = parts.map((g) => {
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    return g.index ? g.toNonIndexed() : g;
+  });
+  const merged = mergeGeometries(nonIndexed, false);
+  if (!merged) throw new Error('Failed to merge biome decor geometry');
+  return merged;
+}
+
 function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
   const theme = BIOME_THEMES[sim.map.mapId];
   const rocks = sim.map.sites.decor.filter((d) => d.kind === 'rock');
@@ -1428,18 +1472,43 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
   const out: THREE.InstancedMesh[] = [];
 
   if (rocks.length) {
+    let rockGeo: THREE.BufferGeometry;
+    if (sim.map.mapId === 'twin-spires') {
+      // Angular obsidian wedge cluster
+      const a = new THREE.CylinderGeometry(0.05, 0.22, 0.34, 5);
+      a.translate(0, 0.14, 0);
+      const b = new THREE.CylinderGeometry(0.03, 0.14, 0.24, 5);
+      b.rotateZ(0.32);
+      b.translate(0.12, 0.1, 0.06);
+      rockGeo = mergeDecorParts([a, b]);
+    } else if (sim.map.mapId === 'sun-basin') {
+      // Low pitted basalt crater stone
+      const a = new THREE.CylinderGeometry(0.18, 0.28, 0.16, 7);
+      a.translate(0, 0.08, 0);
+      const b = new THREE.DodecahedronGeometry(0.14, 0);
+      b.scale(1.1, 0.65, 1.1);
+      b.translate(-0.1, 0.09, 0.08);
+      rockGeo = mergeDecorParts([a, b]);
+    } else {
+      // Stepped sandstone shelf rock
+      const a = new THREE.CylinderGeometry(0.2, 0.28, 0.14, 6);
+      a.translate(0, 0.07, 0);
+      const b = new THREE.CylinderGeometry(0.12, 0.18, 0.12, 6);
+      b.translate(0.08, 0.17, -0.04);
+      rockGeo = mergeDecorParts([a, b]);
+    }
     const mesh = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(0.22, 0),
-      new THREE.MeshStandardMaterial({ color: theme.propColor, roughness: 0.92, metalness: 0.06 }),
+      rockGeo,
+      new THREE.MeshStandardMaterial({ color: theme.propColor, roughness: 0.9, metalness: 0.08 }),
       rocks.length,
     );
     mesh.name = 'biome-decor-rocks';
     mesh.frustumCulled = false;
     rocks.forEach((d, i) => {
-      const y = sim.sampleHeight(d.x, d.z) + 0.08 * d.scale;
+      const y = sim.sampleHeight(d.x, d.z);
       _pos.set(d.x, y, d.z);
       _quat.setFromAxisAngle(_up, d.rot);
-      _scale.set(d.scale, d.scale * 0.62, d.scale);
+      _scale.setScalar(d.scale);
       _matrix.compose(_pos, _quat, _scale);
       mesh.setMatrixAt(i, _matrix);
     });
@@ -1448,20 +1517,59 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
   }
 
   if (tufts.length) {
+    let tuftGeo: THREE.BufferGeometry;
+    if (sim.map.mapId === 'twin-spires') {
+      // 3-shard quartz crystal needle cluster
+      const parts: THREE.BufferGeometry[] = [];
+      for (const [ox, oz, h, tilt] of [[0, 0, 0.44, 0.05], [0.1, 0.05, 0.3, -0.26], [-0.09, -0.04, 0.28, 0.24]] as const) {
+        const c = new THREE.ConeGeometry(0.055, h, 4);
+        c.rotateZ(tilt);
+        c.translate(ox, h * 0.45, oz);
+        parts.push(c);
+      }
+      tuftGeo = mergeDecorParts(parts);
+    } else if (sim.map.mapId === 'sun-basin') {
+      // 5-frond volcanic ember fern fan
+      const parts: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const frond = new THREE.ConeGeometry(0.06, 0.34, 4);
+        frond.rotateX(0.55);
+        frond.rotateY(a);
+        frond.translate(Math.sin(a) * 0.1, 0.14, Math.cos(a) * 0.1);
+        parts.push(frond);
+      }
+      tuftGeo = mergeDecorParts(parts);
+    } else {
+      // 4-blade Glassbloom agave rosette
+      const parts: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const blade = new THREE.ConeGeometry(0.075, 0.36, 4);
+        blade.rotateX(0.42);
+        blade.rotateY(a);
+        blade.translate(Math.sin(a) * 0.09, 0.15, Math.cos(a) * 0.09);
+        parts.push(blade);
+      }
+      const center = new THREE.ConeGeometry(0.06, 0.26, 4);
+      center.translate(0, 0.13, 0);
+      parts.push(center);
+      tuftGeo = mergeDecorParts(parts);
+    }
     const mesh = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(0.14, 0.34, 4),
+      tuftGeo,
       new THREE.MeshStandardMaterial({
         color: theme.propAccent,
         emissive: theme.propAccent,
-        emissiveIntensity: 0.22,
-        roughness: 0.55,
+        emissiveIntensity: 0.24,
+        roughness: 0.52,
       }),
       tufts.length,
     );
     mesh.name = 'biome-decor-tufts';
     mesh.frustumCulled = false;
     tufts.forEach((d, i) => {
-      const y = sim.sampleHeight(d.x, d.z) + 0.14 * d.scale;
+      const y = sim.sampleHeight(d.x, d.z);
       _pos.set(d.x, y, d.z);
       _quat.setFromAxisAngle(_up, d.rot);
       _scale.setScalar(d.scale);
@@ -1472,54 +1580,6 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
     out.push(mesh);
   }
   return out;
-}
-
-function buildFeatureGroup(kind: MapFeature['kind']): THREE.Group {
-  const group = new THREE.Group();
-  const stat = MAP_FEATURE_STATS[kind];
-  const baseMat = new THREE.MeshStandardMaterial({ color: '#38322c', roughness: 0.88, metalness: 0.1 });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: stat.color,
-    emissive: stat.color,
-    emissiveIntensity: 0.55,
-    roughness: 0.28,
-    metalness: 0.2,
-  });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.1, 6), baseMat);
-  base.position.y = 0.05;
-  group.add(base);
-
-  if (kind === 'bloom') {
-    for (let i = 0; i < 4; i++) {
-      const angle = (i * Math.PI) / 2;
-      const petal = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 4), accentMat);
-      petal.position.set(Math.cos(angle) * 0.16, 0.26, Math.sin(angle) * 0.16);
-      petal.rotation.z = -Math.cos(angle) * 0.45;
-      petal.rotation.x = Math.sin(angle) * 0.45;
-      group.add(petal);
-    }
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), accentMat);
-    core.position.y = 0.34;
-    group.add(core);
-  } else if (kind === 'beetle') {
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), accentMat);
-    shell.scale.set(1.15, 0.65, 1.35);
-    shell.position.y = 0.22;
-    group.add(shell);
-    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 4), baseMat);
-    crest.position.set(0, 0.42, 0.16);
-    crest.rotation.x = 0.45;
-    group.add(crest);
-  } else {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.28), baseMat);
-    body.position.y = 0.32;
-    body.rotation.z = 0.18;
-    group.add(body);
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), accentMat);
-    core.position.set(0, 0.62, 0.08);
-    group.add(core);
-  }
-  return group;
 }
 
 function buildFog(sim: Simulation): { mesh: THREE.Mesh; colors: Float32Array } {

@@ -13,6 +13,17 @@ import { DART_VERSIONS, buildDart } from '../src/assets/dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from '../src/assets/foundry/build.ts';
 import { RAMPART_VERSIONS, buildRampart } from '../src/assets/rampart/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from '../src/assets/waystation/build.ts';
+import {
+  APPROVED_BEETLE_VERSION,
+  APPROVED_BLOOM_VERSION,
+  APPROVED_DORMANT_WARDEN_VERSION,
+  BEETLE_VERSIONS,
+  BLOOM_VERSIONS,
+  DORMANT_WARDEN_VERSIONS,
+  buildBeetle,
+  buildBloom,
+  buildDormantWarden,
+} from '../src/assets/flora/build.ts';
 import { poseModel, type BuiltModel } from '../src/assets/rigkit.ts';
 import { assembleStructure, crystalSpire, kilnSlit, pillarRing, steppedPlinth } from '../src/assets/structkit.ts';
 import { ATTACHMENTS } from '../src/sim/defs.ts';
@@ -143,14 +154,22 @@ for (const [id, versions, approved, build, fp] of [
   ['foundry', FOUNDRY_VERSIONS, APPROVED_FOUNDRY_VERSION, buildFoundry, 3],
   ['armory', ARMORY_VERSIONS, APPROVED_ARMORY_VERSION, buildArmory, 3],
   ['waystation', WAYSTATION_VERSIONS, APPROVED_WAYSTATION_VERSION, buildWaystation, 2],
+  ['bloom', BLOOM_VERSIONS, APPROVED_BLOOM_VERSION, buildBloom, 1],
+  ['beetle', BEETLE_VERSIONS, APPROVED_BEETLE_VERSION, buildBeetle, 1],
+  ['dormant-warden', DORMANT_WARDEN_VERSIONS, APPROVED_DORMANT_WARDEN_VERSION, buildDormantWarden, 1],
 ] as const) {
   check(versions.length === 3 && versions.includes(approved as never), `${id} has 3 versions including approved ${approved}`);
+  const triCounts: number[] = [];
   for (const version of versions) {
     const model = build(version);
     const audit = auditModel(model);
     check(audit.passed, `${id}@${version} passes headless audit (${audit.issues.join(', ')})`);
     check(model.footprint[0] === fp && model.footprint[1] === fp, `${id}@${version} footprint ${fp}x${fp}`);
     check(model.stats.drawCalls.lod0 <= 2 && model.stats.drawCalls.lod1 <= 2, `${id}@${version} <= 2 draw calls`);
+    triCounts.push(model.stats.triangles.lod0);
+  }
+  if (fp === 1) {
+    check(triCounts[0] < triCounts[1] && triCounts[1] < triCounts[2], `${id} grows in detail across v1 -> v2 -> v3 (${triCounts.join(' -> ')})`);
   }
 }
 
