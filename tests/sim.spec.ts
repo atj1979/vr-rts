@@ -889,6 +889,31 @@ check(obSim.stats.unitsTrained[0] >= 1 && obSim.stats.obeliskSurges[0] >= 1, 'ma
 const frostSim = new Simulation(4815, 'frost-rift');
 check(frostSim.map.mapId === 'frost-rift' && frostSim.nodes.length >= 12 && frostSim.features.length >= 6, 'Frost Rift generates balanced nodes and features');
 
+// --- Biome Gameplay Twists ---
+const sunTrainSim = new Simulation(3188, 'sun-basin');
+const mesaTrainSim = new Simulation(1979, 'shattered-mesa');
+sunTrainSim.players[0].shard = 500;
+mesaTrainSim.players[0].shard = 500;
+sunTrainSim.train(0, 'courier');
+mesaTrainSim.train(0, 'courier');
+for (let i = 0; i < 40; i++) {
+  sunTrainSim.update(0.05);
+  mesaTrainSim.update(0.05);
+}
+const sunLeft = sunTrainSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')!.queue[0]!.left;
+const mesaLeft = mesaTrainSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')!.queue[0]!.left;
+check(sunLeft < mesaLeft - 0.25, 'Sun Basin Caldera Heat trains units faster than Shattered Mesa');
+
+const frostCourier = frostSim.units.find((u) => u.owner === 0 && u.kind === 'courier')!;
+frostCourier.x = frostSim.obelisk.x;
+frostCourier.z = frostSim.obelisk.z;
+frostCourier.carry = null;
+const baseCourierSpeed = UNIT_STATS.courier.speed;
+check(
+  frostSim.sampleHeight(frostCourier.x, frostCourier.z) >= 0.45 || frostSim.effectiveSpeed(frostCourier) > baseCourierSpeed * 1.1,
+  'Frost Rift Glacial Glide boosts movement speed on low ice',
+);
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

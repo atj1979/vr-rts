@@ -140,6 +140,8 @@ export class Battlefield {
   private focusRing: THREE.Mesh;
   private ghost: THREE.Group | null = null;
   private cursorRing: THREE.Mesh;
+  private dropArc: THREE.Line;
+  private dropArcPos = new Float32Array(17 * 3);
   private bolts: Bolt[] = [];
   private beams: Beam[] = [];
   private waves: Wave[] = [];
@@ -260,6 +262,15 @@ export class Battlefield {
     this.cursorRing.rotation.x = -Math.PI / 2;
     this.cursorRing.visible = false;
     this.mapRoot.add(this.cursorRing);
+    const arcGeo = new THREE.BufferGeometry();
+    arcGeo.setAttribute('position', new THREE.BufferAttribute(this.dropArcPos, 3));
+    this.dropArc = new THREE.Line(
+      arcGeo,
+      new THREE.LineBasicMaterial({ color: '#8ee08a', transparent: true, opacity: 0.78, depthWrite: false }),
+    );
+    this.dropArc.visible = false;
+    this.dropArc.frustumCulled = false;
+    this.mapRoot.add(this.dropArc);
     const focusGeo = new THREE.RingGeometry(0.64, 0.84, 6);
     focusGeo.rotateX(-Math.PI / 2);
     this.focusRing = new THREE.Mesh(
@@ -292,6 +303,7 @@ export class Battlefield {
     this.carries.count = 0;
     this.orderLines.geometry.setDrawRange(0, 0);
     this.cursorRing.visible = false;
+    this.dropArc.visible = false;
     for (const batch of this.batches.values()) {
       for (const slot of batch.skinnedById.values()) {
         slot.mixer.stopAllAction();
@@ -549,6 +561,47 @@ export class Battlefield {
     this.cursorRing.scale.setScalar(radius * pulse);
     const mat = this.cursorRing.material as THREE.MeshBasicMaterial;
     mat.color.set(colors[tone]);
+  }
+
+  /** Render a glowing parabolic trajectory arc from a selected squad's centroid to the hovered landing spot. */
+  showDropArc(
+    fromX: number,
+    fromZ: number,
+    toX: number,
+    toZ: number,
+    tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null,
+  ): void {
+    if (!tone || tone === 'select') {
+      this.dropArc.visible = false;
+      return;
+    }
+    const dist = Math.hypot(toX - fromX, toZ - fromZ);
+    if (dist < 1.2) {
+      this.dropArc.visible = false;
+      return;
+    }
+    const colors: Record<'gather' | 'move' | 'attack' | 'build', string> = {
+      gather: '#7ef0e4',
+      move: '#8ee08a',
+      attack: '#ff7373',
+      build: '#f0c27a',
+    };
+    const startY = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, fromX)), Math.max(0, Math.min(MAP_H, fromZ))) + 0.55;
+    const endY = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, toX)), Math.max(0, Math.min(MAP_H, toZ))) + 0.14;
+    const lift = Math.min(3.4, 0.75 + dist * 0.2);
+    const segs = 16;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const x = fromX + (toX - fromX) * t;
+      const z = fromZ + (toZ - fromZ) * t;
+      const y = startY + (endY - startY) * t + 4 * t * (1 - t) * lift;
+      this.dropArcPos[i * 3] = x;
+      this.dropArcPos[i * 3 + 1] = y;
+      this.dropArcPos[i * 3 + 2] = z;
+    }
+    (this.dropArc.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.dropArc.material as THREE.LineBasicMaterial).color.set(colors[tone]);
+    this.dropArc.visible = true;
   }
 
   showGhost(kind: string | null, cx: number, cz: number, ok: boolean): void {

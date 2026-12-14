@@ -921,7 +921,8 @@ export class Simulation {
       if (!building.queue.length) continue;
       const item = building.queue[0];
       const rate = productionRate(building.kind, building.boostLeft > 0 ? building.boostMag : 0);
-      item.left -= dt * rate;
+      const biomeTrain = this.map.mapId === 'sun-basin' ? 1.2 : 1;
+      item.left -= dt * rate * biomeTrain;
       if (item.left <= 0) {
         building.queue.shift();
         this.spawnTrained(building, item.kind);
@@ -1129,7 +1130,8 @@ export class Simulation {
     unit.yaw = Math.atan2(node.cx + 1 - unit.x, node.cz + 1 - unit.z);
     const drop = this.nearestDropoff(unit.owner, unit.x, unit.z);
     const gather = drop ? gatherRateFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0) : 1;
-    unit.gatherT -= dt * gather;
+    const biomeGather = this.map.mapId === 'shattered-mesa' && node.kind === 'shard' ? 1.15 : 1;
+    unit.gatherT -= dt * gather * biomeGather;
     if (unit.gatherT > 0) return;
     const take = Math.min(CARRY[node.kind], node.amount);
     if (take <= 0) return;
@@ -1418,7 +1420,8 @@ export class Simulation {
   }
 
   effectiveSpeed(unit: Unit): number {
-    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit);
+    const glide = this.map.mapId === 'frost-rift' && this.sampleHeight(unit.x, unit.z) < 0.45 ? 1.15 : 1;
+    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * glide;
   }
 
   private haulMultiplier(unit: Unit): number {
@@ -1831,7 +1834,10 @@ export class Simulation {
   ): { rangeBonus: number; dmgMul: number; cooldownMul: number; focused: boolean } {
     const stats = UNIT_STATS[unit.kind];
     const highGround = this.sampleHeight(unit.x, unit.z) - this.sampleHeight(point.x, point.z) >= HIGH_GROUND_DELTA;
-    const rangeBonus = highGround && stats.range > 2 ? HIGH_GROUND_RANGE_BONUS : 0;
+    const rangeBonus =
+      highGround && stats.range > 2
+        ? HIGH_GROUND_RANGE_BONUS + (this.map.mapId === 'twin-spires' ? 0.5 : 0)
+        : 0;
     let dmgMul = highGround ? 1 + HIGH_GROUND_DMG_BONUS : 1;
     let cooldownMul = 1;
     let focused = false;

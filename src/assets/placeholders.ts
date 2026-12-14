@@ -115,11 +115,11 @@ function prism(): THREE.BufferGeometry {
       ),
     );
   }
-  // Central suspended crystal spire
-  parts.push(tagged(xform(new THREE.ConeGeometry(0.17, 0.38, 4), 0, 0.74, 0.02), 1, 3));
-  parts.push(tagged(xform(new THREE.ConeGeometry(0.17, 0.28, 4), 0, 0.41, 0.02, 1, -1, 1), 1, 3));
+  // Central suspended crystal spire (partId 4: orbiting hover animation)
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.17, 0.38, 4), 0, 0.74, 0.02), 1, 4));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.17, 0.28, 4), 0, 0.41, 0.02, 1, -1, 1), 1, 4));
   // Angled focusing ring orbiting the crystal
-  parts.push(tagged(xform(new THREE.TorusGeometry(0.24, 0.026, 6, 12), 0, 0.56, 0.02, 1, 1, 1, Math.PI / 2 - 0.38, 0, 0), 0, 0));
+  parts.push(tagged(xform(new THREE.TorusGeometry(0.24, 0.026, 6, 12), 0, 0.56, 0.02, 1, 1, 1, Math.PI / 2 - 0.38, 0, 0), 0, 4));
   // Twin tapered forward beam prongs + emitter tips
   parts.push(tagged(xform(new THREE.ConeGeometry(0.055, 0.48, 4), -0.15, 0.52, 0.26, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
   parts.push(tagged(xform(new THREE.ConeGeometry(0.055, 0.48, 4), 0.15, 0.52, 0.26, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
@@ -168,10 +168,10 @@ function warden(): THREE.BufferGeometry {
   parts.push(tagged(xform(new THREE.BoxGeometry(0.46, 0.34, 0.3), 0, 0.58, 0), 0, 0));
   // Glowing diamond chest relic core
   parts.push(tagged(xform(new THREE.ConeGeometry(0.1, 0.16, 4), 0, 0.58, 0.18, 1, 1, 1, Math.PI / 2, 0, 0), 1, 3));
-  // Armored head + crest + floating halo ring
+  // Armored head + crest + floating halo ring (partId 4: animated floating crown)
   parts.push(tagged(xform(new THREE.BoxGeometry(0.18, 0.2, 0.18), 0, 0.84, 0.02), 0, 0));
-  parts.push(tagged(xform(new THREE.ConeGeometry(0.07, 0.22, 4), 0, 1.02, 0.02), 1, 3));
-  parts.push(tagged(xform(new THREE.TorusGeometry(0.24, 0.032, 6, 14), 0, 0.88, -0.1, 1, 1, 1, 0.18, 0, 0), 1, 0));
+  parts.push(tagged(xform(new THREE.ConeGeometry(0.07, 0.22, 4), 0, 1.02, 0.02), 1, 4));
+  parts.push(tagged(xform(new THREE.TorusGeometry(0.24, 0.032, 6, 14), 0, 0.88, -0.1, 1, 1, 1, 0.18, 0, 0), 1, 4));
   // Winged shoulder pauldrons + twin relic lance arms
   for (const side of [-1, 1] as const) {
     parts.push(tagged(xform(new THREE.ConeGeometry(0.14, 0.44, 5), side * 0.34, 0.72, -0.02, 1, 1, 1, 0, 0, -side * 0.42), 1, 0));
