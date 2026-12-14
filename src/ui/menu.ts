@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
-import { MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
+import { loadBiomeRecords, MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
 import { AI_TEMPERAMENT_LABEL, type AiTemperament } from '../sim/ai.ts';
 
 export type FrontMenuView = 'home' | 'maps' | 'settings';
@@ -201,12 +201,19 @@ export class FrontMenu {
         const active = this.settings.aiTemperament === opt.value;
         return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="ai-temp" data-value="${opt.value}" data-testid="ai-temp-${opt.value}" title="${opt.hint}">${opt.label}</button>`;
       }).join('');
+      const records = loadBiomeRecords();
       const cards = MAP_PRESETS.map(
-        (m, idx) => `
+        (m, idx) => {
+          const rec = records[m.id];
+          const badge = rec && rec.wins > 0
+            ? `<small style="color:#ffe066;display:block;margin-top:4px;">★ ${rec.wins}W${rec.bestSec ? ` · Best ${Math.floor(rec.bestSec / 60)}:${String(rec.bestSec % 60).padStart(2, '0')}` : ''} · ${rec.beaten.map((t) => AI_TEMPERAMENT_LABEL[t]).join('/')}</small>`
+            : '';
+          return `
           <button type="button" class="map-option${idx === 0 ? ' primary-outline' : ''}" data-action="pick-map" data-value="${m.id}" data-testid="map-${m.id}">
             <strong>${m.name}</strong>
-            <span>${m.description}</span>
-          </button>`,
+            <span>${m.description}</span>${badge}
+          </button>`;
+        },
       ).join('');
       this.root.innerHTML = `
         <div class="menu-card menu-wide">
@@ -292,10 +299,13 @@ export class FrontMenu {
       return;
     }
     if (this.view === 'maps') {
+      const records = loadBiomeRecords();
       MAP_PRESETS.forEach((m, i) => {
         const col = i % 2;
         const row = Math.floor(i / 2);
-        this.makeButton(`map:${m.id}`, m.name, (col - 0.5) * 0.5, 1.44 - row * 0.2, -1.25, i === 0);
+        const rec = records[m.id];
+        const label = rec && rec.wins > 0 ? `★ ${m.name} (${rec.wins}W)` : m.name;
+        this.makeButton(`map:${m.id}`, label, (col - 0.5) * 0.5, 1.44 - row * 0.2, -1.25, i === 0);
       });
       this.makeButton('set:ai', `AI: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, -0.34, 1.0, -1.25);
       this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0.14, 1.0, -1.25);

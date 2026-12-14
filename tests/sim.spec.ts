@@ -914,6 +914,34 @@ check(
   'Frost Rift Glacial Glide boosts movement speed on low ice',
 );
 
+// --- Prism Spire defensive tower + Tactical Sunstone Powers (Scan Flare & Overcharge) ---
+const spireSim = new Simulation(1979);
+spireSim.players[0].shard = 600;
+spireSim.players[0].flux = 200;
+spireSim.players[0].cinder = 300;
+const spireSpot = spireSim.findBuildSite(0, 'spire', 10, 10)!;
+const spirePlaced = spireSim.place(0, 'spire', spireSpot.x, spireSpot.z);
+const spireB = spireSim.buildingById(spirePlaced.id ?? -1)!;
+check(spirePlaced.ok && !!spireB, 'Prism Spire places cleanly');
+spireB.buildLeft = 0;
+const spireEnemy = spireSim.units.find((u) => u.alive && u.owner === 1)!;
+spireEnemy.x = spireB.cx + 3;
+spireEnemy.z = spireB.cz + 1;
+const enemyHpBeforeSpire = spireEnemy.hp;
+spireSim.update(0.05);
+check(spireEnemy.hp < enemyHpBeforeSpire, 'finished Prism Spire automatically fires at nearby enemy');
+
+const scanX = MAP_W - 8;
+const scanZ = MAP_H - 8;
+check(!spireSim.cellVisible(0, scanX, scanZ), 'far corner starts in fog before Scan Flare');
+check(spireSim.castScan(0, scanX, scanZ).ok, 'Scan Flare casts using Sunstone');
+check(spireSim.cellVisible(0, scanX, scanZ), 'Scan Flare reveals target cells through fog');
+
+const ocUnit = spireSim.units.find((u) => u.alive && u.owner === 0)!;
+const speedBeforeOc = spireSim.effectiveSpeed(ocUnit);
+check(spireSim.castOvercharge(0, ocUnit.x, ocUnit.z).ok, 'Overcharge casts on friendly units');
+check(spireSim.effectiveSpeed(ocUnit) > speedBeforeOc * 1.2, 'Overcharge boosts unit movement speed');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

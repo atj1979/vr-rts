@@ -15,6 +15,7 @@ export type HudAction =
   | 'build.menu'
   | 'build.armory'
   | 'build.waystation'
+  | 'build.spire'
   | 'build.cancel'
   | 'train.courier'
   | 'train.dart'
@@ -49,6 +50,8 @@ export type HudAction =
   | 'match.nextMap'
   | 'alert.look'
   | 'relic.look'
+  | 'power.scan'
+  | 'power.overcharge'
   | 'table.tilt.step'
   | 'coach.skip';
 
@@ -127,11 +130,12 @@ export function buildContextCommands(
     return {
       kind: 'buildMenu',
       title: 'Build structure',
-      help: '<b>Build Subtree</b> · <b>1</b> Armory · <b>2</b> Waystation · <b>3 / B / Esc</b> Back · WASD pan · Q/E rotate',
+      help: '<b>Build Subtree</b> · <b>1</b> Armory · <b>2</b> Waystation · <b>3</b> Prism Spire · <b>4 / B / Esc</b> Back',
       slots: [
         { id: 'build.armory', label: 'Armory', sub: costLabel(BUILDING_STATS.armory), key: '1', enabled: true },
         { id: 'build.waystation', label: 'Waystation', sub: costLabel(BUILDING_STATS.waystation), key: '2', enabled: true },
-        { id: 'build.menu', label: 'Back', sub: 'close build', key: '3', enabled: true },
+        { id: 'build.spire', label: 'Prism Spire', sub: costLabel(BUILDING_STATS.spire), key: '3', enabled: true },
+        { id: 'build.menu', label: 'Back', sub: 'close build', key: '4', enabled: true },
       ],
     };
   }
@@ -161,16 +165,18 @@ export function buildContextCommands(
       };
     }
     if (combat.length > 0 && couriers.length === 0) {
+      const ocCd = Math.ceil(sim.overchargeCooldown[0]);
+      const ocReady = ocCd <= 0 && sim.players[0].cinder >= 45;
       return {
         kind: 'combat',
         title: combat.length === 1 ? UNIT_STATS[combat[0].kind].label : `${combat.length} Combat`,
-        help: '<b>Squad</b> · Right-click enemy to focus · <b>1–5</b> orders · <b>F</b> Focus volley · <b>Z/X/C</b> groups · WASD/QE',
+        help: '<b>Squad</b> · Right-click enemy to focus · <b>1–5</b> orders · <b>F</b> Focus volley · <b>5</b> Overcharge (45 Sunstone)',
         slots: [
           { id: 'order.engage', label: 'Engage', sub: 'seek foes', key: '1', enabled: true },
           { id: 'order.focus', label: 'Focus', sub: combat.length >= 2 ? 'volley +RoF' : 'mark foe', key: '2', enabled: true },
           { id: 'order.retreat', label: 'Retreat', sub: 'to Foundry', key: '3', enabled: true },
           { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '4', enabled: true },
-          { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '5', enabled: true },
+          { id: 'power.overcharge', label: 'Overcharge', sub: ocCd > 0 ? `${ocCd}s rest` : '45 Sunstone · +30%', key: '5', enabled: ocReady, warn: !ocReady },
         ],
       };
     }
@@ -215,15 +221,18 @@ export function buildContextCommands(
     }
     const cd = Math.ceil(hall.boostCooldown);
     if (hall.kind === 'foundry') {
+      const scanCd = Math.ceil(sim.scanCooldown[0]);
+      const scanReady = scanCd <= 0 && sim.players[0].cinder >= 35;
       return {
         kind: 'foundry',
         title: 'Foundry',
-        help: '<b>Foundry</b> · <b>1</b> queues a Courier · the button shows Shardglass and crew · <b>2</b> Drill · Right-click sets rally',
+        help: '<b>Foundry</b> · <b>1</b> queues a Courier · <b>2</b> Drill · <b>5</b> Scan Flare (35 Sunstone) · Right-click sets rally',
         slots: [
           trainOffer(sim, 'courier', '1'),
           { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost gather', key: '2', enabled: cd <= 0 },
           { id: 'select.idle', label: 'Workers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} busy`, key: '3', enabled: totalCouriers > 0 },
-          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '4', enabled: true },
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way / Spire', key: '4', enabled: true },
+          { id: 'power.scan', label: 'Scan Flare', sub: scanCd > 0 ? `${scanCd}s rest` : '35 Sunstone · reveal', key: '5', enabled: scanReady, warn: !scanReady },
         ],
       };
     }
@@ -253,6 +262,16 @@ export function buildContextCommands(
           trainOffer(sim, 'prism', '3'),
           trainOffer(sim, 'bastion', '4'),
           { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '5', enabled: cd <= 0 },
+        ],
+      };
+    }
+    if (hall.kind === 'spire') {
+      return {
+        kind: 'building',
+        title: 'Prism Spire',
+        help: '<b>Prism Spire</b> · Automatically fires crystal beams at foes within 6.8m · <b>B</b> Build',
+        slots: [
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way / Spire', key: '1', enabled: true },
         ],
       };
     }

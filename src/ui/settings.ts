@@ -104,3 +104,41 @@ export function saveSettings(next: GameSettings): void {
     /* private mode or Node tests */
   }
 }
+
+export interface BiomeRecord {
+  wins: number;
+  bestSec: number | null;
+  beaten: AiTemperament[];
+}
+
+const RECORDS_KEY = 'glassreach.records.v1';
+
+export function loadBiomeRecords(): Partial<Record<MapId, BiomeRecord>> {
+  try {
+    const raw = localStorage.getItem(RECORDS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<Record<MapId, BiomeRecord>>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function recordBiomeWin(mapId: MapId, seconds: number, temperament: AiTemperament): BiomeRecord {
+  const all = loadBiomeRecords();
+  const prev = all[mapId] ?? { wins: 0, bestSec: null, beaten: [] };
+  const beaten = prev.beaten.includes(temperament) ? prev.beaten : [...prev.beaten, temperament];
+  const sec = Math.max(1, Math.round(seconds));
+  const next: BiomeRecord = {
+    wins: prev.wins + 1,
+    bestSec: prev.bestSec === null ? sec : Math.min(prev.bestSec, sec),
+    beaten,
+  };
+  all[mapId] = next;
+  try {
+    localStorage.setItem(RECORDS_KEY, JSON.stringify(all));
+  } catch {
+    /* private mode or Node tests */
+  }
+  return next;
+}

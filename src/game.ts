@@ -39,7 +39,7 @@ import { ControlsMenu } from './ui/controls-menu.ts';
 import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
-import { loadSettings, MAP_PRESETS, pickRandomMap, saveSettings, type GameSettings, type MapPreset } from './ui/settings.ts';
+import { loadSettings, MAP_PRESETS, pickRandomMap, recordBiomeWin, saveSettings, type GameSettings, type MapPreset } from './ui/settings.ts';
 import type { Gallery } from './gallery/showroom.ts';
 import './globals.ts';
 
@@ -676,6 +676,9 @@ class Match {
               : this.hover.kind === 'unit'
                 ? 0.95
                 : 0.65;
+    this.view.setHoverEntity(
+      this.hover && (this.hover.kind === 'unit' || this.hover.kind === 'building') ? this.hover.id : null,
+    );
     this.view.showCursor(
       this.hover?.x ?? 0,
       this.hover?.z ?? 0,
@@ -910,6 +913,7 @@ class Match {
     play('order.callIdle', () => this.orderCallIdle());
     play('build.armory', () => this.toggleBuild('armory'));
     play('build.waystation', () => this.toggleBuild('waystation'));
+    play('build.spire', () => this.toggleBuild('spire'));
     play('build.confirm', (pulse) => this.confirmBuild(pulse));
     play('build.cancel', () => this.cancelBuild());
     play('train.courier', () => this.train('courier'));
@@ -975,6 +979,8 @@ class Match {
       if (this.context() === 'menu' || this.context() === 'scene') return;
       this.lookAtRelic();
     });
+    play('power.scan', () => this.castScanPower());
+    play('power.overcharge', () => this.castOverchargePower());
     onAction('table.tilt.near', () => this.tipTable(-1));
     onAction('table.tilt.far', () => this.tipTable(1));
     onAction('table.tilt.step', () => this.stepLean());
@@ -1833,6 +1839,14 @@ class Match {
         this.view.addWave(event.x, event.z, 1.8, '#ffe066', 0.4);
         this.view.addCallout(event.x, event.z, 'SUN SURGE +45S +25F!', '#ffe066');
         this.sfx.ready(this.cueAt(event.x, event.z));
+      } else if (event.type === 'scanFlare' && event.owner === 0) {
+        this.view.addWave(event.x, event.z, 3.2, '#ffe066', 0.55);
+        this.view.addPing(event.x, event.z);
+        this.view.addCallout(event.x, event.z, 'SCAN FLARE!', '#ffe066');
+      } else if (event.type === 'overcharge' && event.owner === 0) {
+        this.view.addWave(event.x, event.z, 4.2, '#ffe066', 0.5);
+        this.view.addWave(event.x, event.z, 2.2, '#7ef0e4', 0.35);
+        this.view.addCallout(event.x, event.z, 'OVERCHARGE!', '#ffe066');
       } else if (event.type === 'buildComplete' && event.owner === 0) {
         const label = BUILDING_STATS[event.kind].label;
         this.view.addCallout(event.x, event.z, `${label.toUpperCase()} READY!`, '#7ef0e4');
@@ -1853,8 +1867,12 @@ class Match {
         this.feel('ready');
       }
       else if (event.type === 'win') {
-        if (event.winner === 0) this.sfx.win();
-        else this.sfx.lose();
+        if (event.winner === 0) {
+          recordBiomeWin(this.mapId, this.sim.time, this.aiTemperament);
+          this.sfx.win();
+        } else {
+          this.sfx.lose();
+        }
       }
     }
   }
@@ -1984,6 +2002,48 @@ class Match {
     const latest = flares.reduce((best, flare) => (flare.life > best.life ? flare : best));
     if (this.renderer.xr.isPresenting) this.bringToGaze(latest.x, latest.z);
     else this.focusMap(latest.x, latest.z);
+  }
+
+  private castScanPower(): void {
+    // Target the Sun Obelisk if unexplored/fogged, otherwise scout the enemy sector.
+    const ob = this.sim.obelisk;
+    const tx = this.sim.cellVisible(0, ob.x, ob.z) ? MAP_W - 9 : ob.x;
+    const tz = this.sim.cellVisible(0, ob.x, ob.z) ? MAP_H - 9 : ob.z;
+    const res = this.sim.castScan(0, tx, tz);
+    if (!res.ok) {
+      this.note(res.reason ?? 'Scan unavailable');
+      return;
+    }
+    this.note('Scan Flare — fog cleared for 12s!');
+    this.sfx.ready(this.cueAt(tx, tz));
+    this.feel('ready');
+  }
+
+  private castOverchargePower(): void {
+    const ids = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+    const pool = ids.length
+      ? ids.map((id) => this.sim.unitById(id)!).filter((u) => u?.alive)
+      : this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier');
+    if (!pool.length) {
+      this.note('Train combat units first');
+      return;
+    }
+    let sx = 0;
+    let sz = 0;
+    for (const u of pool) {
+      sx += u.x;
+      sz += u.z;
+    }
+    const cx = sx / pool.length;
+    const cz = sz / pool.length;
+    const res = this.sim.castOvercharge(0, cx, cz);
+    if (!res.ok) {
+      this.note(res.reason ?? 'Overcharge unavailable');
+      return;
+    }
+    this.note(`Overcharge! ${pool.length} units surged for 8s`);
+    this.sfx.ready(this.cueAt(cx, cz));
+    this.feel('ready');
   }
 
   private lookAtRelic(): void {

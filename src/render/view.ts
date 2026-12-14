@@ -142,6 +142,8 @@ export class Battlefield {
   private cursorRing: THREE.Mesh;
   private dropArc: THREE.Line;
   private dropArcPos = new Float32Array(17 * 3);
+  private rallyFlag: THREE.Group;
+  private hoverEntityId: number | null = null;
   private bolts: Bolt[] = [];
   private beams: Beam[] = [];
   private waves: Wave[] = [];
@@ -271,6 +273,23 @@ export class Battlefield {
     this.dropArc.visible = false;
     this.dropArc.frustumCulled = false;
     this.mapRoot.add(this.dropArc);
+    this.rallyFlag = new THREE.Group();
+    this.rallyFlag.name = 'rally-flag';
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.035, 1.05, 6),
+      new THREE.MeshBasicMaterial({ color: '#f4efe4' }),
+    );
+    pole.position.y = 0.52;
+    const pennant = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.52, 3),
+      new THREE.MeshBasicMaterial({ color: '#f0c27a' }),
+    );
+    pennant.name = 'pennant';
+    pennant.rotation.z = -Math.PI / 2;
+    pennant.position.set(0.26, 0.9, 0);
+    this.rallyFlag.add(pole, pennant);
+    this.rallyFlag.visible = false;
+    this.mapRoot.add(this.rallyFlag);
     const focusGeo = new THREE.RingGeometry(0.64, 0.84, 6);
     focusGeo.rotateX(-Math.PI / 2);
     this.focusRing = new THREE.Mesh(
@@ -304,6 +323,8 @@ export class Battlefield {
     this.orderLines.geometry.setDrawRange(0, 0);
     this.cursorRing.visible = false;
     this.dropArc.visible = false;
+    this.rallyFlag.visible = false;
+    this.hoverEntityId = null;
     for (const batch of this.batches.values()) {
       for (const slot of batch.skinnedById.values()) {
         slot.mixer.stopAllAction();
@@ -561,6 +582,10 @@ export class Battlefield {
     this.cursorRing.scale.setScalar(radius * pulse);
     const mat = this.cursorRing.material as THREE.MeshBasicMaterial;
     mat.color.set(colors[tone]);
+  }
+
+  setHoverEntity(id: number | null): void {
+    this.hoverEntityId = id;
   }
 
   /** Render a glowing parabolic trajectory arc from a selected squad's centroid to the hovered landing spot. */
@@ -1134,6 +1159,18 @@ export class Battlefield {
         const height = crackHeight(frac, true);
         if (height > 0) this.pushCrack(cx + w / 2, y, cz + h / 2, height, true);
       }
+      if (!ghost && live?.alive && (live.hp < maxHp || this.hoverEntityId === id) && this.bars.count < 80) {
+        const bi = this.bars.count;
+        _pos.set(cx + w / 2, y + 1.85, cz + h / 2);
+        _quat.identity();
+        _scale.set(Math.max(0.1, w * 0.52 * frac), 1.35, 1);
+        _matrix.compose(_pos, _quat, _scale);
+        this.bars.setMatrixAt(bi, _matrix);
+        this.bars.setColorAt(bi, frac > 0.5 ? _color.set('#7ef0e4') : frac > 0.25 ? _color.set('#ffe066') : _color.set('#ff6b6b'));
+        this.bars.count = bi + 1;
+        this.bars.instanceMatrix.needsUpdate = true;
+        if (this.bars.instanceColor) this.bars.instanceColor.needsUpdate = true;
+      }
       this.paintBoost(group, live && live.boostLeft > 0 ? live.boostMag : 0, kind);
       this.paintForge(group, !ghost && !!live && live.queue.length > 0, kind);
       if (selected.has(id) && this.rings.count < 96) {
@@ -1352,9 +1389,11 @@ export class Battlefield {
   private syncOrderLines(selected: ReadonlySet<number>): void {
     if (selected.size === 0) {
       this.orderLines.geometry.setDrawRange(0, 0);
+      this.rallyFlag.visible = false;
       return;
     }
     let vert = 0;
+    let flagPlaced = false;
     const pushSeg = (x0: number, z0: number, x1: number, z1: number, hex: string) => {
       if (vert + 2 > MAX_ORDER_VERTS) return;
       const y0 = this.sim.sampleHeight(x0, z0) + 0.14;
@@ -1418,8 +1457,20 @@ export class Battlefield {
       if (b && b.alive && b.owner === 0 && (b.kind === 'foundry' || b.kind === 'armory')) {
         const st = BUILDING_STATS[b.kind];
         pushSeg(b.cx + st.w / 2, b.cz + st.h / 2, b.rallyX, b.rallyZ, b.rallyNodeId ? '#7ef0e4' : '#f0c27a');
+        if (!flagPlaced) {
+          flagPlaced = true;
+          const fy = this.sim.sampleHeight(b.rallyX, b.rallyZ);
+          this.rallyFlag.visible = true;
+          this.rallyFlag.position.set(b.rallyX, fy, b.rallyZ);
+          this.rallyFlag.rotation.y = Math.sin(this.time * 3.5) * 0.22;
+          const pen = this.rallyFlag.getObjectByName('pennant') as THREE.Mesh | undefined;
+          if (pen && pen.material instanceof THREE.MeshBasicMaterial) {
+            pen.material.color.set(b.rallyNodeId ? '#7ef0e4' : '#f0c27a');
+          }
+        }
       }
     }
+    if (!flagPlaced) this.rallyFlag.visible = false;
 
     const posAttr = this.orderLines.geometry.getAttribute('position') as THREE.BufferAttribute;
     const colAttr = this.orderLines.geometry.getAttribute('color') as THREE.BufferAttribute;

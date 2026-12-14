@@ -82,6 +82,9 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
     }));
   }
   await Promise.all(entries.map(async (entry) => assets.set(entry.id, await resolveEntry(base, entry))));
+  if (!assets.has('spire')) {
+    assets.set('spire', await resolveEntry(base, { id: 'spire', category: 'structures', glb: '', sidecar: '' }));
+  }
   return assets;
 }
 
@@ -241,6 +244,7 @@ function isStructure(id: string): boolean {
     id === 'foundry' ||
     id === 'armory' ||
     id === 'waystation' ||
+    id === 'spire' ||
     id === 'shardglass' ||
     id === 'fluxwell' ||
     id === 'sunstone' ||
