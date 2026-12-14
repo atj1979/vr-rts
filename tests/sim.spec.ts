@@ -838,6 +838,52 @@ const bastionSlot = badgeMenu.slots.find((s) => s.id === 'train.bastion');
 check(prismSlot?.badge?.kind === 'prism', 'Armory Prism slot carries Prism Heart badge');
 check(bastionSlot?.badge?.kind === 'geode', 'Armory Bastion slot carries Void Geode badge');
 
+// --- Sun Obelisk capture, contest, and Sun Surge ---
+const obSim = new Simulation(1979);
+const ob = obSim.obelisk;
+check(ob.owner === null && ob.charge === 0, 'Sun Obelisk starts neutral');
+obSim.players[0].shard = 1000;
+obSim.players[0].flux = 500;
+obSim.players[0].cinder = 500;
+obSim.players[1].shard = 1000;
+obSim.players[1].flux = 500;
+obSim.players[1].cinder = 500;
+const obArm0 = obSim.buildingById(obSim.place(0, 'armory', obSim.findBuildSite(0, 'armory', 8, 10)!.x, obSim.findBuildSite(0, 'armory', 8, 10)!.z).id!)!;
+obArm0.buildLeft = 0;
+obSim.chooseKiln(0, 'lance');
+obSim.train(0, 'dart', obArm0.id);
+for (let i = 0; i < 200; i++) obSim.update(0.05);
+const obDart = obSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'dart')!;
+obDart.x = ob.x;
+obDart.z = ob.z;
+obDart.order = null;
+let obClaimed = false;
+let obSurged = false;
+const shardBeforeOb = obSim.players[0].shard;
+for (let i = 0; i < 800; i++) {
+  obSim.update(0.05);
+  for (const ev of obSim.events) {
+    if (ev.type === 'obeliskClaimed' && ev.owner === 0) obClaimed = true;
+    if (ev.type === 'obeliskSurge' && ev.owner === 0) obSurged = true;
+  }
+}
+check(obClaimed && obSim.obelisk.owner === 0, 'combat unit captures Sun Obelisk for Lumen');
+check(obSurged && obSim.players[0].shard >= shardBeforeOb + 45, 'claimed Sun Obelisk pays out periodic Sun Surge');
+const obArm1Spot = obSim.findBuildSite(1, 'armory', 28, 28)!;
+const obArm1 = obSim.buildingById(obSim.place(1, 'armory', obArm1Spot.x, obArm1Spot.z).id!)!;
+obArm1.buildLeft = 0;
+obSim.train(1, 'dart', obArm1.id);
+for (let i = 0; i < 200; i++) obSim.update(0.05);
+const enemyContest = obSim.units.find((u) => u.alive && u.owner === 1 && u.kind === 'dart')!;
+enemyContest.x = ob.x + 1;
+enemyContest.z = ob.z;
+obDart.x = ob.x;
+obDart.z = ob.z;
+obDart.hp = 9999;
+enemyContest.hp = 9999;
+obSim.update(0.05);
+check(obSim.obelisk.contested === true, 'enemy combat unit in ring contests the Sun Obelisk');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

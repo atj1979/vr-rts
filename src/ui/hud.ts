@@ -1016,6 +1016,15 @@ export class Hud {
       ctx.fillStyle = '#1a1208';
       ctx.font = '700 18px system-ui, sans-serif';
       ctx.fillText('Look — Umbra pressing', 48, 427);
+    } else if (activeRelics > 0 && sim.winner === null) {
+      const hot = hoverAction === 'relic.look';
+      this.vrButtons.push({ id: 'relic.look', x: 348, y: 412, w: 136, h: 28 });
+      ctx.fillStyle = hot ? '#ffe885' : '#e3b33a';
+      roundRect(ctx, 348, 412, 136, 28, 7);
+      ctx.fill();
+      ctx.fillStyle = '#1a1208';
+      ctx.font = '700 14px system-ui, sans-serif';
+      ctx.fillText('Look Relic', 380, 431);
     }
     ctx.fillStyle = this.toastText ? '#ffb4b4' : '#c9d0d6';
     ctx.font = '15px system-ui, sans-serif';

@@ -179,7 +179,19 @@ export type SimEvent =
   | { type: 'focusMark'; owner: Owner; targetId: number; x: number; z: number }
   | { type: 'featureClaimed'; owner: Owner; kind: MapFeatureKind; mode: 'harvest' | 'attack'; x: number; z: number }
   | { type: 'featureReset'; featureId: number; kind: MapFeatureKind; x: number; z: number }
-  | { type: 'aiPush'; x: number; z: number; temperament: 'scout' | 'balanced' | 'siege'; wave: number };
+  | { type: 'aiPush'; x: number; z: number; temperament: 'scout' | 'balanced' | 'siege'; wave: number }
+  | { type: 'obeliskClaimed'; owner: Owner; x: number; z: number }
+  | { type: 'obeliskSurge'; owner: Owner; x: number; z: number };
+
+export interface ObeliskState {
+  x: number;
+  z: number;
+  /** -100 (Umbra) .. 0 (Neutral) .. +100 (Lumen) */
+  charge: number;
+  owner: Owner | null;
+  surgeIn: number;
+  contested: boolean;
+}
 
 export interface PlayerStock {
   shard: number;
@@ -260,6 +272,7 @@ export class Simulation {
   /** Enemy structures the human has seen. Removed once the footprint is visible and empty. */
   readonly ghosts = new Map<number, BuildingGhost>();
   events: SimEvent[] = [];
+  obelisk: ObeliskState = { x: MAP_W / 2, z: MAP_H / 2, charge: 0, owner: null, surgeIn: 25, contested: false };
   winner: Owner | null = null;
   time = 0;
   fogSerial = 0;
@@ -344,6 +357,72 @@ export class Simulation {
     this.updateFog(true);
     this.bootEconomy(0);
     this.bootEconomy(1);
+    this.initObelisk();
+  }
+
+  private initObelisk(): void {
+    const cx = Math.floor(MAP_W / 2);
+    const cz = Math.floor(MAP_H / 2);
+    let ox = cx + 0.5;
+    let oz = cz + 0.5;
+    if (this.blocked[cz * MAP_W + cx] !== 0) {
+      outer: for (let r = 1; r <= 6; r++) {
+        for (let dz = -r; dz <= r; dz++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const tx = cx + dx;
+            const tz = cz + dz;
+            if (tx > 2 && tz > 2 && tx < MAP_W - 2 && tz < MAP_H - 2 && this.blocked[tz * MAP_W + tx] === 0) {
+              ox = tx + 0.5;
+              oz = tz + 0.5;
+              break outer;
+            }
+          }
+        }
+      }
+    }
+    this.obelisk = { x: ox, z: oz, charge: 0, owner: null, surgeIn: 25, contested: false };
+  }
+
+  private updateObelisk(dt: number): void {
+    const ob = this.obelisk;
+    let c0 = 0;
+    let c1 = 0;
+    for (const u of this.units) {
+      if (!u.alive || u.kind === 'courier') continue;
+      if (Math.hypot(u.x - ob.x, u.z - ob.z) <= 4.5) {
+        if (u.owner === 0) c0++;
+        else c1++;
+      }
+    }
+    ob.contested = c0 > 0 && c1 > 0;
+    if (!ob.contested) {
+      if (c0 > 0) {
+        ob.charge = Math.min(100, ob.charge + dt * (10 + c0 * 2));
+        if (ob.charge >= 100 && ob.owner !== 0) {
+          ob.owner = 0;
+          ob.surgeIn = 25;
+          this.events.push({ type: 'obeliskClaimed', owner: 0, x: ob.x, z: ob.z });
+        }
+      } else if (c1 > 0) {
+        ob.charge = Math.max(-100, ob.charge - dt * (10 + c1 * 2));
+        if (ob.charge <= -100 && ob.owner !== 1) {
+          ob.owner = 1;
+          ob.surgeIn = 25;
+          this.events.push({ type: 'obeliskClaimed', owner: 1, x: ob.x, z: ob.z });
+        }
+      }
+    }
+    if (ob.owner !== null) {
+      ob.surgeIn -= dt;
+      if (ob.surgeIn <= 0) {
+        ob.surgeIn = 25;
+        const stock = this.players[ob.owner];
+        stock.shard += 45;
+        stock.flux += 25;
+        stock.cinder += 20;
+        this.events.push({ type: 'obeliskSurge', owner: ob.owner, x: ob.x, z: ob.z });
+      }
+    }
   }
 
   update(dt: number): void {
@@ -355,6 +434,7 @@ export class Simulation {
     this.computeSeparation();
     this.updateRelics();
     this.updateFeatures(step);
+    this.updateObelisk(step);
     this.updateBuildings(step);
     for (const unit of this.units) {
       unit.moving = false;
@@ -1350,8 +1430,9 @@ export class Simulation {
 
   private outgoingDamage(unit: Unit): number {
     const base = UNIT_STATS[unit.kind].damage;
-    if (!unit.temperLive || unit.temper <= 0) return base;
-    return base * (1 + unit.temper);
+    const temperMul = unit.temperLive && unit.temper > 0 ? 1 + unit.temper : 1;
+    const obeliskMul = this.obelisk.owner === unit.owner ? 1.1 : 1;
+    return base * temperMul * obeliskMul;
   }
 
   private expireTemper(buildingId: number): void {
