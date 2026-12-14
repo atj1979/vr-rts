@@ -188,9 +188,11 @@ export class Sfx {
     this.tone(520, 0.04, 'triangle', 0.05, 740);
   }
 
-  drillPlace(): void {
-    this.tone(880, 0.06, 'sine', 0.06, 1240);
-    this.tone(1320, 0.05, 'triangle', 0.03);
+  drillPlace(combo = 1): void {
+    const step = Math.min(10, Math.max(0, combo - 1));
+    const mul = Math.pow(2, step / 12);
+    this.tone(760 * mul, 0.06, 'sine', 0.065, 1120 * mul);
+    this.tone(1140 * mul, 0.055, 'triangle', 0.035);
   }
 
   drillMiss(): void {

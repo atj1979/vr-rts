@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { MAP_PRESETS } from '../../src/ui/settings.ts';
 import { enterVr, frames, state } from './support.ts';
 
 test('main game menu, select map, quick start, settings, and dedicated dev route', async ({ page }) => {
@@ -13,11 +14,13 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await expect(page.getByTestId('menu-maps')).toBeVisible();
   await expect(page.getByTestId('menu-settings')).toBeVisible();
 
-  // Select Map lists 3 prebuilt options and launches chosen sector
+  // Select Map lists all 4 prebuilt options + New Seed randomizer and launches chosen sector
   await page.getByTestId('menu-maps').click();
   await expect(page.getByTestId('map-shattered-mesa')).toBeVisible();
   await expect(page.getByTestId('map-twin-spires')).toBeVisible();
   await expect(page.getByTestId('map-sun-basin')).toBeVisible();
+  await expect(page.getByTestId('map-frost-rift')).toBeVisible();
+  await expect(page.getByTestId('maps-new-seed')).toBeVisible();
   await page.getByTestId('map-twin-spires').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   let snap = await state(page);
@@ -31,7 +34,7 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.getByTestId('menu-quickstart').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   snap = await state(page);
-  expect([1979, 2401, 3188]).toContain(snap.seed);
+  expect(MAP_PRESETS.map((m) => m.seed)).toContain(snap.seed);
 
   // Settings adjusts audio/camera speed and leads into Developer Tools
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });

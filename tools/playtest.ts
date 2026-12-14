@@ -27,6 +27,7 @@ const CASES: readonly PlaytestCase[] = [
   { mapId: 'shattered-mesa', seed: 1979, temperament: 'scout', playerKiln: 'lance' },
   { mapId: 'twin-spires', seed: 2401, temperament: 'balanced', playerKiln: 'plate' },
   { mapId: 'sun-basin', seed: 3188, temperament: 'siege', playerKiln: 'lance' },
+  { mapId: 'frost-rift', seed: 4815, temperament: 'balanced', playerKiln: 'lance' },
 ];
 
 /** Realistic Lumen player bot used for automated full-match playtesting. */

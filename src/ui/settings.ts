@@ -27,6 +27,12 @@ export const MAP_PRESETS: readonly MapPreset[] = [
     seed: 3188,
     description: 'Terraced volcanic caldera with rich Sunstone deposits and elevated rim plateaus.',
   },
+  {
+    id: 'frost-rift',
+    name: 'Frost Rift',
+    seed: 4815,
+    description: 'Glacial chasm split by three narrow ice bridges and elevated snow shelves.',
+  },
 ];
 
 export function pickRandomMap(rng: () => number = Math.random): MapPreset {

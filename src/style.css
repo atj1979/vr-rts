@@ -377,6 +377,7 @@ canvas.view {
   font-size: 13px;
 }
 .banner-stats b { color: #e39b3a; }
+.banner-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 .banner-card button {
   background: #e39b3a;
   color: #1a1208;

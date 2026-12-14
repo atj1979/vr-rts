@@ -62,14 +62,18 @@ export function generateMap(seed: number, mapId: MapId = 'shattered-mesa'): Terr
   const playerCell = { x: 5, z: 5 };
   const aiCell = { x: MAP_W - 8, z: MAP_H - 8 };
 
-  if (mapId === 'twin-spires') {
-    // Carve symmetric twin north & south canyon lanes around the central obsidian massif.
+  if (mapId === 'twin-spires' || mapId === 'frost-rift') {
+    // Carve symmetric twin north & south lanes around the central feature.
     carveSymmetricWaypoints(heights, terrainBlocked, [
       { x: 7, z: 7 },
       { x: 18, z: 7 },
       { x: 31, z: 9 },
       { x: aiCell.x + 1, z: aiCell.z + 1 },
     ]);
+    if (mapId === 'frost-rift') {
+      // Also carve the central glacial bridge directly across the Sun Obelisk.
+      carveSymmetricCorridor(heights, terrainBlocked, playerCell.x + 1, playerCell.z + 1, aiCell.x + 1, aiCell.z + 1);
+    }
   } else {
     carveSymmetricCorridor(heights, terrainBlocked, playerCell.x + 1, playerCell.z + 1, aiCell.x + 1, aiCell.z + 1);
   }
@@ -130,6 +134,16 @@ function rawBiomeHeight(x: number, z: number, seed: number, mapId: MapId): numbe
     const perchA = Math.exp(-((dx + 8) ** 2 + (dz - 10) ** 2) / 14) * 0.72;
     const perchB = Math.exp(-((dx - 8) ** 2 + (dz + 10) ** 2) / 14) * 0.72;
     return Math.max(0, h + perchA + perchB);
+  }
+
+  if (mapId === 'frost-rift') {
+    // Diagonal glacial chasm flanked by elevated frost shelves and three narrow bridges
+    const diag = Math.abs(dx + dz) / Math.SQRT2;
+    const chasm = Math.exp(-(diag * diag) / 18) * 0.55;
+    const shelf = smooth(clamp((diag - 5.5) / 6.5, 0, 1)) * 0.72;
+    const ridgeA = Math.exp(-((dx - 7) ** 2 + (dz + 7) ** 2) / 22) * 0.85;
+    const ridgeB = Math.exp(-((dx + 7) ** 2 + (dz - 7) ** 2) / 22) * 0.85;
+    return Math.max(0.05, Math.pow(n, 1.15) * 0.65 + shelf + ridgeA + ridgeB - chasm);
   }
 
   if (mapId === 'sun-basin') {
@@ -392,6 +406,18 @@ function contestedAnchors(mapId: MapId): { x: number; z: number }[] {
       { x: 26, z: 19 },
     ];
   }
+  if (mapId === 'frost-rift') {
+    return [
+      { x: 19, z: 19 },
+      { x: 10, z: 28 },
+      { x: 28, z: 10 },
+      { x: 15, z: 23 },
+      { x: 23, z: 15 },
+      { x: 11, z: 17 },
+      { x: 27, z: 21 },
+    ];
+  }
+
   if (mapId === 'sun-basin') {
     return [
       { x: 19, z: 19 },

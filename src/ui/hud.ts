@@ -402,14 +402,19 @@ export class Hud {
         <p>${won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.'}</p>
         <div class="banner-stats">
           <span>Time <b>${mins}:${String(secs).padStart(2, '0')}</b></span>
-          <span>${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
-          <span>${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
-          <span>${RESOURCE_LABEL.cinder} <b>${Math.floor(stock.cinder)}</b></span>
-          <span>Units <b>${standing}</b></span>
+          <span>Trained <b>${sim.stats.unitsTrained[0]}</b></span>
+          <span>Standing <b>${standing}</b></span>
+          <span>Relics <b>${sim.stats.relicsClaimed[0]}</b></span>
+          <span>Obelisk <b>${sim.stats.obeliskSurges[0]}</b></span>
+          <span>Drills <b>${sim.stats.drillsCompleted}</b></span>
         </div>
-        <button type="button" data-testid="restart" data-action="match.restart">New skirmish</button>
+        <div class="banner-actions">
+          <button type="button" data-testid="restart" data-action="match.restart">Rematch</button>
+          <button type="button" data-testid="next-map" data-action="match.nextMap">Next Map</button>
+        </div>
       </div>`;
-    this.banner.querySelector('button')?.addEventListener('click', () => this.onAction('match.restart'), { once: true });
+    this.banner.querySelector('[data-action="match.restart"]')?.addEventListener('click', () => this.onAction('match.restart'), { once: true });
+    this.banner.querySelector('[data-action="match.nextMap"]')?.addEventListener('click', () => this.onAction('match.nextMap'), { once: true });
     return wristDirty;
   }
 
@@ -804,22 +809,39 @@ export class Hud {
       const won = sim.winner === 0;
       const mins = Math.floor(sim.time / 60);
       const secs = Math.floor(sim.time % 60);
+      const standing = sim.units.filter((u) => u.alive && u.owner === 0).length;
       ctx.fillStyle = won ? '#e39b3a' : '#ff8f8f';
       ctx.font = '700 30px system-ui, sans-serif';
-      ctx.fillText(won ? 'The mesa is yours' : 'Foundry shattered', 36, 200);
+      ctx.fillText(won ? 'The mesa is yours' : 'Foundry shattered', 32, 168);
       ctx.fillStyle = '#c9d0d6';
-      ctx.font = '20px system-ui, sans-serif';
-      ctx.fillText(won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.', 36, 236);
-      ctx.fillStyle = '#7ef0e4';
       ctx.font = '18px system-ui, sans-serif';
-      ctx.fillText(`Time ${mins}:${String(secs).padStart(2, '0')} · ${sim.units.filter((u) => u.alive && u.owner === 0).length} standing`, 36, 272);
-      this.vrButtons = [{ id: 'match.restart', x: 28, y: 310, w: 456, h: 64 }];
+      ctx.fillText(won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.', 32, 200);
+      // Crisp 2-row VR match scorecard
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+      roundRect(ctx, 28, 218, 456, 86, 10);
+      ctx.fill();
+      ctx.fillStyle = '#7ef0e4';
+      ctx.font = '600 17px system-ui, sans-serif';
+      ctx.fillText(`Time ${mins}:${String(secs).padStart(2, '0')}  ·  Trained ${sim.stats.unitsTrained[0]}  ·  Standing ${standing}`, 42, 250);
+      ctx.fillStyle = '#ffe066';
+      ctx.fillText(`Relics ${sim.stats.relicsClaimed[0]}  ·  Obelisk ${sim.stats.obeliskSurges[0]}  ·  Drills ${sim.stats.drillsCompleted}`, 42, 284);
+
+      this.vrButtons = [
+        { id: 'match.restart', x: 28, y: 326, w: 220, h: 64 },
+        { id: 'match.nextMap', x: 264, y: 326, w: 220, h: 64 },
+      ];
       ctx.fillStyle = hoverAction === 'match.restart' ? '#f6ba62' : '#e39b3a';
-      roundRect(ctx, 28, 310, 456, 64, 12);
+      roundRect(ctx, 28, 326, 220, 64, 12);
       ctx.fill();
       ctx.fillStyle = '#1a1208';
-      ctx.font = '700 24px system-ui, sans-serif';
-      ctx.fillText('New skirmish', 176, 350);
+      ctx.font = '700 22px system-ui, sans-serif';
+      ctx.fillText('Rematch', 90, 366);
+
+      ctx.fillStyle = hoverAction === 'match.nextMap' ? '#9bf7ec' : '#7ef0e4';
+      roundRect(ctx, 264, 326, 220, 64, 12);
+      ctx.fill();
+      ctx.fillStyle = '#10181a';
+      ctx.fillText('Next Map', 324, 366);
       if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
       return true;
     }
