@@ -187,6 +187,7 @@ export function structureTemplate(id: string, team: THREE.Color): THREE.Group {
   if (id === 'foundry') foundry(group, team);
   else if (id === 'armory') armory(group, team);
   else if (id === 'waystation') waystation(group, team);
+  else if (id === 'spire') spire(group, team);
   else if (id === 'fluxwell') fluxwell(group);
   else if (id === 'sunstone') sunstone(group);
   else if (id === 'prismheart') prismheart(group);
@@ -231,6 +232,22 @@ function waystation(group: THREE.Group, team: THREE.Color): void {
   mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.15, 6), hull, group, 0.75);
   mesh(new THREE.SphereGeometry(0.16, 8, 6), color, group, 1.4);
   mesh(new THREE.TorusGeometry(0.55, 0.035, 5, 10), color, group, 0.28).rotation.x = Math.PI / 2;
+}
+
+function spire(group: THREE.Group, team: THREE.Color): void {
+  const hull = hullMaterial();
+  const trim = teamMaterial(team);
+  mesh(new THREE.CylinderGeometry(0.68, 0.84, 0.24, 6), hull, group, 0.12);
+  mesh(new THREE.CylinderGeometry(0.32, 0.56, 0.96, 6), hull, group, 0.72);
+  const ring = mesh(new THREE.TorusGeometry(0.46, 0.055, 6, 14), trim, group, 1.38);
+  ring.rotation.x = Math.PI / 2 - 0.25;
+  mesh(new THREE.OctahedronGeometry(0.32, 0), trim, group, 1.65);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const fin = mesh(new THREE.BoxGeometry(0.1, 0.62, 0.28), hull, group, 0.56);
+    fin.position.set(Math.cos(a) * 0.52, 0.56, Math.sin(a) * 0.52);
+    fin.rotation.y = -a;
+  }
 }
 
 function shardglass(group: THREE.Group): void {

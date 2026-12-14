@@ -99,6 +99,8 @@ export interface Unit {
   manualGather?: boolean;
   /** True when stopped or moved while carrying so it stays put instead of auto-returning cargo. */
   manualWait?: boolean;
+  /** Remaining Overcharge buff duration (s). */
+  overchargeLeft?: number;
 }
 
 export interface Building {
@@ -123,6 +125,7 @@ export interface Building {
   /** Match-seconds until this hall can be drilled again. */
   boostCooldown: number;
   boostScene: string;
+  attackT: number;
 }
 
 export interface ResourceNode {
@@ -181,7 +184,9 @@ export type SimEvent =
   | { type: 'featureReset'; featureId: number; kind: MapFeatureKind; x: number; z: number }
   | { type: 'aiPush'; x: number; z: number; temperament: 'scout' | 'balanced' | 'siege'; wave: number }
   | { type: 'obeliskClaimed'; owner: Owner; x: number; z: number }
-  | { type: 'obeliskSurge'; owner: Owner; x: number; z: number };
+  | { type: 'obeliskSurge'; owner: Owner; x: number; z: number }
+  | { type: 'scanFlare'; owner: Owner; x: number; z: number }
+  | { type: 'overcharge'; owner: Owner; x: number; z: number; count: number };
 
 export interface ObeliskState {
   x: number;
@@ -273,6 +278,9 @@ export class Simulation {
   readonly ghosts = new Map<number, BuildingGhost>();
   events: SimEvent[] = [];
   obelisk: ObeliskState = { x: MAP_W / 2, z: MAP_H / 2, charge: 0, owner: null, surgeIn: 25, contested: false };
+  scanFlares: { owner: Owner; x: number; z: number; left: number }[] = [];
+  scanCooldown: [number, number] = [0, 0];
+  overchargeCooldown: [number, number] = [0, 0];
   readonly stats = {
     unitsTrained: [0, 0] as [number, number],
     relicsClaimed: [0, 0] as [number, number],
@@ -390,6 +398,64 @@ export class Simulation {
     this.obelisk = { x: ox, z: oz, charge: 0, owner: null, surgeIn: 25, contested: false };
   }
 
+  private updatePowers(dt: number): void {
+    for (const owner of [0, 1] as const) {
+      if (this.scanCooldown[owner] > 0) this.scanCooldown[owner] = Math.max(0, this.scanCooldown[owner] - dt);
+      if (this.overchargeCooldown[owner] > 0) this.overchargeCooldown[owner] = Math.max(0, this.overchargeCooldown[owner] - dt);
+    }
+    for (let i = this.scanFlares.length - 1; i >= 0; i--) {
+      this.scanFlares[i].left -= dt;
+      if (this.scanFlares[i].left <= 0) {
+        this.scanFlares.splice(i, 1);
+        this.fogDirty = true;
+      }
+    }
+    for (const u of this.units) {
+      if (u.overchargeLeft && u.overchargeLeft > 0) {
+        u.overchargeLeft = Math.max(0, u.overchargeLeft - dt);
+        if (u.attackT > 0) u.attackT = Math.max(0, u.attackT - dt * 0.3);
+      }
+    }
+  }
+
+  /** Tactical Sunstone power: reveal fog over a 7.5m radius for 12 seconds. */
+  castScan(owner: Owner, x: number, z: number): { ok: boolean; reason?: string } {
+    if (this.scanCooldown[owner] > 0) return { ok: false, reason: `Scan cooling (${Math.ceil(this.scanCooldown[owner])}s).` };
+    const cost = 35;
+    if (this.players[owner].cinder < cost) return { ok: false, reason: `Need ${cost} Sunstone.` };
+    this.players[owner].cinder -= cost;
+    this.scanCooldown[owner] = 30;
+    const tx = Math.max(2, Math.min(MAP_W - 2, x));
+    const tz = Math.max(2, Math.min(MAP_H - 2, z));
+    this.scanFlares.push({ owner, x: tx, z: tz, left: 12 });
+    this.fogDirty = true;
+    this.updateFog(true);
+    this.events.push({ type: 'scanFlare', owner, x: tx, z: tz });
+    return { ok: true };
+  }
+
+  /** Tactical Sunstone power: boost move (+25%) & fire rate (+30%) for friendly units in 6.5m for 8s. */
+  castOvercharge(owner: Owner, x: number, z: number): { ok: boolean; reason?: string } {
+    if (this.overchargeCooldown[owner] > 0) {
+      return { ok: false, reason: `Overcharge cooling (${Math.ceil(this.overchargeCooldown[owner])}s).` };
+    }
+    const cost = 45;
+    if (this.players[owner].cinder < cost) return { ok: false, reason: `Need ${cost} Sunstone.` };
+    let count = 0;
+    for (const u of this.units) {
+      if (!u.alive || u.owner !== owner) continue;
+      if (Math.hypot(u.x - x, u.z - z) <= 6.5) {
+        u.overchargeLeft = 8;
+        count++;
+      }
+    }
+    if (count === 0) return { ok: false, reason: 'No friendly units in range.' };
+    this.players[owner].cinder -= cost;
+    this.overchargeCooldown[owner] = 35;
+    this.events.push({ type: 'overcharge', owner, x, z, count });
+    return { ok: true };
+  }
+
   private updateObelisk(dt: number): void {
     const ob = this.obelisk;
     let c0 = 0;
@@ -443,6 +509,7 @@ export class Simulation {
     this.updateRelics();
     this.updateFeatures(step);
     this.updateObelisk(step);
+    this.updatePowers(step);
     this.updateBuildings(step);
     for (const unit of this.units) {
       unit.moving = false;
@@ -917,6 +984,38 @@ export class Simulation {
           }
         }
         continue;
+      }
+      // Defensive Prism Spire auto-fire
+      const bStat = BUILDING_STATS[building.kind];
+      if (bStat.attackDamage && bStat.attackRange && bStat.attackCooldown) {
+        if (building.attackT > 0) building.attackT -= dt;
+        if (building.attackT <= 0) {
+          const sx = building.cx + bStat.w / 2;
+          const sz = building.cz + bStat.h / 2;
+          let target: Unit | null = null;
+          let bestD = bStat.attackRange;
+          this.forEachEnemyUnitNear(building.owner, sx, sz, bStat.attackRange, (foe, d) => {
+            if (d < bestD) {
+              bestD = d;
+              target = foe;
+            }
+          });
+          if (target) {
+            const hitUnit = target as Unit;
+            building.attackT = bStat.attackCooldown;
+            this.damage(hitUnit, bStat.attackDamage, null);
+            this.events.push({
+              type: 'attack',
+              owner: building.owner,
+              kind: 'prism',
+              x: sx,
+              z: sz,
+              tx: hitUnit.x,
+              tz: hitUnit.z,
+              ranged: true,
+            });
+          }
+        }
       }
       if (!building.queue.length) continue;
       const item = building.queue[0];
@@ -1421,7 +1520,8 @@ export class Simulation {
 
   effectiveSpeed(unit: Unit): number {
     const glide = this.map.mapId === 'frost-rift' && this.sampleHeight(unit.x, unit.z) < 0.45 ? 1.15 : 1;
-    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * glide;
+    const surge = unit.overchargeLeft && unit.overchargeLeft > 0 ? 1.25 : 1;
+    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * glide * surge;
   }
 
   private haulMultiplier(unit: Unit): number {
@@ -1533,6 +1633,12 @@ export class Simulation {
         zs.push(Math.floor(center.z));
         rs.push(stat.sight);
       }
+      for (const flare of this.scanFlares) {
+        if (flare.owner !== owner) continue;
+        xs.push(Math.floor(flare.x));
+        zs.push(Math.floor(flare.z));
+        rs.push(7.5);
+      }
       const next = getNative().updateFog(
         this.fog[owner],
         MAP_W,
@@ -1601,6 +1707,7 @@ export class Simulation {
       boostStacks: 0,
       boostCooldown: 0,
       boostScene: '',
+      attackT: 0,
     };
     this.buildings.push(building);
     this.buildingMap.set(building.id, building);

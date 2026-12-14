@@ -121,7 +121,7 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     modifierBlurb: '+15% move speed on low ice & bridges',
   },
 };
-export type BuildingKind = 'foundry' | 'armory' | 'waystation';
+export type BuildingKind = 'foundry' | 'armory' | 'waystation' | 'spire';
 export type AnimName = 'idle' | 'walk' | 'run' | 'attack' | 'death' | 'build' | 'gather' | 'work';
 
 export interface FactionInfo {
@@ -216,6 +216,10 @@ export interface BuildingStat extends CostFields {
   crew: number;
   dropoff: boolean;
   placeable: boolean;
+  /** Optional defensive turret stats (Prism Spire). */
+  attackDamage?: number;
+  attackRange?: number;
+  attackCooldown?: number;
 }
 
 export const UNIT_STATS: Record<UnitKind, UnitStat> = {
@@ -376,6 +380,24 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
     dropoff: true,
     placeable: true,
   },
+  spire: {
+    label: 'Prism Spire',
+    blurb: 'Defensive crystal turret. Automatically fires prism beams at nearby foes.',
+    hp: 950,
+    sight: 9,
+    w: 2,
+    h: 2,
+    shard: 110,
+    flux: 20,
+    cinder: 45,
+    build: 10,
+    crew: 0,
+    dropoff: false,
+    placeable: true,
+    attackDamage: 24,
+    attackRange: 6.8,
+    attackCooldown: 1.25,
+  },
 };
 
 export const START_SHARD = 360;
@@ -476,6 +498,11 @@ export const ATTACHMENTS: Record<string, AttachmentMap> = {
   waystation: {
     muzzle: [0, 1.35, 0],
     carry: [0, 0.35, 0.7],
+    selection_ring: [0, 0.04, 0],
+  },
+  spire: {
+    muzzle: [0, 1.75, 0],
+    carry: [0, 0.4, 0],
     selection_ring: [0, 0.04, 0],
   },
   shardglass: {
