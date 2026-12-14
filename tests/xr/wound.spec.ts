@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { BUILDING_STATS } from '../../src/sim/defs.ts';
 import { enterVr, frames, openGame, state } from './support.ts';
 
 const QUERY = 'match&pauseAi=1&strike=1&nick=1';
@@ -8,7 +9,7 @@ test('desktop shows a glass crack on a wounded hall and courier', async ({ page 
   let snap = await state(page);
   const foundry = snap.buildings.find((building) => building.owner === 0 && building.kind === 'foundry');
   const courier = snap.orders.find((unit) => unit.owner === 0 && unit.kind === 'courier' && (unit.hp ?? 99) < (unit.hpMax ?? 1));
-  expect(foundry?.hp).toBeLessThan(1500);
+  expect(foundry?.hp).toBeLessThan(BUILDING_STATS.foundry.hp);
   expect(courier?.hp).toBeLessThan(courier?.hpMax ?? 1);
   expect(snap.cracks).toBeGreaterThanOrEqual(2);
   const flare = snap.alerts?.[0];
@@ -44,6 +45,6 @@ test('vr keeps the glass crack on the mesa', async ({ page }) => {
     expect(Math.hypot(shard.x - flare!.x, shard.z - flare!.z)).toBeGreaterThan(0.55);
   }
   const foundry = snap.buildings.find((building) => building.owner === 0 && building.kind === 'foundry');
-  expect(foundry?.hp).toBeLessThan(1500);
+  expect(foundry?.hp).toBeLessThan(BUILDING_STATS.foundry.hp);
   await page.waitForTimeout(3200);
 });
