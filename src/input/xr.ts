@@ -63,6 +63,9 @@ export class XrRig {
   private readonly pinchWas = [false, false];
   private readonly fistWas = [false, false];
   private readonly pokeWas = [false, false];
+  private readonly smoothOrigin = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly smoothDir = [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -1)];
+  private readonly smoothInit = [false, false];
   private flashTimer = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
@@ -303,8 +306,22 @@ export class XrRig {
   private sampleSource(i: number, source: XRInputSource): PointerSample {
     const controller = this.controllers[i];
     controller.updateWorldMatrix(true, false);
-    const origin = new THREE.Vector3().setFromMatrixPosition(controller.matrixWorld);
-    const dir = new THREE.Vector3(0, 0, -1).transformDirection(controller.matrixWorld);
+    const rawOrigin = new THREE.Vector3().setFromMatrixPosition(controller.matrixWorld);
+    const rawDir = new THREE.Vector3(0, 0, -1).transformDirection(controller.matrixWorld).normalize();
+    // Adaptive low-pass ray smoothing: damps Quest wrist jitter while snapping immediately on deliberate flicks.
+    if (!this.smoothInit[i]) {
+      this.smoothOrigin[i].copy(rawOrigin);
+      this.smoothDir[i].copy(rawDir);
+      this.smoothInit[i] = true;
+    } else {
+      const posDelta = this.smoothOrigin[i].distanceTo(rawOrigin);
+      const angDelta = this.smoothDir[i].angleTo(rawDir);
+      const alpha = posDelta > 0.035 || angDelta > 0.055 ? 1 : 0.28;
+      this.smoothOrigin[i].lerp(rawOrigin, alpha);
+      this.smoothDir[i].lerp(rawDir, alpha).normalize();
+    }
+    const origin = this.smoothOrigin[i].clone();
+    const dir = this.smoothDir[i].clone();
     const usingHand = !!source.hand;
     const pad = source.gamepad;
     const dots = this.handDots[i];

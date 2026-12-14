@@ -662,10 +662,23 @@ class Match {
       menuOpen || inDrill || !this.hover
         ? null
         : resolveHoverIntent(this.sim, this.selected, this.hover, this.build);
+    const snapRadius =
+      !this.hover
+        ? 0.7
+        : this.hover.kind === 'building'
+          ? 2.1
+          : this.hover.kind === 'node'
+            ? 1.55
+            : this.hover.kind === 'feature'
+              ? 1.15
+              : this.hover.kind === 'unit'
+                ? 0.95
+                : 0.65;
     this.view.showCursor(
       this.hover?.x ?? 0,
       this.hover?.z ?? 0,
       hoverIntent && this.hover && !this.build ? hoverIntent.tone : null,
+      snapRadius,
     );
     this.view.update(dt, this.selected);
     const flares = this.view.contacts();
@@ -935,6 +948,10 @@ class Match {
       if (this.context() === 'menu' || this.context() === 'scene') return;
       if (this.view.contacts().length > 0) this.coach.note('contact');
       this.lookAtContact();
+    });
+    onAction('relic.look', () => {
+      if (this.context() === 'menu' || this.context() === 'scene') return;
+      this.lookAtRelic();
     });
     onAction('table.tilt.near', () => this.tipTable(-1));
     onAction('table.tilt.far', () => this.tipTable(1));
@@ -1763,6 +1780,17 @@ class Match {
         this.note(`Umbra (${AI_TEMPERAMENT_LABEL[event.temperament]}) launching wave ${event.wave}!`);
         this.sfx.alarm(this.cueAt(event.x, event.z));
         this.feel('alarm');
+      } else if (event.type === 'obeliskClaimed') {
+        const mine = event.owner === 0;
+        this.view.addWave(event.x, event.z, 2.2, mine ? '#ffe066' : '#b48cff', 0.45);
+        this.view.addCallout(event.x, event.z, mine ? 'OBELISK CLAIMED!' : 'UMBRA OBELISK!', mine ? '#ffe066' : '#b48cff');
+        this.note(mine ? 'Sun Obelisk claimed — +10% squad damage & periodic Sun Surge!' : 'Umbra claimed the Sun Obelisk!');
+        if (mine) this.sfx.ready(this.cueAt(event.x, event.z));
+        else this.sfx.alarm(this.cueAt(event.x, event.z));
+      } else if (event.type === 'obeliskSurge' && event.owner === 0) {
+        this.view.addWave(event.x, event.z, 1.8, '#ffe066', 0.4);
+        this.view.addCallout(event.x, event.z, 'SUN SURGE +45S +25F!', '#ffe066');
+        this.sfx.ready(this.cueAt(event.x, event.z));
       } else if (event.type === 'buildComplete' && event.owner === 0) {
         const label = BUILDING_STATS[event.kind].label;
         this.view.addCallout(event.x, event.z, `${label.toUpperCase()} READY!`, '#7ef0e4');
@@ -1914,6 +1942,28 @@ class Match {
     const latest = flares.reduce((best, flare) => (flare.life > best.life ? flare : best));
     if (this.renderer.xr.isPresenting) this.bringToGaze(latest.x, latest.z);
     else this.focusMap(latest.x, latest.z);
+  }
+
+  private lookAtRelic(): void {
+    const relic = this.sim.nodes.find((n) => n.amount > 0 && isRelicKind(n.kind));
+    if (relic) {
+      const rx = relic.cx + 1;
+      const rz = relic.cz + 1;
+      if (this.renderer.xr.isPresenting) this.bringToGaze(rx, rz);
+      else this.focusMap(rx, rz);
+      this.view.addPing(rx, rz);
+      this.sfx.select();
+      return;
+    }
+    const warden = this.sim.features.find((f) => f.active && f.kind === 'warden');
+    if (warden) {
+      const wx = warden.cx + 0.5;
+      const wz = warden.cz + 0.5;
+      if (this.renderer.xr.isPresenting) this.bringToGaze(wx, wz);
+      else this.focusMap(wx, wz);
+      this.view.addPing(wx, wz);
+      this.sfx.select();
+    }
   }
 
   /** Slide the table so a map cell sits at the default gaze point. The head stays put. */

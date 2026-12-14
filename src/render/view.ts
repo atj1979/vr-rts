@@ -171,6 +171,11 @@ export class Battlefield {
   private motes: THREE.InstancedMesh;
   private moteCursor = 0;
   private prevCrackCount = 0;
+  private ambientMotes: THREE.InstancedMesh;
+  private obeliskGroup: THREE.Group | null = null;
+  private obeliskBeam: THREE.Mesh | null = null;
+  private obeliskCrystal: THREE.Mesh | null = null;
+  private obeliskRing: THREE.Mesh | null = null;
 
   constructor(
     scene: THREE.Scene,
@@ -212,6 +217,13 @@ export class Battlefield {
       48,
     );
     this.motes.name = 'idle-motes';
+    this.ambientMotes = this.makeInstances(
+      new THREE.OctahedronGeometry(0.075, 0),
+      new THREE.MeshBasicMaterial({ color: '#ffe4a8', transparent: true, opacity: 0.55, depthWrite: false }),
+      40,
+    );
+    this.ambientMotes.name = 'biome-motes';
+    this.buildObelisk();
     this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 80);
     this.boltsMesh = this.makeInstances(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
     this.beamsMesh = this.makeInstances(
@@ -518,7 +530,7 @@ export class Battlefield {
     if (this.moteCursor > 0) this.motes.instanceMatrix.needsUpdate = true;
   }
 
-  showCursor(x: number, z: number, tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null): void {
+  showCursor(x: number, z: number, tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null, radius = 0.7): void {
     if (!tone) {
       this.cursorRing.visible = false;
       return;
@@ -532,7 +544,9 @@ export class Battlefield {
     };
     this.cursorRing.visible = true;
     const h = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z)));
-    this.cursorRing.position.set(x, h + 0.08, z);
+    this.cursorRing.position.set(x, h + 0.09, z);
+    const pulse = 1 + Math.sin(this.time * 6.5) * 0.07;
+    this.cursorRing.scale.setScalar(radius * pulse);
     const mat = this.cursorRing.material as THREE.MeshBasicMaterial;
     mat.color.set(colors[tone]);
   }
@@ -584,6 +598,8 @@ export class Battlefield {
     this.finishCracks();
     this.syncNodes();
     this.syncFeatures(selected);
+    this.syncObelisk();
+    this.syncAmbientMotes();
     this.syncOrderLines(selected);
     this.syncFx(dt);
     this.tickFlares(dt);
@@ -786,18 +802,25 @@ export class Battlefield {
     const group = asset ? asset.structure(TEAM[0]) : new THREE.Group();
     if (isRelicKind(node.kind)) {
       const beacon = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.11, 0.24, 3.8, 10, 1, true),
+        new THREE.CylinderGeometry(0.14, 0.3, 5.4, 10, 1, true),
         new THREE.MeshBasicMaterial({
           color: RESOURCE_COLOR[node.kind],
           transparent: true,
-          opacity: 0.34,
+          opacity: 0.42,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
       );
       beacon.name = 'beacon';
-      beacon.position.y = 1.9;
+      beacon.position.y = 2.7;
       group.add(beacon);
+      const crown = new THREE.Mesh(
+        new THREE.TorusGeometry(0.45, 0.055, 6, 16),
+        new THREE.MeshBasicMaterial({ color: RESOURCE_COLOR[node.kind], transparent: true, opacity: 0.78 }),
+      );
+      crown.rotation.x = Math.PI / 2;
+      crown.position.y = 4.6;
+      group.add(crown);
     }
     group.position.set(node.cx + 1, this.sim.sampleHeight(node.cx + 1, node.cz + 1), node.cz + 1);
     this.mapRoot.add(group);
@@ -1059,6 +1082,7 @@ export class Battlefield {
         if (height > 0) this.pushCrack(cx + w / 2, y, cz + h / 2, height, true);
       }
       this.paintBoost(group, live && live.boostLeft > 0 ? live.boostMag : 0, kind);
+      this.paintForge(group, !ghost && !!live && live.queue.length > 0, kind);
       if (selected.has(id) && this.rings.count < 96) {
         const idx = this.rings.count;
         _pos.set(cx + w / 2, y + 0.08, cz + h / 2);
@@ -1379,6 +1403,131 @@ export class Battlefield {
     }
     glow.visible = true;
     glow.scale.setScalar(1 + Math.sin(this.time * 4) * 0.07);
+  }
+
+  private paintForge(group: THREE.Group, active: boolean, kind: string): void {
+    if (kind !== 'foundry' && kind !== 'armory') return;
+    let forge = group.userData.forgeGlow as THREE.Group | undefined;
+    if (!active) {
+      if (forge) forge.visible = false;
+      return;
+    }
+    if (!forge) {
+      forge = new THREE.Group();
+      forge.name = 'forge-glow';
+      const color = kind === 'armory' ? '#ff9d5c' : '#7ef0e4';
+      const orb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.22, 0),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88, depthWrite: false }),
+      );
+      orb.name = 'orb';
+      orb.position.y = 2.05;
+      const halo = new THREE.Mesh(
+        new THREE.RingGeometry(0.28, 0.42, 14),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.y = 1.9;
+      forge.add(orb, halo);
+      group.add(forge);
+      group.userData.forgeGlow = forge;
+    }
+    forge.visible = true;
+    const orb = forge.getObjectByName('orb');
+    if (orb) {
+      orb.position.y = 2.0 + ((this.time * 0.9) % 0.75);
+      orb.rotation.y = this.time * 2.8;
+      orb.scale.setScalar(0.85 + 0.25 * Math.sin(this.time * 7));
+    }
+  }
+
+  private buildObelisk(): void {
+    const group = new THREE.Group();
+    group.name = 'sun-obelisk';
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#2b303c', roughness: 0.65, metalness: 0.35 });
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.88, 0.26, 6), stoneMat);
+    plinth.position.y = 0.13;
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 1.35, 6), stoneMat);
+    spire.position.y = 0.92;
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.32, 0),
+      new THREE.MeshStandardMaterial({ color: '#ffe8a3', emissive: '#ffe066', emissiveIntensity: 0.9, roughness: 0.2, metalness: 0.3 }),
+    );
+    crystal.position.y = 2.05;
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.34, 4.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#ffe8a3', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 2.5;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(4.25, 4.48, 36),
+      new THREE.MeshBasicMaterial({ color: '#ffe8a3', transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    group.add(plinth, spire, crystal, beam, ring);
+    this.mapRoot.add(group);
+    this.obeliskGroup = group;
+    this.obeliskBeam = beam;
+    this.obeliskCrystal = crystal;
+    this.obeliskRing = ring;
+  }
+
+  private syncObelisk(): void {
+    if (!this.obeliskGroup || !this.obeliskBeam || !this.obeliskCrystal || !this.obeliskRing) return;
+    const ob = this.sim.obelisk;
+    const y = this.sim.sampleHeight(ob.x, ob.z);
+    this.obeliskGroup.position.set(ob.x, y, ob.z);
+    this.obeliskCrystal.rotation.y = this.time * 1.35;
+    this.obeliskCrystal.position.y = 2.05 + Math.sin(this.time * 2.4) * 0.14;
+
+    const hex = ob.contested
+      ? (Math.sin(this.time * 10) > 0 ? '#ff7a6b' : '#ffffff')
+      : ob.owner === 0
+        ? '#e39b3a'
+        : ob.owner === 1
+          ? '#9b72ff'
+          : ob.charge > 10
+            ? '#f0c27a'
+            : ob.charge < -10
+              ? '#b48cff'
+              : '#ffe8a3';
+    const chargeFrac = Math.min(1, Math.abs(ob.charge) / 100);
+    const beamMat = this.obeliskBeam.material as THREE.MeshBasicMaterial;
+    beamMat.color.set(hex);
+    beamMat.opacity = ob.owner !== null ? 0.34 + 0.12 * Math.sin(this.time * 3.2) : 0.14 + chargeFrac * 0.2;
+    const beamScale = 0.45 + chargeFrac * 0.95;
+    this.obeliskBeam.scale.set(1, beamScale, 1);
+    this.obeliskBeam.position.y = 2.25 * beamScale + 0.4;
+
+    const cryMat = this.obeliskCrystal.material as THREE.MeshStandardMaterial;
+    cryMat.color.set(hex);
+    cryMat.emissive.set(hex);
+    const ringMat = this.obeliskRing.material as THREE.MeshBasicMaterial;
+    ringMat.color.set(hex);
+    ringMat.opacity = ob.contested ? 0.65 : ob.owner !== null ? 0.48 : 0.28 + chargeFrac * 0.2;
+  }
+
+  private syncAmbientMotes(): void {
+    const theme = BIOME_THEMES[this.sim.map.mapId];
+    const mat = this.ambientMotes.material as THREE.MeshBasicMaterial;
+    mat.color.set(theme.propAccent);
+    const count = 40;
+    for (let i = 0; i < count; i++) {
+      const seed = i * 19.37 + 1.7;
+      const x = ((Math.sin(seed * 1.3) * 0.5 + 0.5) * (MAP_W - 4) + 2) + Math.sin(this.time * 0.45 + i) * 0.4;
+      const z = ((Math.cos(seed * 2.1) * 0.5 + 0.5) * (MAP_H - 4) + 2) + Math.cos(this.time * 0.38 + i * 1.3) * 0.4;
+      const lift = ((this.time * 0.35 + i * 0.27) % 3.4);
+      const y = this.sim.sampleHeight(x, z) + 0.45 + lift;
+      const s = Math.sin((lift / 3.4) * Math.PI) * 1.1;
+      _pos.set(x, y, z);
+      _quat.setFromAxisAngle(_up, this.time * 0.9 + i);
+      _scale.setScalar(Math.max(0.01, s));
+      _matrix.compose(_pos, _quat, _scale);
+      this.ambientMotes.setMatrixAt(i, _matrix);
+    }
+    this.ambientMotes.count = count;
+    this.ambientMotes.instanceMatrix.needsUpdate = true;
   }
 
   private makeBatch(kind: UnitKind): UnitBatch {

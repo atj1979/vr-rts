@@ -47,6 +47,7 @@ export type HudAction =
   | 'menu.toggle'
   | 'match.restart'
   | 'alert.look'
+  | 'relic.look'
   | 'table.tilt.step'
   | 'coach.skip';
 

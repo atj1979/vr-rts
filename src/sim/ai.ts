@@ -124,6 +124,18 @@ export class Opponent {
       }
     }
 
+    // Contest the central Sun Obelisk in mid-game when staging squads are free.
+    if (!this.marching && sim.time >= 80 && sim.obelisk.owner !== 1) {
+      const freeSquad = this.combatUnits(sim).filter((u) => !u.order).slice(0, 3);
+      if (freeSquad.length >= 2) {
+        sim.command(
+          1,
+          freeSquad.map((u) => u.id),
+          { type: 'move', x: sim.obelisk.x, z: sim.obelisk.z, attackMove: true },
+        );
+      }
+    }
+
     // Scout/Balanced squads hunt nearby Glassback Beetle packs while staging.
     if (!this.marching && this.temperament !== 'siege') {
       const beetle = sim.features.find((f) => f.active && f.kind === 'beetle' && Math.hypot(f.cx - ax, f.cz - az) < 16);
