@@ -71,6 +71,8 @@ export interface BiomeTheme {
   propKind: 'pillar' | 'spire' | 'vent';
   propColor: string;
   propAccent: string;
+  modifierLabel: string;
+  modifierBlurb: string;
 }
 
 export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
@@ -82,6 +84,8 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propKind: 'pillar',
     propColor: '#8d7b62',
     propAccent: '#7ef0e4',
+    modifierLabel: 'Crystal Veins',
+    modifierBlurb: '+15% Shardglass gather speed',
   },
   'twin-spires': {
     id: 'twin-spires',
@@ -91,6 +95,8 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propKind: 'spire',
     propColor: '#2d3345',
     propAccent: '#b48cff',
+    modifierLabel: 'Eagle Perches',
+    modifierBlurb: '+0.5m extra high-ground range',
   },
   'sun-basin': {
     id: 'sun-basin',
@@ -100,6 +106,8 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propKind: 'vent',
     propColor: '#4c3228',
     propAccent: '#ffb84d',
+    modifierLabel: 'Caldera Heat',
+    modifierBlurb: '+20% faster Foundry & Armory training',
   },
   'frost-rift': {
     id: 'frost-rift',
@@ -109,6 +117,8 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propKind: 'spire',
     propColor: '#4da3c9',
     propAccent: '#9ef5ff',
+    modifierLabel: 'Glacial Glide',
+    modifierBlurb: '+15% move speed on low ice & bridges',
   },
 };
 export type BuildingKind = 'foundry' | 'armory' | 'waystation';

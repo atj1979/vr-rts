@@ -13,25 +13,25 @@ export const MAP_PRESETS: readonly MapPreset[] = [
     id: 'shattered-mesa',
     name: 'Shattered Mesa',
     seed: 1979,
-    description: 'Central sandstone rift with flanked high ridges and mirrored core veins.',
+    description: 'Central sandstone rift · Twist: Crystal Veins (+15% Shardglass gather).',
   },
   {
     id: 'twin-spires',
     name: 'Twin Spires',
     seed: 2401,
-    description: 'Obsidian central massif splitting the mesa into twin canyon lanes.',
+    description: 'Obsidian massif & twin lanes · Twist: Eagle Perches (+0.5m high-ground range).',
   },
   {
     id: 'sun-basin',
     name: 'Sun Basin',
     seed: 3188,
-    description: 'Terraced volcanic caldera with rich Sunstone deposits and elevated rim plateaus.',
+    description: 'Volcanic caldera · Twist: Caldera Heat (+20% faster Foundry & Armory training).',
   },
   {
     id: 'frost-rift',
     name: 'Frost Rift',
     seed: 4815,
-    description: 'Glacial chasm split by three narrow ice bridges and elevated snow shelves.',
+    description: 'Glacial chasm & 3 ice bridges · Twist: Glacial Glide (+15% speed on low ice).',
   },
 ];
 

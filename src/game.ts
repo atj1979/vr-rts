@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type KilnFire, type MapId, type UnitKind } from './sim/defs.ts';
+import { BIOME_THEMES, BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type KilnFire, type MapId, type UnitKind } from './sim/defs.ts';
 import { AI_TEMPERAMENT_LABEL, Opponent, type AiTemperament } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
@@ -682,8 +682,28 @@ class Match {
       hoverIntent && this.hover && !this.build ? hoverIntent.tone : null,
       snapRadius,
     );
+    const selIds = this.playerUnits();
+    if (selIds.length > 0 && hoverIntent && this.hover && !this.build && !menuOpen && !inDrill) {
+      let sx = 0;
+      let sz = 0;
+      let n = 0;
+      for (const id of selIds) {
+        const u = this.sim.unitById(id);
+        if (u?.alive) {
+          sx += u.x;
+          sz += u.z;
+          n++;
+        }
+      }
+      if (n > 0) this.view.showDropArc(sx / n, sz / n, this.hover.x, this.hover.z, hoverIntent.tone);
+      else this.view.showDropArc(0, 0, 0, 0, null);
+    } else {
+      this.view.showDropArc(0, 0, 0, 0, null);
+    }
     this.view.update(dt, this.selected);
     const flares = this.view.contacts();
+    const tension = this.sim.obelisk.contested ? 1 : flares.length > 0 ? 0.75 : 0;
+    this.sfx.setTension(tension);
     const latest = flares.reduce<{ x: number; z: number; life: number } | null>((best, flare) => (!best || flare.life > best.life ? flare : best), null);
     this.hud.setContact(flares.length > 0, this.lookHint, latest);
     const contextView = {
@@ -1516,6 +1536,10 @@ class Match {
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent(this.aiTemperament);
     this.view.bind(this.sim);
+    this.sfx.setBiome(mapId);
+    this.sfx.setTension(0);
+    const theme = BIOME_THEMES[mapId];
+    this.note(`${this.mapName} — ${theme.modifierLabel}: ${theme.modifierBlurb}`);
     this.hud.setContact(false, this.lookHint);
     this.selected.clear();
     this.build = null;

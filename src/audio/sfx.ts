@@ -50,6 +50,9 @@ export class Sfx {
   private headUp: [number, number, number] = [0, 1, 0];
   private cue: { kind: Heard['kind']; x: number; z: number; at: [number, number, number] } | null = null;
   private side = 0;
+  private ambOscs: OscillatorNode[] = [];
+  private tensionGain: GainNode | null = null;
+  private biomeId = 'shattered-mesa';
 
   setOutput(volume: number, muted: boolean): void {
     this.volume = Math.max(0, Math.min(1, volume));
@@ -265,19 +268,55 @@ export class Sfx {
     src.stop(t + dur + 0.02);
   }
 
+  setBiome(mapId: string): void {
+    this.biomeId = mapId;
+    if (!this.ctx || !this.ambOscs.length) return;
+    const freqs = this.biomeFreqs(mapId);
+    const t = this.ctx.currentTime;
+    this.ambOscs.forEach((osc, i) => {
+      osc.frequency.setTargetAtTime(freqs[i] ?? 110, t, 0.35);
+    });
+  }
+
+  /** Ramp subtle low-end battle tension (0 = calm, 1 = active clash / contested Obelisk). */
+  setTension(level: number): void {
+    if (!this.ctx || !this.tensionGain) return;
+    const clamped = Math.max(0, Math.min(1, level));
+    this.tensionGain.gain.setTargetAtTime(clamped * 0.045, this.ctx.currentTime, 0.4);
+  }
+
+  private biomeFreqs(mapId: string): [number, number, number] {
+    if (mapId === 'twin-spires') return [130.8, 196.0, 293.7];
+    if (mapId === 'sun-basin') return [98.0, 146.8, 196.0];
+    if (mapId === 'frost-rift') return [146.8, 220.0, 329.6];
+    return [110, 164.8, 220];
+  }
+
   private ambient(ctx: AudioContext, master: GainNode): void {
     const amp = ctx.createGain();
     amp.gain.value = 0.035;
     amp.connect(master);
-    for (const freq of [110, 164.8, 220]) {
+    this.ambOscs = [];
+    const freqs = this.biomeFreqs(this.biomeId);
+    freqs.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       osc.type = 'sine';
       osc.frequency.value = freq;
       const g = ctx.createGain();
-      g.gain.value = freq === 110 ? 0.4 : 0.18;
+      g.gain.value = idx === 0 ? 0.4 : 0.18;
       osc.connect(g);
       g.connect(amp);
       osc.start();
-    }
+      this.ambOscs.push(osc);
+    });
+    const tOsc = ctx.createOscillator();
+    tOsc.type = 'triangle';
+    tOsc.frequency.value = 73.4;
+    const tGain = ctx.createGain();
+    tGain.gain.value = 0;
+    tOsc.connect(tGain);
+    tGain.connect(master);
+    tOsc.start();
+    this.tensionGain = tGain;
   }
 }
