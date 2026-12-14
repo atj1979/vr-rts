@@ -280,7 +280,7 @@ export function buildContextCommands(
         sub: !hasArmory ? 'Darts and Ramparts' : sim.kilnOf(0) === 'lance' ? 'Lance fire' : sim.kilnOf(0) === 'plate' ? 'Plate fire' : 'choose a fire',
         why: hasArmory ? '' : 'Build an Armory first',
         key: '4',
-        enabled: hasArmory,
+        enabled: true,
         warn: !hasArmory,
       },
       { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: 'B', enabled: true },

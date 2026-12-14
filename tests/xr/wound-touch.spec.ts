@@ -1,4 +1,5 @@
 import { devices, expect, test, type CDPSession } from '@playwright/test';
+import { BUILDING_STATS } from '../../src/sim/defs.ts';
 import { frames, openGame, state } from './support.ts';
 
 const { defaultBrowserType: _browser, ...iphone } = devices['iPhone 15'];
@@ -17,7 +18,7 @@ test('iPhone shows the wounded hall crack and its hit points', async ({ page }) 
   await openGame(page, false, 'match&pauseAi=1&strike=1&nick=1');
   const snap = await state(page);
   const foundry = snap.buildings.find((building) => building.owner === 0 && building.kind === 'foundry');
-  expect(foundry?.hp).toBeLessThan(1500);
+  expect(foundry?.hp).toBeLessThan(BUILDING_STATS.foundry.hp);
   expect(snap.cracks).toBeGreaterThanOrEqual(2);
   await page.waitForTimeout(1400);
   const look = page.getByTestId('alert-look');

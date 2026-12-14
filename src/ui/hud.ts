@@ -745,7 +745,11 @@ export class Hud {
     const stock = sim.players[0];
     const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
     const clockSec = Math.floor(sim.time);
-    const wristKey = `${backend}|${sim.winner}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const activeQueues = sim.buildings
+      .filter((b) => b.alive && b.owner === 0 && b.queue.length > 0)
+      .map((b) => `${b.id}:${b.queue.map((q) => `${q.kind}${Math.ceil(q.left)}`).join(',')}`)
+      .join(';');
+    const wristKey = `${backend}|${sim.winner}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -847,15 +851,17 @@ export class Hud {
 
     if (this.coachLive && sim.winner === null) {
       const hot = hoverAction === 'coach.skip';
-      this.vrButtons.unshift({ id: 'coach.skip', x: 28, y: 352, w: 220, h: 36 });
+      // Positioned in bottom-right footer band so it never overlaps 5-slot menus (y<=356) or drill buttons (y<=405).
+      this.vrButtons.push({ id: 'coach.skip', x: 348, y: 446, w: 136, h: 30 });
       ctx.fillStyle = hot ? '#f0c27a' : '#2a241c';
-      roundRect(ctx, 28, 352, 220, 36, 8);
+      roundRect(ctx, 348, 446, 136, 30, 8);
       ctx.fill();
+      ctx.lineWidth = hot ? 3 : 1.5;
       ctx.strokeStyle = hot ? '#ffffff' : '#e39b3a';
       ctx.stroke();
       ctx.fillStyle = '#f4efe4';
-      ctx.font = '16px system-ui, sans-serif';
-      ctx.fillText('Skip tip', 44, 375);
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText('Skip tip', 384, 466);
     }
 
     // Control group pills row
@@ -965,9 +971,29 @@ export class Hud {
     }
 
     if (unfinished) {
-      ctx.fillStyle = '#9aa3ad';
+      ctx.fillStyle = '#f0c27a';
       ctx.font = '15px system-ui, sans-serif';
-      ctx.fillText(`${BUILDING_STATS[unfinished.kind].label} raising (${Math.ceil(unfinished.buildLeft)}s)`, 28, 438);
+      ctx.fillText(`${BUILDING_STATS[unfinished.kind].label} raising (${Math.ceil(unfinished.buildLeft)}s)`, 28, 434);
+    } else {
+      const queuedHalls = sim.buildings.filter((b) => b.alive && b.owner === 0 && b.queue.length > 0);
+      if (queuedHalls.length) {
+        const summary = queuedHalls
+          .map((b) => {
+            const first = b.queue[0];
+            const more = b.queue.length > 1 ? ` +${b.queue.length - 1}` : '';
+            return `${UNIT_STATS[first.kind].label} ${Math.ceil(first.left)}s${more}`;
+          })
+          .join(' · ');
+        ctx.fillStyle = 'rgba(26, 44, 42, 0.92)';
+        roundRect(ctx, 28, 412, 312, 28, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#7ef0e4';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#dffbf8';
+        ctx.font = '600 14px system-ui, sans-serif';
+        ctx.fillText(`Making: ${summary}`.slice(0, 36), 38, 431);
+      }
     }
 
     ctx.lineWidth = 2;
