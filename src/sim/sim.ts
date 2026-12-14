@@ -273,6 +273,13 @@ export class Simulation {
   readonly ghosts = new Map<number, BuildingGhost>();
   events: SimEvent[] = [];
   obelisk: ObeliskState = { x: MAP_W / 2, z: MAP_H / 2, charge: 0, owner: null, surgeIn: 25, contested: false };
+  readonly stats = {
+    unitsTrained: [0, 0] as [number, number],
+    relicsClaimed: [0, 0] as [number, number],
+    obeliskSurges: [0, 0] as [number, number],
+    featuresClaimed: [0, 0] as [number, number],
+    drillsCompleted: 0,
+  };
   winner: Owner | null = null;
   time = 0;
   fogSerial = 0;
@@ -420,6 +427,7 @@ export class Simulation {
         stock.shard += 45;
         stock.flux += 25;
         stock.cinder += 20;
+        this.stats.obeliskSurges[ob.owner] += 1;
         this.events.push({ type: 'obeliskSurge', owner: ob.owner, x: ob.x, z: ob.z });
       }
     }
@@ -716,6 +724,7 @@ export class Simulation {
       { magnitude: building.boostMag, stacks: building.boostStacks, remaining: building.boostLeft },
       score,
     );
+    if (building.owner === 0) this.stats.drillsCompleted += 1;
     building.boostMag = next.magnitude;
     building.boostStacks = next.stacks;
     building.boostLeft = next.remaining;
@@ -916,6 +925,7 @@ export class Simulation {
       if (item.left <= 0) {
         building.queue.shift();
         this.spawnTrained(building, item.kind);
+        this.stats.unitsTrained[building.owner] += 1;
         this.events.push({ type: 'trainComplete', owner: building.owner, kind: item.kind });
       }
     }
@@ -1165,6 +1175,7 @@ export class Simulation {
     } else {
       stock[carry.kind] += carry.amount;
     }
+    if (isRelicKind(carry.kind)) this.stats.relicsClaimed[unit.owner] += 1;
     this.events.push({
       type: 'deliver',
       owner: unit.owner,
@@ -2000,6 +2011,7 @@ export class Simulation {
       claimed.yaw = Math.atan2(MAP_W / 2 - claimed.x, MAP_H / 2 - claimed.z);
     }
     feat.active = false;
+    this.stats.featuresClaimed[owner] += 1;
     feat.hp = 0;
     feat.harvestLeft = 0;
     feat.respawnLeft = stat.respawnTime;

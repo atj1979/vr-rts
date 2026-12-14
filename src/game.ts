@@ -39,7 +39,7 @@ import { ControlsMenu } from './ui/controls-menu.ts';
 import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
-import { loadSettings, pickRandomMap, saveSettings, type GameSettings, type MapPreset } from './ui/settings.ts';
+import { loadSettings, MAP_PRESETS, pickRandomMap, saveSettings, type GameSettings, type MapPreset } from './ui/settings.ts';
 import type { Gallery } from './gallery/showroom.ts';
 import './globals.ts';
 
@@ -103,7 +103,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     canvas,
     {
       grab: () => sfx.drillGrab(),
-      place: () => sfx.drillPlace(),
+      place: (combo?: number) => sfx.drillPlace(combo),
       miss: () => sfx.drillMiss(),
       done: () => sfx.drillDone(),
     },
@@ -325,7 +325,9 @@ export async function boot(root: HTMLElement): Promise<void> {
       const seedNum = Number(params.get('seed'));
       const rawMap = params.get('map');
       const mapId: MapId | undefined =
-        rawMap === 'shattered-mesa' || rawMap === 'twin-spires' || rawMap === 'sun-basin' ? rawMap : undefined;
+        rawMap === 'shattered-mesa' || rawMap === 'twin-spires' || rawMap === 'sun-basin' || rawMap === 'frost-rift'
+          ? rawMap
+          : undefined;
       session.startMatchWith({
         seed: Number.isFinite(seedNum) && seedNum > 0 ? Math.floor(seedNum) : 1979,
         mapId,
@@ -970,6 +972,7 @@ class Match {
     onAction('menu.point', (pulse) => this.menuPoint(pulse));
     onAction('ui.poke', (pulse) => this.poke(pulse));
     onAction('match.restart', () => this.restart());
+    onAction('match.nextMap', () => this.nextMap());
   }
 
   private previewBox(frame: ActionFrame): void {
@@ -1498,6 +1501,14 @@ class Match {
     this.view.table.quaternion.premultiply(_yaw);
   }
 
+  private nextMap(): void {
+    const idx = MAP_PRESETS.findIndex((m) => m.id === this.mapId);
+    const next = MAP_PRESETS[(idx + 1) % MAP_PRESETS.length] ?? MAP_PRESETS[0];
+    this.mapName = next.name;
+    this.restart(next.seed, next.id);
+    this.note(`Next mesa: ${next.name}`);
+  }
+
   private restart(seed = this.seed, mapId = this.mapId): void {
     this.seed = seed;
     this.mapId = mapId;
@@ -1706,18 +1717,25 @@ class Match {
         if (visible) {
           if (event.kind === 'prism') {
             this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary);
-            if (!event.secondary) {
-              this.view.addWave(event.tx, event.tz, 0.55, event.owner === 0 ? '#7dff9b' : '#ff7ad9', 0.24);
-              if (event.owner === 0) this.sfx.prismBeam();
-            }
+            this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, event.owner === 0 ? '#7dff9b' : '#ff7ad9', 0.26);
+            if (!event.secondary && event.owner === 0) this.sfx.prismBeam();
+          } else if (event.kind === 'warden') {
+            // Twin Relic Warden prism-lances + bright impact ring
+            this.view.addBeam(event.x - 0.14, event.z, event.tx, event.tz, event.owner, false);
+            this.view.addBeam(event.x + 0.14, event.z, event.tx, event.tz, event.owner, true);
+            this.view.addWave(event.tx, event.tz, 0.78, event.owner === 0 ? '#ffe066' : '#c4b6ff', 0.28);
+            if (event.owner === 0) { this.sfx.prismBeam(); this.feel('hit'); }
           } else if (event.kind === 'bastion') {
-            this.view.addWave(event.tx, event.tz, 1.65, event.owner === 0 ? (event.focused ? '#ffe066' : '#b48cff') : '#ff7ad9', 0.36);
+            // Double concentric siege crater shockwave
+            this.view.addWave(event.tx, event.tz, 1.95, event.owner === 0 ? (event.focused ? '#ffe066' : '#b48cff') : '#ff7ad9', 0.4);
+            this.view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
             if (event.owner === 0) this.sfx.bastionImpact();
           } else if (event.kind === 'rampart') {
-            this.view.addWave(event.tx, event.tz, 0.72, event.focused ? '#ffe066' : '#ffd27a', 0.22);
+            this.view.addWave(event.tx, event.tz, 0.78, event.focused ? '#ffe066' : '#ffd27a', 0.24);
             if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
           } else {
             if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused);
+            if (event.focused) this.view.addWave(event.tx, event.tz, 0.44, '#ffe066', 0.18);
             if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
           }
         }

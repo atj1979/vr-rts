@@ -12,7 +12,7 @@ type ControlPoint = 'start' | 'toggle' | 'return' | 'none';
 
 export interface DrillSfx {
   grab(): void;
-  place(): void;
+  place(combo?: number): void;
   miss(): void;
   done(): void;
 }
@@ -177,7 +177,7 @@ export class TrainingSession {
       this.scene.update(dt, hands, this.elapsed, this.duration);
       const views = this.scene.snapshot();
       this.held = views.filter((view) => view.held).length;
-      if (this.scene.score > before) this.sfx.place();
+      if (this.scene.score > before) this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)));
       else if (this.held < heldBefore) this.sfx.miss();
       else if (this.held > heldBefore) this.sfx.grab();
       if (!this.freeplay && this.elapsed >= this.duration) this.finish();
@@ -618,17 +618,45 @@ export class TrainingSession {
     ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
     ctx.fillStyle = '#f4efe4';
     ctx.font = '700 64px system-ui, sans-serif';
-    ctx.fillText(timerText, 36, 96);
+    ctx.fillText(timerText, 36, 86);
     ctx.textAlign = 'right';
-    ctx.fillText(String(view.score), canvas.width - 36, 96);
+    ctx.fillText(String(view.score), canvas.width - 36, 86);
     ctx.textAlign = 'left';
-    ctx.font = '36px system-ui, sans-serif';
+
+    // Live 3D boost-tier progress bar (Glint 20 -> Glow 40 -> Flare 70 -> Beacon 100)
+    const barX = 36;
+    const barY = 104;
+    const barW = canvas.width - 72;
+    const barH = 22;
+    const fillFrac = Math.min(1, view.score / 100);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(barX, barY, barW, barH);
+    const tierColor =
+      view.score >= 100 ? '#7dff9b' : view.score >= 70 ? '#ffe066' : view.score >= 40 ? '#7ef0e4' : '#e39b3a';
+    ctx.fillStyle = tierColor;
+    ctx.fillRect(barX, barY, Math.round(barW * fillFrac), barH);
+    ctx.strokeStyle = 'rgba(244, 239, 228, 0.45)';
+    ctx.lineWidth = 2;
+    for (const mark of [0.2, 0.4, 0.7]) {
+      const mx = barX + Math.round(barW * mark);
+      ctx.beginPath();
+      ctx.moveTo(mx, barY);
+      ctx.lineTo(mx, barY + barH);
+      ctx.stroke();
+    }
+    ctx.font = '600 22px system-ui, sans-serif';
+    ctx.fillStyle = tierColor;
+    ctx.textAlign = 'right';
+    ctx.fillText(view.tier === 'none' ? 'Next: Glint (20)' : view.tier.toUpperCase(), canvas.width - 36, 150);
+    ctx.textAlign = 'left';
+
+    ctx.font = '32px system-ui, sans-serif';
     ctx.fillStyle = '#f0c27a';
-    ctx.fillText(line.slice(0, 64), 36, 180);
+    ctx.fillText(line.slice(0, 62), 36, 196);
     if (this.phase === 'results') {
-      ctx.font = '28px system-ui, sans-serif';
+      ctx.font = '26px system-ui, sans-serif';
       ctx.fillStyle = '#d5d0c6';
-      ctx.fillText('Poke the amber bar or press Enter', 36, 228);
+      ctx.fillText('Poke the amber bar or press Enter', 36, 234);
     }
     if (this.panelTex) this.panelTex.needsUpdate = true;
   }

@@ -99,6 +99,14 @@ export class CarryScene {
       const hand = hands.find((item) => item.id === piece.holder);
       if (hand?.grabHeld) {
         this.root.worldToLocal(this.local.copy(hand.position));
+        // Gentle magnetic snap preview when hovering a matching socket
+        for (const slot of this.slots) {
+          if (!slot.object.visible || slot.kind !== piece.kind) continue;
+          if (this.local.distanceTo(slot.object.position) < PLACE_RADIUS * 1.35) {
+            this.local.lerp(slot.object.position, 0.42);
+            break;
+          }
+        }
         piece.object.position.copy(this.local);
       }
       if (!hand || !hand.grabHeld) {
@@ -210,19 +218,24 @@ export class CarryScene {
     }
     if (!best) return;
     this.score += PLACE_POINTS;
-    best.flash = 0.25;
+    best.flash = 0.35;
     piece.object.position.copy(piece.home);
   }
 
   private paintSlots(): void {
+    const now = performance.now();
     for (const slot of this.slots) {
       const ring = slot.object.getObjectByName('slot-ring') as THREE.Mesh | undefined;
       const mat = ring?.material as THREE.MeshBasicMaterial | undefined;
       if (!mat) continue;
       const hot = slot.flash > 0;
-      mat.color.set(hot ? '#ffffff' : slot.primary ? '#f0c27a' : '#ff9adf');
-      const pulse = 1 + Math.sin(performance.now() * 0.006) * 0.08;
-      ring?.scale.setScalar(hot ? 1.25 : pulse);
+      const near = !hot && this.pieces.some(
+        (p) => p.holder !== null && p.kind === slot.kind && p.object.position.distanceTo(slot.object.position) < PLACE_RADIUS * 1.35,
+      );
+      mat.color.set(hot ? '#ffffff' : near ? '#7ef0e4' : slot.primary ? '#f0c27a' : '#ff9adf');
+      const pulse = 1 + Math.sin(now * 0.006) * 0.08;
+      const burst = hot ? 1 + (1 - slot.flash / 0.35) * 0.55 : near ? 1.18 : pulse;
+      ring?.scale.setScalar(burst);
     }
   }
 }

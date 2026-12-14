@@ -34,6 +34,7 @@ export class FrontMenu {
   onSettingsChange: (settings: GameSettings) => void = () => {};
 
   private settings: GameSettings;
+  private seedOverride: number | null = null;
   private readonly buttons: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
 
@@ -125,7 +126,13 @@ export class FrontMenu {
     else if (action === 'back') this.setView('home');
     else if (action === 'pick-map' && value) {
       const map = MAP_PRESETS.find((m) => m.id === value);
-      if (map) this.onSelectMap(map);
+      if (map) {
+        const seed = this.seedOverride ?? map.seed;
+        this.onSelectMap({ ...map, seed });
+      }
+    } else if (action === 'new-seed') {
+      this.seedOverride = Math.floor(1000 + Math.random() * 8999);
+      this.render();
     } else if (action === 'cam-speed' && value) {
       const num = Number(value);
       if (Number.isFinite(num)) this.updateSettings({ cameraSpeed: num });
@@ -142,7 +149,10 @@ export class FrontMenu {
     else if (id === 'nav:home') this.setView('home');
     else if (id.startsWith('map:')) {
       const map = MAP_PRESETS.find((m) => m.id === id.slice(4));
-      if (map) this.onSelectMap(map);
+      if (map) this.onSelectMap({ ...map, seed: this.seedOverride ?? map.seed });
+    } else if (id === 'set:seed') {
+      this.seedOverride = Math.floor(1000 + Math.random() * 8999);
+      this.render();
     } else if (id === 'set:mute') {
       this.updateSettings({ muted: !this.settings.muted });
     } else if (id === 'set:vol-') {
@@ -207,6 +217,13 @@ export class FrontMenu {
           <div class="setting-row">
             <span>Umbra AI Style</span>
             <div class="setting-ctrl seg-group">${aiButtons}</div>
+          </div>
+          <div class="setting-row">
+            <span>Mesa Seed</span>
+            <div class="setting-ctrl">
+              <b>${this.seedOverride ? `#${this.seedOverride}` : 'Preset'}</b>
+              <button type="button" class="seg-btn" data-action="new-seed" data-testid="maps-new-seed">New Seed</button>
+            </div>
           </div>
           <p>Choose a prebuilt mesa sector to launch skirmish mode.</p>
           <div class="map-grid">${cards}</div>
@@ -276,10 +293,13 @@ export class FrontMenu {
     }
     if (this.view === 'maps') {
       MAP_PRESETS.forEach((m, i) => {
-        this.makeButton(`map:${m.id}`, m.name, (i - 1) * 0.48, 1.32, -1.25, i === 0);
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        this.makeButton(`map:${m.id}`, m.name, (col - 0.5) * 0.5, 1.44 - row * 0.2, -1.25, i === 0);
       });
-      this.makeButton('set:ai', `AI: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, -0.25, 1.08, -1.25);
-      this.makeButton('nav:home', 'Back', 0.25, 1.08, -1.25);
+      this.makeButton('set:ai', `AI: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, -0.34, 1.0, -1.25);
+      this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0.14, 1.0, -1.25);
+      this.makeButton('nav:home', 'Back', 0.58, 1.0, -1.25);
       return;
     }
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];

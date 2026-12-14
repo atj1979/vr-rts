@@ -10,7 +10,7 @@ export type ResourceKind = CoreResourceKind | RelicResourceKind;
 export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden';
 /** One heat for a player's Armory, for the whole match. */
 export type KilnFire = 'lance' | 'plate';
-export type MapId = 'shattered-mesa' | 'twin-spires' | 'sun-basin';
+export type MapId = 'shattered-mesa' | 'twin-spires' | 'sun-basin' | 'frost-rift';
 export type MapFeatureKind = 'bloom' | 'beetle' | 'warden';
 
 export interface MapFeatureStat {
@@ -100,6 +100,15 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propKind: 'vent',
     propColor: '#4c3228',
     propAccent: '#ffb84d',
+  },
+  'frost-rift': {
+    id: 'frost-rift',
+    low: '#1f4968',
+    mid: '#8bc8e6',
+    high: '#eef8ff',
+    propKind: 'spire',
+    propColor: '#4da3c9',
+    propAccent: '#9ef5ff',
   },
 };
 export type BuildingKind = 'foundry' | 'armory' | 'waystation';

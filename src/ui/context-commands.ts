@@ -46,6 +46,7 @@ export type HudAction =
   | 'group.save.3'
   | 'menu.toggle'
   | 'match.restart'
+  | 'match.nextMap'
   | 'alert.look'
   | 'relic.look'
   | 'table.tilt.step'

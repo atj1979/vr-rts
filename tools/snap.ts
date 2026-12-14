@@ -3,7 +3,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
-const DEFAULT_BIOMES = ['shattered-mesa', 'twin-spires', 'sun-basin'] as const;
+const DEFAULT_BIOMES = ['shattered-mesa', 'twin-spires', 'sun-basin', 'frost-rift'] as const;
 const DEFAULT_ASSETS = ['bloom', 'beetle', 'dormant-warden', 'prism', 'bastion', 'warden'] as const;
 
 interface SnapArgs {

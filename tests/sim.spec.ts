@@ -883,6 +883,11 @@ obDart.hp = 9999;
 enemyContest.hp = 9999;
 obSim.update(0.05);
 check(obSim.obelisk.contested === true, 'enemy combat unit in ring contests the Sun Obelisk');
+check(obSim.stats.unitsTrained[0] >= 1 && obSim.stats.obeliskSurges[0] >= 1, 'match scorecard tracks trained units and Obelisk surges');
+
+// --- 4th Biome: Frost Rift generates symmetrically with playable center ---
+const frostSim = new Simulation(4815, 'frost-rift');
+check(frostSim.map.mapId === 'frost-rift' && frostSim.nodes.length >= 12 && frostSim.features.length >= 6, 'Frost Rift generates balanced nodes and features');
 
 if (failed) {
   console.error(`${failed} check(s) failed`);
