@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { BIOME_THEMES, BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type KilnFire, type MapId, type UnitKind } from './sim/defs.ts';
-import { AI_TEMPERAMENT_LABEL, Opponent, type AiTemperament } from './sim/ai.ts';
+import { AI_TEMPERAMENT_LABEL, Opponent, type AiDifficulty, type AiTemperament } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
 import { loadNative } from './wasm/native.ts';
@@ -128,6 +128,8 @@ export async function boot(root: HTMLElement): Promise<void> {
     desktop.panSpeed = settings.cameraSpeed;
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
+    session.setAiDifficulty(settings.aiDifficulty);
+    controls.muted = settings.muted;
     hud.setPause(settings.pauseTraining);
     front.setSettings(settings);
   };
@@ -140,6 +142,14 @@ export async function boot(root: HTMLElement): Promise<void> {
   desktop.panSpeed = settings.cameraSpeed;
   session.pauseMatch = settings.pauseTraining;
   session.setAiTemperament(settings.aiTemperament);
+  session.setAiDifficulty(settings.aiDifficulty);
+  controls.muted = settings.muted;
+  controls.onRestart = () => emitAction('match.restart');
+  controls.onNextMap = () => emitAction('match.nextMap');
+  controls.onToggleMute = () => {
+    applySettings({ ...settings, muted: !settings.muted });
+    return settings.muted;
+  };
   session.onPauseChange = (paused) => {
     applySettings({ ...settings, pauseTraining: paused });
   };
@@ -193,6 +203,7 @@ export async function boot(root: HTMLElement): Promise<void> {
 
   const applyMode = (next: AppMode) => {
     mode = next;
+    controls.inMatch = next === 'match';
     const inMatchDrill = next === 'match' && session.drilling;
     view.table.visible = next === 'match' && !session.drilling;
     floor.visible = next !== 'gallery';
@@ -254,6 +265,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   front.onOpenDev = () => applyMode('dev');
   front.onSettingsChange = (next) => applySettings(next);
   devMenu.onBack = () => {
+    front.setView('home');
+    applyMode('menu');
+  };
+  controls.onMainMenu = () => {
     front.setView('home');
     applyMode('menu');
   };
@@ -567,10 +582,16 @@ class Match {
   }
 
   private aiTemperament: AiTemperament = 'balanced';
+  private aiDifficulty: AiDifficulty = 'standard';
 
   setAiTemperament(next: AiTemperament): void {
     this.aiTemperament = next;
     this.ai.setTemperament(next);
+  }
+
+  setAiDifficulty(next: AiDifficulty): void {
+    this.aiDifficulty = next;
+    this.ai.setDifficulty(next);
   }
 
   startMatchWith(opts: DevMatchOptions, mapName = 'Shattered Mesa'): void {
@@ -1543,7 +1564,7 @@ class Match {
     this.mapId = mapId;
     this.sim = new Simulation(seed, mapId);
     if (this.revealMap) this.sim.revealAll(0);
-    this.ai = new Opponent(this.aiTemperament);
+    this.ai = new Opponent(this.aiTemperament, this.aiDifficulty);
     this.view.bind(this.sim);
     this.sfx.setBiome(mapId);
     this.sfx.setTension(0);

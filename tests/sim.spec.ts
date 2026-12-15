@@ -949,6 +949,27 @@ const speedBeforeOc = spireSim.effectiveSpeed(ocUnit);
 check(spireSim.castOvercharge(0, ocUnit.x, ocUnit.z).ok, 'Overcharge casts on friendly units');
 check(spireSim.effectiveSpeed(ocUnit) > speedBeforeOc * 1.2, 'Overcharge boosts unit movement speed');
 
+// --- AI Challenge Levels (Casual vs Commander) ---
+const casualSim = new Simulation(1979);
+const cmdSim = new Simulation(1979);
+const casualAi = new Opponent('balanced', 'casual');
+const cmdAi = new Opponent('balanced', 'commander');
+casualSim.players[1].shard = 1200;
+casualSim.players[1].flux = 600;
+casualSim.players[1].cinder = 400;
+cmdSim.players[1].shard = 1200;
+cmdSim.players[1].flux = 600;
+cmdSim.players[1].cinder = 400;
+for (let i = 0; i < 600; i++) {
+  casualSim.update(0.1);
+  casualAi.update(casualSim, 0.1);
+  cmdSim.update(0.1);
+  cmdAi.update(cmdSim, 0.1);
+}
+const casualArmy = casualSim.units.filter((u) => u.alive && u.owner === 1).length;
+const cmdArmy = cmdSim.units.filter((u) => u.alive && u.owner === 1).length;
+check(cmdArmy >= casualArmy, 'Commander AI fields at least as large a force as Casual AI');
+
 // --- 4 tactile <=20s VR drill mechanics: events, quench ready, sort miss, strike swing ---
 const stubMake = () => new THREE.Group();
 const strikeScene = new CarryScene(sceneMeta('armory-hammer')!, stubMake);

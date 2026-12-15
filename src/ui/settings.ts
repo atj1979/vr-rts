@@ -1,5 +1,5 @@
 import type { MapId } from '../sim/defs.ts';
-import type { AiTemperament } from '../sim/ai.ts';
+import type { AiDifficulty, AiTemperament } from '../sim/ai.ts';
 
 export interface MapPreset {
   id: MapId;
@@ -52,6 +52,8 @@ export interface GameSettings {
   haptics: boolean;
   /** Skirmish opponent personality (Scout / Balanced / Siege). */
   aiTemperament: AiTemperament;
+  /** Skirmish opponent challenge level (Casual / Standard / Commander). */
+  aiDifficulty: AiDifficulty;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -65,6 +67,7 @@ export function defaultSettings(): GameSettings {
     pauseTraining: true,
     haptics: true,
     aiTemperament: 'balanced',
+    aiDifficulty: 'standard',
   };
 }
 
@@ -90,6 +93,10 @@ export function loadSettings(): GameSettings {
         parsed.aiTemperament === 'scout' || parsed.aiTemperament === 'balanced' || parsed.aiTemperament === 'siege'
           ? parsed.aiTemperament
           : fallback.aiTemperament,
+      aiDifficulty:
+        parsed.aiDifficulty === 'casual' || parsed.aiDifficulty === 'standard' || parsed.aiDifficulty === 'commander'
+          ? parsed.aiDifficulty
+          : fallback.aiDifficulty,
     };
   } catch {
     return fallback;

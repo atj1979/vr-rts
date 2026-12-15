@@ -48,6 +48,12 @@ export class ControlsMenu {
   scroll = 0;
   presenting = false;
   onChange: () => void = () => {};
+  onRestart: () => void = () => {};
+  onNextMap: () => void = () => {};
+  onMainMenu: () => void = () => {};
+  onToggleMute: () => boolean = () => false;
+  inMatch = false;
+  muted = false;
   private readonly root: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -178,6 +184,28 @@ export class ControlsMenu {
       this.close();
       return;
     }
+    if (id === 'match-restart') {
+      this.close();
+      this.onRestart();
+      return;
+    }
+    if (id === 'match-next') {
+      this.close();
+      this.onNextMap();
+      return;
+    }
+    if (id === 'match-main') {
+      this.close();
+      this.onMainMenu();
+      return;
+    }
+    if (id === 'match-mute') {
+      this.muted = this.onToggleMute();
+      this.message = this.muted ? 'Audio muted.' : 'Audio enabled.';
+      this.signature = '';
+      this.draw();
+      return;
+    }
     if (id === 'cancel-capture') {
       this.cancelCapture();
       return;
@@ -301,15 +329,18 @@ export class ControlsMenu {
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = '#f4efe4';
-    ctx.font = '600 28px system-ui, sans-serif';
-    ctx.fillText('CONTROLS', 28, 46);
-    ctx.font = '18px system-ui, sans-serif';
-    ctx.fillStyle = '#e39b3a';
-    ctx.fillText(profile.name, 200, 44);
-    for (const widget of this.widgets) this.paintWidget(widget);
-    ctx.fillStyle = '#f4efe4';
+    ctx.font = '600 26px system-ui, sans-serif';
+    ctx.fillText(this.inMatch ? 'MATCH PAUSED' : 'CONTROLS', 28, 44);
     ctx.font = '16px system-ui, sans-serif';
-    wrap(ctx, this.message, 28, 500, 710);
+    ctx.fillStyle = '#e39b3a';
+    ctx.fillText(profile.name, 232, 43);
+    for (const widget of this.widgets) this.paintWidget(widget);
+    ctx.fillStyle = '#9aa3ad';
+    ctx.font = '14px system-ui, sans-serif';
+    ctx.fillText('Relics -> Prism/Bastion  ·  Sun Obelisk -> +10% dmg & Surges  ·  20s Drills -> Boosts', 28, 502);
+    ctx.fillStyle = '#f4efe4';
+    ctx.font = '15px system-ui, sans-serif';
+    wrap(ctx, this.message, 28, 524, 710);
   }
 
   private paintWidget(widget: MenuWidget): void {
@@ -328,6 +359,8 @@ export class ControlsMenu {
   private syncDom(store: ControlsStore, profile: ControlProfile): void {
     const signature = JSON.stringify({
       open: this.open,
+      inMatch: this.inMatch,
+      muted: this.muted,
       profile: profile.id,
       profiles: store.profiles.map((item) => item.id),
       edit: this.editContext,
@@ -347,8 +380,18 @@ export class ControlsMenu {
     const conflict = this.conflict
       ? `<div class="conflict"><p>${this.message}</p><button type="button" data-menu="replace" data-testid="conflict-replace">Replace</button><button type="button" data-menu="cancel-conflict">Keep</button></div>`
       : '';
+    const matchBar = this.inMatch
+      ? `<div class="profile-row" style="flex-wrap:wrap;gap:6px;">
+          <button type="button" data-menu="match-restart" data-testid="menu-restart">Restart</button>
+          <button type="button" data-menu="match-next" data-testid="menu-next">Next Map</button>
+          <button type="button" data-menu="match-mute" data-testid="menu-mute">${this.muted ? 'Unmute' : 'Mute'}</button>
+          <button type="button" data-menu="match-main" data-testid="menu-main">Main Menu</button>
+        </div>
+        <p class="menu-message" style="color:#9aa3ad;margin:0;font-size:12px;">Relics → Prism/Bastion · Sun Obelisk → +10% dmg &amp; Surges · 20s Drills → Hall Boosts</p>`
+      : '';
     this.root.innerHTML = `
-      <header><h2>Controls</h2><button type="button" data-menu="close" data-testid="menu-close">Close</button></header>
+      <header><h2>${this.inMatch ? 'Match Menu' : 'Controls'}</h2><button type="button" data-menu="close" data-testid="menu-close">${this.inMatch ? 'Resume' : 'Close'}</button></header>
+      ${matchBar}
       <div class="profile-row">
         <button type="button" data-menu="profile-prev" data-testid="profile-prev" aria-label="Previous profile">Prev</button>
         <strong data-testid="profile-name">${profile.name}</strong>
@@ -375,41 +418,53 @@ export class ControlsMenu {
 
 function layout(profile: ControlProfile, menu: ControlsMenu): MenuWidget[] {
   const widgets: MenuWidget[] = [
-    { id: 'close', label: 'Close', x: 630, y: 18, w: 110, h: 36 },
-    { id: 'profile-prev', label: 'Prev', x: 24, y: 64, w: 72, h: 34 },
-    { id: 'profile-next', label: 'Next', x: 360, y: 64, w: 72, h: 34 },
-    { id: 'tab-battlefield', label: 'Field', x: 24, y: 108, w: 150, h: 32 },
-    { id: 'tab-placement', label: 'Place', x: 184, y: 108, w: 150, h: 32 },
-    { id: 'tab-menu', label: 'Menu', x: 344, y: 108, w: 150, h: 32 },
-    { id: 'tab-scene', label: 'Scene', x: 504, y: 108, w: 150, h: 32 },
+    { id: 'close', label: menu.inMatch ? 'Resume' : 'Close', x: 630, y: 18, w: 110, h: 36 },
   ];
+  if (menu.inMatch) {
+    widgets.push(
+      { id: 'match-restart', label: 'Restart', x: 24, y: 62, w: 150, h: 34 },
+      { id: 'match-next', label: 'Next Map', x: 184, y: 62, w: 150, h: 34 },
+      { id: 'match-mute', label: menu.muted ? 'Unmute' : 'Mute', x: 344, y: 62, w: 150, h: 34 },
+      { id: 'match-main', label: 'Main Menu', x: 504, y: 62, w: 150, h: 34 },
+    );
+  }
+  const yOff = menu.inMatch ? 42 : 0;
+  widgets.push(
+    { id: 'profile-prev', label: 'Prev', x: 24, y: 64 + yOff, w: 72, h: 34 },
+    { id: 'profile-next', label: 'Next', x: 360, y: 64 + yOff, w: 72, h: 34 },
+    { id: 'tab-battlefield', label: 'Field', x: 24, y: 108 + yOff, w: 150, h: 32 },
+    { id: 'tab-placement', label: 'Place', x: 184, y: 108 + yOff, w: 150, h: 32 },
+    { id: 'tab-menu', label: 'Menu', x: 344, y: 108 + yOff, w: 150, h: 32 },
+    { id: 'tab-scene', label: 'Scene', x: 504, y: 108 + yOff, w: 150, h: 32 },
+  );
   const actions = visibleActions(menu.editContext);
-  const maxScroll = Math.max(0, actions.length - 8);
+  const rows = menu.inMatch ? 7 : 8;
+  const maxScroll = Math.max(0, actions.length - rows);
   menu.scroll = Math.min(menu.scroll, maxScroll);
-  actions.slice(menu.scroll, menu.scroll + 8).forEach((action, index) => {
+  actions.slice(menu.scroll, menu.scroll + rows).forEach((action, index) => {
     const hint = primaryHint(profile, menu.editContext, action.id, menu.presenting);
     widgets.push({
       id: `bind:${action.id}`,
       label: `${action.label}  ·  ${hint}`.slice(0, 48),
       x: 24,
-      y: 150 + index * 40,
+      y: 150 + yOff + index * 40,
       w: 620,
       h: 34,
     });
   });
   widgets.push(
-    { id: 'scroll-up', label: 'Up', x: 656, y: 150, w: 84, h: 34 },
-    { id: 'scroll-down', label: 'Down', x: 656, y: 190, w: 84, h: 34 },
-    { id: 'reset', label: 'Reset', x: 24, y: 530, w: 110, h: 36 },
-    { id: 'new-profile', label: 'New', x: 144, y: 530, w: 110, h: 36 },
-    { id: 'export', label: 'Export', x: 264, y: 530, w: 110, h: 36 },
+    { id: 'scroll-up', label: 'Up', x: 656, y: 150 + yOff, w: 84, h: 34 },
+    { id: 'scroll-down', label: 'Down', x: 656, y: 190 + yOff, w: 84, h: 34 },
+    { id: 'reset', label: 'Reset', x: 24, y: 540, w: 110, h: 36 },
+    { id: 'new-profile', label: 'New', x: 144, y: 540, w: 110, h: 36 },
+    { id: 'export', label: 'Export', x: 264, y: 540, w: 110, h: 36 },
   );
-  if (!profile.builtin) widgets.push({ id: 'delete-profile', label: 'Delete', x: 384, y: 530, w: 110, h: 36 });
-  if (menu.capturing) widgets.push({ id: 'cancel-capture', label: 'Cancel', x: 520, y: 530, w: 120, h: 36 });
+  if (!profile.builtin) widgets.push({ id: 'delete-profile', label: 'Delete', x: 384, y: 540, w: 110, h: 36 });
+  if (menu.capturing) widgets.push({ id: 'cancel-capture', label: 'Cancel', x: 520, y: 540, w: 120, h: 36 });
   if (menu.conflict) {
     widgets.push(
-      { id: 'replace', label: 'Replace', x: 400, y: 580, w: 140, h: 36 },
-      { id: 'cancel-conflict', label: 'Keep', x: 552, y: 580, w: 140, h: 36 },
+      { id: 'replace', label: 'Replace', x: 400, y: 584, w: 140, h: 36 },
+      { id: 'cancel-conflict', label: 'Keep', x: 552, y: 584, w: 140, h: 36 },
     );
   }
   return widgets;

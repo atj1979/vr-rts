@@ -44,6 +44,9 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
 
   await openGame(page, true, QUERY);
   await enterVr(page);
+  // Park starting Couriers so Shardglass deliveries cannot refill the bank mid-assertion on slow CI CPUs.
+  await poke(page, 'select.idle');
+  await poke(page, 'order.stop');
   await poke(page, 'build.menu');
   await poke(page, 'build.armory');
   const pad = (await state(page)).pads?.find((item) => item.kind === 'armory');
@@ -73,9 +76,13 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   expect(priced.slots?.find((slot) => slot.id === 'train.prism')?.why ?? '').toContain('Prism Heart');
   await lookAt(page, 'train.rampart');
   await page.waitForTimeout(500);
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 14; n++) {
     const why = (await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
     if (/Shardglass|Fluxwell/.test(why)) break;
+    if (why.includes('Queue')) {
+      await advance(page, 4);
+      continue;
+    }
     await poke(page, 'train.dart');
   }
   await lookAt(page, 'train.dart');
