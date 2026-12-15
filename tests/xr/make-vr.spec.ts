@@ -44,6 +44,9 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
 
   await openGame(page, true, QUERY);
   await enterVr(page);
+  // Park starting Couriers so Shardglass deliveries cannot refill the bank mid-assertion on slow CI CPUs.
+  await poke(page, 'select.idle');
+  await poke(page, 'order.stop');
   await poke(page, 'build.menu');
   await poke(page, 'build.armory');
   const pad = (await state(page)).pads?.find((item) => item.kind === 'armory');
