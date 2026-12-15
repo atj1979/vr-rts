@@ -16,7 +16,7 @@ export function createUnitMaterial(): THREE.MeshStandardMaterial {
     emissive: new THREE.Color('#000000'),
     emissiveIntensity: 1,
   });
-  material.customProgramCacheKey = () => 'glassreach-unit-v1';
+  material.customProgramCacheKey = () => 'glassreach-unit-v2';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = { value: 0 };
     const entry: CompiledShader = {
@@ -38,7 +38,8 @@ attribute vec3 aAnim;
 attribute vec3 aTeam;
 uniform float uTime;
 varying float vTeamMask;
-varying vec3 vTeamColor;`,
+varying vec3 vTeamColor;
+varying float vSelected;`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -64,20 +65,28 @@ transformed.x = mix(transformed.x, rx, halo);
 transformed.z = mix(transformed.z, rz, halo);
 transformed.y += halo * (sin(uTime * 3.8 + aAnim.x) * 0.045 + working * sin(uTime * 7.0 + aAnim.x) * 0.05);
 vTeamMask = teamMask;
-vTeamColor = aTeam;`,
+vTeamColor = aTeam;
+vSelected = aAnim.z;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
+uniform float uTime;
 varying float vTeamMask;
-varying vec3 vTeamColor;`,
+varying vec3 vTeamColor;
+varying float vSelected;`,
       )
       .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb, vTeamColor, vTeamMask);')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-totalEmissiveRadiance += vTeamColor * vTeamMask * 0.32;`,
+totalEmissiveRadiance += vTeamColor * vTeamMask * 0.32;
+if (vSelected > 0.5) {
+  float rim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.0);
+  float selPulse = 0.72 + 0.28 * sin(uTime * 6.0);
+  totalEmissiveRadiance += vec3(0.49, 0.94, 0.89) * (0.24 + rim * 1.45) * selPulse;
+}`,
       );
   };
   return material;
@@ -111,6 +120,34 @@ export function teamMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
     metalness: 0.35,
     emissive: color.clone(),
     emissiveIntensity: 0.22,
+  });
+}
+
+const SEL_RIM = new THREE.Color('#7ef0e4');
+
+/** Applies or clears a luminous cyan-gold emissive selection glow on skinned units and structures. */
+export function setSelectionHighlight(root: THREE.Object3D, selected: boolean, pulse = 1): void {
+  const prev = !!root.userData._selLit;
+  if (!selected && !prev) return;
+  root.userData._selLit = selected;
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+      if (m.userData._baseEmissive === undefined) {
+        m.userData._baseEmissive = m.emissive.getHex();
+        m.userData._baseEmissiveIntensity = m.emissiveIntensity;
+      }
+      if (selected) {
+        m.emissive.copy(SEL_RIM);
+        m.emissiveIntensity = (0.34 + 0.16 * pulse) + (m.name === 'team_color' ? 0.18 : 0);
+      } else {
+        m.emissive.setHex(m.userData._baseEmissive as number);
+        m.emissiveIntensity = m.userData._baseEmissiveIntensity as number;
+      }
+    }
   });
 }
 
