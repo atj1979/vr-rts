@@ -17,7 +17,8 @@ import {
   footprintOf,
   type MapId,
 } from '../src/sim/defs.ts';
-import { catalogPropIds, SCENE_CATALOG, scenesForBuilding } from '../src/training/catalog.ts';
+import { catalogPropIds, SCENE_CATALOG, sceneMeta, scenesForBuilding } from '../src/training/catalog.ts';
+import { CarryScene } from '../src/training/carry.ts';
 import { BOOST_COOLDOWN, effectLine, magnitudeForScore, nextBoost, TRAINING_SECONDS } from '../src/training/boosts.ts';
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
 import { unitGeometry } from '../src/assets/placeholders.ts';
@@ -947,6 +948,39 @@ const ocUnit = spireSim.units.find((u) => u.alive && u.owner === 0)!;
 const speedBeforeOc = spireSim.effectiveSpeed(ocUnit);
 check(spireSim.castOvercharge(0, ocUnit.x, ocUnit.z).ok, 'Overcharge casts on friendly units');
 check(spireSim.effectiveSpeed(ocUnit) > speedBeforeOc * 1.2, 'Overcharge boosts unit movement speed');
+
+// --- 4 tactile <=20s VR drill mechanics: events, quench ready, sort miss, strike swing ---
+const stubMake = () => new THREE.Group();
+const strikeScene = new CarryScene(sceneMeta('armory-hammer')!, stubMake);
+const strikeAnchors = strikeScene.demoAnchors();
+check(!!strikeAnchors.toAlt, 'strike drill exposes secondary demo anchor for swing ghost');
+strikeScene.update(0.05, [{ id: 'h1', hand: 'right', position: strikeAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 15);
+strikeScene.update(0.05, [{ id: 'h1', hand: 'right', position: strikeAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2, 15);
+const strikeEvs = strikeScene.drainEvents();
+check(strikeEvs.some((e) => e.kind === 'score' && e.mode === 'strike') && strikeScene.score > 0, 'strike drill scores on touch without releasing');
+strikeScene.dispose();
+
+const quenchScene = new CarryScene(sceneMeta('foundry-quench')!, stubMake);
+const qAnchors = quenchScene.demoAnchors();
+quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 18);
+for (let i = 0; i < 12; i++) {
+  quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2 + i * 0.05, 18);
+}
+const qReadyEvs = quenchScene.drainEvents();
+check(qReadyEvs.filter((e) => e.kind === 'quenchReady').length === 1, 'quench drill emits quenchReady once when cooled');
+const lifted = qAnchors.to.clone();
+lifted.y += 0.3;
+quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: lifted, grabDown: false, grabHeld: true, releaseDown: false }], 1.0, 18);
+check(quenchScene.drainEvents().some((e) => e.kind === 'score' && e.mode === 'quench'), 'quench drill scores when lifted out after cooling');
+quenchScene.dispose();
+
+const sortScene = new CarryScene(sceneMeta('waystation-sort')!, stubMake);
+const sAnchors = sortScene.demoAnchors();
+check(!!sAnchors.toAlt, 'sort drill exposes both bin anchors');
+sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 18);
+sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.toAlt!.clone(), grabDown: false, grabHeld: false, releaseDown: true }], 0.2, 18);
+check(sortScene.drainEvents().some((e) => e.kind === 'miss') && sortScene.score === 0, 'sort drill emits miss event on wrong bin');
+sortScene.dispose();
 
 if (failed) {
   console.error(`${failed} check(s) failed`);

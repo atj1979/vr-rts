@@ -106,6 +106,9 @@ export async function boot(root: HTMLElement): Promise<void> {
       place: (combo?: number) => sfx.drillPlace(combo),
       miss: () => sfx.drillMiss(),
       done: () => sfx.drillDone(),
+      haptic: (reason) => {
+        session.haptics.pulse(reason);
+      },
     },
     harness,
   );

@@ -15,6 +15,7 @@ export interface DrillSfx {
   place(combo?: number): void;
   miss(): void;
   done(): void;
+  haptic?(reason: 'select' | 'command' | 'place' | 'alarm' | 'ready' | 'hit'): void;
 }
 
 export interface EnterOptions {
@@ -103,6 +104,8 @@ export class TrainingSession {
   private readonly benchPlane = new THREE.Plane();
   private held = 0;
   private freeplay = false;
+  private prevBest = 0;
+  private newBest = false;
   private baked: (id: string) => THREE.BufferGeometry | null = () => null;
 
   constructor(
@@ -136,7 +139,6 @@ export class TrainingSession {
     this.buildingId = buildingId;
     this.buildingKind = kind;
     this.freeplay = !!opts?.freeplay;
-    this.duration = this.harness.enabled ? this.harness.trainingSeconds : Math.min(TRAINING_SECONDS, this.scene?.meta.duration ?? TRAINING_SECONDS);
     this.elapsed = 0;
     this.resultsT = 0;
     this.granted = false;
@@ -150,10 +152,15 @@ export class TrainingSession {
     this.phase = 'intro';
     this.root = this.buildRoom();
     this.scene = createScene(pickSceneId(kind, requested), { baked: this.baked });
+    this.duration = this.harness.enabled
+      ? this.harness.trainingSeconds
+      : Math.min(TRAINING_SECONDS, this.scene.meta.duration);
+    this.prevBest = readDrillBest(this.scene.id);
+    this.newBest = false;
     this.root.add(this.scene.root);
     const anchors = this.scene.demoAnchors();
-    this.demo = new ExampleDemo(this.scene.meta.propId, this.baked(this.scene.meta.propId));
-    this.demo.setPath(anchors.from, anchors.to);
+    this.demo = new ExampleDemo(this.scene.meta.propId, this.baked(this.scene.meta.propId), this.scene.meta.mode);
+    this.demo.setPath(anchors.from, anchors.to, anchors.toAlt);
     this.demo.setVisible(this.showExample);
     this.root.add(this.demo.root);
     this.world.add(this.root);
@@ -175,11 +182,36 @@ export class TrainingSession {
       const before = this.scene.score;
       const heldBefore = this.held;
       this.scene.update(dt, hands, this.elapsed, this.duration);
+      const events = this.scene.drainEvents();
       const views = this.scene.snapshot();
       this.held = views.filter((view) => view.held).length;
-      if (this.scene.score > before) this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)));
-      else if (this.held < heldBefore) this.sfx.miss();
-      else if (this.held > heldBefore) this.sfx.grab();
+      let handledEvent = false;
+      for (const ev of events) {
+        handledEvent = true;
+        if (ev.kind === 'score') {
+          this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)));
+          this.sfx.haptic?.(ev.streak ? 'command' : ev.mode === 'strike' ? 'hit' : 'place');
+        } else if (ev.kind === 'quenchReady') {
+          this.sfx.grab();
+          this.sfx.haptic?.('ready');
+        } else if (ev.kind === 'miss') {
+          this.sfx.miss();
+          this.sfx.haptic?.('alarm');
+        }
+      }
+      if (!handledEvent) {
+        if (this.scene.score > before) {
+          this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)));
+          this.sfx.haptic?.('place');
+        } else if (this.held < heldBefore) {
+          this.sfx.miss();
+          this.sfx.haptic?.('hit');
+        } else if (this.held > heldBefore) {
+          this.sfx.grab();
+          this.sfx.haptic?.('select');
+        }
+      }
+      if (this.scene.score > this.prevBest) this.newBest = true;
       if (!this.freeplay && this.elapsed >= this.duration) this.finish();
     } else if (this.phase === 'results') {
       this.resultsT += dt;
@@ -265,10 +297,16 @@ export class TrainingSession {
     this.phase = 'results';
     if (!this.granted) {
       this.granted = true;
+      if (this.scene.score > this.prevBest) {
+        this.newBest = true;
+        this.prevBest = this.scene.score;
+        writeDrillBest(this.scene.id, this.scene.score);
+      }
       const grant = this.onGrant(this.buildingId, this.scene.score, this.scene.id);
       this.effect = grant.effect;
       this.tier = grant.tier;
       this.sfx.done();
+      this.sfx.haptic?.('ready');
     }
     if (this.returnButton) this.returnButton.visible = true;
   }
@@ -646,7 +684,16 @@ export class TrainingSession {
     }
     ctx.font = '600 22px system-ui, sans-serif';
     ctx.fillStyle = '#9aa3ad';
-    ctx.fillText(this.scene ? this.scene.meta.mode.toUpperCase() : '', 36, 150);
+    const modeTag = this.scene ? `${this.scene.meta.mode.toUpperCase()} · ${Math.round(this.duration)}s` : '';
+    ctx.fillText(modeTag, 36, 150);
+    ctx.textAlign = 'center';
+    const bestScore = Math.max(this.prevBest, view.score);
+    ctx.fillStyle = this.newBest && view.score > 0 ? '#7dff9b' : '#b7c2cd';
+    ctx.fillText(
+      this.newBest && view.score > 0 ? `NEW BEST: ${bestScore}` : bestScore > 0 ? `Best: ${bestScore}` : 'First run',
+      canvas.width / 2,
+      150,
+    );
     ctx.fillStyle = tierColor;
     ctx.textAlign = 'right';
     ctx.fillText(view.tier === 'none' ? 'Next: Glint (20)' : view.tier.toUpperCase(), canvas.width - 36, 150);
@@ -665,6 +712,25 @@ export class TrainingSession {
 }
 
 const EXAMPLE_KEY = 'glassreach.showExample';
+const BEST_KEY_PREFIX = 'glassreach.drillBest.';
+
+function readDrillBest(sceneId: string): number {
+  try {
+    const raw = localStorage.getItem(`${BEST_KEY_PREFIX}${sceneId}`);
+    const parsed = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeDrillBest(sceneId: string, score: number): void {
+  try {
+    localStorage.setItem(`${BEST_KEY_PREFIX}${sceneId}`, String(Math.max(0, Math.round(score))));
+  } catch {
+    /* private mode */
+  }
+}
 
 function readShowExample(): boolean {
   try {

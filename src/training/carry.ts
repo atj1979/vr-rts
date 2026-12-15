@@ -1,7 +1,23 @@
 import * as THREE from 'three';
-import type { SceneMeta } from './catalog.ts';
+import type { DrillMode, SceneMeta } from './catalog.ts';
 import { PLACE_POINTS } from './boosts.ts';
 import { disposeTree } from './props.ts';
+
+export type DrillEvent =
+  | { kind: 'score'; points: number; streak: boolean; mode: DrillMode }
+  | { kind: 'quenchReady' }
+  | { kind: 'miss' };
+
+interface FloatingFx {
+  mesh: THREE.Object3D;
+  life: number;
+  maxLife: number;
+  vy: number;
+  grow: number;
+  baseScale: number;
+  material: THREE.Material;
+  texture?: THREE.Texture;
+}
 
 const GRAB_RADIUS = 0.14;
 const PLACE_RADIUS = 0.16;
@@ -48,6 +64,7 @@ interface Slot {
   id: string;
   kind: string;
   object: THREE.Object3D;
+  basePos: THREE.Vector3;
   primary: boolean;
   active: boolean;
   flash: number;
@@ -67,6 +84,8 @@ export class CarryScene {
   score = 0;
   private readonly pieces: Piece[] = [];
   private readonly slots: Slot[] = [];
+  private readonly fx: FloatingFx[] = [];
+  private readonly events: DrillEvent[] = [];
   private escalated = false;
   private activeSlotIdx = 0;
   private lastScoreAt = -10;
@@ -76,11 +95,12 @@ export class CarryScene {
   private sortStep = 0;
   private readonly local = new THREE.Vector3();
   private readonly world = new THREE.Vector3();
+  private readonly meta: SceneMeta;
+  private readonly make: (id: string) => THREE.Group;
 
-  constructor(
-    private readonly meta: SceneMeta,
-    private readonly make: (id: string) => THREE.Group,
-  ) {
+  constructor(meta: SceneMeta, make: (id: string) => THREE.Group) {
+    this.meta = meta;
+    this.make = make;
     this.instruction = meta.instruction;
     this.root.name = meta.id;
 
@@ -109,10 +129,21 @@ export class CarryScene {
   }
 
   /** Local-space ends of the opening action, for the example ghost. */
-  demoAnchors(): { from: THREE.Vector3; to: THREE.Vector3 } {
+  demoAnchors(): { from: THREE.Vector3; to: THREE.Vector3; toAlt?: THREE.Vector3 } {
     const piece = this.pieces.find((item) => item.object.visible && item.primary) ?? this.pieces[0];
     const slot = this.slots.find((item) => item.active) ?? this.slots[0];
-    return { from: piece.home.clone(), to: slot.object.position.clone() };
+    const alt = this.slots.length > 1 ? this.slots.find((item) => item !== slot) : undefined;
+    return {
+      from: piece.home.clone(),
+      to: slot.basePos.clone(),
+      toAlt: alt ? alt.basePos.clone() : undefined,
+    };
+  }
+
+  /** Consume gameplay events emitted since the last frame (for SFX & VR haptics). */
+  drainEvents(): DrillEvent[] {
+    if (this.events.length === 0) return [];
+    return this.events.splice(0, this.events.length);
   }
 
   update(dt: number, hands: readonly HandSample[], elapsed: number, duration: number): void {
@@ -165,6 +196,7 @@ export class CarryScene {
         }
       }
     }
+    this.stepFx(dt);
     this.paintSlots();
   }
 
@@ -205,6 +237,16 @@ export class CarryScene {
   }
 
   dispose(): void {
+    for (const item of this.fx) {
+      this.root.remove(item.mesh);
+      item.texture?.dispose();
+      item.material.dispose();
+      if ((item.mesh as THREE.Mesh).isMesh) {
+        (item.mesh as THREE.Mesh).geometry?.dispose();
+      }
+    }
+    this.fx.length = 0;
+    this.events.length = 0;
     disposeTree(this.root);
     this.pieces.length = 0;
     this.slots.length = 0;
@@ -245,14 +287,23 @@ export class CarryScene {
   private stepQuench(piece: Piece, dt: number, elapsed: number): void {
     const target = this.slots.find((s) => s.object.visible && s.active);
     if (!target) return;
-    const dist = piece.object.position.distanceTo(target.object.position);
+    const dist = piece.object.position.distanceTo(target.basePos);
     if (dist <= PLACE_RADIUS * 1.18) {
+      const wasReady = this.quenchReady;
       this.quenchT = Math.min(QUENCH_SECONDS, this.quenchT + dt);
-      if (this.quenchT >= QUENCH_SECONDS) this.quenchReady = true;
+      if (this.quenchT >= QUENCH_SECONDS) {
+        this.quenchReady = true;
+        if (!wasReady) {
+          this.events.push({ kind: 'quenchReady' });
+          this.spawnSteam(target.basePos);
+          this.spawnPopup(target.basePos, 'COOL! LIFT!', '#7ef0e4');
+        }
+      }
     } else if (this.quenchReady && dist > PLACE_RADIUS * 1.45) {
       // Pulled freshly quenched piece out of the bath!
       this.quenchT = 0;
       this.quenchReady = false;
+      this.spawnSteam(target.basePos);
       this.award(target, elapsed, PLACE_POINTS + 5);
       piece.holder = null;
       piece.object.position.copy(piece.home);
@@ -261,10 +312,14 @@ export class CarryScene {
   }
 
   private award(slot: Slot, elapsed: number, basePoints: number): void {
-    const streak = elapsed - this.lastScoreAt <= 2.2 ? 5 : 0;
+    const streak = elapsed - this.lastScoreAt <= 2.2;
+    const points = basePoints + (streak ? 5 : 0);
     this.lastScoreAt = elapsed;
-    this.score += basePoints + streak;
+    this.score += points;
     slot.flash = 0.35;
+    this.events.push({ kind: 'score', points, streak, mode: this.meta.mode });
+    this.spawnRing(slot.basePos, streak ? '#7dff9b' : '#7ef0e4');
+    this.spawnPopup(slot.basePos, streak ? `+${points} FAST!` : `+${points}`, streak ? '#7dff9b' : '#ffe066');
   }
 
   private makePiece(id: string, kind: string, home: THREE.Vector3, primary: boolean): Piece {
@@ -278,15 +333,36 @@ export class CarryScene {
     const object = this.make(id);
     object.position.copy(at);
     this.root.add(object);
+    const ringColor = this.meta.mode === 'sort' ? (kind === 'flux' ? '#ff7ad9' : '#7ef0e4') : '#f0c27a';
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.12, 0.009, 6, 20),
-      new THREE.MeshBasicMaterial({ color: kind === 'flux' ? '#ff7ad9' : '#f0c27a' }),
+      new THREE.MeshBasicMaterial({ color: ringColor }),
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.y = 0.01;
     ring.name = 'slot-ring';
     object.add(ring);
-    return { id, kind, object, primary, active, flash: 0, missFlash: 0 };
+
+    if (this.meta.mode === 'quench') {
+      const quenchRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.155, 0.012, 6, 24),
+        new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0 }),
+      );
+      quenchRing.rotation.x = Math.PI / 2;
+      quenchRing.position.y = 0.02;
+      quenchRing.name = 'quench-ring';
+      object.add(quenchRing);
+    } else if (this.meta.mode === 'sort') {
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.022, 0.16, 10),
+        new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.45 }),
+      );
+      beacon.position.y = 0.11;
+      beacon.name = 'sort-beacon';
+      object.add(beacon);
+    }
+
+    return { id, kind, object, basePos: at.clone(), primary, active, flash: 0, missFlash: 0 };
   }
 
   private tryGrab(handId: string, position: THREE.Vector3): void {
@@ -326,7 +402,9 @@ export class CarryScene {
 
     if (this.meta.mode === 'sort') {
       if (best.kind !== piece.kind) {
-        best.missFlash = 0.35;
+        best.missFlash = 0.4;
+        this.events.push({ kind: 'miss' });
+        this.spawnPopup(best.basePos, 'WRONG BIN', '#ff5a3c');
         piece.object.position.copy(piece.home);
         return;
       }
@@ -367,6 +445,26 @@ export class CarryScene {
   private paintSlots(): void {
     const now = performance.now();
     for (const slot of this.slots) {
+      // Subtle horizontal wobble on wrong-bin miss
+      if (slot.missFlash > 0) {
+        slot.object.position.set(
+          slot.basePos.x + Math.sin(slot.missFlash * 46) * 0.022,
+          slot.basePos.y,
+          slot.basePos.z,
+        );
+      } else {
+        slot.object.position.copy(slot.basePos);
+      }
+
+      const qRing = slot.object.getObjectByName('quench-ring') as THREE.Mesh | undefined;
+      if (qRing) {
+        const qMat = qRing.material as THREE.MeshBasicMaterial;
+        const frac = slot.active ? Math.min(1, this.quenchT / QUENCH_SECONDS) : 0;
+        qMat.opacity = frac > 0 ? 0.35 + frac * 0.65 : 0;
+        qMat.color.set(this.quenchReady ? '#7ef0e4' : '#ff9944');
+        qRing.scale.setScalar(0.55 + frac * 0.65);
+      }
+
       const ring = slot.object.getObjectByName('slot-ring') as THREE.Mesh | undefined;
       const mat = ring?.material as THREE.MeshBasicMaterial | undefined;
       if (!mat) continue;
@@ -374,7 +472,7 @@ export class CarryScene {
       const miss = slot.missFlash > 0;
       if (miss) {
         mat.color.set('#ff5a3c');
-        ring?.scale.setScalar(1.12);
+        ring?.scale.setScalar(1.16);
         continue;
       }
       if (!slot.active) {
@@ -383,7 +481,7 @@ export class CarryScene {
         continue;
       }
       const near = !hot && this.pieces.some(
-        (p) => p.object.visible && p.holder !== null && p.kind === slot.kind && p.object.position.distanceTo(slot.object.position) < PLACE_RADIUS * 1.35,
+        (p) => p.object.visible && p.holder !== null && p.kind === slot.kind && p.object.position.distanceTo(slot.basePos) < PLACE_RADIUS * 1.35,
       );
       if (this.meta.mode === 'quench' && this.quenchT > 0) {
         mat.color.set(this.quenchReady ? '#7ef0e4' : '#ff8a3d');
@@ -398,6 +496,79 @@ export class CarryScene {
       const pulse = 1 + Math.sin(now * 0.007) * 0.1;
       const burst = hot ? 1 + (1 - slot.flash / 0.35) * 0.55 : near ? 1.2 : pulse;
       ring?.scale.setScalar(burst);
+    }
+  }
+
+  private spawnRing(at: THREE.Vector3, color: string): void {
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false });
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.01, 6, 20), mat);
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.set(at.x, at.y + 0.02, at.z);
+    this.root.add(mesh);
+    this.fx.push({ mesh, life: 0.35, maxLife: 0.35, vy: 0.06, grow: 2.2, baseScale: 1, material: mat });
+  }
+
+  private spawnSteam(at: THREE.Vector3): void {
+    for (let i = 0; i < 4; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: '#b8f9f3', transparent: true, opacity: 0.7, depthWrite: false });
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), mat);
+      const angle = (i / 4) * Math.PI * 2;
+      puff.position.set(at.x + Math.cos(angle) * 0.045, at.y + 0.03, at.z + Math.sin(angle) * 0.045);
+      this.root.add(puff);
+      this.fx.push({ mesh: puff, life: 0.55, maxLife: 0.55, vy: 0.28 + i * 0.04, grow: 1.6, baseScale: 1, material: mat });
+    }
+  }
+
+  private spawnPopup(at: THREE.Vector3, text: string, color: string): void {
+    if (typeof document === 'undefined') return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 256, 64);
+    ctx.font = '800 36px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(12, 14, 18, 0.85)';
+    ctx.strokeText(text, 128, 44);
+    ctx.fillStyle = color;
+    ctx.fillText(text, 128, 44);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(at.x, at.y + 0.14, at.z);
+    sprite.scale.set(0.28, 0.07, 1);
+    this.root.add(sprite);
+    this.fx.push({ mesh: sprite, life: 0.65, maxLife: 0.65, vy: 0.26, grow: 0.15, baseScale: 1, material: mat, texture: tex });
+  }
+
+  private stepFx(dt: number): void {
+    for (let i = this.fx.length - 1; i >= 0; i--) {
+      const item = this.fx[i];
+      item.life -= dt;
+      if (item.life <= 0) {
+        this.root.remove(item.mesh);
+        item.texture?.dispose();
+        item.material.dispose();
+        if ((item.mesh as THREE.Mesh).isMesh) {
+          (item.mesh as THREE.Mesh).geometry?.dispose();
+        }
+        this.fx.splice(i, 1);
+        continue;
+      }
+      const progress = 1 - item.life / item.maxLife;
+      item.mesh.position.y += item.vy * dt;
+      if ((item.mesh as THREE.Sprite).isSprite) {
+        const s = 1 + progress * item.grow;
+        item.mesh.scale.set(0.28 * s, 0.07 * s, 1);
+      } else {
+        item.mesh.scale.setScalar(item.baseScale + progress * item.grow);
+      }
+      if ('opacity' in item.material) {
+        (item.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - progress);
+      }
     }
   }
 }

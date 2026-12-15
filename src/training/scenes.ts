@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SCENE_CATALOG, sceneMeta, scenesForBuilding, type SceneMeta } from './catalog.ts';
-import { CarryScene, type HandSample, type PropView } from './carry.ts';
+import { CarryScene, type DrillEvent, type HandSample, type PropView } from './carry.ts';
 import { spawnProp } from './props.ts';
 
 export interface TrainingScene {
@@ -11,7 +11,8 @@ export interface TrainingScene {
   readonly score: number;
   update(dt: number, hands: readonly HandSample[], elapsed: number, duration: number): void;
   snapshot(): PropView[];
-  demoAnchors(): { from: THREE.Vector3; to: THREE.Vector3 };
+  demoAnchors(): { from: THREE.Vector3; to: THREE.Vector3; toAlt?: THREE.Vector3 };
+  drainEvents(): DrillEvent[];
   dispose(): void;
 }
 
@@ -44,6 +45,7 @@ export function createScene(id: string, ctx: SceneContext): TrainingScene {
     },
     snapshot: () => carry.snapshot(),
     demoAnchors: () => carry.demoAnchors(),
+    drainEvents: () => carry.drainEvents(),
     dispose: () => carry.dispose(),
   };
 }
