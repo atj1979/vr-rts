@@ -1085,6 +1085,7 @@ function unitOrderLabel(sim: Simulation, unit: Unit): string {
   if (unit.order.type === 'attack') return 'Engaging foe';
   if (unit.order.type === 'harvestFeature') return 'Harvesting feature';
   if (unit.order.type === 'attackFeature') return 'Attacking feature';
+  if (unit.order.type === 'repair') return 'Repairing';
   return unit.order.attackMove ? 'Attack-moving' : 'Moving';
 }
 

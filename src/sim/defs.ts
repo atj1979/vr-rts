@@ -220,12 +220,16 @@ export interface BuildingStat extends CostFields {
   attackDamage?: number;
   attackRange?: number;
   attackCooldown?: number;
+  /** Optional forward repair aura stats (Waystation). */
+  repairRange?: number;
+  repairUnitRate?: number;
+  repairBuildingRate?: number;
 }
 
 export const UNIT_STATS: Record<UnitKind, UnitStat> = {
   courier: {
     label: 'Courier',
-    blurb: 'Hauls Shardglass, Fluxwell, Sunstone, and mesa relics back to a Foundry or Waystation.',
+    blurb: 'Hauls resources & relics, builds halls, and repairs damaged friendly units or buildings.',
     hp: 48,
     speed: 3.35,
     damage: 4,
@@ -276,7 +280,7 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
   },
   prism: {
     label: 'Prism',
-    blurb: 'Lance-kiln beam. Two shots drop a Dart, and the arc catches a second foe. Forged with a Prism Heart.',
+    blurb: 'Lance-kiln beam. Outranges Prism Spires and arcs to a second foe. Forged with a Prism Heart.',
     hp: 140,
     speed: 2.9,
     damage: 40,
@@ -367,7 +371,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   },
   waystation: {
     label: 'Waystation',
-    blurb: 'Forward drop-off and lookout. Park one beside a distant vein.',
+    blurb: 'Forward drop-off, lookout, and repair post. Gently mends nearby friendly units & halls.',
     hp: 540,
     sight: 10,
     w: 2,
@@ -379,6 +383,9 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
     crew: 4,
     dropoff: true,
     placeable: true,
+    repairRange: 4.8,
+    repairUnitRate: 8,
+    repairBuildingRate: 22,
   },
   spire: {
     label: 'Prism Spire',
@@ -403,6 +410,12 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
 export const START_SHARD = 360;
 export const START_FLUX = 180;
 export const START_CINDER = 120;
+export const COURIER_REPAIR_UNIT_RATE = 16;
+export const COURIER_REPAIR_BUILDING_RATE = 35;
+export const KILN_LANCE_RANGE_BONUS = 0.15;
+export const KILN_LANCE_ROF_BONUS = 0.15;
+export const KILN_PLATE_HP_BONUS = 0.2;
+export const KILN_PLATE_ARMOR = 0.15;
 export const CARRY: Record<ResourceKind, number> = {
   shard: 10,
   flux: 8,

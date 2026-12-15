@@ -3,6 +3,8 @@ import {
   CARRY,
   CARRY_SPEED_FRACTION,
   COMBINED_ARMS_DMG_BONUS,
+  COURIER_REPAIR_BUILDING_RATE,
+  COURIER_REPAIR_UNIT_RATE,
   FOCUS_DURATION,
   FOG_VISIBLE,
   GATHER_RESCORE_INTERVAL,
@@ -11,6 +13,10 @@ import {
   HIGH_GROUND_DMG_BONUS,
   HIGH_GROUND_RANGE_BONUS,
   isRelicKind,
+  KILN_LANCE_RANGE_BONUS,
+  KILN_LANCE_ROF_BONUS,
+  KILN_PLATE_ARMOR,
+  KILN_PLATE_HP_BONUS,
   MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
@@ -164,6 +170,7 @@ export type Order =
   | { type: 'gather'; nodeId: number }
   | { type: 'return'; buildingId?: number }
   | { type: 'build'; buildingId: number }
+  | { type: 'repair'; targetId: number }
   | { type: 'harvestFeature'; featureId: number }
   | { type: 'attackFeature'; featureId: number };
 
@@ -253,6 +260,7 @@ export type CommandIntent =
   | { type: 'gather'; nodeId: number; x: number; z: number }
   | { type: 'return'; buildingId?: number }
   | { type: 'assist'; buildingId: number; x: number; z: number }
+  | { type: 'repair'; targetId: number; x: number; z: number }
   | { type: 'feature'; featureId: number; mode?: 'harvest' | 'attack' };
 
 /**
@@ -687,6 +695,16 @@ export class Simulation {
     const ready = this.buildings.some((b) => b.alive && b.owner === owner && b.kind === 'armory' && b.buildLeft <= 0);
     if (!ready) return { ok: false, reason: 'Needs a finished Armory.' };
     this.kilnFire[owner] = fire;
+    // Plate fire immediately reinforces living Ramparts (+20% max HP).
+    if (fire === 'plate') {
+      for (const u of this.units) {
+        if (!u.alive || u.owner !== owner || u.kind !== 'rampart') continue;
+        const nextMax = UNIT_STATS.rampart.hp * (1 + KILN_PLATE_HP_BONUS) * (1 + (u.temperLive ? u.temper : 0));
+        const gain = Math.max(0, nextMax - u.hpMax);
+        u.hpMax = nextMax;
+        u.hp = Math.min(u.hpMax, u.hp + gain);
+      }
+    }
     return { ok: true };
   }
 
@@ -726,6 +744,11 @@ export class Simulation {
         unit.order =
           unit.kind === 'courier'
             ? { type: 'build', buildingId: intent.buildingId }
+            : { type: 'move', x: intent.x, z: intent.z, attackMove: true };
+      } else if (intent.type === 'repair') {
+        unit.order =
+          unit.kind === 'courier'
+            ? { type: 'repair', targetId: intent.targetId }
             : { type: 'move', x: intent.x, z: intent.z, attackMove: true };
       } else if (intent.type === 'feature') {
         const wantAttack = intent.mode === 'attack' || (intent.mode === undefined && unit.kind !== 'courier');
@@ -1017,6 +1040,29 @@ export class Simulation {
           }
         }
       }
+      // Forward Waystation repair aura (gently mends nearby friendly units & buildings)
+      if (bStat.repairRange && bStat.repairUnitRate && bStat.repairBuildingRate) {
+        const wx = building.cx + bStat.w / 2;
+        const wz = building.cz + bStat.h / 2;
+        const r2 = bStat.repairRange * bStat.repairRange;
+        for (const u of this.units) {
+          if (!u.alive || u.owner !== building.owner || u.hp >= u.hpMax) continue;
+          const dx = u.x - wx;
+          const dz = u.z - wz;
+          if (dx * dx + dz * dz <= r2) {
+            u.hp = Math.min(u.hpMax, u.hp + bStat.repairUnitRate * dt);
+          }
+        }
+        for (const other of this.buildings) {
+          const os = BUILDING_STATS[other.kind];
+          if (!other.alive || other.owner !== building.owner || other.buildLeft > 0 || other.hp >= os.hp) continue;
+          const dx = other.cx + os.w / 2 - wx;
+          const dz = other.cz + os.h / 2 - wz;
+          if (dx * dx + dz * dz <= r2) {
+            other.hp = Math.min(os.hp, other.hp + bStat.repairBuildingRate * dt);
+          }
+        }
+      }
       if (!building.queue.length) continue;
       const item = building.queue[0];
       const rate = productionRate(building.kind, building.boostLeft > 0 ? building.boostMag : 0);
@@ -1172,6 +1218,11 @@ export class Simulation {
 
       if (order.type === 'attackFeature') {
         this.stepAttackFeature(unit, order.featureId, dt);
+        return;
+      }
+
+      if (order.type === 'repair') {
+        this.stepRepair(unit, order.targetId, dt);
         return;
       }
 
@@ -1564,7 +1615,8 @@ export class Simulation {
     for (const unit of this.units) {
       if (!unit.alive || unit.sourceBuilding !== buildingId || !unit.temperLive) continue;
       const ratio = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
-      unit.hpMax = UNIT_STATS[unit.kind].hp;
+      const plateMul = unit.kind === 'rampart' && this.kilnFire[unit.owner] === 'plate' ? 1 + KILN_PLATE_HP_BONUS : 1;
+      unit.hpMax = UNIT_STATS[unit.kind].hp * plateMul;
       unit.hp = Math.max(1, Math.min(unit.hpMax, ratio * unit.hpMax));
       unit.temperLive = false;
       unit.temper = 0;
@@ -1573,7 +1625,11 @@ export class Simulation {
 
   private damage(target: Unit | Building, amount: number, attacker: Unit | null): void {
     if (!target.alive || this.winner !== null) return;
-    target.hp -= amount;
+    let finalAmount = amount;
+    if (this.isUnit(target) && target.kind === 'rampart' && this.kilnFire[target.owner] === 'plate') {
+      finalAmount *= 1 - KILN_PLATE_ARMOR;
+    }
+    target.hp -= finalAmount;
     target.flash = 0.14;
     if (target.owner === 0 && attacker && attacker.owner === 1) {
       const hit = this.aimPoint(target);
@@ -1726,13 +1782,14 @@ export class Simulation {
   }
 
   private addUnit(owner: Owner, kind: UnitKind, x: number, z: number): Unit {
+    const baseHp = UNIT_STATS[kind].hp * (kind === 'rampart' && this.kilnFire[owner] === 'plate' ? 1 + KILN_PLATE_HP_BONUS : 1);
     const unit: Unit = {
       id: this.nextId++,
       kind,
       owner,
       x,
       z,
-      hp: UNIT_STATS[kind].hp,
+      hp: baseHp,
       yaw: 0,
       order: null,
       path: [],
@@ -1760,7 +1817,7 @@ export class Simulation {
       sourceBuilding: 0,
       temper: 0,
       temperLive: false,
-      hpMax: UNIT_STATS[kind].hp,
+      hpMax: baseHp,
       rescoreT: (this.nextId % 10) * (GATHER_RESCORE_INTERVAL / 10),
       returnStallT: 0,
       lastGatherNodeId: 0,
@@ -1789,7 +1846,7 @@ export class Simulation {
     if (temper > 0) {
       unit.temper = temper;
       unit.temperLive = true;
-      unit.hpMax = UNIT_STATS[kind].hp * (1 + temper);
+      unit.hpMax = unit.hpMax * (1 + temper);
       unit.hp = unit.hpMax;
     }
     if (kind === 'courier' && building.rallyNodeId) {
@@ -1952,25 +2009,71 @@ export class Simulation {
   ): { rangeBonus: number; dmgMul: number; cooldownMul: number; focused: boolean; highGround: boolean; combinedArms: boolean } {
     const stats = UNIT_STATS[unit.kind];
     const highGround = this.sampleHeight(unit.x, unit.z) - this.sampleHeight(point.x, point.z) >= HIGH_GROUND_DELTA;
+    const lancePassive = unit.kind === 'dart' && this.kilnFire[unit.owner] === 'lance';
     const rangeBonus =
-      highGround && stats.range > 2
+      (highGround && stats.range > 2
         ? HIGH_GROUND_RANGE_BONUS + (this.map.mapId === 'twin-spires' ? 0.5 : 0)
-        : 0;
+        : 0) + (lancePassive ? stats.range * KILN_LANCE_RANGE_BONUS : 0);
     let dmgMul = highGround ? 1 + HIGH_GROUND_DMG_BONUS : 1;
-    let cooldownMul = 1;
+    let cooldownMul = lancePassive ? 1 / (1 + KILN_LANCE_ROF_BONUS) : 1;
     let focused = false;
     let combinedArms = false;
 
     const focus = this.focusSummary(unit.owner);
     if (focus && focus.targetId === target.id && focus.attackers >= 2) {
       focused = true;
-      cooldownMul = 1 / (1 + Math.min(0.3, 0.08 + focus.attackers * 0.055));
+      cooldownMul *= 1 / (1 + Math.min(0.3, 0.08 + focus.attackers * 0.055));
       if (focus.combinedArms) {
         dmgMul += COMBINED_ARMS_DMG_BONUS;
         combinedArms = true;
       }
     }
     return { rangeBonus, dmgMul, cooldownMul, focused, highGround, combinedArms };
+  }
+
+  private stepRepair(unit: Unit, targetId: number, dt: number): void {
+    const targetUnit = this.unitById(targetId);
+    if (targetUnit && targetUnit.alive && targetUnit.owner === unit.owner && targetUnit.id !== unit.id) {
+      if (targetUnit.hp >= targetUnit.hpMax) {
+        const node = this.nearestNodeForCourier(unit);
+        unit.order = node ? { type: 'gather', nodeId: node.id } : null;
+        this.clearPath(unit);
+        return;
+      }
+      const dist = Math.hypot(targetUnit.x - unit.x, targetUnit.z - unit.z);
+      if (dist > 1.45) {
+        this.seek(unit, targetUnit.x, targetUnit.z);
+      } else {
+        unit.path = [];
+        unit.anim = 'build';
+        unit.yaw = Math.atan2(targetUnit.x - unit.x, targetUnit.z - unit.z);
+        targetUnit.hp = Math.min(targetUnit.hpMax, targetUnit.hp + COURIER_REPAIR_UNIT_RATE * dt);
+      }
+      return;
+    }
+    const targetBuilding = this.buildingById(targetId);
+    if (targetBuilding && targetBuilding.alive && targetBuilding.owner === unit.owner && targetBuilding.buildLeft <= 0) {
+      const bStat = BUILDING_STATS[targetBuilding.kind];
+      if (targetBuilding.hp >= bStat.hp) {
+        const node = this.nearestNodeForCourier(unit);
+        unit.order = node ? { type: 'gather', nodeId: node.id } : null;
+        this.clearPath(unit);
+        return;
+      }
+      const stand = this.approachPoint(targetBuilding.cx, targetBuilding.cz, bStat.w, bStat.h, unit.x, unit.z);
+      if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.9) {
+        this.seek(unit, stand.x, stand.z);
+      } else {
+        unit.path = [];
+        unit.anim = 'build';
+        const center = this.centerOf(targetBuilding.cx, targetBuilding.cz, bStat.w, bStat.h);
+        unit.yaw = Math.atan2(center.x - unit.x, center.z - unit.z);
+        targetBuilding.hp = Math.min(bStat.hp, targetBuilding.hp + COURIER_REPAIR_BUILDING_RATE * dt);
+      }
+      return;
+    }
+    unit.order = null;
+    this.clearPath(unit);
   }
 
   private nearestFoe(unit: Unit, radius: number): Unit | Building | null {

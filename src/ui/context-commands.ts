@@ -242,10 +242,10 @@ export function buildContextCommands(
         return {
           kind: 'armory',
           title: 'Armory',
-          help: '<b>Kiln</b> · one fire for the match · <b>1</b> Lance (Darts and a Prism) · <b>2</b> Plate (Ramparts and a Bastion) · the other line closes',
+          help: '<b>Kiln</b> · permanent for the match · <b>1</b> Lance (Darts +15% range/RoF + Prism) · <b>2</b> Plate (Ramparts +20% HP/armor + Bastion)',
           slots: [
-            { id: 'kiln.lance', label: 'Lance fire', sub: 'Darts + Prism · closes plates', key: '1', enabled: true, badge: { kind: 'prism', color: '#7dff9b' } },
-            { id: 'kiln.plate', label: 'Plate fire', sub: 'Ramparts + Bastion · closes lances', key: '2', enabled: true, badge: { kind: 'geode', color: '#b48cff' } },
+            { id: 'kiln.lance', label: 'Lance fire', sub: 'Darts +15% · Prism · closes plates', key: '1', enabled: true, badge: { kind: 'prism', color: '#7dff9b' } },
+            { id: 'kiln.plate', label: 'Plate fire', sub: 'Ramparts +20% · Bastion · closes lances', key: '2', enabled: true, badge: { kind: 'geode', color: '#b48cff' } },
             { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '3', enabled: cd <= 0 },
           ],
         };
@@ -352,6 +352,15 @@ export function resolveHoverIntent(
       }
       if (building && BUILDING_STATS[building.kind].dropoff && carrying) {
         return { label: `Return cargo to ${BUILDING_STATS[building.kind].label}`, tone: 'gather' };
+      }
+      if (building && building.hp < BUILDING_STATS[building.kind].hp && hasCourier) {
+        return { label: `Repair ${BUILDING_STATS[building.kind].label}`, tone: 'build' };
+      }
+    }
+    if (hit.kind === 'unit' && hit.owner === 0 && hasCourier) {
+      const targetUnit = sim.unitById(hit.id);
+      if (targetUnit && targetUnit.hp < targetUnit.hpMax && !selected.has(targetUnit.id)) {
+        return { label: `Repair ${UNIT_STATS[targetUnit.kind].label}`, tone: 'build' };
       }
     }
     return { label: units.every((u) => u.kind === 'courier') ? 'Move here' : 'Attack-move', tone: 'move' };
