@@ -1691,13 +1691,26 @@ class Match {
       if (combat.length && !couriers.length) this.sim.command(0, combat, { type: 'feature', featureId: hit.id, mode: 'attack' });
     } else if (hit.kind === 'building' && this.owns(hit)) {
       const building = this.sim.buildingById(hit.id);
+      const couriers = units.filter((id) => this.sim.unitById(id)?.kind === 'courier');
+      const combat = units.filter((id) => this.sim.unitById(id)?.kind !== 'courier');
       if (building && building.buildLeft > 0) {
         this.sim.command(0, units, { type: 'assist', buildingId: building.id, x: hit.x, z: hit.z });
-      } else if (building && BUILDING_STATS[building.kind].dropoff && units.some((id) => !!this.sim.unitById(id)?.carry)) {
-        const couriers = units.filter((id) => this.sim.unitById(id)?.kind === 'courier');
-        const combat = units.filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+      } else if (building && BUILDING_STATS[building.kind].dropoff && couriers.some((id) => !!this.sim.unitById(id)?.carry)) {
         if (couriers.length) this.sim.command(0, couriers, { type: 'return', buildingId: building.id });
         if (combat.length) this.sim.command(0, combat, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+      } else if (building && building.hp < BUILDING_STATS[building.kind].hp && couriers.length) {
+        this.sim.command(0, couriers, { type: 'repair', targetId: building.id, x: hit.x, z: hit.z });
+        if (combat.length) this.sim.command(0, combat, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+      } else {
+        this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+      }
+    } else if (hit.kind === 'unit' && this.owns(hit)) {
+      const targetUnit = this.sim.unitById(hit.id);
+      const couriers = units.filter((id) => id !== hit.id && this.sim.unitById(id)?.kind === 'courier');
+      const others = units.filter((id) => !couriers.includes(id));
+      if (targetUnit && targetUnit.hp < targetUnit.hpMax && couriers.length) {
+        this.sim.command(0, couriers, { type: 'repair', targetId: targetUnit.id, x: hit.x, z: hit.z });
+        if (others.length) this.sim.command(0, others, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
       } else {
         this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
       }
@@ -2190,6 +2203,7 @@ function publicOrder(order: Order | null): Record<string, unknown> | null {
   if (order.type === 'harvestFeature' || order.type === 'attackFeature') {
     return { type: order.type, featureId: order.featureId };
   }
+  if (order.type === 'repair') return { type: 'repair', targetId: order.targetId };
   return { type: 'build', buildingId: order.buildingId };
 }
 

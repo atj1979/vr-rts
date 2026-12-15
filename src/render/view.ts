@@ -1182,6 +1182,32 @@ export class Battlefield {
       }
       this.paintBoost(group, live && live.boostLeft > 0 ? live.boostMag : 0, kind);
       this.paintForge(group, !ghost && !!live && live.queue.length > 0, kind);
+      if (stat?.repairRange) {
+        let aura = group.getObjectByName('repair-aura') as THREE.Mesh | undefined;
+        const showAura = !ghost && owner === 0 && !!live && live.buildLeft <= 0;
+        if (showAura && !aura) {
+          aura = new THREE.Mesh(
+            new THREE.RingGeometry(stat.repairRange - 0.14, stat.repairRange, 36),
+            new THREE.MeshBasicMaterial({
+              color: '#7dff9b',
+              transparent: true,
+              opacity: 0.22,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+          aura.rotation.x = -Math.PI / 2;
+          aura.position.y = 0.06;
+          aura.name = 'repair-aura';
+          group.add(aura);
+        }
+        if (aura) {
+          aura.visible = showAura;
+          if (showAura) {
+            (aura.material as THREE.MeshBasicMaterial).opacity = 0.16 + 0.08 * Math.sin(this.time * 2.4);
+          }
+        }
+      }
       setSelectionHighlight(group, !ghost && selected.has(id), 0.5 + 0.5 * Math.sin(this.time * 6));
       if (selected.has(id) && this.rings.count < 96) {
         const idx = this.rings.count;

@@ -1003,6 +1003,68 @@ sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.toAlt!.clo
 check(sortScene.drainEvents().some((e) => e.kind === 'miss') && sortScene.score === 0, 'sort drill emits miss event on wrong bin');
 sortScene.dispose();
 
+// --- Roster Cohesion: Waystation Repair Aura, Courier Repair, and Immediate Kiln Passives ---
+const repairSim = new Simulation(1979);
+repairSim.players[0].shard = 800;
+repairSim.players[0].flux = 400;
+repairSim.players[0].cinder = 400;
+const waySpot = repairSim.findBuildSite(0, 'waystation', 10, 10)!;
+const wayRes = repairSim.place(0, 'waystation', waySpot.x, waySpot.z);
+const wayB = repairSim.buildingById(wayRes.id ?? -1)!;
+wayB.buildLeft = 0;
+const woundedCourier = repairSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+woundedCourier.x = wayB.cx + 2.5;
+woundedCourier.z = wayB.cz + 1;
+woundedCourier.hp = 20;
+repairSim.stop(0, [woundedCourier.id]);
+for (let i = 0; i < 60; i++) repairSim.update(0.05);
+check(woundedCourier.hp > 32, 'Waystation forward repair aura heals nearby friendly units');
+
+const repairFoundry = repairSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')!;
+repairFoundry.hp = BUILDING_STATS.foundry.hp - 200;
+const fixer = repairSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier' && u.id !== woundedCourier.id)!;
+fixer.x = repairFoundry.cx + 3.2;
+fixer.z = repairFoundry.cz + 1.5;
+repairSim.command(0, [fixer.id], { type: 'repair', targetId: repairFoundry.id, x: repairFoundry.cx + 1.5, z: repairFoundry.cz + 1.5 });
+const fHpBefore = repairFoundry.hp;
+for (let i = 0; i < 60; i++) repairSim.update(0.05);
+check(repairFoundry.hp > fHpBefore + 40, 'Courier repair order mends damaged friendly buildings');
+
+const plateSim = new Simulation(1979);
+plateSim.players[0].shard = 800;
+plateSim.players[0].flux = 400;
+plateSim.players[0].cinder = 400;
+const pArmSpot = plateSim.findBuildSite(0, 'armory', 9, 10)!;
+const pArmB = plateSim.buildingById(plateSim.place(0, 'armory', pArmSpot.x, pArmSpot.z).id!)!;
+pArmB.buildLeft = 0;
+check(plateSim.chooseKiln(0, 'plate').ok, 'Plate fire activates on finished Armory');
+check(plateSim.train(0, 'rampart', pArmB.id).ok, 'Rampart trains under Plate fire');
+for (let i = 0; i < 300; i++) plateSim.update(0.05);
+const plateRampart = plateSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'rampart')!;
+check(plateRampart && plateRampart.hpMax >= UNIT_STATS.rampart.hp * 1.19, 'Plate fire grants Ramparts +20% max HP immediately');
+
+const lanceSim = new Simulation(1979);
+lanceSim.players[0].shard = 800;
+lanceSim.players[0].flux = 400;
+lanceSim.players[0].cinder = 400;
+const lArmSpot = lanceSim.findBuildSite(0, 'armory', 9, 10)!;
+const lArmB = lanceSim.buildingById(lanceSim.place(0, 'armory', lArmSpot.x, lArmSpot.z).id!)!;
+lArmB.buildLeft = 0;
+check(lanceSim.chooseKiln(0, 'lance').ok, 'Lance fire activates on finished Armory');
+check(lanceSim.train(0, 'dart', lArmB.id).ok, 'Dart trains under Lance fire');
+for (let i = 0; i < 220; i++) lanceSim.update(0.05);
+const lanceDart = lanceSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'dart')!;
+const enemyDummy = lanceSim.units.find((u) => u.alive && u.owner === 1)!;
+lanceSim.stop(1, [enemyDummy.id]);
+lanceDart.x = 15;
+lanceDart.z = 15;
+enemyDummy.x = 20.0; // 5.0m away (> base 4.6m range, within Lance 5.29m range)
+enemyDummy.z = 15;
+const dummyHpBefore = enemyDummy.hp;
+lanceSim.command(0, [lanceDart.id], { type: 'attack', targetId: enemyDummy.id });
+lanceSim.update(0.05);
+check(enemyDummy.hp < dummyHpBefore, 'Lance fire lets Darts fire from extended +15% range immediately');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);
