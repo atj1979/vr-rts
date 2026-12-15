@@ -73,9 +73,13 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   expect(priced.slots?.find((slot) => slot.id === 'train.prism')?.why ?? '').toContain('Prism Heart');
   await lookAt(page, 'train.rampart');
   await page.waitForTimeout(500);
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 14; n++) {
     const why = (await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
     if (/Shardglass|Fluxwell/.test(why)) break;
+    if (why.includes('Queue')) {
+      await advance(page, 4);
+      continue;
+    }
     await poke(page, 'train.dart');
   }
   await lookAt(page, 'train.dart');
