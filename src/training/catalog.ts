@@ -4,17 +4,23 @@ import type { BuildingKind } from '../sim/defs.ts';
  * Scene list for the training registry. No three.js here so the sim tests can
  * check that every building has scenes and every prop id is in the manifest.
  */
+export type DrillMode = 'sequence' | 'sort' | 'strike' | 'quench';
+
 export interface SceneMeta {
   id: string;
   building: BuildingKind;
   title: string;
+  /** Physical VR interaction style for this drill. */
+  mode: DrillMode;
+  /** Production drill duration in seconds (always <= 20s). */
+  duration: number;
   /** One line, shown before any optional second beat. */
   instruction: string;
   escalation: string;
   /** Carried prop. Opening action is: move this onto `socketId`. */
   propId: string;
   socketId: string;
-  /** Optional second prop/socket revealed late in the minute. */
+  /** Optional second prop/socket revealed for sorting or multi-station drills. */
   extraPropId?: string;
   extraSocketId?: string;
   /** When set, the extra piece only fits the extra socket (sort bins). */
@@ -26,8 +32,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'foundry-pour',
     building: 'foundry',
     title: 'Pour molds',
-    instruction: 'Set the hot ingot in the mold.',
-    escalation: 'A second mold is hot — either cradle counts.',
+    mode: 'sequence',
+    duration: 16,
+    instruction: 'Pour the hot ingot into the lit mold cradle.',
+    escalation: 'Third cradle lit — follow the glowing ring!',
     propId: 'glass-ingot',
     socketId: 'mold-cradle',
   },
@@ -35,8 +43,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'foundry-charge',
     building: 'foundry',
     title: 'Charge furnace',
-    instruction: 'Carry the shard billet into the furnace mouth.',
-    escalation: 'The furnace opened a second mouth.',
+    mode: 'sequence',
+    duration: 16,
+    instruction: 'Feed the shard billet into the lit furnace mouth.',
+    escalation: 'Furnace flaring — hit each glowing mouth in turn!',
     propId: 'shard-billet',
     socketId: 'furnace-mouth',
   },
@@ -44,8 +54,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'foundry-quench',
     building: 'foundry',
     title: 'Quench blanks',
-    instruction: 'Lower the glowing blank into the trough.',
-    escalation: 'A second trough is ready.',
+    mode: 'quench',
+    duration: 18,
+    instruction: 'Hold the blank in the trough until cyan, then lift.',
+    escalation: 'Second trough ready — dip & hold the glowing bath!',
     propId: 'glow-blank',
     socketId: 'quench-trough',
   },
@@ -53,8 +65,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'armory-lance',
     building: 'armory',
     title: 'Fit lances',
-    instruction: 'Seat the glass lance in the frame socket.',
-    escalation: 'A second socket opened on the frame.',
+    mode: 'sequence',
+    duration: 16,
+    instruction: 'Seat each glass lance in the lit rack socket.',
+    escalation: 'Upper rack open — follow the lit socket!',
     propId: 'glass-lance',
     socketId: 'lance-socket',
   },
@@ -62,8 +76,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'armory-hammer',
     building: 'armory',
     title: 'Strike plates',
-    instruction: 'Set the hammer on the glowing plate.',
-    escalation: 'A second plate needs a strike.',
+    mode: 'strike',
+    duration: 15,
+    instruction: 'Hold the hammer and strike each lit anvil plate!',
+    escalation: 'Double heat — swing left-right between glowing plates!',
     propId: 'plate-hammer',
     socketId: 'anvil-plate',
   },
@@ -71,8 +87,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'armory-rack',
     building: 'armory',
     title: 'Rack shields',
-    instruction: 'Hang the shield on the peg.',
-    escalation: 'A higher peg is free.',
+    mode: 'sequence',
+    duration: 16,
+    instruction: 'Hang each shield on the glowing wall peg.',
+    escalation: 'High peg lit — keep the streak going!',
     propId: 'glass-shield',
     socketId: 'shield-peg',
   },
@@ -80,8 +98,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'armory-temper',
     building: 'armory',
     title: 'Temper blades',
-    instruction: 'Dip the glowing blade in the oil bath — boosts Dart & Rampart damage.',
-    escalation: 'A second bath cooled — either channel strengthens your squad.',
+    mode: 'quench',
+    duration: 18,
+    instruction: 'Hold the blade in the oil bath until cyan, then lift.',
+    escalation: 'Second bath cooled — dip & hold the active bath!',
     propId: 'temper-blade',
     socketId: 'oil-bath',
   },
@@ -89,8 +109,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'waystation-crates',
     building: 'waystation',
     title: 'Shelve crates',
-    instruction: 'Move the courier crate onto the shelf.',
-    escalation: 'A second shelf slot lit up.',
+    mode: 'sequence',
+    duration: 16,
+    instruction: 'Load each courier crate onto the glowing shelf bay.',
+    escalation: 'Top shelf lit — route crates to the active bay!',
     propId: 'courier-crate',
     socketId: 'shelf-slot',
   },
@@ -98,8 +120,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'waystation-sort',
     building: 'waystation',
     title: 'Sort bins',
-    instruction: 'Drop the shard crate in the shard bin.',
-    escalation: 'Flux crates arrived — the pink bin takes those.',
+    mode: 'sort',
+    duration: 18,
+    instruction: 'Sort each crate to its matching bin (Cyan / Pink).',
+    escalation: 'Rush delivery — sort fast for streak points!',
     propId: 'shard-crate',
     socketId: 'sort-bin',
     extraPropId: 'flux-crate',
@@ -110,8 +134,10 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     id: 'waystation-valve',
     building: 'waystation',
     title: 'Pump valve',
-    instruction: 'Push the flux lever down onto the stop.',
-    escalation: 'A second valve needs pumping.',
+    mode: 'strike',
+    duration: 15,
+    instruction: 'Hold the lever and pump down-and-up between stops!',
+    escalation: 'Pressure rising — keep pumping without letting go!',
     propId: 'flux-lever',
     socketId: 'valve-stop',
   },

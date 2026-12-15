@@ -17,7 +17,8 @@ import {
   footprintOf,
   type MapId,
 } from '../src/sim/defs.ts';
-import { catalogPropIds, scenesForBuilding } from '../src/training/catalog.ts';
+import { catalogPropIds, SCENE_CATALOG, sceneMeta, scenesForBuilding } from '../src/training/catalog.ts';
+import { CarryScene } from '../src/training/carry.ts';
 import { BOOST_COOLDOWN, effectLine, magnitudeForScore, nextBoost, TRAINING_SECONDS } from '../src/training/boosts.ts';
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
 import { unitGeometry } from '../src/assets/placeholders.ts';
@@ -159,7 +160,13 @@ for (const id of catalogPropIds()) {
   const sidecar = JSON.parse(readFileSync(`public/assets/props/${id}/${id}.json`, 'utf8')) as { id: string; attachments: { carry: number[] } };
   check(sidecar.id === id && sidecar.attachments.carry.length === 3, `${id} sidecar carry point`);
 }
-check(TRAINING_SECONDS >= 15 && TRAINING_SECONDS <= 25, 'training drills sit in 15-25s VR sweet spot');
+check(TRAINING_SECONDS >= 15 && TRAINING_SECONDS <= 20, 'training drills cap at 20s max');
+check(SCENE_CATALOG.every((s) => s.duration >= 15 && s.duration <= 20), 'every drill duration sits in 15-20s');
+const drillModes = new Set(SCENE_CATALOG.map((s) => s.mode));
+check(
+  drillModes.has('sequence') && drillModes.has('sort') && drillModes.has('strike') && drillModes.has('quench'),
+  'all 4 tactile VR drill mechanics are represented',
+);
 check(magnitudeForScore(0) === 0 && magnitudeForScore(20) === 0.08 && magnitudeForScore(100) === 0.26, 'score tiers');
 const stacked = nextBoost({ magnitude: 0.08, stacks: 1, remaining: 40 }, 20);
 check(stacked.stacks === 2 && stacked.magnitude === 0.12 && stacked.remaining === 90, 'retraining stacks and refreshes');
@@ -962,6 +969,39 @@ for (let i = 0; i < 600; i++) {
 const casualArmy = casualSim.units.filter((u) => u.alive && u.owner === 1).length;
 const cmdArmy = cmdSim.units.filter((u) => u.alive && u.owner === 1).length;
 check(cmdArmy >= casualArmy, 'Commander AI fields at least as large a force as Casual AI');
+
+// --- 4 tactile <=20s VR drill mechanics: events, quench ready, sort miss, strike swing ---
+const stubMake = () => new THREE.Group();
+const strikeScene = new CarryScene(sceneMeta('armory-hammer')!, stubMake);
+const strikeAnchors = strikeScene.demoAnchors();
+check(!!strikeAnchors.toAlt, 'strike drill exposes secondary demo anchor for swing ghost');
+strikeScene.update(0.05, [{ id: 'h1', hand: 'right', position: strikeAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 15);
+strikeScene.update(0.05, [{ id: 'h1', hand: 'right', position: strikeAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2, 15);
+const strikeEvs = strikeScene.drainEvents();
+check(strikeEvs.some((e) => e.kind === 'score' && e.mode === 'strike') && strikeScene.score > 0, 'strike drill scores on touch without releasing');
+strikeScene.dispose();
+
+const quenchScene = new CarryScene(sceneMeta('foundry-quench')!, stubMake);
+const qAnchors = quenchScene.demoAnchors();
+quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 18);
+for (let i = 0; i < 12; i++) {
+  quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2 + i * 0.05, 18);
+}
+const qReadyEvs = quenchScene.drainEvents();
+check(qReadyEvs.filter((e) => e.kind === 'quenchReady').length === 1, 'quench drill emits quenchReady once when cooled');
+const lifted = qAnchors.to.clone();
+lifted.y += 0.3;
+quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: lifted, grabDown: false, grabHeld: true, releaseDown: false }], 1.0, 18);
+check(quenchScene.drainEvents().some((e) => e.kind === 'score' && e.mode === 'quench'), 'quench drill scores when lifted out after cooling');
+quenchScene.dispose();
+
+const sortScene = new CarryScene(sceneMeta('waystation-sort')!, stubMake);
+const sAnchors = sortScene.demoAnchors();
+check(!!sAnchors.toAlt, 'sort drill exposes both bin anchors');
+sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 18);
+sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.toAlt!.clone(), grabDown: false, grabHeld: false, releaseDown: true }], 0.2, 18);
+check(sortScene.drainEvents().some((e) => e.kind === 'miss') && sortScene.score === 0, 'sort drill emits miss event on wrong bin');
+sortScene.dispose();
 
 if (failed) {
   console.error(`${failed} check(s) failed`);
