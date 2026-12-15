@@ -17,7 +17,7 @@ import {
   footprintOf,
   type MapId,
 } from '../src/sim/defs.ts';
-import { catalogPropIds, scenesForBuilding } from '../src/training/catalog.ts';
+import { catalogPropIds, SCENE_CATALOG, scenesForBuilding } from '../src/training/catalog.ts';
 import { BOOST_COOLDOWN, effectLine, magnitudeForScore, nextBoost, TRAINING_SECONDS } from '../src/training/boosts.ts';
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
 import { unitGeometry } from '../src/assets/placeholders.ts';
@@ -159,7 +159,13 @@ for (const id of catalogPropIds()) {
   const sidecar = JSON.parse(readFileSync(`public/assets/props/${id}/${id}.json`, 'utf8')) as { id: string; attachments: { carry: number[] } };
   check(sidecar.id === id && sidecar.attachments.carry.length === 3, `${id} sidecar carry point`);
 }
-check(TRAINING_SECONDS >= 15 && TRAINING_SECONDS <= 25, 'training drills sit in 15-25s VR sweet spot');
+check(TRAINING_SECONDS >= 15 && TRAINING_SECONDS <= 20, 'training drills cap at 20s max');
+check(SCENE_CATALOG.every((s) => s.duration >= 15 && s.duration <= 20), 'every drill duration sits in 15-20s');
+const drillModes = new Set(SCENE_CATALOG.map((s) => s.mode));
+check(
+  drillModes.has('sequence') && drillModes.has('sort') && drillModes.has('strike') && drillModes.has('quench'),
+  'all 4 tactile VR drill mechanics are represented',
+);
 check(magnitudeForScore(0) === 0 && magnitudeForScore(20) === 0.08 && magnitudeForScore(100) === 0.26, 'score tiers');
 const stacked = nextBoost({ magnitude: 0.08, stacks: 1, remaining: 40 }, 20);
 check(stacked.stacks === 2 && stacked.magnitude === 0.12 && stacked.remaining === 90, 'retraining stacks and refreshes');

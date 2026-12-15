@@ -136,7 +136,7 @@ export class TrainingSession {
     this.buildingId = buildingId;
     this.buildingKind = kind;
     this.freeplay = !!opts?.freeplay;
-    this.duration = this.harness.enabled ? this.harness.trainingSeconds : TRAINING_SECONDS;
+    this.duration = this.harness.enabled ? this.harness.trainingSeconds : Math.min(TRAINING_SECONDS, this.scene?.meta.duration ?? TRAINING_SECONDS);
     this.elapsed = 0;
     this.resultsT = 0;
     this.granted = false;
@@ -645,6 +645,8 @@ export class TrainingSession {
       ctx.stroke();
     }
     ctx.font = '600 22px system-ui, sans-serif';
+    ctx.fillStyle = '#9aa3ad';
+    ctx.fillText(this.scene ? this.scene.meta.mode.toUpperCase() : '', 36, 150);
     ctx.fillStyle = tierColor;
     ctx.textAlign = 'right';
     ctx.fillText(view.tier === 'none' ? 'Next: Glint (20)' : view.tier.toUpperCase(), canvas.width - 36, 150);
