@@ -1,14 +1,20 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
 import { loadBiomeRecords, MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
-import { AI_TEMPERAMENT_LABEL, type AiTemperament } from '../sim/ai.ts';
+import { AI_DIFFICULTY_LABEL, AI_TEMPERAMENT_LABEL, type AiDifficulty, type AiTemperament } from '../sim/ai.ts';
 
 export type FrontMenuView = 'home' | 'maps' | 'settings';
 
 const AI_TEMPERAMENTS: { value: AiTemperament; label: string; hint: string }[] = [
   { value: 'scout', label: 'Scout', hint: 'Fast early pressure & raids' },
   { value: 'balanced', label: 'Balanced', hint: 'Adaptive skirmish & relics' },
-  { value: 'siege', label: 'Siege', hint: 'Heavy Rampart & Bastion waves' },
+  { value: 'siege', label: 'Siege', hint: 'Heavy Rampart, Spire & Bastion waves' },
+];
+
+const AI_DIFFICULTIES: { value: AiDifficulty; label: string; hint: string }[] = [
+  { value: 'casual', label: 'Casual', hint: 'Relaxed pace & gentler waves' },
+  { value: 'standard', label: 'Standard', hint: 'Balanced 8-minute skirmish' },
+  { value: 'commander', label: 'Commander', hint: 'Sharp AI, Prism Spires & Overcharge' },
 ];
 
 const CAM_SPEEDS: { value: number; label: string }[] = [
@@ -138,6 +144,8 @@ export class FrontMenu {
       if (Number.isFinite(num)) this.updateSettings({ cameraSpeed: num });
     } else if (action === 'ai-temp' && (value === 'scout' || value === 'balanced' || value === 'siege')) {
       this.updateSettings({ aiTemperament: value });
+    } else if (action === 'ai-diff' && (value === 'casual' || value === 'standard' || value === 'commander')) {
+      this.updateSettings({ aiDifficulty: value });
     } else if (action === 'controls') this.onOpenControls();
     else if (action === 'dev') this.onOpenDev();
   }
@@ -171,6 +179,10 @@ export class FrontMenu {
       const idx = AI_TEMPERAMENTS.findIndex((t) => t.value === this.settings.aiTemperament);
       const next = AI_TEMPERAMENTS[(idx + 1) % AI_TEMPERAMENTS.length] ?? AI_TEMPERAMENTS[1];
       this.updateSettings({ aiTemperament: next.value });
+    } else if (id === 'set:diff') {
+      const idx = AI_DIFFICULTIES.findIndex((d) => d.value === this.settings.aiDifficulty);
+      const next = AI_DIFFICULTIES[(idx + 1) % AI_DIFFICULTIES.length] ?? AI_DIFFICULTIES[1];
+      this.updateSettings({ aiDifficulty: next.value });
     } else if (id === 'set:controls') this.onOpenControls();
     else if (id === 'set:dev') this.onOpenDev();
   }
@@ -201,6 +213,10 @@ export class FrontMenu {
         const active = this.settings.aiTemperament === opt.value;
         return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="ai-temp" data-value="${opt.value}" data-testid="ai-temp-${opt.value}" title="${opt.hint}">${opt.label}</button>`;
       }).join('');
+      const diffButtons = AI_DIFFICULTIES.map((opt) => {
+        const active = this.settings.aiDifficulty === opt.value;
+        return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="ai-diff" data-value="${opt.value}" data-testid="ai-diff-${opt.value}" title="${opt.hint}">${opt.label}</button>`;
+      }).join('');
       const records = loadBiomeRecords();
       const cards = MAP_PRESETS.map(
         (m, idx) => {
@@ -220,6 +236,10 @@ export class FrontMenu {
           <div class="menu-subhead">
             <h2>Select Map</h2>
             <button type="button" class="back-btn" data-action="back" data-testid="maps-back">Back</button>
+          </div>
+          <div class="setting-row">
+            <span>Challenge Level</span>
+            <div class="setting-ctrl seg-group">${diffButtons}</div>
           </div>
           <div class="setting-row">
             <span>Umbra AI Style</span>
@@ -307,9 +327,10 @@ export class FrontMenu {
         const label = rec && rec.wins > 0 ? `★ ${m.name} (${rec.wins}W)` : m.name;
         this.makeButton(`map:${m.id}`, label, (col - 0.5) * 0.5, 1.44 - row * 0.2, -1.25, i === 0);
       });
-      this.makeButton('set:ai', `AI: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, -0.34, 1.0, -1.25);
-      this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0.14, 1.0, -1.25);
-      this.makeButton('nav:home', 'Back', 0.58, 1.0, -1.25);
+      this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, -0.42, 1.0, -1.25);
+      this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0.04, 1.0, -1.25);
+      this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0.5, 1.0, -1.25);
+      this.makeButton('nav:home', 'Back', 0, 0.8, -1.25);
       return;
     }
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];

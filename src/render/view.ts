@@ -17,7 +17,7 @@ import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFeatureModel } from '../assets/flora/build.ts';
-import { crackHeight, createUnitMaterial, paintTeam, setUnitTime, woundTint } from './materials.ts';
+import { crackHeight, createUnitMaterial, paintTeam, setSelectionHighlight, setUnitTime, woundTint } from './materials.ts';
 
 const MAX = 180;
 const TEAM = [new THREE.Color(FACTIONS[0].color), new THREE.Color(FACTIONS[1].color)];
@@ -176,6 +176,7 @@ export class Battlefield {
   private moteCursor = 0;
   private prevCrackCount = 0;
   private ambientMotes: THREE.InstancedMesh;
+  private compassTicks: THREE.InstancedMesh;
   private obeliskGroup: THREE.Group | null = null;
   private obeliskBeam: THREE.Mesh | null = null;
   private obeliskCrystal: THREE.Mesh | null = null;
@@ -227,6 +228,12 @@ export class Battlefield {
       40,
     );
     this.ambientMotes.name = 'biome-motes';
+    this.compassTicks = this.makeInstances(
+      new THREE.BoxGeometry(0.9, 0.16, 0.24),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }),
+      16,
+    );
+    this.compassTicks.name = 'rim-compass';
     this.buildObelisk();
     this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 80);
     this.boltsMesh = this.makeInstances(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
@@ -678,6 +685,7 @@ export class Battlefield {
     this.syncFeatures(selected);
     this.syncObelisk();
     this.syncAmbientMotes();
+    this.syncCompass();
     this.syncOrderLines(selected);
     this.syncFx(dt);
     this.tickFlares(dt);
@@ -952,7 +960,7 @@ export class Battlefield {
       const batch = this.batches.get(kind);
       if (!batch) continue;
       const count = Math.min(list.length, MAX);
-      if (batch.asset.skinnedTemplate) this.syncSkinned(batch, list, count, dt);
+      if (batch.asset.skinnedTemplate) this.syncSkinned(batch, list, count, dt, selected);
       batch.mesh.count = batch.asset.skinnedTemplate ? 0 : count;
       for (let i = 0; i < count; i++) {
         const unit = list[i];
@@ -969,7 +977,7 @@ export class Battlefield {
           woundTint(TEAM[unit.owner], unit.alive ? frac : 1, unit.flash, _color);
           batch.team.setXYZ(i, _color.r, _color.g, _color.b);
           const state = unit.anim === 'walk' ? 1 : unit.anim === 'attack' ? 2 : unit.anim === 'gather' || unit.anim === 'build' ? 3 : 0;
-          batch.anim.setXYZ(i, unit.animPhase, state, 0);
+          batch.anim.setXYZ(i, unit.animPhase, state, selected.has(unit.id) ? 1 : 0);
         }
         if (selected.has(unit.id) && ring < 80) {
           _pos.y = y + 0.05;
@@ -1048,7 +1056,7 @@ export class Battlefield {
     this.prevCarryCount = carry;
   }
 
-  private syncSkinned(batch: UnitBatch, list: Unit[], count: number, dt: number): void {
+  private syncSkinned(batch: UnitBatch, list: Unit[], count: number, dt: number, selected: ReadonlySet<number>): void {
     const template = batch.asset.skinnedTemplate;
     if (!template) return;
     const cap = 64;
@@ -1101,6 +1109,7 @@ export class Battlefield {
         slot.lastFlash = flashing;
         slot.lastWound = woundStep;
       }
+      setSelectionHighlight(slot.root, selected.has(unit.id), 0.5 + 0.5 * Math.sin(this.time * 6));
       const clipName = unit.anim;
       if (slot.action !== clipName) {
         slot.mixer.stopAllAction();
@@ -1173,6 +1182,7 @@ export class Battlefield {
       }
       this.paintBoost(group, live && live.boostLeft > 0 ? live.boostMag : 0, kind);
       this.paintForge(group, !ghost && !!live && live.queue.length > 0, kind);
+      setSelectionHighlight(group, !ghost && selected.has(id), 0.5 + 0.5 * Math.sin(this.time * 6));
       if (selected.has(id) && this.rings.count < 96) {
         const idx = this.rings.count;
         _pos.set(cx + w / 2, y + 0.08, cz + h / 2);
@@ -1632,6 +1642,57 @@ export class Battlefield {
     }
     this.ambientMotes.count = count;
     this.ambientMotes.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Glowing directional rim-compass ticks along the mesa edge pointing to relics, contested Obelisk, and contacts. */
+  private syncCompass(): void {
+    let idx = 0;
+    const pushEdge = (tx: number, tz: number, hex: string, scale = 1) => {
+      if (idx >= 16) return;
+      const dLeft = tx;
+      const dRight = MAP_W - tx;
+      const dTop = tz;
+      const dBot = MAP_H - tz;
+      const minD = Math.min(dLeft, dRight, dTop, dBot);
+      let ex = Math.max(1.2, Math.min(MAP_W - 1.2, tx));
+      let ez = Math.max(1.2, Math.min(MAP_H - 1.2, tz));
+      let yaw = 0;
+      if (minD === dLeft) {
+        ex = 0.25;
+        yaw = Math.PI / 2;
+      } else if (minD === dRight) {
+        ex = MAP_W - 0.25;
+        yaw = Math.PI / 2;
+      } else if (minD === dTop) {
+        ez = 0.25;
+      } else {
+        ez = MAP_H - 0.25;
+      }
+      const pulse = 1 + 0.2 * Math.sin(this.time * 6 + idx);
+      _pos.set(ex, 0.34, ez);
+      _quat.setFromAxisAngle(_up, yaw);
+      _scale.set(scale * pulse, 1, scale);
+      _matrix.compose(_pos, _quat, _scale);
+      this.compassTicks.setMatrixAt(idx, _matrix);
+      this.compassTicks.setColorAt(idx, _color.set(hex));
+      idx++;
+    };
+    for (const node of this.sim.nodes) {
+      if (node.amount > 0 && isRelicKind(node.kind)) {
+        pushEdge(node.cx + 1, node.cz + 1, RESOURCE_COLOR[node.kind], 1.15);
+      }
+    }
+    if (this.sim.obelisk.contested) {
+      pushEdge(this.sim.obelisk.x, this.sim.obelisk.z, '#ff7a6b', 1.35);
+    }
+    for (const flare of this.flares) {
+      pushEdge(flare.x, flare.z, '#ff5a3c', 1.3);
+    }
+    this.compassTicks.count = idx;
+    if (idx > 0) {
+      this.compassTicks.instanceMatrix.needsUpdate = true;
+      if (this.compassTicks.instanceColor) this.compassTicks.instanceColor.needsUpdate = true;
+    }
   }
 
   private makeBatch(kind: UnitKind): UnitBatch {

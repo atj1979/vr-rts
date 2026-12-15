@@ -2,11 +2,33 @@ import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, UNIT_STATS, type CoreResourc
 import { canAfford, type Simulation, type Unit } from './sim.ts';
 
 export type AiTemperament = 'scout' | 'balanced' | 'siege';
+export type AiDifficulty = 'casual' | 'standard' | 'commander';
 
 export const AI_TEMPERAMENT_LABEL: Record<AiTemperament, string> = {
   scout: 'Scout',
   balanced: 'Balanced',
   siege: 'Siege',
+};
+
+export const AI_DIFFICULTY_LABEL: Record<AiDifficulty, string> = {
+  casual: 'Casual',
+  standard: 'Standard',
+  commander: 'Commander',
+};
+
+interface DifficultyTuning {
+  thinkBase: number;
+  courierDelta: number;
+  armyDelta: number;
+  climaxEnabled: boolean;
+  buildsSpire: boolean;
+  usesOvercharge: boolean;
+}
+
+const DIFFICULTY: Record<AiDifficulty, DifficultyTuning> = {
+  casual: { thinkBase: 1.65, courierDelta: -2, armyDelta: -2, climaxEnabled: false, buildsSpire: false, usesOvercharge: false },
+  standard: { thinkBase: 1.0, courierDelta: 0, armyDelta: 0, climaxEnabled: true, buildsSpire: false, usesOvercharge: false },
+  commander: { thinkBase: 0.72, courierDelta: 1, armyDelta: 2, climaxEnabled: true, buildsSpire: true, usesOvercharge: true },
 };
 
 interface TemperamentTuning {
@@ -32,21 +54,28 @@ export class Opponent {
   private waveCount = 0;
   private lastPushAt = -60;
   temperament: AiTemperament;
+  difficulty: AiDifficulty;
 
-  constructor(temperament: AiTemperament = 'balanced') {
+  constructor(temperament: AiTemperament = 'balanced', difficulty: AiDifficulty = 'standard') {
     this.temperament = temperament;
+    this.difficulty = difficulty;
   }
 
   setTemperament(next: AiTemperament): void {
     this.temperament = next;
   }
 
+  setDifficulty(next: AiDifficulty): void {
+    this.difficulty = next;
+  }
+
   update(sim: Simulation, dt: number): void {
     if (sim.winner !== null) return;
     this.thinkIn -= dt;
     if (this.thinkIn > 0) return;
-    // Deterministic jitter (1.0s - 1.4s) avoids lock-step resonance with fixed sim steps.
-    this.thinkIn = 1.0 + (this.thinkCount++ % 5) * 0.1;
+    // Deterministic jitter scaled by challenge level avoids lock-step resonance.
+    const diff = DIFFICULTY[this.difficulty];
+    this.thinkIn = diff.thinkBase + (this.thinkCount++ % 5) * 0.1;
     this.defend(sim);
     this.economy(sim);
     this.claimFeatures(sim);
@@ -56,8 +85,11 @@ export class Opponent {
 
   private economy(sim: Simulation): void {
     const tune = TUNING[this.temperament];
+    const diff = DIFFICULTY[this.difficulty];
+    const courierCap = Math.max(4, tune.courierCap + diff.courierDelta);
+    const armyCap = Math.max(4, tune.armyCap + diff.armyDelta);
     const couriers = this.alive(sim, 'courier');
-    if (couriers.length < tune.courierCap) sim.train(1, 'courier');
+    if (couriers.length < courierCap) sim.train(1, 'courier');
     this.balanceFlux(sim, couriers);
     this.balanceCinder(sim, couriers);
     this.claimRelic(sim, couriers);
@@ -69,15 +101,15 @@ export class Opponent {
         armories.length === 1 &&
         armories[0].buildLeft <= 0 &&
         armories[0].queue.length >= 2 &&
-        couriers.length >= tune.courierCap &&
-        this.combatUnits(sim).length < tune.armyCap;
+        couriers.length >= courierCap &&
+        this.combatUnits(sim).length < armyCap;
       if (wantFirst || wantSecond) {
         const spot = sim.findBuildSite(1, 'armory', foundry.cx - 5, foundry.cz - (wantSecond ? 5 : 1));
         if (spot) sim.place(1, 'armory', spot.x, spot.z);
       }
     }
     const armoryUp = sim.hasStructure(1, 'armory', false);
-    if (armoryUp && !sim.hasStructure(1, 'waystation', true) && this.canAffordBuilding(sim, 'waystation') && couriers.length >= 6) {
+    if (armoryUp && !sim.hasStructure(1, 'waystation', true) && this.canAffordBuilding(sim, 'waystation') && couriers.length >= 5) {
       const spot = sim.findBuildSite(1, 'waystation', 24, 24);
       if (spot) {
         const id = sim.place(1, 'waystation', spot.x, spot.z).id;
@@ -86,6 +118,17 @@ export class Opponent {
           sim.command(1, spare, { type: 'assist', buildingId: id, x: spot.x, z: spot.z });
         }
       }
+    }
+    // Commander AI or Siege temperament raises a defensive Prism Spire near its Foundry.
+    if (
+      foundry &&
+      armoryUp &&
+      (diff.buildsSpire || this.temperament === 'siege') &&
+      !sim.hasStructure(1, 'spire', true) &&
+      canAfford(sim.players[1], BUILDING_STATS.spire)
+    ) {
+      const spot = sim.findBuildSite(1, 'spire', foundry.cx - 4, foundry.cz - 4);
+      if (spot) sim.place(1, 'spire', spot.x, spot.z);
     }
     this.sendToMiddle(sim, couriers);
   }
@@ -200,8 +243,9 @@ export class Opponent {
 
   private army(sim: Simulation): void {
     const tune = TUNING[this.temperament];
-    const lateClimax = sim.time >= 330; // 5:30+ climax push for an ~8-minute VR match arc
-    const armyCap = tune.armyCap + (lateClimax ? 2 : 0);
+    const diff = DIFFICULTY[this.difficulty];
+    const lateClimax = diff.climaxEnabled && sim.time >= 330; // 5:30+ climax push for an ~8-minute VR match arc
+    const armyCap = Math.max(4, tune.armyCap + diff.armyDelta + (lateClimax ? 2 : 0));
     const stock = sim.players[1];
     if (this.combatUnits(sim).length >= armyCap) return;
     if (sim.crewUsed(1) >= sim.crewMax(1)) return;
@@ -230,7 +274,8 @@ export class Opponent {
 
   private assault(sim: Simulation): void {
     const tune = TUNING[this.temperament];
-    const lateClimax = sim.time >= 330;
+    const diff = DIFFICULTY[this.difficulty];
+    const lateClimax = diff.climaxEnabled && sim.time >= 330;
     const fighters = this.combatUnits(sim);
     if (this.marching && fighters.length < 2) {
       this.marching = false;
@@ -245,7 +290,7 @@ export class Opponent {
       }
       return;
     }
-    const waveNeed = lateClimax ? Math.max(4, tune.waveMin - 1) : tune.waveMin;
+    const waveNeed = Math.max(3, (lateClimax ? tune.waveMin - 1 : tune.waveMin) + (this.difficulty === 'casual' ? 1 : 0));
     if (!this.marching && (fighters.length >= waveNeed || (sim.time > tune.earlyWaveTime && fighters.length >= tune.earlyWaveMin))) {
       this.marching = true;
       if (sim.time - this.lastPushAt >= 25 && fighters.length > 0) {
@@ -257,10 +302,15 @@ export class Opponent {
           wx += f.x;
           wz += f.z;
         }
+        const cx = wx / fighters.length;
+        const cz = wz / fighters.length;
+        if (diff.usesOvercharge && fighters.length >= 4) {
+          sim.castOvercharge(1, cx, cz);
+        }
         sim.events.push({
           type: 'aiPush',
-          x: wx / fighters.length,
-          z: wz / fighters.length,
+          x: cx,
+          z: cz,
           temperament: this.temperament,
           wave: this.waveCount,
         });
