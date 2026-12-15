@@ -25,6 +25,7 @@ import {
 } from './input/index.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
+import { buildingRoleCard, featureRoleCard, nodeRoleCard, unitRoleCard } from './ui/role-hints.ts';
 import {
   buildContextCommands,
   resolveHoverIntent,
@@ -533,6 +534,7 @@ class Match {
   private revealMap = false;
   private strikeOnce = false;
   private nickOnce = false;
+  private lastCombatTagAt = -10;
   private lookHint = 'L';
   private lastToast = '';
 
@@ -703,6 +705,7 @@ class Match {
     this.view.setHoverEntity(
       this.hover && (this.hover.kind === 'unit' || this.hover.kind === 'building') ? this.hover.id : null,
     );
+    this.updateHoverReadout(menuOpen || inDrill);
     this.view.showCursor(
       this.hover?.x ?? 0,
       this.hover?.z ?? 0,
@@ -1761,6 +1764,60 @@ class Match {
     }
   }
 
+  private updateHoverReadout(suppressed: boolean): void {
+    if (suppressed || this.build) {
+      this.view.setHoverCard(null);
+      if (suppressed) this.view.showRangeRing(0, 0, 0);
+      return;
+    }
+    const h = this.hover;
+    if (!h) {
+      this.view.setHoverCard(null);
+      this.view.showRangeRing(0, 0, 0);
+      return;
+    }
+    if (h.kind === 'unit') {
+      const u = this.sim.unitById(h.id);
+      if (u?.alive) {
+        const card = unitRoleCard(u.kind, this.sim.kilnOf(u.owner));
+        this.view.setHoverCard(card, u.x, u.z, u.hp / Math.max(1, u.hpMax));
+        const range = UNIT_STATS[u.kind].range;
+        if (range > 2) this.view.showRangeRing(u.x, u.z, range, card.accent);
+        else this.view.showRangeRing(0, 0, 0);
+        return;
+      }
+    } else if (h.kind === 'building') {
+      const b = this.sim.buildingById(h.id);
+      if (b?.alive) {
+        const stat = BUILDING_STATS[b.kind];
+        const cx = b.cx + stat.w / 2;
+        const cz = b.cz + stat.h / 2;
+        const card = buildingRoleCard(b.kind);
+        this.view.setHoverCard(card, cx, cz, b.hp / Math.max(1, stat.hp));
+        if (stat.attackRange) this.view.showRangeRing(cx, cz, stat.attackRange, card.accent);
+        else if (b.kind === 'waystation') this.view.showRangeRing(cx, cz, 4.8, '#7dff9b');
+        else this.view.showRangeRing(0, 0, 0);
+        return;
+      }
+    } else if (h.kind === 'node') {
+      const n = this.sim.nodeById(h.id);
+      if (n && n.amount > 0) {
+        this.view.setHoverCard(nodeRoleCard(n.kind, n.amount), n.cx + 1, n.cz + 1);
+        this.view.showRangeRing(0, 0, 0);
+        return;
+      }
+    } else if (h.kind === 'feature') {
+      const f = this.sim.featureById(h.id);
+      if (f?.active) {
+        this.view.setHoverCard(featureRoleCard(f.kind), h.x, h.z);
+        this.view.showRangeRing(0, 0, 0);
+        return;
+      }
+    }
+    this.view.setHoverCard(null);
+    this.view.showRangeRing(0, 0, 0);
+  }
+
   private consumeEvents(): void {
     for (const event of this.sim.events) {
       if (event.type === 'attack') {
@@ -1769,6 +1826,18 @@ class Match {
           this.sim.cellVisible(0, event.x, event.z) ||
           this.sim.cellVisible(0, event.tx, event.tz);
         if (visible) {
+          if (event.tag && !event.secondary && this.sim.time - this.lastCombatTagAt >= 1.1) {
+            this.lastCombatTagAt = this.sim.time;
+            const tagColor =
+              event.tag === 'SIEGE!'
+                ? '#b48cff'
+                : event.tag === 'CHAIN!'
+                  ? '#7dff9b'
+                  : event.tag === 'COMBO!'
+                    ? '#7ef0e4'
+                    : '#ffe066';
+            this.view.addCallout(event.tx, event.tz, event.tag, tagColor);
+          }
           if (event.kind === 'prism') {
             this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary);
             this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, event.owner === 0 ? '#7dff9b' : '#ff7ad9', 0.26);

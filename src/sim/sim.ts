@@ -169,7 +169,7 @@ export type Order =
 
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number; x: number; z: number }
-  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean }
+  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +20%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
@@ -1110,8 +1110,18 @@ export class Simulation {
           if (unit.attackT <= 0) {
             unit.attackT = stats.cooldown * tactical.cooldownMul;
             const baseDmg = this.outgoingDamage(unit) * tactical.dmgMul;
-            const primaryDmg = stats.siegeBonus && !this.isUnit(target) ? baseDmg * stats.siegeBonus : baseDmg;
+            const isSiege = !!(stats.siegeBonus && !this.isUnit(target));
+            const primaryDmg = isSiege ? baseDmg * stats.siegeBonus! : baseDmg;
             this.damage(target, primaryDmg, unit);
+            const tag: 'HIGH +20%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' | undefined = isSiege
+              ? 'SIEGE!'
+              : stats.chainRange
+                ? 'CHAIN!'
+                : tactical.combinedArms
+                  ? 'COMBO!'
+                  : tactical.highGround
+                    ? 'HIGH +20%'
+                    : undefined;
             this.events.push({
               type: 'attack',
               owner: unit.owner,
@@ -1122,6 +1132,7 @@ export class Simulation {
               tz: point.z,
               ranged: stats.range > 2,
               focused: tactical.focused,
+              tag,
             });
             if (stats.splashRadius) {
               this.applySplash(unit, target.id, point.x, point.z, stats.splashRadius, baseDmg * 0.5);
@@ -1938,7 +1949,7 @@ export class Simulation {
     unit: Unit,
     target: Unit | Building,
     point: { x: number; z: number },
-  ): { rangeBonus: number; dmgMul: number; cooldownMul: number; focused: boolean } {
+  ): { rangeBonus: number; dmgMul: number; cooldownMul: number; focused: boolean; highGround: boolean; combinedArms: boolean } {
     const stats = UNIT_STATS[unit.kind];
     const highGround = this.sampleHeight(unit.x, unit.z) - this.sampleHeight(point.x, point.z) >= HIGH_GROUND_DELTA;
     const rangeBonus =
@@ -1948,14 +1959,18 @@ export class Simulation {
     let dmgMul = highGround ? 1 + HIGH_GROUND_DMG_BONUS : 1;
     let cooldownMul = 1;
     let focused = false;
+    let combinedArms = false;
 
     const focus = this.focusSummary(unit.owner);
     if (focus && focus.targetId === target.id && focus.attackers >= 2) {
       focused = true;
       cooldownMul = 1 / (1 + Math.min(0.3, 0.08 + focus.attackers * 0.055));
-      if (focus.combinedArms) dmgMul += COMBINED_ARMS_DMG_BONUS;
+      if (focus.combinedArms) {
+        dmgMul += COMBINED_ARMS_DMG_BONUS;
+        combinedArms = true;
+      }
     }
-    return { rangeBonus, dmgMul, cooldownMul, focused };
+    return { rangeBonus, dmgMul, cooldownMul, focused, highGround, combinedArms };
   }
 
   private nearestFoe(unit: Unit, radius: number): Unit | Building | null {
