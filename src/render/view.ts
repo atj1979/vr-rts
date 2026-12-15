@@ -18,6 +18,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFeatureModel } from '../assets/flora/build.ts';
 import { crackHeight, createUnitMaterial, paintTeam, setSelectionHighlight, setUnitTime, woundTint } from './materials.ts';
+import type { RoleCard } from '../ui/role-hints.ts';
 
 const MAX = 180;
 const TEAM = [new THREE.Color(FACTIONS[0].color), new THREE.Color(FACTIONS[1].color)];
@@ -144,6 +145,11 @@ export class Battlefield {
   private dropArcPos = new Float32Array(17 * 3);
   private rallyFlag: THREE.Group;
   private hoverEntityId: number | null = null;
+  private hoverCard: THREE.Sprite | null = null;
+  private hoverCardCanvas: HTMLCanvasElement | null = null;
+  private hoverCardTex: THREE.CanvasTexture | null = null;
+  private hoverCardSig = '';
+  private rangeRing: THREE.Mesh;
   private bolts: Bolt[] = [];
   private beams: Beam[] = [];
   private waves: Wave[] = [];
@@ -234,6 +240,21 @@ export class Battlefield {
       16,
     );
     this.compassTicks.name = 'rim-compass';
+    this.rangeRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.0, 40),
+      new THREE.MeshBasicMaterial({
+        color: '#7ef0e4',
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.rangeRing.rotation.x = -Math.PI / 2;
+    this.rangeRing.visible = false;
+    this.rangeRing.raycast = () => {};
+    this.rangeRing.name = 'range-ring';
+    this.mapRoot.add(this.rangeRing);
     this.buildObelisk();
     this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 80);
     this.boltsMesh = this.makeInstances(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
@@ -595,6 +616,91 @@ export class Battlefield {
     this.hoverEntityId = id;
   }
 
+  /** Show a subtle mesa ground ring for firing/aura radius (e.g. Prism Spire 6.8m, Prism 7.5m). */
+  showRangeRing(x: number, z: number, radius: number, color = '#7ef0e4'): void {
+    if (radius <= 0) {
+      this.rangeRing.visible = false;
+      return;
+    }
+    this.rangeRing.visible = true;
+    const h = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z)));
+    this.rangeRing.position.set(x, h + 0.08, z);
+    this.rangeRing.scale.setScalar(radius);
+    const mat = this.rangeRing.material as THREE.MeshBasicMaterial;
+    mat.color.set(color);
+    mat.opacity = 0.24 + 0.08 * Math.sin(this.time * 3.5);
+  }
+
+  /** Float a crisp 2-line diegetic role card above the hovered unit, building, node, or feature. */
+  setHoverCard(card: RoleCard | null, x = 0, z = 0, hpFrac?: number): void {
+    if (!card || typeof document === 'undefined') {
+      if (this.hoverCard) this.hoverCard.visible = false;
+      return;
+    }
+    if (!this.hoverCard) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 128;
+      this.hoverCardCanvas = canvas;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.hoverCardTex = tex;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(4.6, 1.15, 1);
+      sprite.renderOrder = 22;
+      sprite.raycast = () => {};
+      sprite.name = 'hover-role-card';
+      this.mapRoot.add(sprite);
+      this.hoverCard = sprite;
+    }
+    const hpStep = hpFrac !== undefined ? Math.round(Math.max(0, Math.min(1, hpFrac)) * 20) : -1;
+    const sig = `${card.title}|${card.role}|${card.perk}|${card.accent}|${hpStep}`;
+    if (sig !== this.hoverCardSig && this.hoverCardCanvas && this.hoverCardTex) {
+      this.hoverCardSig = sig;
+      const ctx = this.hoverCardCanvas.getContext('2d');
+      if (ctx) {
+        const w = 512;
+        const h = 128;
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(14, 17, 23, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(6, 6, w - 12, h - 12, 18);
+        ctx.fill();
+        ctx.strokeStyle = card.accent;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.fillStyle = '#f4efe4';
+        ctx.font = '700 30px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(card.title, 24, 46);
+
+        ctx.fillStyle = card.accent;
+        ctx.font = '600 22px system-ui, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(card.role, w - 24, 44);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#d5d0c6';
+        ctx.font = '500 21px system-ui, sans-serif';
+        ctx.fillText(card.perk.slice(0, 44), 24, 82);
+
+        if (hpStep >= 0) {
+          const frac = hpStep / 20;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+          ctx.fillRect(24, 96, w - 48, 12);
+          ctx.fillStyle = frac > 0.5 ? '#7ef0e4' : frac > 0.25 ? '#ffe066' : '#ff6b6b';
+          ctx.fillRect(24, 96, Math.round((w - 48) * frac), 12);
+        }
+        this.hoverCardTex.needsUpdate = true;
+      }
+    }
+    const y = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z)));
+    this.hoverCard.position.set(x, y + 2.65, z);
+    this.hoverCard.visible = true;
+  }
+
   /** Render a glowing parabolic trajectory arc from a selected squad's centroid to the hovered landing spot. */
   showDropArc(
     fromX: number,
@@ -665,9 +771,16 @@ export class Battlefield {
     const stat = BUILDING_STATS[kind as keyof typeof BUILDING_STATS];
     const w = stat?.w ?? 2;
     const h = stat?.h ?? 2;
+    const gx = cx + w / 2;
+    const gz = cz + h / 2;
     this.ghost.visible = true;
-    this.ghost.position.set(cx + w / 2, this.sim.sampleHeight(cx + w / 2, cz + h / 2), cz + h / 2);
+    this.ghost.position.set(gx, this.sim.sampleHeight(gx, gz), gz);
     paintTeam(this.ghost, ok ? new THREE.Color('#8ee08a') : new THREE.Color('#ff6b6b'), false);
+    if (stat?.attackRange) {
+      this.showRangeRing(gx, gz, stat.attackRange, ok ? '#7ef0e4' : '#ff6b6b');
+    } else if (kind === 'waystation') {
+      this.showRangeRing(gx, gz, 4.8, ok ? '#7dff9b' : '#ff6b6b');
+    }
   }
 
   update(dt: number, selected: ReadonlySet<number>): void {

@@ -13,6 +13,7 @@ import {
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
 import { scenesForBuilding } from '../training/catalog.ts';
 import { boostGlyph, effectLine } from '../training/boosts.ts';
+import { wristActionHint } from './role-hints.ts';
 
 import {
   buildContextCommands,
@@ -905,9 +906,16 @@ export class Hud {
     });
 
     const producing = hall && (hall.kind === 'foundry' || hall.kind === 'armory');
-    ctx.fillStyle = '#f0c27a';
-    ctx.font = '17px system-ui, sans-serif';
-    ctx.fillText(producing ? `${ctxView.menu.title} · Make` : hall ? `${ctxView.menu.title} · Drill` : ctxView.menu.title, 28, 146);
+    const hoverHint = wristActionHint(hoverAction);
+    if (hoverHint) {
+      ctx.fillStyle = '#7ef0e4';
+      ctx.font = '600 14px system-ui, sans-serif';
+      ctx.fillText(hoverHint.slice(0, 56), 28, 146);
+    } else {
+      ctx.fillStyle = '#f0c27a';
+      ctx.font = '17px system-ui, sans-serif';
+      ctx.fillText(producing ? `${ctxView.menu.title} · Make` : hall ? `${ctxView.menu.title} · Drill` : ctxView.menu.title, 28, 146);
+    }
 
     const slots = ctxView.menu.slots;
     const singleWide = slots.length === 1;

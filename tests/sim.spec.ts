@@ -26,6 +26,7 @@ import { crackHeight, woundTint } from '../src/render/materials.ts';
 import { Opponent } from '../src/sim/ai.ts';
 import { Simulation } from '../src/sim/sim.ts';
 import { buildContextCommands } from '../src/ui/context-commands.ts';
+import { buildingRoleCard, unitRoleCard, wristActionHint } from '../src/ui/role-hints.ts';
 import { getNative, loadNative, useJsBackend } from '../src/wasm/native.ts';
 import { pickMap } from '../src/input/pick.ts';
 
@@ -1064,6 +1065,18 @@ const dummyHpBefore = enemyDummy.hp;
 lanceSim.command(0, [lanceDart.id], { type: 'attack', targetId: enemyDummy.id });
 lanceSim.update(0.05);
 check(enemyDummy.hp < dummyHpBefore, 'Lance fire lets Darts fire from extended +15% range immediately');
+
+// --- Zero-pause VR communication: role cards & wrist hover hints ---
+for (const uKind of ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden'] as const) {
+  const card = unitRoleCard(uKind, 'lance');
+  check(card.title.length > 0 && card.role.length > 0 && card.perk.length > 0, `role card present for ${uKind}`);
+}
+for (const bKind of ['foundry', 'armory', 'waystation', 'spire'] as const) {
+  const card = buildingRoleCard(bKind);
+  check(card.title.length > 0 && card.role.length > 0 && card.perk.length > 0, `role card present for ${bKind}`);
+}
+check((wristActionHint('build.spire') ?? '').includes('6.8m'), 'wrist hover hint explains Prism Spire range');
+check((wristActionHint('train.prism') ?? '').includes('Outranges'), 'wrist hover hint explains Prism counter role');
 
 if (failed) {
   console.error(`${failed} check(s) failed`);
