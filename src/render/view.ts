@@ -1112,8 +1112,20 @@ export class Battlefield {
       const batch = this.batches.get(kind);
       if (!batch) continue;
       const count = Math.min(list.length, MAX);
-      if (batch.asset.skinnedTemplate) this.syncSkinned(batch, list, count, dt, selected);
-      batch.mesh.count = batch.asset.skinnedTemplate ? 0 : count;
+      // On Quest VR, switch large unit crowds (>14 of a kind) to the 1-draw-call GPU-instanced LOD1 mesh.
+      const useInstanced = !batch.asset.skinnedTemplate || (this.vr && count > 14 && !!batch.asset.geometry);
+      if (!useInstanced) {
+        this.syncSkinned(batch, list, count, dt, selected);
+      } else if (batch.skinnedById.size > 0) {
+        for (const slot of batch.skinnedById.values()) {
+          slot.mixer.stopAllAction();
+          slot.action = '';
+          slot.root.visible = false;
+          batch.skinnedPool.push(slot);
+        }
+        batch.skinnedById.clear();
+      }
+      batch.mesh.count = useInstanced ? count : 0;
       for (let i = 0; i < count; i++) {
         const unit = list[i];
         const y = this.sim.sampleHeight(unit.x, unit.z);
@@ -1123,7 +1135,7 @@ export class Battlefield {
         const s = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
         _scale.setScalar(s);
         _matrix.compose(_pos, _quat, _scale);
-        if (!batch.asset.skinnedTemplate) {
+        if (useInstanced) {
           batch.mesh.setMatrixAt(i, _matrix);
           const frac = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
           woundTint(TEAM[unit.owner], unit.alive ? frac : 1, unit.flash, _color);
@@ -1182,7 +1194,7 @@ export class Battlefield {
           carry++;
         }
       }
-      if (!batch.asset.skinnedTemplate && count > 0) {
+      if (useInstanced && count > 0) {
         batch.mesh.instanceMatrix.needsUpdate = true;
         batch.anim.needsUpdate = true;
         batch.team.needsUpdate = true;
@@ -1234,7 +1246,12 @@ export class Battlefield {
           root.traverse((obj) => {
             const mesh = obj as THREE.Mesh;
             if (!mesh.isMesh) return;
-            mesh.material = Array.isArray(mesh.material) ? mesh.material.map((mat) => mat.clone()) : mesh.material.clone();
+            // Only clone materials that need per-unit team/selection tinting; share static hull materials.
+            if (Array.isArray(mesh.material)) {
+              mesh.material = mesh.material.map((mat) => (mat.name === 'team_color' ? mat.clone() : mat));
+            } else if (mesh.material.name === 'team_color') {
+              mesh.material = mesh.material.clone();
+            }
             mesh.frustumCulled = false;
           });
           this.applyLod(root);

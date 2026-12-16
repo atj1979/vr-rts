@@ -15,4 +15,4 @@ Plate is the door. Ramparts walk up and stay. A Bastion is tougher than one Ramp
 
 Both buttons say the trade before you press them. Afterward the closed units stay on the card, coral, with the fire's name. The toast repeats it.
 
-Umbra does not take this choice. The Compact still forges whatever it has the stock for. The march timing is unchanged.
+Umbra also commits its Armory to a readable fire (Scout → Lance, Siege → Plate, Balanced → seeded) with a matching forge glow when scouted or revealed by Scan Flare, while remaining ungated in isolated simulation tests that skip `Opponent`.

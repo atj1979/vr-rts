@@ -1,6 +1,6 @@
 # Glassreach
 
-A tabletop VR real-time strategy skirmish. Two foundries — **Lumen** and **Umbra** — contest a glass mesa for **Shardglass** and **Fluxwell**. The battlefield is a diorama you can pick up, turn, and lean over.
+A tabletop VR real-time strategy skirmish. Two foundries — **Lumen** and **Umbra** — contest four crystalline mesa biomes (**Shattered Mesa**, **Twin Spires**, **Sun Basin**, **Frost Rift**) for **Shardglass**, **Fluxwell**, **Sunstone**, contested **Relics**, and the central **Sun Obelisk**. The battlefield is a diorama you can pick up, turn, and lean over.
 
 Everything you see and hear is generated in the repo: three.js geometry, canvas textures, and WebAudio tones. No third-party models, textures, sounds, or font files. Hits, the contact alarm, and a finished hall play from that cell, so a turned head still points at them.
 
@@ -33,13 +33,13 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Left click | Select a unit or building. Click empty ground to clear. |
 | Shift + click | Add or remove from the selection |
 | Drag left | Box-select your units and buildings |
-| Right click | Move, attack-move, gather, or assist a construction. Combat units attack-move. Couriers gather from a node. |
-| B / N | Place an Armory or a Waystation. Left click confirms, right click or Esc cancels. |
-| 1, with the hall selected | Train the first unit that hall makes. Select the Foundry, then 1 queues a Courier. Select an Armory, then 1 is a Dart and 2 is a Rampart. The button shows the cost. |
-| T | Train a selected hall in a timed drill |
-| S / H | Stop, or hold (no chase) |
-| 1–3 / Ctrl+1–3 | Recall or save a control group |
-| Arrow keys | Pan |
+| Right click | Move, attack-move, gather, repair, or assist a construction. Combat units attack-move and escort. Couriers gather veins, claim relics, build, and repair. |
+| B | Open the Build menu (**1** Armory, **2** Waystation, **3** Prism Spire). Left click confirms, right click or Esc cancels. |
+| 1–5 | Context slots (train units, pick Lance/Plate kiln fire, cast **Scan Flare** / **Overcharge**, or issue orders). Click a queued pill to cancel & refund. |
+| T | Train a selected Foundry, Armory, or Waystation in a 15–20s tactile VR drill |
+| F | Focus volley on hovered or nearest visible enemy |
+| Z / X / C (Ctrl+1–3 to overwrite) | Smart control groups (recall if saved, save if empty) |
+| WASD / Arrow keys | Pan |
 | Q / E | Orbit |
 | Mouse wheel | Zoom |
 | Middle drag | Turn the camera |
@@ -85,7 +85,7 @@ Enter VR with the on-page button. The session asks for `local-floor` and optiona
 | A / B or X / Y | Add the unit you are pointing at. While placing, either face button cancels. |
 | Left stick | Pan the table |
 | Right stick | Orbit and zoom the table |
-| Wrist panel | Resources, crew, build, train, stop, hold, menu, and cancel. Point and click, or poke. While Umbra is hitting you, **Look** slides the table so the flare sits in front of you. |
+| Wrist panel & rim minimap | Resources, crew, groups, build/train/powers, queue cancel, lean, menu, and **Look**. A brass-framed inlaid minimap plaque on the near rim lets you poke or click to slide the table to any sector. Optional **Shoulder ray** aiming lives in Settings. |
 | M, Esc, or the wrist Menu button | Controls. In the headset the remap panel floats in front of the table. |
 
 Left-handed swaps the sticks and wears the panel on the right wrist. Hand-tracking drops the controller buttons and uses pinch, fist, and poke. Both are profiles in the controls menu.
@@ -96,19 +96,19 @@ The table sits about waist height. Scale is clamped so the mesa stays a tabletop
 
 Select one finished hall of your own. The side panel and, in VR, the wrist panel offer **Train** (a random scene) and the named scenes for that hall. **T** starts a random scene. Esc ends the shift early. Enter, or a poke on the amber bar, leaves the results.
 
-The drill is a one-minute first-person job. Before the clock starts, a ghost of two hands loops the one action — pick up the glowing piece and set it on the lit cradle — under the one-line instruction. **Skip example** hides that demo; **Show example** brings it back and replays it. The choice is remembered in this browser. A large **Start** button begins the minute. Until you poke Start (or press Enter), nothing is scored and the clock stays put. Partway through the minute, a second cradle or a second kind of piece can appear. The first action still scores. The example toggle stays on the bench through the shift and the results.
+The drill is a snappy **15–20 second** first-person tactile job across four physical modes (**sequence**, **sort**, **strike**, **quench**). Before the clock starts, a ghost of two hands loops the action under a one-line instruction. **Skip example** hides that demo; **Show example** brings it back and replays it. The choice is remembered in this browser. A large **Start** button begins the shift. Until you poke Start (or press Enter), nothing is scored and the clock stays put. Partway through the shift, a second cradle or second kind of piece appears. The example toggle stays on the bench through the shift and the results.
 
 | Hall | Scenes |
 | --- | --- |
-| Foundry | Pour molds, charge the furnace, quench blanks |
-| Armory | Fit lances, strike plates, rack shields |
-| Waystation | Shelve crates, sort bins, pump the flux valve |
+| Foundry | Pour molds (`sequence`), charge the furnace (`sequence`), quench blanks (`quench`) |
+| Armory | Fit lances (`sequence`), strike plates (`strike`), rack shields (`sequence`), temper blades (`quench`) |
+| Waystation | Shelve crates (`sequence`), sort bins (`sort`), pump the flux valve (`strike`) |
 
 Grip (controller), pinch, or a fist grabs. Releasing on the cradle scores. The trigger, or an extended fingertip, pokes Start, the example toggle, and Return. On the desktop, hold the left mouse button to drag a piece, and click the same buttons (or press Enter to start). Those are the named actions `scene.grab`, `scene.release`, `scene.poke`, `scene.start`, `scene.toggleExample`, and `scene.exit`. The wrist panel steps aside for the drill; the timer, score, and instruction sit on the bench.
 
 **The match pauses while you drill.** The top-bar control switches that to “match runs” if you want Umbra to keep playing in real time. The choice is remembered on this browser. Boost timers use match time, so they freeze while the match is paused.
 
-Score is 10 points per placement. A light shift (under 30) grants nothing. From there the tiers are glint +8%, glow +14%, flare +20%, and beacon +26%. The boost lasts 90 match-seconds. Drilling the same hall again while it is still up adds a stack and 4 points of strength, capped at 3 stacks and +38%. Either way the crew rests 50 match-seconds before that hall can be drilled again.
+Score is 10 points per placement. A light shift (under 20) grants nothing. From there the tiers are glint +8% (20), glow +14% (40), flare +20% (70), and beacon +26% (100). The boost lasts 90 match-seconds. Drilling the same hall again while it is still up adds a stack and 4 points of strength, capped at 3 stacks and +38%. Either way the crew rests 45 match-seconds before that hall can be drilled again.
 
 | Hall | While the boost lasts |
 | --- | --- |
@@ -120,16 +120,15 @@ A live boost glows on the building and shows as an icon on the stock line, the s
 
 ## What this slice plays
 
-- 40×40 mesa, procedural height, cliffs that block movement, two starting Foundries
-- Shardglass and Fluxwell nodes. Couriers haul loads back to a Foundry or Waystation
-- Foundry trains Couriers. A finished Armory takes one fire for the match: Lance (Darts and a Prism) or Plate (Ramparts and a Bastion)
-- Placement checks slope, occupancy, explored fog, and cost. Buildings finish on their own; Couriers sent to the site speed them up
-- Crew cap from finished buildings
+- 40×40 rotationally symmetric mesa across four biomes (**Shattered Mesa**, **Twin Spires**, **Sun Basin**, **Frost Rift**), each with a distinct gameplay twist, cliffs, interactive flora/fauna/dormant Relic Wardens, and a contested central **Sun Obelisk** (+10% squad damage & periodic Sun Surges)
+- **Shardglass**, **Fluxwell**, and **Sunstone** veins plus 1-off contested Relics (**Prism Heart**, **Void Geode**, **Sun Core**)
+- Foundry trains Couriers and casts aimable **Scan Flare**. Waystations provide forward drop-off and a **4.8m repair aura**. **Prism Spires** auto-fire crystal beams. A finished Armory takes one permanent fire for the match: **Lance** (Darts +15% range/RoF and Prism chain-beam sniper) or **Plate** (Ramparts +20% HP/15% armor and Bastion siege breaker)
+- Placement checks slope, occupancy, explored fog, and cost. Buildings finish on their own; Couriers assist construction and repair damaged units or halls
+- Crew cap from finished buildings; queued units can be cancelled for a full refund
 - Fog of war: unexplored, explored, visible. Enemy units hide outside vision. Buildings you have seen leave a ghost until you look again
-- Grid A* plus a Dijkstra flow field when several units share a goal, then separation and slide-along-walls movement
-- Umbra gathers, raises an Armory, pushes a Waystation toward the middle, and attack-moves once it has a squad
-- A wounded figurine or hall dims its team color and grows a glass crack. The selection card still shows the exact hit points
-- Destroy the enemy Foundry to win. Lose yours and the mesa is gone
+- Zero-copy Wasm grid A*, Dijkstra flow fields, pairwise separation, and slide-along-walls movement
+- Umbra AI with three temperaments (**Scout**, **Balanced**, **Siege**) and three challenge levels (**Casual**, **Standard**, **Commander**), committing its Armory to a visible Lance or Plate kiln fire, staging at its Waystation, and telegraphing assault waves
+- Spatial HRTF audio, per-hand haptics with tactile table detents, 3D hover role cards, wound cracks, and an inspectable post-match diorama with momentum sparkline
 
 ## What runs in Wasm
 

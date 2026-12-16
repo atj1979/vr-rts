@@ -29,6 +29,11 @@ export interface NativeNavigator {
 }
 
 interface WasmExports {
+  memory: WebAssembly.Memory;
+  SCRATCH_CAP: { value: number } | number;
+  getScratchPtr(slot: number): number;
+  separateScratch(count: number): number;
+  integrateScratch(count: number, dt: number): number;
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void;
   findPath(sx: number, sz: number, gx: number, gz: number): Int32Array;
   flowField(gx: number, gz: number): Uint8Array;
@@ -96,8 +101,18 @@ class JsNavigator implements NativeNavigator {
 class WasmNavigator implements NativeNavigator {
   readonly backend = 'wasm' as const;
   private readonly wasm: WasmExports;
+  private readonly cap: number;
+  private readonly ptrs: number[];
   constructor(wasm: WasmExports) {
     this.wasm = wasm;
+    const rawCap = typeof wasm.SCRATCH_CAP === 'number' ? wasm.SCRATCH_CAP : wasm.SCRATCH_CAP?.value ?? 256;
+    this.cap = rawCap;
+    this.ptrs = [];
+    for (let i = 0; i < 9; i++) this.ptrs.push(wasm.getScratchPtr(i) >>> 0);
+  }
+
+  private view(slot: number, len: number): Float32Array {
+    return new Float32Array(this.wasm.memory.buffer, this.ptrs[slot], len);
   }
 
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void {
@@ -121,6 +136,14 @@ class WasmNavigator implements NativeNavigator {
   }
 
   separate(xs: Float32Array, zs: Float32Array, radii: Float32Array): Float32Array {
+    const n = xs.length;
+    if (n <= this.cap) {
+      this.view(0, n).set(xs);
+      this.view(1, n).set(zs);
+      this.view(2, n).set(radii);
+      const outLen = this.wasm.separateScratch(n);
+      return this.view(8, outLen);
+    }
     return this.wasm.separate(xs, zs, radii);
   }
 
@@ -134,6 +157,18 @@ class WasmNavigator implements NativeNavigator {
     speeds: Float32Array,
     dt: number,
   ): Float32Array {
+    const n = xs.length;
+    if (n <= this.cap) {
+      this.view(0, n).set(xs);
+      this.view(1, n).set(zs);
+      this.view(3, n).set(txs);
+      this.view(4, n).set(tzs);
+      this.view(5, n).set(sepX);
+      this.view(6, n).set(sepZ);
+      this.view(7, n).set(speeds);
+      const outLen = this.wasm.integrateScratch(n, dt);
+      return this.view(8, outLen);
+    }
     return this.wasm.integrate(xs, zs, txs, tzs, sepX, sepZ, speeds, dt);
   }
 }

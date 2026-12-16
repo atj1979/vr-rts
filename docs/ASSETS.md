@@ -19,7 +19,7 @@ public/assets/<category>/<id>/<id>_lod1.glb   (optional)
 - `glb` — path relative to the site root (no leading slash)
 - `sidecar` — path to `<id>.json`
 
-Categories shipped in this slice: `courier`, `dart`, `rampart`, `foundry`, `armory`, `waystation`, `shardglass`, `fluxwell`.
+Categories shipped in this slice: `courier`, `dart`, `rampart`, `prism`, `bastion`, `warden`, `foundry`, `armory`, `waystation`, `spire`, `shardglass`, `fluxwell`, `sunstone`, `prismheart`, `voidgeode`, `suncore`.
 
 Training scenes add a `props` category. Those ids are the pieces you pick up and the cradles you set them on (glass ingots, lances, crates, valves, and the rest). The same rule applies: a `.glb` at the manifest path replaces the procedural mesh from `src/training/props.ts`. The origin is the grab or seat point. Y-up, facing +Z, meters. Props are not instanced on the mesa; a drill spawns one mesh per id.
 
