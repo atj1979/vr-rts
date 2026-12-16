@@ -76,6 +76,8 @@ export class FrontMenu {
         this.updateSettings({ pauseTraining: input.checked });
       } else if (input.dataset.action === 'haptics') {
         this.updateSettings({ haptics: input.checked });
+      } else if (input.dataset.action === 'shoulder-ray') {
+        this.updateSettings({ shoulderRay: input.checked });
       }
     });
 
@@ -207,6 +209,8 @@ export class FrontMenu {
       this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
     } else if (id === 'set:haptics') {
       this.updateSettings({ haptics: !this.settings.haptics });
+    } else if (id === 'set:aim') {
+      this.updateSettings({ shoulderRay: !this.settings.shoulderRay });
     } else if (id === 'set:ai') {
       const idx = AI_TEMPERAMENTS.findIndex((t) => t.value === this.settings.aiTemperament);
       const next = AI_TEMPERAMENTS[(idx + 1) % AI_TEMPERAMENTS.length] ?? AI_TEMPERAMENTS[1];
@@ -323,6 +327,10 @@ export class FrontMenu {
             <label class="toggle-inline"><input type="checkbox" data-action="haptics" data-testid="settings-haptics" ${this.settings.haptics ? 'checked' : ''} /> Pulse on orders</label>
           </div>
           <div class="setting-row">
+            <span>VR Aiming</span>
+            <label class="toggle-inline"><input type="checkbox" data-action="shoulder-ray" data-testid="settings-shoulder-ray" ${this.settings.shoulderRay ? 'checked' : ''} /> Shoulder ray (steady far aim)</label>
+          </div>
+          <div class="setting-row">
             <span>Input Bindings</span>
             <button type="button" data-action="controls" data-testid="settings-controls">Open Controls</button>
           </div>
@@ -370,8 +378,9 @@ export class FrontMenu {
     this.makeButton('set:cam', `Cam: ${camOpt.label}`, 0.26, 1.44, -1.25);
     this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', -0.26, 1.24, -1.25);
     this.makeButton('set:controls', 'Controls', 0.26, 1.24, -1.25);
-    this.makeButton('set:dev', 'Developer Tools', -0.26, 1.04, -1.25);
-    this.makeButton('set:haptics', this.settings.haptics ? 'Haptics: On' : 'Haptics: Off', 0.26, 1.04, -1.25);
+    this.makeButton('set:dev', 'Developer Tools', -0.44, 1.04, -1.25);
+    this.makeButton('set:haptics', this.settings.haptics ? 'Haptics: On' : 'Haptics: Off', 0, 1.04, -1.25);
+    this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 0.44, 1.04, -1.25);
     this.makeButton('nav:home', 'Back', 0, 0.84, -1.25);
   }
 

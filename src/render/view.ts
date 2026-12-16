@@ -121,6 +121,9 @@ export class Battlefield {
   private coachTex: THREE.CanvasTexture;
   private coachMesh: THREE.Mesh;
   private coachText = '';
+  private rimMinimapGroup: THREE.Group | null = null;
+  private rimMinimapMesh: THREE.Mesh | null = null;
+  private rimMinimapTex: THREE.CanvasTexture | null = null;
   private sim: Simulation;
   private batches = new Map<UnitKind, UnitBatch>();
   private buildings = new Map<number, THREE.Group>();
@@ -377,12 +380,48 @@ export class Battlefield {
 
   setVr(vr: boolean): void {
     this.vr = vr;
+    if (this.rimMinimapGroup) this.rimMinimapGroup.visible = vr;
     for (const batch of this.batches.values()) {
       for (const slot of batch.skinnedById.values()) this.applyLod(slot.root);
       for (const slot of batch.skinnedPool) this.applyLod(slot.root);
     }
     for (const group of this.buildings.values()) this.applyLod(group);
     for (const group of this.featureMeshes.values()) this.applyLod(group);
+  }
+
+  /** Mount an inlaid brass minimap plaque along the near-right edge of the mesa for VR play. */
+  mountRimMinimap(canvas: HTMLCanvasElement): { mesh: THREE.Mesh; texture: THREE.CanvasTexture } {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const group = new THREE.Group();
+    group.name = 'rim-minimap';
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(6.1, 0.24, 6.1),
+      new THREE.MeshStandardMaterial({ color: '#c4a670', roughness: 0.38, metalness: 0.45 }),
+    );
+    frame.position.y = -0.14;
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.5, 5.5),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }),
+    );
+    plane.name = 'rim-minimap-surface';
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = 0.01;
+    group.add(frame, plane);
+    group.position.set(MAP_W / 2 - 4.2, 0.42, MAP_H / 2 + 4.3);
+    group.rotation.x = 0.36;
+    group.visible = this.vr;
+    this.leanPivot.add(group);
+    this.rimMinimapGroup = group;
+    this.rimMinimapMesh = plane;
+    this.rimMinimapTex = tex;
+    return { mesh: plane, texture: tex };
+  }
+
+  markRimMinimapDirty(): void {
+    if (this.rimMinimapTex && this.rimMinimapMesh?.visible) {
+      this.rimMinimapTex.needsUpdate = true;
+    }
   }
 
   get leanAngle(): number {

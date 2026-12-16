@@ -1138,6 +1138,7 @@ qSim.obelisk.owner = 0;
 qSim.obelisk.charge = 100;
 for (let i = 0; i < 60; i++) qSim.update(0.05);
 check(qSim.obelisk.charge < 99, 'unguarded Sun Obelisk gently decays toward neutral');
+check(qSim.timeline.length >= 1 && qSim.timeline[0].lumen > 0 && qSim.timeline[0].umbra > 0, 'match timeline samples Lumen and Umbra momentum');
 
 if (failed) {
   console.error(`${failed} check(s) failed`);

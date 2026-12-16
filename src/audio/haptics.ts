@@ -1,6 +1,6 @@
 /** Short controller and phone pulses for orders the player already gave. No samples. */
 
-export type HapticReason = 'select' | 'command' | 'place' | 'alarm' | 'ready' | 'hit';
+export type HapticReason = 'select' | 'command' | 'place' | 'alarm' | 'ready' | 'hit' | 'detent';
 
 export interface HapticPulse {
   reason: HapticReason;
@@ -15,6 +15,7 @@ const PATTERN: Record<HapticReason, { intensity: number; duration: number; gap: 
   alarm: { intensity: 0.95, duration: 80, gap: 120 },
   ready: { intensity: 0.4, duration: 26, gap: 40 },
   hit: { intensity: 0.32, duration: 14, gap: 90 },
+  detent: { intensity: 0.14, duration: 8, gap: 60 },
 };
 
 interface Rumbler {
@@ -30,7 +31,7 @@ export class Haptics {
 
   constructor(private readonly session: () => XRSession | null) {}
 
-  pulse(reason: HapticReason): boolean {
+  pulse(reason: HapticReason, hand?: 'left' | 'right' | 'either' | 'none'): boolean {
     if (!this.enabled) return false;
     const pattern = PATTERN[reason];
     const now = performance.now();
@@ -38,14 +39,16 @@ export class Haptics {
     this.lastAt[reason] = now;
     this.count += 1;
     this.last = { reason, intensity: pattern.intensity, duration: pattern.duration };
-    this.buzz(pattern.intensity, pattern.duration, reason === 'alarm');
+    const targetHand = reason === 'alarm' || reason === 'ready' || !hand || hand === 'either' || hand === 'none' ? undefined : hand;
+    this.buzz(pattern.intensity, pattern.duration, reason === 'alarm', targetHand);
     return true;
   }
 
-  private buzz(intensity: number, duration: number, alarm: boolean): void {
+  private buzz(intensity: number, duration: number, alarm: boolean, hand?: 'left' | 'right'): void {
     const session = this.session();
     if (session) {
       for (const source of session.inputSources) {
+        if (hand && source.handedness !== hand) continue;
         const pad = source.gamepad as (Gamepad & { hapticActuators?: Rumbler[]; vibrationActuator?: Rumbler }) | null;
         if (!pad) continue;
         const actuator = pad.hapticActuators?.[0];

@@ -65,6 +65,15 @@ export class Hud {
   private banner: HTMLElement;
   private selectionEl: HTMLElement;
   private minimap: HTMLCanvasElement;
+
+  get minimapCanvas(): HTMLCanvasElement {
+    return this.minimap;
+  }
+
+  private lastMinimapDrawn = false;
+  get minimapDirty(): boolean {
+    return this.lastMinimapDrawn;
+  }
   private vrButtons: ButtonBox[] = [];
   private vrCtx: CanvasRenderingContext2D | null;
   private bannerShown = false;
@@ -389,7 +398,7 @@ export class Hud {
     this.syncIntent(ctxView.hoverIntent);
     this.syncHelp(ctxView.menu.help);
     this.syncTrain(sim, selected);
-    if (!presenting) this.drawMinimap(sim);
+    this.lastMinimapDrawn = this.drawMinimap(sim);
     const wristDirty = presenting ? this.drawWrist(sim, selected, backend, wristHover, ctxView) : false;
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
@@ -415,6 +424,7 @@ export class Hud {
           <span>Obelisk <b>${sim.stats.obeliskSurges[0]}</b></span>
           <span>Drills <b>${sim.stats.drillsCompleted}</b></span>
         </div>
+        ${buildSparklineSvg(sim.timeline)}
         <div class="banner-actions">
           <button type="button" data-testid="restart" data-action="match.restart">Rematch</button>
           <button type="button" data-testid="next-map" data-action="match.nextMap">Next Map</button>
@@ -634,13 +644,13 @@ export class Hud {
     this.helpEl.innerHTML = html;
   }
 
-  private drawMinimap(sim: Simulation): void {
+  private drawMinimap(sim: Simulation): boolean {
     const ctx = this.minimap.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return false;
     const w = this.minimap.width;
     const fogChanged = !this.minimapBase || this.minimapFogSerial !== sim.fogSerial;
     const now = performance.now();
-    if (!fogChanged && now - this.lastMinimapAt < 90) return;
+    if (!fogChanged && now - this.lastMinimapAt < 90) return false;
     this.lastMinimapAt = now;
     if (fogChanged) {
       this.minimapFogSerial = sim.fogSerial;
@@ -753,6 +763,7 @@ export class Hud {
       ctx.fill();
       ctx.stroke();
     }
+    return true;
   }
 
   private drawWrist(
@@ -857,23 +868,27 @@ export class Hud {
       ctx.fillText(`Time ${mins}:${String(secs).padStart(2, '0')}  ·  Trained ${sim.stats.unitsTrained[0]}  ·  Standing ${standing}`, 42, 250);
       ctx.fillStyle = '#ffe066';
       ctx.fillText(`Relics ${sim.stats.relicsClaimed[0]}  ·  Obelisk ${sim.stats.obeliskSurges[0]}  ·  Drills ${sim.stats.drillsCompleted}`, 42, 284);
+      drawCanvasSparkline(ctx, sim.timeline, 28, 312, 456, 56);
 
       this.vrButtons = [
-        { id: 'match.restart', x: 28, y: 326, w: 220, h: 64 },
-        { id: 'match.nextMap', x: 264, y: 326, w: 220, h: 64 },
+        { id: 'match.restart', x: 28, y: 382, w: 220, h: 64 },
+        { id: 'match.nextMap', x: 264, y: 382, w: 220, h: 64 },
       ];
       ctx.fillStyle = hoverAction === 'match.restart' ? '#f6ba62' : '#e39b3a';
-      roundRect(ctx, 28, 326, 220, 64, 12);
+      roundRect(ctx, 28, 382, 220, 64, 12);
       ctx.fill();
       ctx.fillStyle = '#1a1208';
       ctx.font = '700 22px system-ui, sans-serif';
-      ctx.fillText('Rematch', 90, 366);
+      ctx.fillText('Rematch', 90, 422);
 
       ctx.fillStyle = hoverAction === 'match.nextMap' ? '#9bf7ec' : '#7ef0e4';
-      roundRect(ctx, 264, 326, 220, 64, 12);
+      roundRect(ctx, 264, 382, 220, 64, 12);
       ctx.fill();
       ctx.fillStyle = '#10181a';
-      ctx.fillText('Next Map', 324, 366);
+      ctx.fillText('Next Map', 324, 422);
+      ctx.fillStyle = '#9aa3ad';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText('Grip the mesa to inspect the final diorama', 102, 476);
       if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
       return true;
     }
@@ -1265,6 +1280,59 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
+}
+
+function buildSparklineSvg(samples: readonly { t: number; lumen: number; umbra: number }[]): string {
+  if (samples.length < 2) return '';
+  const w = 320;
+  const h = 54;
+  const max = Math.max(10, ...samples.map((s) => Math.max(s.lumen, s.umbra)));
+  const pts = (pick: (s: { lumen: number; umbra: number }) => number) =>
+    samples
+      .map((s, i) => {
+        const x = (i / (samples.length - 1)) * (w - 8) + 4;
+        const y = h - 6 - (pick(s) / max) * (h - 14);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+  return `<div class="sparkline" style="margin:8px 0 4px;background:rgba(255,255,255,0.04);border-radius:8px;padding:4px 8px;">
+    <svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" aria-label="Match momentum">
+      <polyline fill="none" stroke="#7d6bff" stroke-width="2" points="${pts((s) => s.umbra)}" />
+      <polyline fill="none" stroke="#e39b3a" stroke-width="2.5" points="${pts((s) => s.lumen)}" />
+    </svg>
+    <div style="display:flex;justify-content:space-between;font-size:11px;color:#9aa3ad;">
+      <span style="color:#e39b3a">■ Lumen</span><span>Momentum</span><span style="color:#b48cff">■ Umbra</span>
+    </div>
+  </div>`;
+}
+
+function drawCanvasSparkline(
+  ctx: CanvasRenderingContext2D,
+  samples: readonly { t: number; lumen: number; umbra: number }[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  if (samples.length < 2) return;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+  roundRect(ctx, x, y, w, h, 8);
+  ctx.fill();
+  const max = Math.max(10, ...samples.map((s) => Math.max(s.lumen, s.umbra)));
+  const plot = (color: string, pick: (s: { lumen: number; umbra: number }) => number) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    samples.forEach((s, i) => {
+      const px = x + 10 + (i / (samples.length - 1)) * (w - 20);
+      const py = y + h - 8 - (pick(s) / max) * (h - 18);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  };
+  plot('#9b72ff', (s) => s.umbra);
+  plot('#e39b3a', (s) => s.lumen);
 }
 
 function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number): void {

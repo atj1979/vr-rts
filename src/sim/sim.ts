@@ -296,6 +296,9 @@ export class Simulation {
     featuresClaimed: [0, 0] as [number, number],
     drillsCompleted: 0,
   };
+  /** Periodic Lumen vs Umbra power samples (every 15s) for the post-match momentum sparkline. */
+  readonly timeline: { t: number; lumen: number; umbra: number }[] = [];
+  private nextSampleAt = 0;
   winner: Owner | null = null;
   time = 0;
   fogSerial = 0;
@@ -541,8 +544,30 @@ export class Simulation {
     this.flushPaths(Math.max(8, Math.ceil(this.units.length * 0.4)));
     this.applyMotion(step);
     this.updateFog(false);
+    if (this.time >= this.nextSampleAt) {
+      this.nextSampleAt = this.time + 15;
+      this.sampleTimeline();
+    }
     this.checkWin();
     this.cullUnits();
+  }
+
+  private sampleTimeline(): void {
+    const score = (owner: Owner) => {
+      let val = Math.round((this.players[owner].shard + this.players[owner].flux * 1.4 + this.players[owner].cinder * 1.4) * 0.08);
+      for (const u of this.units) {
+        if (!u.alive || u.owner !== owner) continue;
+        val += u.kind === 'courier' ? 12 : u.kind === 'prism' || u.kind === 'bastion' || u.kind === 'warden' ? 45 : 24;
+      }
+      for (const b of this.buildings) {
+        if (!b.alive || b.owner !== owner || b.kind === 'foundry') continue;
+        val += b.buildLeft <= 0 ? 35 : 12;
+      }
+      if (this.obelisk.owner === owner) val += 30;
+      return val;
+    };
+    this.timeline.push({ t: Math.round(this.time), lumen: score(0), umbra: score(1) });
+    if (this.timeline.length > 48) this.timeline.shift();
   }
 
   crewUsed(owner: Owner): number {
