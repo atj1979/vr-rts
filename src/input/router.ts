@@ -33,7 +33,7 @@ export interface PointerSample {
   poke: boolean;
   pokeDown: boolean;
   pokeUp: boolean;
-  pokeSurface: 'wrist' | 'menu' | 'scene' | null;
+  pokeSurface: 'wrist' | 'menu' | 'minimap' | 'scene' | null;
   pokeU: number;
   pokeV: number;
   pokeTarget?: string;
@@ -84,7 +84,7 @@ export interface ActionPointer {
   rayDir?: [number, number, number];
   startRayOrigin?: [number, number, number];
   startRayDir?: [number, number, number];
-  surface?: 'wrist' | 'menu' | 'scene' | null;
+  surface?: 'wrist' | 'menu' | 'minimap' | 'scene' | null;
   u?: number;
   v?: number;
   target?: string;

@@ -54,6 +54,8 @@ export interface GameSettings {
   aiTemperament: AiTemperament;
   /** Skirmish opponent challenge level (Casual / Standard / Commander). */
   aiDifficulty: AiDifficulty;
+  /** Optional eye-through-hand shoulder-ray VR aiming mode (steadier on far mesa rim). */
+  shoulderRay: boolean;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -68,6 +70,7 @@ export function defaultSettings(): GameSettings {
     haptics: true,
     aiTemperament: 'balanced',
     aiDifficulty: 'casual',
+    shoulderRay: false,
   };
 }
 
@@ -97,6 +100,7 @@ export function loadSettings(): GameSettings {
         parsed.aiDifficulty === 'casual' || parsed.aiDifficulty === 'standard' || parsed.aiDifficulty === 'commander'
           ? parsed.aiDifficulty
           : fallback.aiDifficulty,
+      shoulderRay: typeof parsed.shoulderRay === 'boolean' ? parsed.shoulderRay : fallback.shoulderRay,
     };
   } catch {
     return fallback;

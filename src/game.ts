@@ -94,6 +94,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   const sfx = new Sfx();
   const desktop = new DesktopControls(canvas, camera);
   const xr = new XrRig(renderer, scene, view.table, hud.vrCanvas);
+  const rimMinimap = view.mountRimMinimap(hud.minimapCanvas);
+  xr.setMinimapMesh(rimMinimap.mesh);
   const controls = new ControlsMenu(scene, hud.root);
   xr.setMenuMesh(controls.mesh);
   const harness = readHarness();
@@ -126,6 +128,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     saveSettings(settings);
     sfx.setOutput(settings.sfxVolume, settings.muted);
     session.haptics.enabled = settings.haptics;
+    xr.shoulderRay = settings.shoulderRay;
     desktop.panSpeed = settings.cameraSpeed;
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
@@ -140,6 +143,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   scene.add(front.group);
   sfx.setOutput(settings.sfxVolume, settings.muted);
   session.haptics.enabled = settings.haptics;
+  xr.shoulderRay = settings.shoulderRay;
+  xr.onDetent = (hand) => {
+    session.haptics.pulse('detent', hand);
+  };
   desktop.panSpeed = settings.cameraSpeed;
   session.pauseMatch = settings.pauseTraining;
   session.setAiTemperament(settings.aiTemperament);
@@ -658,7 +665,13 @@ class Match {
       this.grabIds.clear();
       this.scaleIds.clear();
       dispatchPulses(actionFrame.holding);
-      this.xr.applyGrab([...this.grabIds], [...this.scaleIds]);
+      if (this.sim.winner !== null && !this.menu.open) {
+        // Keep the frozen final battle diorama grabbable & inspectable in VR on victory/defeat.
+        const postGrabs = snapshot.xr.filter((h) => h.grip || h.fist).map((h) => h.index);
+        this.xr.applyGrab(postGrabs, postGrabs);
+      } else {
+        this.xr.applyGrab([...this.grabIds], [...this.scaleIds]);
+      }
       dispatchPulses(actionFrame.pulses);
       this.hud.marquee(this.context() === 'menu' || inDrill ? null : actionFrame.marquee);
       this.previewBox(actionFrame);
@@ -746,6 +759,7 @@ class Match {
     const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
     if (this.menu.open) this.menu.draw();
     if (wristDirty) this.xr.texture.needsUpdate = true;
+    if (presenting && this.hud.minimapDirty) this.view.markRimMinimapDirty();
   }
 
   state(): unknown {
@@ -924,7 +938,7 @@ class Match {
     play('select.box', (pulse) => this.boxAt(pulse, this.modifier));
     play('select.box.add', (pulse) => this.boxAt(pulse, true));
     play('select.modifier', () => { this.modifier = true; });
-    play('command', (pulse) => { if (!this.grabbed(pulse)) this.issue(this.pick(pulse, true)); });
+    play('command', (pulse) => { if (!this.grabbed(pulse)) this.issue(this.pick(pulse, true), pulse.hand); });
     play('pointer.use', (pulse) => this.pointerUse(pulse));
     for (let index = 0; index < 5; index++) {
       play(`slot.${index + 1}`, () => this.triggerSlot(index));
@@ -1088,12 +1102,12 @@ class Match {
     this.buildMenuOpen = false;
     const hit = this.pick(pulse, false);
     if (hit && (hit.kind === 'unit' || hit.kind === 'building')) {
-      this.pickEntity(hit.id, additive);
+      this.pickEntity(hit.id, additive, pulse.hand);
       return;
     }
     if (hit && (hit.kind === 'feature' || hit.kind === 'node')) {
       this.selected = new Set([hit.id]);
-      this.sfx.select(); this.feel('select');
+      this.sfx.select(); this.feel('select', pulse.hand);
       return;
     }
     if (!additive) this.selected.clear();
@@ -1119,17 +1133,17 @@ class Match {
     if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
     const selectHit = this.pick(pulse, false);
     if (selectHit && (selectHit.kind === 'unit' || selectHit.kind === 'building') && this.owns(selectHit)) {
-      this.pickEntity(selectHit.id, this.modifier);
+      this.pickEntity(selectHit.id, this.modifier, pulse.hand);
       return;
     }
     if (selectHit && (selectHit.kind === 'feature' || selectHit.kind === 'node') && this.playerUnits().length === 0) {
       this.selected = new Set([selectHit.id]);
-      this.sfx.select(); this.feel('select');
+      this.sfx.select(); this.feel('select', pulse.hand);
       return;
     }
     if (this.playerUnits().length) {
       const cmdHit = this.pick(pulse, true);
-      this.issue(cmdHit);
+      this.issue(cmdHit, pulse.hand);
     } else if (!this.modifier) {
       this.buildMenuOpen = false;
       this.selected.clear();
@@ -1455,6 +1469,10 @@ class Match {
       if (id) this.menu.activate(id);
       return;
     }
+    if (pointer.surface === 'minimap') {
+      this.handleRimMinimap(pointer.u, pointer.v, pulse.hand);
+      return;
+    }
     if (pointer.surface === 'wrist') {
       const trainId = this.hud.hitTrain(pointer.u, pointer.v);
       if (trainId) {
@@ -1486,16 +1504,36 @@ class Match {
       }
     }
     const uv = this.xr.raycastWrist(ray);
-    if (!uv) return false;
-    const trainId = this.hud.hitTrain(uv.u, uv.v);
-    if (trainId) {
-      this.startTraining(trainId);
+    if (uv) {
+      const trainId = this.hud.hitTrain(uv.u, uv.v);
+      if (trainId) {
+        this.startTraining(trainId);
+        return true;
+      }
+      const action = this.hud.hitVr(uv.u, uv.v);
+      if (!action) return false;
+      this.runHud(action);
       return true;
     }
-    const action = this.hud.hitVr(uv.u, uv.v);
-    if (!action) return false;
-    this.runHud(action);
-    return true;
+    const mapUv = this.xr.raycastMinimap(ray);
+    if (mapUv) {
+      this.handleRimMinimap(mapUv.u, mapUv.v);
+      return true;
+    }
+    return false;
+  }
+
+  private handleRimMinimap(u: number, v: number, hand?: 'left' | 'right' | 'either' | 'none'): void {
+    const x = Math.max(1, Math.min(MAP_W - 1, u * MAP_W));
+    const z = Math.max(1, Math.min(MAP_H - 1, (1 - v) * MAP_H));
+    if (this.targetPower === 'scan') {
+      this.castScanAt(x, z);
+      return;
+    }
+    this.bringToGaze(x, z);
+    this.view.addPing(x, z);
+    this.sfx.select();
+    this.feel('select', hand);
   }
 
   private runHud(action: HudAction): void {
@@ -1562,6 +1600,7 @@ class Match {
       }
     });
     this.view.setLean(stops[(index + 1) % stops.length] ?? 0);
+    this.feel('detent');
   }
 
   private slideTable(x: number, z: number): void {
@@ -1699,7 +1738,7 @@ class Match {
     }
   }
 
-  private issue(hit: PickHit | null): void {
+  private issue(hit: PickHit | null, hand?: 'left' | 'right' | 'either' | 'none'): void {
     const units = this.playerUnits();
     if (!hit) return;
     if (!units.length) {
@@ -1760,16 +1799,16 @@ class Match {
     } else {
       this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
     }
-    this.sfx.command(); this.feel('command');
+    this.sfx.command(); this.feel('command', hand);
     this.view.addPing(hit.x, hit.z);
     this.coach.note('command');
   }
 
-  private pickEntity(id: number, additive: boolean): void {
+  private pickEntity(id: number, additive: boolean, hand?: 'left' | 'right' | 'either' | 'none'): void {
     if (additive && this.selected.has(id)) this.selected.delete(id);
     else if (additive) this.selected.add(id);
     else this.selected = new Set([id]);
-    this.sfx.select(); this.feel('select');
+    this.sfx.select(); this.feel('select', hand);
     const unit = this.sim.unitById(id);
     if (unit?.alive && unit.owner === 0 && unit.kind === 'courier') this.coach.note('select');
   }
@@ -2340,10 +2379,12 @@ class Match {
     this.view.setCoach(text);
   }
 
-  private feel(reason: HapticReason): void {
-    if (!this.haptics.pulse(reason)) return;
-    this.hud.flashRim();
-    this.xr.flash();
+  private feel(reason: HapticReason, hand?: 'left' | 'right' | 'either' | 'none'): void {
+    if (!this.haptics.pulse(reason, hand)) return;
+    if (reason !== 'detent') {
+      this.hud.flashRim();
+      this.xr.flash();
+    }
   }
 
   private note(message: string): void {

@@ -41,6 +41,10 @@ export class XrRig {
   grabEnabled = true;
   /** Training scenes hide the battlefield wrist panel so it never blocks pokes. */
   panelEnabled = true;
+  /** Optional Brass-Tactics-style eye/shoulder-through-hand ray aiming for far tabletop precision. */
+  shoulderRay = false;
+  /** Fires a short tactile detent pulse when grabbing the table or crossing a lean stop. */
+  onDetent?: (hand?: 'left' | 'right') => void;
   private readonly controllers: THREE.Group[] = [];
   private readonly grips: THREE.Group[] = [];
   private readonly hands: THREE.Group[] = [];
@@ -82,7 +86,12 @@ export class XrRig {
   private readonly raycaster = new THREE.Raycaster();
   private readonly grabPos = new THREE.Vector3();
   private readonly buttonBox = new THREE.Box3();
-  private uiMeshes: { id: 'wrist' | 'menu'; mesh: THREE.Mesh }[] = [];
+  private readonly headPos = new THREE.Vector3();
+  private readonly headQuat = new THREE.Quaternion();
+  private readonly shoulderAnchor = new THREE.Vector3();
+  private readonly lastHanded: ('left' | 'right' | 'none')[] = ['none', 'none'];
+  private uiMeshes: { id: 'wrist' | 'menu' | 'minimap'; mesh: THREE.Mesh }[] = [];
+  private minimapMesh: THREE.Mesh | null = null;
   private sceneButtons: THREE.Object3D[] = [];
   private wrist: WristHand = 'left';
   hoverWrist: { u: number; v: number } | null = null;
@@ -170,6 +179,16 @@ export class XrRig {
   setMenuMesh(mesh: THREE.Mesh): void {
     this.uiMeshes = this.uiMeshes.filter((entry) => entry.id !== 'menu');
     this.uiMeshes.push({ id: 'menu', mesh });
+  }
+
+  setMinimapMesh(mesh: THREE.Mesh): void {
+    this.minimapMesh = mesh;
+    this.uiMeshes = this.uiMeshes.filter((entry) => entry.id !== 'minimap');
+    this.uiMeshes.push({ id: 'minimap', mesh });
+  }
+
+  raycastMinimap(ray: THREE.Ray): { u: number; v: number } | null {
+    return this.minimapMesh ? this.raycastMesh(this.minimapMesh, ray) : null;
   }
 
   setSceneButtons(buttons: THREE.Object3D[]): void {
@@ -304,7 +323,12 @@ export class XrRig {
       }
     }
     for (let i = 0; i < 2; i++) {
-      this.wasGrab[i] = grabbing.has(i);
+      const nowGrab = grabbing.has(i);
+      if (nowGrab && !this.wasGrab[i]) {
+        const h = this.lastHanded[i];
+        this.onDetent?.(h === 'left' || h === 'right' ? h : undefined);
+      }
+      this.wasGrab[i] = nowGrab;
       this.wasScale[i] = scaling.has(i);
       this.prev[i].copy(this.curr[i]);
       this.prevYaw[i] = this.currYaw[i];
@@ -322,9 +346,22 @@ export class XrRig {
 
   private sampleSource(i: number, source: XRInputSource): PointerSample {
     const controller = this.controllers[i];
+    const handed: PointerSample['hand'] = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
+    this.lastHanded[i] = handed;
     controller.updateWorldMatrix(true, false);
     this.rawOrigin.setFromMatrixPosition(controller.matrixWorld);
     this.rawDir.set(0, 0, -1).transformDirection(controller.matrixWorld).normalize();
+    if (this.shoulderRay && this.renderer.xr.isPresenting) {
+      const xrCam = this.renderer.xr.getCamera();
+      xrCam.getWorldPosition(this.headPos);
+      xrCam.getWorldQuaternion(this.headQuat);
+      if (this.headPos.y > 0.2) {
+        const side = handed === 'left' ? -0.14 : 0.14;
+        this.shoulderAnchor.set(side, -0.15, 0).applyQuaternion(this.headQuat).add(this.headPos);
+        this.tmp.subVectors(this.rawOrigin, this.shoulderAnchor);
+        if (this.tmp.lengthSq() > 0.01) this.rawDir.copy(this.tmp).normalize();
+      }
+    }
     // Adaptive low-pass ray smoothing: damps Quest wrist jitter while snapping immediately on deliberate flicks.
     if (!this.smoothInit[i]) {
       this.smoothOrigin[i].copy(this.rawOrigin);
@@ -398,7 +435,6 @@ export class XrRig {
     const primary = !usingHand && !!pad?.buttons[4]?.pressed;
     const secondary = !usingHand && !!pad?.buttons[5]?.pressed;
     const stick = readStick(pad);
-    const handed: PointerSample['hand'] = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
     const poke = usingHand && !fist && !pinch ? this.pokeContact(tip) : null;
     if (poke?.surface === 'wrist' && handed !== this.wrist) {
       this.hoverWrist = { u: poke.u, v: poke.v };
@@ -490,9 +526,9 @@ export class XrRig {
     return true;
   }
 
-  private pokeContact(tip: THREE.Vector3 | null): { surface: 'wrist' | 'menu' | 'scene'; u: number; v: number; target?: string } | null {
+  private pokeContact(tip: THREE.Vector3 | null): { surface: 'wrist' | 'menu' | 'minimap' | 'scene'; u: number; v: number; target?: string } | null {
     if (!tip) return null;
-    let best: { surface: 'wrist' | 'menu' | 'scene'; u: number; v: number; depth: number; target?: string } | null = null;
+    let best: { surface: 'wrist' | 'menu' | 'minimap' | 'scene'; u: number; v: number; depth: number; target?: string } | null = null;
     for (const entry of this.uiMeshes) {
       if (!entry.mesh.visible) continue;
       const hit = this.pointOnMesh(entry.mesh, tip);
@@ -531,9 +567,9 @@ export class XrRig {
     origin: THREE.Vector3,
     dir: THREE.Vector3,
     allowWrist: boolean,
-  ): { surface: 'wrist' | 'menu' | 'scene'; distance: number; point: THREE.Vector3; u: number; v: number } | null {
+  ): { surface: 'wrist' | 'menu' | 'minimap' | 'scene'; distance: number; point: THREE.Vector3; u: number; v: number } | null {
     this.raycaster.ray.set(origin, dir);
-    let best: { surface: 'wrist' | 'menu' | 'scene'; distance: number; point: THREE.Vector3; u: number; v: number } | null = null;
+    let best: { surface: 'wrist' | 'menu' | 'minimap' | 'scene'; distance: number; point: THREE.Vector3; u: number; v: number } | null = null;
     for (const entry of this.uiMeshes) {
       if (!entry.mesh.visible) continue;
       if (entry.id === 'wrist' && !allowWrist) continue;
@@ -601,7 +637,15 @@ export class XrRig {
   private tiltBy(delta: number): void {
     const pivot = this.table.getObjectByName('table-lean');
     if (!pivot) return;
-    pivot.rotation.x = THREE.MathUtils.clamp(pivot.rotation.x + delta, -0.62, 0.16);
+    const prev = pivot.rotation.x;
+    const next = THREE.MathUtils.clamp(prev + delta, -0.62, 0.16);
+    pivot.rotation.x = next;
+    for (const stop of [0, -0.34, -0.58]) {
+      if ((prev - stop) * (next - stop) <= 0 && Math.abs(next - prev) > 1e-4) {
+        this.onDetent?.();
+        break;
+      }
+    }
   }
 
   private rotateAround(point: THREE.Vector3, yaw: number): void {
