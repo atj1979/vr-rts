@@ -458,7 +458,7 @@ export const FOG_UNKNOWN = 0;
 
 /** Asset ids match folders under public/assets. */
 export const UNIT_KINDS: readonly UnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden'];
-export const BUILDING_KINDS: readonly BuildingKind[] = ['foundry', 'armory', 'waystation'];
+export const BUILDING_KINDS: readonly BuildingKind[] = ['foundry', 'armory', 'waystation', 'spire'];
 
 export interface AttachmentMap {
   muzzle: [number, number, number];

@@ -53,6 +53,7 @@ export class Sfx {
   private ambOscs: OscillatorNode[] = [];
   private tensionGain: GainNode | null = null;
   private biomeId = 'shattered-mesa';
+  private noiseBuf: AudioBuffer | null = null;
 
   setOutput(volume: number, muted: boolean): void {
     this.volume = Math.max(0, Math.min(1, volume));
@@ -111,6 +112,11 @@ export class Sfx {
       master.connect(ctx.destination);
       this.ctx = ctx;
       this.master = master;
+      const nLen = Math.floor(ctx.sampleRate * 0.25);
+      const nBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
+      const nData = nBuf.getChannelData(0);
+      for (let i = 0; i < nLen; i++) nData[i] = Math.random() * 2 - 1;
+      this.noiseBuf = nBuf;
       this.ambient(ctx, master);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
@@ -137,8 +143,9 @@ export class Sfx {
     this.tone(784, 0.14, 'triangle', 0.06, undefined, 0, bus);
   }
 
-  relicSpawn(): void {
-    [587, 740, 880, 1175].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.07, undefined, i * 0.06));
+  relicSpawn(place?: CuePlace): void {
+    const bus = this.bus(place, 'ready');
+    [587, 740, 880, 1175].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.07, undefined, i * 0.06, bus));
   }
 
   gather(): void {
@@ -157,20 +164,22 @@ export class Sfx {
     this.tone(180, 0.06, 'square', 0.03, undefined, 0, bus);
   }
 
-  prismBeam(): void {
+  prismBeam(place?: CuePlace): void {
     const now = performance.now();
     if (now - this.lastBeam < 120) return;
     this.lastBeam = now;
-    this.tone(1120, 0.14, 'triangle', 0.055, 620);
-    this.tone(1680, 0.1, 'sine', 0.035, 940);
+    const bus = this.bus(place, 'hit');
+    this.tone(1120, 0.14, 'triangle', 0.055, 620, 0, bus);
+    this.tone(1680, 0.1, 'sine', 0.035, 940, 0, bus);
   }
 
-  bastionImpact(): void {
+  bastionImpact(place?: CuePlace): void {
     const now = performance.now();
     if (now - this.lastSiege < 140) return;
     this.lastSiege = now;
-    this.tone(110, 0.22, 'sawtooth', 0.075, 48);
-    this.noise(0.14, 340, 0.06);
+    const bus = this.bus(place, 'hit');
+    this.tone(110, 0.22, 'sawtooth', 0.075, 48, 0, bus);
+    this.noise(0.14, 340, 0.06, bus);
   }
 
   alarm(place?: CuePlace): void {
@@ -225,6 +234,13 @@ export class Sfx {
     panner.positionY.value = place.y;
     panner.positionZ.value = place.z;
     panner.connect(this.master);
+    window.setTimeout(() => {
+      try {
+        panner.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }, 650);
     this.cue = { kind, x: place.cellX, z: place.cellZ, at: [place.x, place.y, place.z] };
     this.side = earSide(this.ear, this.look, this.headUp, this.cue.at);
     return panner;
@@ -247,14 +263,10 @@ export class Sfx {
   }
 
   private noise(dur: number, freq: number, gain: number, dest?: AudioNode | null): void {
-    if (!this.ctx || !this.master) return;
+    if (!this.ctx || !this.master || !this.noiseBuf) return;
     const t = this.ctx.currentTime;
-    const length = Math.floor(this.ctx.sampleRate * dur);
-    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
     const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noiseBuf;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.value = freq;

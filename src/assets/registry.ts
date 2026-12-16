@@ -15,6 +15,7 @@ import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
 import { buildDart, DART_VERSIONS } from './dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from './foundry/build.ts';
 import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
+import { SPIRE_VERSIONS, buildSpire } from './spire/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
 import type { BuiltModel } from './rigkit.ts';
 import { paintTeam } from '../render/materials.ts';
@@ -29,6 +30,7 @@ const STRUCTURE_BUILDERS: Record<StructureAssetKind, { versions: readonly string
   foundry: { versions: FOUNDRY_VERSIONS, build: buildFoundry },
   armory: { versions: ARMORY_VERSIONS, build: buildArmory },
   waystation: { versions: WAYSTATION_VERSIONS, build: buildWaystation },
+  spire: { versions: SPIRE_VERSIONS, build: buildSpire },
 };
 
 export interface Sidecar {
@@ -96,7 +98,7 @@ export function registerHistoryAssets(assets: Map<string, GameAsset>): void {
       if (!assets.has(id)) assets.set(id, assetFromUnit(kind, version, id));
     }
   }
-  for (const kind of ['foundry', 'armory', 'waystation'] as const) {
+  for (const kind of ['foundry', 'armory', 'waystation', 'spire'] as const) {
     for (const version of STRUCTURE_BUILDERS[kind].versions) {
       const id = `${kind}@${version}`;
       if (!assets.has(id)) assets.set(id, assetFromStructure(kind, version, id));
