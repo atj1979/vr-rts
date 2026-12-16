@@ -59,12 +59,12 @@ canvas.view {
   height: 36px;
   background:
     linear-gradient(#7ecfc4, #7ecfc4) center / 14px 14px no-repeat,
-    conic-gradient(from 20deg, #e39b3a, #7ecfc4, #e39b3a);
+    conic-gradient(from 20deg, var(--lumen, #e39b3a), #7ecfc4, var(--lumen, #e39b3a));
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
 }
 
 .title { font-weight: 700; letter-spacing: 0.14em; font-size: 14px; }
-.subtitle { color: #e39b3a; font-size: 12px; }
+.subtitle { color: var(--lumen, #e39b3a); font-size: 12px; }
 
 .stocks { display: flex; gap: 8px; flex-wrap: nowrap; font-size: 12px; align-items: center; white-space: nowrap; }
 .stocks b { font-variant-numeric: tabular-nums; }
