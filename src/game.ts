@@ -584,7 +584,7 @@ class Match {
   }
 
   private aiTemperament: AiTemperament = 'balanced';
-  private aiDifficulty: AiDifficulty = 'standard';
+  private aiDifficulty: AiDifficulty = 'casual';
 
   setAiTemperament(next: AiTemperament): void {
     this.aiTemperament = next;
