@@ -67,7 +67,7 @@ export function defaultSettings(): GameSettings {
     pauseTraining: true,
     haptics: true,
     aiTemperament: 'balanced',
-    aiDifficulty: 'standard',
+    aiDifficulty: 'casual',
   };
 }
 

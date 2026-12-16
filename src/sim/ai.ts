@@ -56,7 +56,7 @@ export class Opponent {
   temperament: AiTemperament;
   difficulty: AiDifficulty;
 
-  constructor(temperament: AiTemperament = 'balanced', difficulty: AiDifficulty = 'standard') {
+  constructor(temperament: AiTemperament = 'balanced', difficulty: AiDifficulty = 'casual') {
     this.temperament = temperament;
     this.difficulty = difficulty;
   }
