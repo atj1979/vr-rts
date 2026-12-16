@@ -176,7 +176,7 @@ export type Order =
 
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number; x: number; z: number }
-  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +20%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
+  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +10%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
@@ -1026,7 +1026,7 @@ export class Simulation {
           if (target) {
             const hitUnit = target as Unit;
             building.attackT = bStat.attackCooldown;
-            this.damage(hitUnit, bStat.attackDamage, null);
+            this.damage(hitUnit, bStat.attackDamage, null, building.owner);
             this.events.push({
               type: 'attack',
               owner: building.owner,
@@ -1106,7 +1106,8 @@ export class Simulation {
         }
         unit.returnStallT = 0;
         if (!unit.hold && unit.kind !== 'courier') {
-          const foe = this.nearestFoe(unit, stats.range + 0.4);
+          const guardRadius = Math.max(stats.range + 0.4, Math.min(stats.sight, 5.0));
+          const foe = this.nearestFoe(unit, guardRadius);
           if (foe) unit.order = { type: 'attack', targetId: foe.id, resume: null };
         }
         // Emit idle event for unordered, non-holding Couriers (throttled team-wide to avoid alert spam).
@@ -1159,14 +1160,14 @@ export class Simulation {
             const isSiege = !!(stats.siegeBonus && !this.isUnit(target));
             const primaryDmg = isSiege ? baseDmg * stats.siegeBonus! : baseDmg;
             this.damage(target, primaryDmg, unit);
-            const tag: 'HIGH +20%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' | undefined = isSiege
+            const tag: 'HIGH +10%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' | undefined = isSiege
               ? 'SIEGE!'
               : stats.chainRange
                 ? 'CHAIN!'
                 : tactical.combinedArms
                   ? 'COMBO!'
                   : tactical.highGround
-                    ? 'HIGH +20%'
+                    ? 'HIGH +10%'
                     : undefined;
             this.events.push({
               type: 'attack',
@@ -1623,7 +1624,7 @@ export class Simulation {
     }
   }
 
-  private damage(target: Unit | Building, amount: number, attacker: Unit | null): void {
+  private damage(target: Unit | Building, amount: number, attacker: Unit | null, attackerOwner?: Owner): void {
     if (!target.alive || this.winner !== null) return;
     let finalAmount = amount;
     if (this.isUnit(target) && target.kind === 'rampart' && this.kilnFire[target.owner] === 'plate') {
@@ -1631,13 +1632,29 @@ export class Simulation {
     }
     target.hp -= finalAmount;
     target.flash = 0.14;
-    if (target.owner === 0 && attacker && attacker.owner === 1) {
+    const hitByOwner = attacker?.owner ?? attackerOwner;
+    if (target.owner === 0 && hitByOwner === 1) {
       const hit = this.aimPoint(target);
       this.events.push({ type: 'contact', owner: 0, x: hit.x, z: hit.z });
       if (this.time - this.lastAlert > 12) {
         this.lastAlert = this.time;
         this.events.push({ type: 'underAttack', owner: 0, x: hit.x, z: hit.z });
       }
+    }
+    // Wake idle non-holding combat units to retaliate against visible attackers instead of standing frozen.
+    if (
+      target.hp > 0 &&
+      this.isUnit(target) &&
+      target.kind !== 'courier' &&
+      !target.hold &&
+      !target.order &&
+      attacker &&
+      attacker.alive &&
+      attacker.owner !== target.owner &&
+      Math.hypot(attacker.x - target.x, attacker.z - target.z) <= UNIT_STATS[target.kind].sight + 2
+    ) {
+      target.order = { type: 'attack', targetId: attacker.id, resume: null };
+      this.clearPath(target);
     }
     if (target.hp > 0) return;
     target.hp = 0;

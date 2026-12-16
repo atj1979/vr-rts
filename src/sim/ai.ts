@@ -26,8 +26,8 @@ interface DifficultyTuning {
 }
 
 const DIFFICULTY: Record<AiDifficulty, DifficultyTuning> = {
-  casual: { thinkBase: 1.65, courierDelta: -2, armyDelta: -2, climaxEnabled: false, buildsSpire: false, usesOvercharge: false },
-  standard: { thinkBase: 1.0, courierDelta: 0, armyDelta: 0, climaxEnabled: true, buildsSpire: false, usesOvercharge: false },
+  casual: { thinkBase: 1.5, courierDelta: -1, armyDelta: -2, climaxEnabled: false, buildsSpire: false, usesOvercharge: false },
+  standard: { thinkBase: 1.0, courierDelta: 0, armyDelta: 0, climaxEnabled: true, buildsSpire: true, usesOvercharge: false },
   commander: { thinkBase: 0.72, courierDelta: 1, armyDelta: 2, climaxEnabled: true, buildsSpire: true, usesOvercharge: true },
 };
 
@@ -78,6 +78,7 @@ export class Opponent {
     this.thinkIn = diff.thinkBase + (this.thinkCount++ % 5) * 0.1;
     this.defend(sim);
     this.economy(sim);
+    if (this.difficulty !== 'casual') this.repairDamaged(sim);
     this.claimFeatures(sim);
     this.army(sim);
     this.assault(sim);
@@ -290,8 +291,10 @@ export class Opponent {
       }
       return;
     }
-    const waveNeed = Math.max(3, (lateClimax ? tune.waveMin - 1 : tune.waveMin) + (this.difficulty === 'casual' ? 1 : 0));
-    if (!this.marching && (fighters.length >= waveNeed || (sim.time > tune.earlyWaveTime && fighters.length >= tune.earlyWaveMin))) {
+    const waveNeed = Math.max(3, (lateClimax ? tune.waveMin - 1 : tune.waveMin) + (this.difficulty === 'casual' ? -1 : 0));
+    const earlyMin = this.difficulty === 'casual' ? Math.max(2, tune.earlyWaveMin - 1) : tune.earlyWaveMin;
+    const earlyAt = this.difficulty === 'casual' ? Math.min(115, tune.earlyWaveTime) : tune.earlyWaveTime;
+    if (!this.marching && (fighters.length >= waveNeed || (sim.time > earlyAt && fighters.length >= earlyMin))) {
       this.marching = true;
       if (sim.time - this.lastPushAt >= 25 && fighters.length > 0) {
         this.lastPushAt = sim.time;
@@ -331,6 +334,17 @@ export class Opponent {
       const z = Math.max(1, Math.min(MAP_H - 2, cz + Math.sin(angle) * radius));
       sim.command(1, [unit.id], { type: 'move', x, z, attackMove: true });
     }
+  }
+
+  private repairDamaged(sim: Simulation): void {
+    const hurt = sim.buildings.find((b) => b.alive && b.owner === 1 && b.buildLeft <= 0 && b.hp < BUILDING_STATS[b.kind].hp * 0.85);
+    if (!hurt) return;
+    const couriers = this.alive(sim, 'courier');
+    if (couriers.some((u) => u.order?.type === 'repair' && u.order.targetId === hurt.id)) return;
+    const fixer = couriers.find((u) => !u.carry && (!u.order || u.order.type === 'gather'));
+    if (!fixer) return;
+    const stat = BUILDING_STATS[hurt.kind];
+    sim.command(1, [fixer.id], { type: 'repair', targetId: hurt.id, x: hurt.cx + stat.w / 2, z: hurt.cz + stat.h / 2 });
   }
 
   private defend(sim: Simulation): void {

@@ -1078,6 +1078,48 @@ for (const bKind of ['foundry', 'armory', 'waystation', 'spire'] as const) {
 check((wristActionHint('build.spire') ?? '').includes('6.8m'), 'wrist hover hint explains Prism Spire range');
 check((wristActionHint('train.prism') ?? '').includes('Outranges'), 'wrist hover hint explains Prism counter role');
 
+// --- Sprint 1: Idle melee retaliation, enemy Spire contact flare, Spire drill guard ---
+const retalSim = new Simulation(1979);
+retalSim.players[0].shard = 1200;
+retalSim.players[0].flux = 600;
+retalSim.players[0].cinder = 600;
+retalSim.players[1].shard = 1200;
+retalSim.players[1].flux = 600;
+retalSim.players[1].cinder = 600;
+const rArm0 = retalSim.buildingById(retalSim.place(0, 'armory', retalSim.findBuildSite(0, 'armory', 8, 10)!.x, retalSim.findBuildSite(0, 'armory', 8, 10)!.z).id!)!;
+rArm0.buildLeft = 0;
+retalSim.chooseKiln(0, 'plate');
+retalSim.train(0, 'rampart', rArm0.id);
+const rArm1Spot = retalSim.findBuildSite(1, 'armory', 28, 28)!;
+const rArm1 = retalSim.buildingById(retalSim.place(1, 'armory', rArm1Spot.x, rArm1Spot.z).id!)!;
+rArm1.buildLeft = 0;
+retalSim.train(1, 'dart', rArm1.id);
+for (let i = 0; i < 300; i++) retalSim.update(0.05);
+const idleRampart = retalSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'rampart')!;
+const enemyDart = retalSim.units.find((u) => u.alive && u.owner === 1 && u.kind === 'dart')!;
+retalSim.stop(0, [idleRampart.id]);
+retalSim.stop(1, [enemyDart.id]);
+idleRampart.x = 18;
+idleRampart.z = 18;
+enemyDart.x = 22.1; // 4.1m away: beyond Rampart 1.45m range, within Dart 4.6m range
+enemyDart.z = 18;
+enemyDart.attackT = 0;
+retalSim.command(1, [enemyDart.id], { type: 'attack', targetId: idleRampart.id });
+retalSim.update(0.05);
+check(idleRampart.order?.type === 'attack' && idleRampart.order.targetId === enemyDart.id, 'idle Rampart retaliates when shot from range');
+
+const eSpireSpot = retalSim.findBuildSite(1, 'spire', 26, 26)!;
+const eSpire = retalSim.buildingById(retalSim.place(1, 'spire', eSpireSpot.x, eSpireSpot.z).id!)!;
+eSpire.buildLeft = 0;
+const probeCourier = retalSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+probeCourier.x = eSpire.cx + 3;
+probeCourier.z = eSpire.cz + 1;
+retalSim.stop(0, [probeCourier.id]);
+eSpire.attackT = 0;
+retalSim.update(0.05);
+check(retalSim.events.some((e) => e.type === 'contact' && e.owner === 0), 'enemy Prism Spire hit raises contact flare');
+check(scenesForBuilding('spire').length === 0 && effectLine('spire', 0.14, 1) === 'No drill boost', 'Prism Spire is guarded from bogus hall drills');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

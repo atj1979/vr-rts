@@ -43,6 +43,8 @@ export class FrontMenu {
   private seedOverride: number | null = null;
   private readonly buttons: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
+  private readonly pokeBox = new THREE.Box3();
+  private readonly pokedButtons = new Set<string>();
 
   constructor(parent: HTMLElement, initialSettings: GameSettings) {
     this.settings = { ...initialSettings };
@@ -104,12 +106,42 @@ export class FrontMenu {
     return true;
   }
 
-  poke(pointers: readonly XrPointer[]): void {
+  poke(pointers: readonly XrPointer[], tips: readonly THREE.Vector3[] = []): void {
     if (!this.group.visible) return;
+    let hovered: string | null = null;
     for (const pointer of pointers) {
-      if (!pointer.down) continue;
       const id = this.hit(pointer.ray);
-      if (id) this.activateXr(id);
+      if (id) {
+        hovered = id;
+        if (pointer.down) this.activateXr(id);
+      }
+    }
+    const touchedNow = new Set<string>();
+    for (const tip of tips) {
+      for (const btn of this.buttons) {
+        if (!btn.visible) continue;
+        btn.updateWorldMatrix(true, false);
+        this.pokeBox.setFromObject(btn);
+        if (this.pokeBox.distanceToPoint(tip) <= 0.025) {
+          const id = typeof btn.userData.poke === 'string' ? btn.userData.poke : '';
+          if (id) {
+            hovered = id;
+            touchedNow.add(id);
+            if (!this.pokedButtons.has(id)) this.activateXr(id);
+          }
+        }
+      }
+    }
+    this.pokedButtons.clear();
+    for (const id of touchedNow) this.pokedButtons.add(id);
+    for (const btn of this.buttons) {
+      const mesh = btn as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      const id = typeof mesh.userData.poke === 'string' ? mesh.userData.poke : '';
+      const isHot = id === hovered;
+      const base = mesh.userData.primary ? 0.28 : 0.16;
+      mat.emissiveIntensity = isHot ? 0.72 : base;
+      mesh.scale.setScalar(isHot ? 1.04 : 1);
     }
   }
 
@@ -380,6 +412,7 @@ export class FrontMenu {
     mesh.position.set(x, y, z);
     mesh.name = id;
     mesh.userData.poke = id;
+    mesh.userData.primary = primary;
     this.group.add(mesh);
     this.buttons.push(mesh);
     return mesh;
