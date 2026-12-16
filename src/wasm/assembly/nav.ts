@@ -8,6 +8,40 @@ let grid = new Uint8Array(0);
 let gridW: i32 = 0;
 let gridH: i32 = 0;
 
+// Persistent pathfinding/flow scratch buffers (resized on uploadBlocked, zero per-call alloc).
+let pGScore = new Int32Array(0);
+let pCame = new Int32Array(0);
+let pClosed = new Uint8Array(0);
+let pHeapI = new Int32Array(0);
+let pHeapF = new Int32Array(0);
+let pRev = new Int32Array(0);
+let pTraceX = new Int32Array(0);
+let pTraceZ = new Int32Array(0);
+
+// Persistent zero-copy unit scratch buffers for 72-90Hz separate/integrate ticks.
+export const SCRATCH_CAP: i32 = 256;
+const uX = new Float32Array(SCRATCH_CAP);
+const uZ = new Float32Array(SCRATCH_CAP);
+const uRad = new Float32Array(SCRATCH_CAP);
+const uTx = new Float32Array(SCRATCH_CAP);
+const uTz = new Float32Array(SCRATCH_CAP);
+const uSx = new Float32Array(SCRATCH_CAP);
+const uSz = new Float32Array(SCRATCH_CAP);
+const uSpeed = new Float32Array(SCRATCH_CAP);
+const uOut = new Float32Array(SCRATCH_CAP * 4);
+
+export function getScratchPtr(slot: i32): usize {
+  if (slot == 0) return uX.dataStart;
+  if (slot == 1) return uZ.dataStart;
+  if (slot == 2) return uRad.dataStart;
+  if (slot == 3) return uTx.dataStart;
+  if (slot == 4) return uTz.dataStart;
+  if (slot == 5) return uSx.dataStart;
+  if (slot == 6) return uSz.dataStart;
+  if (slot == 7) return uSpeed.dataStart;
+  return uOut.dataStart;
+}
+
 function dirX(d: i32): i32 {
   if (d == 0) return 1;
   if (d == 1) return -1;
@@ -50,10 +84,21 @@ function blockedAt(x: i32, z: i32): bool {
 }
 
 export function uploadBlocked(blocked: Uint8Array, w: i32, h: i32): void {
+  const size = w * h;
   if (grid.length != blocked.length) grid = new Uint8Array(blocked.length);
   for (let i = 0; i < blocked.length; i++) grid[i] = blocked[i];
   gridW = w;
   gridH = h;
+  if (pGScore.length < size) {
+    pGScore = new Int32Array(size);
+    pCame = new Int32Array(size);
+    pClosed = new Uint8Array(size);
+    pHeapI = new Int32Array(size * 8);
+    pHeapF = new Int32Array(size * 8);
+    pRev = new Int32Array(size);
+    pTraceX = new Int32Array(size);
+    pTraceZ = new Int32Array(size);
+  }
 }
 
 function siftUp(heapI: Int32Array, heapF: Int32Array, count: i32, i: i32): void {
@@ -107,19 +152,20 @@ export function findPath(sx: i32, sz: i32, gx: i32, gz: i32): Int32Array {
     return only;
   }
   const size = gridW * gridH;
-  const gScore = new Int32Array(size);
-  const came = new Int32Array(size);
-  const closed = new Uint8Array(size);
+  const gScore = pGScore;
+  const came = pCame;
+  const closed = pClosed;
   for (let i = 0; i < size; i++) {
     gScore[i] = 0x7fffffff;
     came[i] = -1;
+    closed[i] = 0;
   }
   const startI = sz * gridW + sx;
   const goalI = gz * gridW + gx;
   gScore[startI] = 0;
   const cap = size * 8;
-  const heapI = new Int32Array(cap);
-  const heapF = new Int32Array(cap);
+  const heapI = pHeapI;
+  const heapF = pHeapF;
   let count: i32 = 0;
   heapI[0] = startI;
   heapF[0] = heuristic(sx, sz, gx, gz);
@@ -158,7 +204,7 @@ export function findPath(sx: i32, sz: i32, gx: i32, gz: i32): Int32Array {
   }
 
   if (gScore[goalI] == 0x7fffffff) return new Int32Array(0);
-  const rev = new Int32Array(size);
+  const rev = pRev;
   let n: i32 = 0;
   let cursor = goalI;
   let guard: i32 = 0;
@@ -183,14 +229,17 @@ export function flowField(gx: i32, gz: i32): Uint8Array {
   const out = new Uint8Array(size);
   for (let i = 0; i < size; i++) out[i] = 255;
   if (!inb(gx, gz) || blockedAt(gx, gz)) return out;
-  const cost = new Int32Array(size);
-  const closed = new Uint8Array(size);
-  for (let i = 0; i < size; i++) cost[i] = 0x7fffffff;
+  const cost = pGScore;
+  const closed = pClosed;
+  for (let i = 0; i < size; i++) {
+    cost[i] = 0x7fffffff;
+    closed[i] = 0;
+  }
   const goalI = gz * gridW + gx;
   cost[goalI] = 0;
   const cap = size * 8;
-  const heapI = new Int32Array(cap);
-  const heapF = new Int32Array(cap);
+  const heapI = pHeapI;
+  const heapF = pHeapF;
   let count: i32 = 1;
   heapI[0] = goalI;
   heapF[0] = 0;
@@ -251,8 +300,8 @@ export function flowField(gx: i32, gz: i32): Uint8Array {
 export function traceFlow(dirs: Uint8Array, sx: i32, sz: i32): Int32Array {
   if (!inb(sx, sz)) return new Int32Array(0);
   const max = gridW * gridH;
-  const xs = new Int32Array(max);
-  const zs = new Int32Array(max);
+  const xs = pTraceX;
+  const zs = pTraceZ;
   let n: i32 = 0;
   let x = sx;
   let z = sz;
@@ -333,6 +382,46 @@ export function separate(xs: Float32Array, zs: Float32Array, radii: Float32Array
   return out;
 }
 
+export function separateScratch(count: i32): i32 {
+  const n = count < SCRATCH_CAP ? count : SCRATCH_CAP;
+  for (let i = 0; i < n; i++) {
+    if (uRad[i] <= 0) {
+      uOut[i * 2] = 0;
+      uOut[i * 2 + 1] = 0;
+      continue;
+    }
+    let sx: f32 = 0;
+    let sz: f32 = 0;
+    for (let j = 0; j < n; j++) {
+      if (i == j || uRad[j] <= 0) continue;
+      const ox = uX[i] - uX[j];
+      const oz = uZ[i] - uZ[j];
+      const d = Mathf.sqrt(ox * ox + oz * oz);
+      const min = uRad[i] + uRad[j];
+      if (d <= 0.0001) {
+        const ang = f32((i * 7 + j * 13) & 15) * f32(0.39269908);
+        sx += Mathf.cos(ang);
+        sz += Mathf.sin(ang);
+      } else if (d < min) {
+        const push = (min - d) / min;
+        sx += (ox / d) * push;
+        sz += (oz / d) * push;
+      }
+    }
+    uOut[i * 2] = sx;
+    uOut[i * 2 + 1] = sz;
+  }
+  return n * 2;
+}
+
+export function integrateScratch(count: i32, dt: f32): i32 {
+  const n = count < SCRATCH_CAP ? count : SCRATCH_CAP;
+  for (let i = 0; i < n; i++) {
+    stepUnitInto(uOut, i * 4, uX[i], uZ[i], uTx[i], uTz[i], uSx[i], uSz[i], uSpeed[i], dt);
+  }
+  return n * 4;
+}
+
 export function integrate(
   xs: Float32Array,
   zs: Float32Array,
@@ -346,16 +435,12 @@ export function integrate(
   const n = xs.length;
   const out = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
-    const step = stepUnit(xs[i], zs[i], txs[i], tzs[i], sepX[i], sepZ[i], speeds[i], dt);
-    out[i * 4] = step[0];
-    out[i * 4 + 1] = step[1];
-    out[i * 4 + 2] = step[2];
-    out[i * 4 + 3] = step[3];
+    stepUnitInto(out, i * 4, xs[i], zs[i], txs[i], tzs[i], sepX[i], sepZ[i], speeds[i], dt);
   }
   return out;
 }
 
-function stepUnit(x: f32, z: f32, tx: f32, tz: f32, sepX: f32, sepZ: f32, speed: f32, dt: f32): Float32Array {
+function stepUnitInto(out: Float32Array, off: i32, x: f32, z: f32, tx: f32, tz: f32, sepX: f32, sepZ: f32, speed: f32, dt: f32): void {
   let dx = tx - x;
   let dz = tz - z;
   let dist = Mathf.sqrt(dx * dx + dz * dz);
@@ -370,24 +455,22 @@ function stepUnit(x: f32, z: f32, tx: f32, tz: f32, sepX: f32, sepZ: f32, speed:
   vz = (vz / vl) * speed;
   let nx = x + vx * dt;
   let nz = z + vz * dt;
-  const out = new Float32Array(4);
   if (!walkable(nx, nz)) {
     if (walkable(nx, z)) nz = z;
     else if (walkable(x, nz)) nx = x;
     else {
-      out[0] = x;
-      out[1] = z;
-      out[2] = f32(Math.atan2(vx, vz));
-      out[3] = 1;
-      return out;
+      out[off] = x;
+      out[off + 1] = z;
+      out[off + 2] = f32(Math.atan2(vx, vz));
+      out[off + 3] = 1;
+      return;
     }
   }
   const moved = Mathf.sqrt((nx - x) * (nx - x) + (nz - z) * (nz - z));
-  out[0] = nx;
-  out[1] = nz;
-  out[2] = f32(Math.atan2(vx, vz));
-  out[3] = moved < speed * dt * 0.2 ? 1 : 0;
-  return out;
+  out[off] = nx;
+  out[off + 1] = nz;
+  out[off + 2] = f32(Math.atan2(vx, vz));
+  out[off + 3] = moved < speed * dt * 0.2 ? 1 : 0;
 }
 
 function walkable(px: f32, pz: f32): bool {

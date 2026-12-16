@@ -209,7 +209,7 @@ function assetFromUnit(kind: RiggedUnitKind, version: string, id: string): GameA
       lods: [`${kind}_lod0`, `${kind}_lod1`],
       animations: built.clips.map((clip) => clip.name),
     },
-    geometry: null,
+    geometry: unitGeometry(kind),
     skinnedTemplate: built.root,
     clips: built.clips,
     structure: () => new THREE.Group(),
