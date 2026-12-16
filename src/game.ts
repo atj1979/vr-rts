@@ -25,7 +25,7 @@ import {
 } from './input/index.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
-import { buildingRoleCard, featureRoleCard, nodeRoleCard, unitRoleCard } from './ui/role-hints.ts';
+import { buildingRoleCard, featureRoleCard, nodeRoleCard, obeliskRoleCard, unitRoleCard } from './ui/role-hints.ts';
 import {
   buildContextCommands,
   resolveHoverIntent,
@@ -469,6 +469,7 @@ export async function boot(root: HTMLElement): Promise<void> {
 class Match {
   selected = new Set<number>();
   build: BuildingKind | null = null;
+  targetPower: 'scan' | 'overcharge' | null = null;
   buildMenuOpen = false;
   hover: PickHit | null = null;
   private groups: number[][] = [[], [], []];
@@ -545,7 +546,7 @@ class Match {
   context(): ContextId {
     if (this.training.active) return 'scene';
     if (this.menu.open || this.sim.winner !== null) return 'menu';
-    if (this.build) return 'placement';
+    if (this.build || this.targetPower) return 'placement';
     return 'battlefield';
   }
 
@@ -572,7 +573,7 @@ class Match {
   }
 
   private currentContextMenu(): ContextMenuState {
-    return buildContextCommands(this.sim, this.selected, this.buildMenuOpen, this.build);
+    return buildContextCommands(this.sim, this.selected, this.buildMenuOpen, this.build, this.targetPower);
   }
 
   private groupSizes(): [number, number, number] {
@@ -689,7 +690,7 @@ class Match {
     const hoverIntent: HoverIntent | null =
       menuOpen || inDrill || !this.hover
         ? null
-        : resolveHoverIntent(this.sim, this.selected, this.hover, this.build);
+        : resolveHoverIntent(this.sim, this.selected, this.hover, this.build, this.targetPower);
     const snapRadius =
       !this.hover
         ? 0.7
@@ -996,7 +997,14 @@ class Match {
     });
     onAction('camera.home', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusHome(); });
     onAction('camera.reset', () => { if (this.context() === 'battlefield' || this.context() === 'placement') this.resetTable(); });
-    onAction('camera.focus', (pulse) => { if (this.context() === 'battlefield' || this.context() === 'placement') this.focusMap(pulse.x ?? 0, pulse.z ?? 0); });
+    onAction('camera.focus', (pulse) => {
+      if (this.context() !== 'battlefield' && this.context() !== 'placement') return;
+      if (this.targetPower === 'scan' && pulse.x !== undefined && pulse.z !== undefined) {
+        this.castScanAt(pulse.x, pulse.z);
+        return;
+      }
+      this.focusMap(pulse.x ?? 0, pulse.z ?? 0);
+    });
     onAction('alert.look', () => {
       if (this.context() === 'menu' || this.context() === 'scene') return;
       if (this.view.contacts().length > 0) this.coach.note('contact');
@@ -1006,8 +1014,9 @@ class Match {
       if (this.context() === 'menu' || this.context() === 'scene') return;
       this.lookAtRelic();
     });
-    play('power.scan', () => this.castScanPower());
-    play('power.overcharge', () => this.castOverchargePower());
+    play('power.scan', () => this.triggerScanPower());
+    play('power.overcharge', () => this.triggerOverchargePower());
+    play('queue.cancel', () => this.cancelQueuedUnit());
     onAction('table.tilt.near', () => this.tipTable(-1));
     onAction('table.tilt.far', () => this.tipTable(1));
     onAction('table.tilt.step', () => this.stepLean());
@@ -1082,7 +1091,7 @@ class Match {
       this.pickEntity(hit.id, additive);
       return;
     }
-    if (hit && hit.kind === 'feature') {
+    if (hit && (hit.kind === 'feature' || hit.kind === 'node')) {
       this.selected = new Set([hit.id]);
       this.sfx.select(); this.feel('select');
       return;
@@ -1113,7 +1122,7 @@ class Match {
       this.pickEntity(selectHit.id, this.modifier);
       return;
     }
-    if (selectHit && selectHit.kind === 'feature' && this.playerUnits().length === 0) {
+    if (selectHit && (selectHit.kind === 'feature' || selectHit.kind === 'node') && this.playerUnits().length === 0) {
       this.selected = new Set([selectHit.id]);
       this.sfx.select(); this.feel('select');
       return;
@@ -1130,13 +1139,24 @@ class Match {
   private confirmBuild(pulse: ActionPulse): void {
     if (this.consumeUi(pulse)) return;
     const hit = this.pick(pulse, false);
-    if (hit) this.tryPlace(hit.x, hit.z);
+    if (!hit) return;
+    if (this.targetPower === 'scan') {
+      this.castScanAt(hit.x, hit.z);
+      return;
+    }
+    if (this.targetPower === 'overcharge') {
+      this.castOverchargeAt(hit.x, hit.z);
+      return;
+    }
+    this.tryPlace(hit.x, hit.z);
   }
 
   private cancelBuild(): void {
     this.build = null;
+    this.targetPower = null;
     this.buildMenuOpen = false;
     this.view.showGhost(null, 0, 0, false);
+    this.view.showRangeRing(0, 0, 0);
   }
 
   private toggleBuildMenu(): void {
@@ -1153,6 +1173,7 @@ class Match {
 
   private toggleBuild(kind: BuildingKind): void {
     this.buildMenuOpen = false;
+    this.targetPower = null;
     this.build = this.build === kind ? null : kind;
     this.sfx.select(); this.feel('select');
   }
@@ -1576,6 +1597,7 @@ class Match {
     this.hud.setContact(false, this.lookHint);
     this.selected.clear();
     this.build = null;
+    this.targetPower = null;
     this.buildMenuOpen = false;
     this.groups = [[], [], []];
     this.menu.close();
@@ -1621,6 +1643,16 @@ class Match {
   }
 
   private updateGhost(): void {
+    if (this.targetPower && this.hover && this.context() !== 'menu') {
+      this.view.showGhost(null, 0, 0, false);
+      this.view.showRangeRing(
+        this.hover.x,
+        this.hover.z,
+        this.targetPower === 'scan' ? 7.5 : 6.5,
+        this.targetPower === 'scan' ? '#ffe066' : '#7ef0e4',
+      );
+      return;
+    }
     if (!this.build || !this.hover || this.context() === 'menu') {
       this.view.showGhost(null, 0, 0, false);
       return;
@@ -1691,7 +1723,15 @@ class Match {
       const couriers = units.filter((id) => this.sim.unitById(id)?.kind === 'courier');
       const combat = units.filter((id) => this.sim.unitById(id)?.kind !== 'courier');
       if (couriers.length) this.sim.command(0, couriers, { type: 'feature', featureId: hit.id, mode: 'harvest' });
-      if (combat.length && !couriers.length) this.sim.command(0, combat, { type: 'feature', featureId: hit.id, mode: 'attack' });
+      if (combat.length) {
+        if (couriers.length) {
+          this.sim.command(0, combat, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+        } else {
+          this.sim.command(0, combat, { type: 'feature', featureId: hit.id, mode: 'attack' });
+        }
+      }
+    } else if (hit.kind === 'obelisk') {
+      this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
     } else if (hit.kind === 'building' && this.owns(hit)) {
       const building = this.sim.buildingById(hit.id);
       const couriers = units.filter((id) => this.sim.unitById(id)?.kind === 'courier');
@@ -1778,7 +1818,7 @@ class Match {
   }
 
   private updateHoverReadout(suppressed: boolean): void {
-    if (suppressed || this.build) {
+    if (suppressed || this.build || this.targetPower) {
       this.view.setHoverCard(null);
       if (suppressed) this.view.showRangeRing(0, 0, 0);
       return;
@@ -1826,6 +1866,11 @@ class Match {
         this.view.showRangeRing(0, 0, 0);
         return;
       }
+    } else if (h.kind === 'obelisk') {
+      const card = obeliskRoleCard(this.sim.obelisk);
+      this.view.setHoverCard(card, this.sim.obelisk.x, this.sim.obelisk.z, Math.abs(this.sim.obelisk.charge) / 100);
+      this.view.showRangeRing(this.sim.obelisk.x, this.sim.obelisk.z, 4.5, card.accent);
+      return;
     }
     this.view.setHoverCard(null);
     this.view.showRangeRing(0, 0, 0);
@@ -2124,11 +2169,48 @@ class Match {
     else this.focusMap(latest.x, latest.z);
   }
 
-  private castScanPower(): void {
-    // Target the Sun Obelisk if unexplored/fogged, otherwise scout the enemy sector.
-    const ob = this.sim.obelisk;
-    const tx = this.sim.cellVisible(0, ob.x, ob.z) ? MAP_W - 9 : ob.x;
-    const tz = this.sim.cellVisible(0, ob.x, ob.z) ? MAP_H - 9 : ob.z;
+  private cancelQueuedUnit(): void {
+    const preferred = [...this.selected].find((id) => {
+      const b = this.sim.buildingById(id);
+      return !!b?.alive && b.owner === 0 && b.queue.length > 0;
+    });
+    const res = this.sim.cancelQueue(0, preferred);
+    if (!res.ok) {
+      this.note(res.reason ?? 'Nothing queued');
+      return;
+    }
+    this.note(`Cancelled ${UNIT_STATS[res.kind!].label} — resources refunded`);
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private triggerScanPower(): void {
+    if (this.sim.scanCooldown[0] > 0) {
+      this.note(`Scan cooling (${Math.ceil(this.sim.scanCooldown[0])}s).`);
+      return;
+    }
+    if (this.sim.players[0].cinder < 35) {
+      this.note('Need 35 Sunstone.');
+      return;
+    }
+    if (this.targetPower === 'scan') {
+      const ob = this.sim.obelisk;
+      const tx = this.sim.cellVisible(0, ob.x, ob.z) ? MAP_W - 9 : ob.x;
+      const tz = this.sim.cellVisible(0, ob.x, ob.z) ? MAP_H - 9 : ob.z;
+      this.castScanAt(tx, tz);
+      return;
+    }
+    this.build = null;
+    this.buildMenuOpen = false;
+    this.targetPower = 'scan';
+    this.note('Aim Scan Flare — click mesa or minimap (or press 5 again to quick-cast)');
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private castScanAt(tx: number, tz: number): void {
+    this.targetPower = null;
+    this.view.showRangeRing(0, 0, 0);
     const res = this.sim.castScan(0, tx, tz);
     if (!res.ok) {
       this.note(res.reason ?? 'Scan unavailable');
@@ -2139,29 +2221,51 @@ class Match {
     this.feel('ready');
   }
 
-  private castOverchargePower(): void {
-    const ids = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
-    const pool = ids.length
-      ? ids.map((id) => this.sim.unitById(id)!).filter((u) => u?.alive)
-      : this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier');
-    if (!pool.length) {
-      this.note('Train combat units first');
+  private triggerOverchargePower(): void {
+    if (this.sim.overchargeCooldown[0] > 0) {
+      this.note(`Overcharge cooling (${Math.ceil(this.sim.overchargeCooldown[0])}s).`);
       return;
     }
-    let sx = 0;
-    let sz = 0;
-    for (const u of pool) {
-      sx += u.x;
-      sz += u.z;
+    if (this.sim.players[0].cinder < 45) {
+      this.note('Need 45 Sunstone.');
+      return;
     }
-    const cx = sx / pool.length;
-    const cz = sz / pool.length;
+    if (this.targetPower === 'overcharge') {
+      const ids = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
+      const pool = ids.length
+        ? ids.map((id) => this.sim.unitById(id)!).filter((u) => u?.alive)
+        : this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier');
+      if (!pool.length) {
+        this.targetPower = null;
+        this.note('Train combat units first');
+        return;
+      }
+      let sx = 0;
+      let sz = 0;
+      for (const u of pool) {
+        sx += u.x;
+        sz += u.z;
+      }
+      this.castOverchargeAt(sx / pool.length, sz / pool.length);
+      return;
+    }
+    this.build = null;
+    this.buildMenuOpen = false;
+    this.targetPower = 'overcharge';
+    this.note('Aim Overcharge (6.5m) — click squad (or press 5 again to quick-cast)');
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private castOverchargeAt(cx: number, cz: number): void {
+    this.targetPower = null;
+    this.view.showRangeRing(0, 0, 0);
     const res = this.sim.castOvercharge(0, cx, cz);
     if (!res.ok) {
       this.note(res.reason ?? 'Overcharge unavailable');
       return;
     }
-    this.note(`Overcharge! ${pool.length} units surged for 8s`);
+    this.note('Overcharge! Squad surged for 8s');
     this.sfx.ready(this.cueAt(cx, cz));
     this.feel('ready');
   }

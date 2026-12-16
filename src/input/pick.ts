@@ -14,6 +14,7 @@ export type PickHit =
   | { kind: 'building'; id: number; owner: Owner; t: number; x: number; z: number }
   | { kind: 'node'; id: number; resource: ResourceKind; t: number; x: number; z: number }
   | { kind: 'feature'; id: number; featureKind: MapFeatureKind; t: number; x: number; z: number }
+  | { kind: 'obelisk'; t: number; x: number; z: number }
   | { kind: 'ground'; t: number; x: number; z: number; y: number };
 
 const _ray = new THREE.Ray();
@@ -50,12 +51,19 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
     if (t !== null) consider({ kind: 'unit', id: unit.id, owner: unit.owner, t, x: unit.x, z: unit.z });
   }
 
+  const seenEnemyBuildings = new Set<number>();
   for (const building of sim.buildings) {
-    if (!building.alive || building.owner !== 0) continue;
+    if (!building.alive) continue;
+    if (building.owner !== 0) {
+      const stat = BUILDING_STATS[building.kind];
+      if (!sim.footprintVisible(0, building.cx, building.cz, stat.w, stat.h)) continue;
+      seenEnemyBuildings.add(building.id);
+    }
     const hit = buildingHit(sim, ray, building.cx, building.cz, building.kind, building.owner, building.id);
     if (hit) consider(hit);
   }
   for (const ghost of sim.ghosts.values()) {
+    if (seenEnemyBuildings.has(ghost.id)) continue;
     const live = sim.buildingById(ghost.id);
     if (live?.alive && live.owner === 0) continue;
     const seen = live?.alive || sim.ghosts.has(ghost.id);
@@ -100,6 +108,13 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
         z: feat.cz + 0.5,
       });
     }
+  }
+
+  const ob = sim.obelisk;
+  const obY = sim.sampleHeight(ob.x, ob.z);
+  const obT = rayAabb(ray, ob.x - 1.1, obY - 0.1, ob.z - 1.1, ob.x + 1.1, obY + 2.8, ob.z + 1.1);
+  if (obT !== null) {
+    consider({ kind: 'obelisk', t: obT, x: ob.x, z: ob.z });
   }
 
   const ground = marchGround(sim, ray);

@@ -208,6 +208,12 @@ export class Hud {
       (ev.currentTarget as HTMLButtonElement).blur();
       if (this.activeRelicPos) this.onMinimap(this.activeRelicPos.x, this.activeRelicPos.z);
     });
+    this.queueEl.addEventListener('click', (ev) => {
+      const target = (ev.target as HTMLElement).closest<HTMLElement>('[data-action="queue.cancel"]');
+      if (!target) return;
+      ev.stopPropagation();
+      this.onAction('queue.cancel');
+    });
   }
 
   setVr(active: boolean): void {
@@ -514,7 +520,7 @@ export class Hud {
         const stat = UNIT_STATS[item.kind];
         const pct = Math.max(4, Math.min(100, Math.round((1 - item.left / stat.train) * 100)));
         parts.push(
-          `<span class="qitem">${stat.label} <b>${Math.ceil(item.left)}s</b><i class="qbar"><i style="width:${pct}%"></i></i></span>`,
+          `<button type="button" class="qitem" data-action="queue.cancel" title="Click to cancel & refund">${stat.label} <b>${Math.ceil(item.left)}s</b> ×<i class="qbar"><i style="width:${pct}%"></i></i></button>`,
         );
       }
     }
@@ -706,6 +712,31 @@ export class Hud {
       if (unit.owner !== 0 && !sim.cellVisible(0, unit.x, unit.z)) continue;
       const idleCourier = unit.owner === 0 && unit.kind === 'courier' && !unit.order && !unit.hold && !unit.carry;
       dot(unit.x, unit.z, idleCourier ? '#ffe066' : FACTIONS[unit.owner].color, idleCourier ? 2.5 : 1.5);
+    }
+    // Central Sun Obelisk marker (ring + owner tint)
+    {
+      const ob = sim.obelisk;
+      const ox = (ob.x / MAP_W) * w;
+      const oz = (ob.z / MAP_H) * w;
+      const obColor = ob.contested ? '#ff7a6b' : ob.owner === 0 ? '#e39b3a' : ob.owner === 1 ? '#9b72ff' : '#ffe066';
+      ctx.strokeStyle = obColor;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(ox, oz, 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = obColor;
+      ctx.fillRect(ox - 2, oz - 2, 4, 4);
+    }
+    // Active Scan Flares (revealed radar rings)
+    for (const flare of sim.scanFlares) {
+      if (flare.owner !== 0) continue;
+      const fx = (flare.x / MAP_W) * w;
+      const fz = (flare.z / MAP_H) * w;
+      ctx.strokeStyle = 'rgba(255, 224, 102, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(fx, fz, (7.5 / MAP_W) * w, 0, Math.PI * 2);
+      ctx.stroke();
     }
     if (this.contactMark) {
       const px = (this.contactMark.x / MAP_W) * w;
@@ -919,9 +950,11 @@ export class Hud {
 
     const slots = ctxView.menu.slots;
     const singleWide = slots.length === 1;
-    const slotBtnH = 64;
-    const slotRowH = 68;
-    const slotsY = 156;
+    const wantDrills = !!hall && hall.boostCooldown <= 0 && scenesForBuilding(hall.kind).length > 0;
+    const compactSlots = wantDrills && slots.length >= 5;
+    const slotBtnH = compactSlots ? 52 : 64;
+    const slotRowH = compactSlots ? 56 : 68;
+    const slotsY = 154;
     slots.forEach((slot, index) => {
       const col = singleWide ? 0 : index % 2;
       const row = singleWide ? 0 : Math.floor(index / 2);
@@ -937,8 +970,8 @@ export class Hud {
       ctx.lineWidth = hot ? 4 : 2;
       ctx.strokeStyle = blocked ? '#ff8f8f' : hot ? '#ffffff' : '#e39b3a';
       ctx.stroke();
-      ctx.fillStyle = blocked ? '#f4efe4' : '#f4efe4';
-      ctx.font = '16px system-ui, sans-serif';
+      ctx.fillStyle = '#f4efe4';
+      ctx.font = compactSlots ? '15px system-ui, sans-serif' : '16px system-ui, sans-serif';
       let labelX = x + 12;
       if (slot.badge) {
         ctx.save();
@@ -950,17 +983,17 @@ export class Hud {
         labelX = x + 29;
       }
       ctx.fillStyle = '#f4efe4';
-      ctx.fillText(slot.label, labelX, y + 18);
-      ctx.font = '12px system-ui, sans-serif';
-      const costLines = wrapCanvasText(ctx, slot.sub, btnW - 28).slice(0, slot.why ? 1 : 2);
+      ctx.fillText(slot.label, labelX, y + 17);
+      ctx.font = compactSlots ? '11px system-ui, sans-serif' : '12px system-ui, sans-serif';
+      const costLines = wrapCanvasText(ctx, slot.sub, btnW - 28).slice(0, slot.why || compactSlots ? 1 : 2);
       costLines.forEach((line, lineIndex) => {
-        ctx.fillStyle = blocked ? '#c9b89a' : '#c9b89a';
-        ctx.fillText(line, x + 12, y + 34 + lineIndex * 13);
+        ctx.fillStyle = '#c9b89a';
+        ctx.fillText(line, x + 12, y + 32 + lineIndex * 13);
       });
       if (slot.why) {
         ctx.fillStyle = '#ffb4b4';
-        const whyLines = wrapCanvasText(ctx, slot.why, btnW - 28).slice(0, 2);
-        whyLines.forEach((line, lineIndex) => ctx.fillText(line, x + 12, y + 34 + costLines.length * 13 + lineIndex * 12));
+        const whyLines = wrapCanvasText(ctx, slot.why, btnW - 28).slice(0, compactSlots ? 1 : 2);
+        whyLines.forEach((line, lineIndex) => ctx.fillText(line, x + 12, y + 32 + costLines.length * 12 + lineIndex * 12));
       }
       ctx.fillStyle = '#7ecfc4';
       ctx.font = '12px system-ui, sans-serif';
@@ -968,19 +1001,21 @@ export class Hud {
     });
     let slotsEnd = slotsY + Math.ceil(slots.length / (singleWide ? 1 : 2)) * slotRowH;
 
-    if (hall && hall.boostCooldown <= 0 && slotsEnd < 310) {
+    if (wantDrills && hall && slotsEnd <= 332) {
       const scenes = scenesForBuilding(hall.kind);
       const choices = [{ id: 'any', label: 'Drill' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
+      const maxShown = slotsEnd > 290 ? 4 : choices.length;
+      const shown = choices.slice(0, maxShown);
       ctx.fillStyle = '#9aa3ad';
-      ctx.font = '13px system-ui, sans-serif';
-      ctx.fillText('Hall drill', 28, slotsEnd + 14);
-      const rowH = 30;
-      const btnH = 26;
-      choices.forEach((choice, index) => {
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText('Hall drill', 28, slotsEnd + 11);
+      const rowH = 27;
+      const btnH = 23;
+      shown.forEach((choice, index) => {
         const col = index % 2;
         const row = Math.floor(index / 2);
         const x = 28 + col * 236;
-        const y = slotsEnd + 20 + row * rowH;
+        const y = slotsEnd + 16 + row * rowH;
         const hot = hoverTrain === choice.id;
         this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: btnH });
         ctx.fillStyle = hot ? '#1f3f3c' : '#24292b';
@@ -990,20 +1025,20 @@ export class Hud {
         ctx.strokeStyle = hot ? '#ffffff' : '#7ef0e4';
         ctx.stroke();
         ctx.fillStyle = '#f4efe4';
-        ctx.font = '13px system-ui, sans-serif';
-        ctx.fillText(choice.label.slice(0, 26), x + 8, y + 17);
+        ctx.font = '12px system-ui, sans-serif';
+        ctx.fillText(choice.label.slice(0, 26), x + 8, y + 15);
       });
-      slotsEnd += 20 + Math.ceil(choices.length / 2) * rowH;
+      slotsEnd += 16 + Math.ceil(shown.length / 2) * rowH;
     } else if (hall && hall.boostCooldown > 0) {
       ctx.fillStyle = '#d5d0c6';
       ctx.font = '15px system-ui, sans-serif';
-      ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, Math.min(430, slotsEnd + 18));
+      ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, Math.min(390, slotsEnd + 18));
     }
 
     if (unfinished) {
       ctx.fillStyle = '#f0c27a';
       ctx.font = '15px system-ui, sans-serif';
-      ctx.fillText(`${BUILDING_STATS[unfinished.kind].label} raising (${Math.ceil(unfinished.buildLeft)}s)`, 28, 434);
+      ctx.fillText(`${BUILDING_STATS[unfinished.kind].label} raising (${Math.ceil(unfinished.buildLeft)}s)`, 28, 412);
     } else {
       const queuedHalls = sim.buildings.filter((b) => b.alive && b.owner === 0 && b.queue.length > 0);
       if (queuedHalls.length) {
@@ -1014,47 +1049,52 @@ export class Hud {
             return `${UNIT_STATS[first.kind].label} ${Math.ceil(first.left)}s${more}`;
           })
           .join(' · ');
-        ctx.fillStyle = 'rgba(26, 44, 42, 0.92)';
-        roundRect(ctx, 28, 412, 312, 28, 6);
+        const qHot = hoverAction === 'queue.cancel';
+        this.vrButtons.push({ id: 'queue.cancel', x: 28, y: 398, w: 312, h: 28 });
+        ctx.fillStyle = qHot ? 'rgba(64, 34, 34, 0.95)' : 'rgba(26, 44, 42, 0.92)';
+        roundRect(ctx, 28, 398, 312, 28, 6);
         ctx.fill();
-        ctx.strokeStyle = '#7ef0e4';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = qHot ? '#ff8f8f' : '#7ef0e4';
+        ctx.lineWidth = qHot ? 2.5 : 1.5;
         ctx.stroke();
         ctx.fillStyle = '#dffbf8';
-        ctx.font = '600 14px system-ui, sans-serif';
-        ctx.fillText(`Making: ${summary}`.slice(0, 36), 38, 431);
+        ctx.font = '600 13px system-ui, sans-serif';
+        ctx.fillText(`Making: ${summary}`.slice(0, 32), 38, 417);
+        ctx.fillStyle = qHot ? '#ffb4b4' : '#9aa3ad';
+        ctx.fillText('×', 324, 417);
       }
     }
 
     ctx.lineWidth = 2;
     const live = sim.buildings.filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0);
-    if (live.length) {
+    if (live.length && !this.contactLive) {
       ctx.fillStyle = '#f0c27a';
-      ctx.font = '15px system-ui, sans-serif';
+      ctx.font = '14px system-ui, sans-serif';
       ctx.fillText(
-        live.map((b) => `${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%`).join(' · ').slice(0, 48),
+        live.map((b) => `${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%`).join(' · ').slice(0, 44),
         28,
-        462,
+        458,
       );
     }
     if (this.contactLive && sim.winner === null) {
       const hot = hoverAction === 'alert.look';
-      this.vrButtons.unshift({ id: 'alert.look', x: 28, y: 400, w: 456, h: 42 });
+      const lookW = this.coachLive ? 312 : 456;
+      this.vrButtons.unshift({ id: 'alert.look', x: 28, y: 434, w: lookW, h: 36 });
       ctx.fillStyle = hot ? '#ff8f6a' : '#ff5a3c';
-      roundRect(ctx, 28, 400, 456, 42, 10);
+      roundRect(ctx, 28, 434, lookW, 36, 9);
       ctx.fill();
       ctx.fillStyle = '#1a1208';
-      ctx.font = '700 18px system-ui, sans-serif';
-      ctx.fillText('Look — Umbra pressing', 48, 427);
+      ctx.font = '700 16px system-ui, sans-serif';
+      ctx.fillText('Look — Umbra pressing', 44, 458);
     } else if (activeRelics > 0 && sim.winner === null) {
       const hot = hoverAction === 'relic.look';
-      this.vrButtons.push({ id: 'relic.look', x: 348, y: 412, w: 136, h: 28 });
+      this.vrButtons.push({ id: 'relic.look', x: 348, y: 398, w: 136, h: 28 });
       ctx.fillStyle = hot ? '#ffe885' : '#e3b33a';
-      roundRect(ctx, 348, 412, 136, 28, 7);
+      roundRect(ctx, 348, 398, 136, 28, 7);
       ctx.fill();
       ctx.fillStyle = '#1a1208';
       ctx.font = '700 14px system-ui, sans-serif';
-      ctx.fillText('Look Relic', 380, 431);
+      ctx.fillText('Look Relic', 380, 417);
     }
     ctx.fillStyle = this.toastText ? '#ffb4b4' : '#c9d0d6';
     ctx.font = '15px system-ui, sans-serif';
@@ -1107,6 +1147,12 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
           ? `Regrowing in ${Math.ceil(feat.respawnLeft)}s`
           : 'Claimed';
       return `<b>${stat.label}</b> · Neutral (${stat.category})<br>${status} · ${stat.blurb}`;
+    }
+    const node = !unit && !building && !feat ? sim.nodeById(id) : undefined;
+    if (node && node.amount > 0 && selected.size === 1) {
+      const workers = sim.units.filter((u) => u.alive && u.owner === 0 && u.order?.type === 'gather' && u.order.nodeId === node.id).length;
+      const relic = isRelicKind(node.kind);
+      return `<b>${RESOURCE_LABEL[node.kind]}</b> · ${relic ? '1-Off Relic' : `${Math.ceil(node.amount)} left`}<br>${relic ? 'Send a Courier to claim' : `${workers}/2 Couriers gathering`}`;
     }
   }
   if (units.length === 1 && !buildings.length) {

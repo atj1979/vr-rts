@@ -1,4 +1,5 @@
 import { MAP_FEATURE_STATS, RESOURCE_LABEL, type BuildingKind, type KilnFire, type MapFeatureKind, type ResourceKind, type UnitKind } from '../sim/defs.ts';
+import type { ObeliskState } from '../sim/sim.ts';
 import type { HudAction } from './context-commands.ts';
 
 export interface RoleCard {
@@ -119,6 +120,40 @@ export function featureRoleCard(kind: MapFeatureKind): RoleCard {
           ? 'Courier harvests Flux + Sunstone · Regrows'
           : 'Hunt for Sunstone + Shardglass · Respawns',
     accent: stat.color,
+  };
+}
+
+export function obeliskRoleCard(ob: ObeliskState): RoleCard {
+  const pct = Math.round(Math.abs(ob.charge));
+  if (ob.contested) {
+    return {
+      title: 'Sun Obelisk',
+      role: 'Contested!',
+      perk: 'Clear enemy squad in the 4.5m ring to claim',
+      accent: '#ff7a6b',
+    };
+  }
+  if (ob.owner === 0) {
+    return {
+      title: 'Sun Obelisk',
+      role: `Lumen · +10% DMG`,
+      perk: `Sun Surge in ${Math.ceil(ob.surgeIn)}s · +45S +25F +20C`,
+      accent: '#e39b3a',
+    };
+  }
+  if (ob.owner === 1) {
+    return {
+      title: 'Sun Obelisk',
+      role: 'Umbra · +10% DMG',
+      perk: 'Send combat units into ring to break Umbra surge',
+      accent: '#b48cff',
+    };
+  }
+  return {
+    title: 'Sun Obelisk',
+    role: pct > 0 ? `Charging ${pct}%` : 'Neutral Monument',
+    perk: 'Hold 4.5m ring: +10% squad DMG & periodic stock',
+    accent: '#ffe066',
   };
 }
 

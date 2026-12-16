@@ -26,7 +26,7 @@ import { crackHeight, woundTint } from '../src/render/materials.ts';
 import { Opponent } from '../src/sim/ai.ts';
 import { Simulation } from '../src/sim/sim.ts';
 import { buildContextCommands } from '../src/ui/context-commands.ts';
-import { buildingRoleCard, unitRoleCard, wristActionHint } from '../src/ui/role-hints.ts';
+import { buildingRoleCard, obeliskRoleCard, unitRoleCard, wristActionHint } from '../src/ui/role-hints.ts';
 import { getNative, loadNative, useJsBackend } from '../src/wasm/native.ts';
 import { pickMap } from '../src/input/pick.ts';
 
@@ -1119,6 +1119,25 @@ eSpire.attackT = 0;
 retalSim.update(0.05);
 check(retalSim.events.some((e) => e.type === 'contact' && e.owner === 0), 'enemy Prism Spire hit raises contact flare');
 check(scenesForBuilding('spire').length === 0 && effectLine('spire', 0.14, 1) === 'No drill boost', 'Prism Spire is guarded from bogus hall drills');
+
+// --- Sprint 2: Queue cancel refund, pickable Obelisk + decay, direct visible enemy building pick ---
+const qSim = new Simulation(1979);
+const qShard0 = qSim.players[0].shard;
+check(qSim.train(0, 'courier').ok, 'queue courier for cancel check');
+check(qSim.players[0].shard === qShard0 - UNIT_STATS.courier.shard, 'queue spends courier cost');
+const qCancel = qSim.cancelQueue(0);
+check(qCancel.ok && qCancel.kind === 'courier' && qSim.players[0].shard === qShard0, 'cancelQueue refunds full courier cost');
+
+const obOrigin = new THREE.Vector3(qSim.obelisk.x, 8, qSim.obelisk.z);
+const obRay = new THREE.Ray(obOrigin, new THREE.Vector3(0, -1, 0));
+const obHit = pickMap(qSim, obRay);
+check(obHit?.kind === 'obelisk', 'Sun Obelisk is pickable via pickMap');
+const obCard = obeliskRoleCard(qSim.obelisk);
+check(obCard.title === 'Sun Obelisk' && obCard.perk.includes('+10%'), 'obeliskRoleCard explains damage & surge bonus');
+qSim.obelisk.owner = 0;
+qSim.obelisk.charge = 100;
+for (let i = 0; i < 60; i++) qSim.update(0.05);
+check(qSim.obelisk.charge < 99, 'unguarded Sun Obelisk gently decays toward neutral');
 
 if (failed) {
   console.error(`${failed} check(s) failed`);

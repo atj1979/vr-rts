@@ -52,6 +52,7 @@ export type HudAction =
   | 'relic.look'
   | 'power.scan'
   | 'power.overcharge'
+  | 'queue.cancel'
   | 'table.tilt.step'
   | 'coach.skip';
 
@@ -114,7 +115,20 @@ export function buildContextCommands(
   selected: ReadonlySet<number>,
   buildMenuOpen: boolean,
   buildGhost: BuildingKind | null,
+  targetPower: 'scan' | 'overcharge' | null = null,
 ): ContextMenuState {
+  if (targetPower) {
+    const label = targetPower === 'scan' ? 'Scan Flare (7.5m)' : 'Overcharge (6.5m)';
+    return {
+      kind: 'placement',
+      title: `Aim ${label}`,
+      help: `<b>Aiming ${label}</b> · Left click / trigger casts here · Press 5 again for quick-cast · Right click / Esc cancels`,
+      slots: [
+        { id: targetPower === 'scan' ? 'power.scan' : 'power.overcharge', label: 'Quick Cast', sub: targetPower === 'scan' ? 'Obelisk / enemy' : 'combat squad', key: '1', enabled: true },
+        { id: 'build.cancel', label: 'Cancel', sub: 'Esc / Right-click', key: '2', enabled: true },
+      ],
+    };
+  }
   if (buildGhost) {
     const label = BUILDING_STATS[buildGhost].label;
     return {
@@ -314,8 +328,15 @@ export function resolveHoverIntent(
   selected: ReadonlySet<number>,
   hit: PickHit | null,
   buildGhost: BuildingKind | null,
+  targetPower: 'scan' | 'overcharge' | null = null,
 ): HoverIntent | null {
   if (!hit) return null;
+  if (targetPower) {
+    return {
+      label: targetPower === 'scan' ? 'Drop Scan Flare (7.5m reveal)' : 'Cast Overcharge (6.5m surge)',
+      tone: targetPower === 'scan' ? 'build' : 'gather',
+    };
+  }
   if (buildGhost) {
     return { label: `Place ${BUILDING_STATS[buildGhost].label}`, tone: 'build' };
   }
@@ -332,7 +353,14 @@ export function resolveHoverIntent(
       if (hasCourier) return { label: relic ? `Claim ${RESOURCE_LABEL[hit.resource]} (1-off)` : `Gather ${RESOURCE_LABEL[hit.resource]}`, tone: 'gather' };
       return { label: 'Attack-move', tone: 'attack' };
     }
-    if (hit.kind === 'feature') {
+    if (hit.kind === 'obelisk') {
+    const hasCombat = units.some((u) => u.kind !== 'courier');
+    return {
+      label: hasCombat ? 'Capture Sun Obelisk (+10% DMG)' : 'Sun Obelisk · Send combat units',
+      tone: hasCombat ? 'attack' : 'select',
+    };
+  }
+  if (hit.kind === 'feature') {
       const stat = MAP_FEATURE_STATS[hit.featureKind];
       if (hasCourier) {
         return {
@@ -375,6 +403,13 @@ export function resolveHoverIntent(
   if (hit.kind === 'node') {
     const relic = isRelicKind(hit.resource);
     return { label: relic ? `${RESOURCE_LABEL[hit.resource]} (1-off)` : `${RESOURCE_LABEL[hit.resource]} vein`, tone: 'gather' };
+  }
+  if (hit.kind === 'obelisk') {
+    const hasCombat = units.some((u) => u.kind !== 'courier');
+    return {
+      label: hasCombat ? 'Capture Sun Obelisk (+10% DMG)' : 'Sun Obelisk · Send combat units',
+      tone: hasCombat ? 'attack' : 'select',
+    };
   }
   if (hit.kind === 'feature') {
     const stat = MAP_FEATURE_STATS[hit.featureKind];
