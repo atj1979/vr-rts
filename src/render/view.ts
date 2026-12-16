@@ -1141,7 +1141,7 @@ export class Battlefield {
           this.rings.setColorAt(ring, unit.owner === 0 ? TEAM[0] : TEAM[1]);
           ring++;
         }
-        if ((selected.has(unit.id) || unit.hp < unit.hpMax) && unit.alive && bar < 80) {
+        if (unit.alive && (unit.hp < unit.hpMax * 0.88 || this.hoverEntityId === unit.id) && bar < 80) {
           const frac = Math.max(0.05, unit.hp / Math.max(1, unit.hpMax));
           _pos.set(unit.x, y + 0.9, unit.z);
           _scale.set(0.7 * frac, 1, 1);
@@ -1333,7 +1333,9 @@ export class Battlefield {
         if (this.bars.instanceColor) this.bars.instanceColor.needsUpdate = true;
       }
       this.paintBoost(group, live && live.boostLeft > 0 ? live.boostMag : 0, kind);
-      this.paintForge(group, !ghost && !!live && live.queue.length > 0, kind);
+      const kilnFire = kind === 'armory' ? this.sim.kilnOf(owner as 0 | 1) : null;
+      const forgeActive = !ghost && !!live && (live.queue.length > 0 || (kind === 'armory' && live.buildLeft <= 0 && kilnFire !== null));
+      this.paintForge(group, forgeActive, kind, kilnFire);
       if (stat?.repairRange) {
         let aura = group.getObjectByName('repair-aura') as THREE.Mesh | undefined;
         const showAura = !ghost && owner === 0 && !!live && live.buildLeft <= 0;
@@ -1697,17 +1699,24 @@ export class Battlefield {
     glow.scale.setScalar(1 + Math.sin(this.time * 4) * 0.07);
   }
 
-  private paintForge(group: THREE.Group, active: boolean, kind: string): void {
+  private paintForge(group: THREE.Group, active: boolean, kind: string, kilnFire: 'lance' | 'plate' | null = null): void {
     if (kind !== 'foundry' && kind !== 'armory') return;
     let forge = group.userData.forgeGlow as THREE.Group | undefined;
     if (!active) {
       if (forge) forge.visible = false;
       return;
     }
+    const color =
+      kind === 'armory'
+        ? kilnFire === 'lance'
+          ? '#7ef0e4'
+          : kilnFire === 'plate'
+            ? '#b48cff'
+            : '#ff9d5c'
+        : '#7ef0e4';
     if (!forge) {
       forge = new THREE.Group();
       forge.name = 'forge-glow';
-      const color = kind === 'armory' ? '#ff9d5c' : '#7ef0e4';
       const orb = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.22, 0),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88, depthWrite: false }),
@@ -1718,6 +1727,7 @@ export class Battlefield {
         new THREE.RingGeometry(0.28, 0.42, 14),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
       );
+      halo.name = 'halo';
       halo.rotation.x = -Math.PI / 2;
       halo.position.y = 1.9;
       forge.add(orb, halo);
@@ -1725,12 +1735,15 @@ export class Battlefield {
       group.userData.forgeGlow = forge;
     }
     forge.visible = true;
-    const orb = forge.getObjectByName('orb');
+    const orb = forge.getObjectByName('orb') as THREE.Mesh | undefined;
+    const halo = forge.getObjectByName('halo') as THREE.Mesh | undefined;
     if (orb) {
+      (orb.material as THREE.MeshBasicMaterial).color.set(color);
       orb.position.y = 2.0 + ((this.time * 0.9) % 0.75);
       orb.rotation.y = this.time * 2.8;
       orb.scale.setScalar(0.85 + 0.25 * Math.sin(this.time * 7));
     }
+    if (halo) (halo.material as THREE.MeshBasicMaterial).color.set(color);
   }
 
   private buildObelisk(): void {
@@ -2071,6 +2084,14 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
       b.scale(1.1, 0.65, 1.1);
       b.translate(-0.1, 0.09, 0.08);
       rockGeo = mergeDecorParts([a, b]);
+    } else if (sim.map.mapId === 'frost-rift') {
+      // Faceted glacial ice plinths
+      const a = new THREE.ConeGeometry(0.2, 0.44, 5);
+      a.translate(0, 0.2, 0);
+      const b = new THREE.ConeGeometry(0.13, 0.3, 5);
+      b.rotateZ(-0.28);
+      b.translate(0.12, 0.13, 0.05);
+      rockGeo = mergeDecorParts([a, b]);
     } else {
       // Stepped sandstone shelf rock
       const a = new THREE.CylinderGeometry(0.2, 0.28, 0.14, 6);
@@ -2120,6 +2141,19 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
         frond.rotateY(a);
         frond.translate(Math.sin(a) * 0.1, 0.14, Math.cos(a) * 0.1);
         parts.push(frond);
+      }
+      tuftGeo = mergeDecorParts(parts);
+    } else if (sim.map.mapId === 'frost-rift') {
+      // Hoarfrost glacial crystal star cluster
+      const parts: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + 0.3;
+        const shard = new THREE.OctahedronGeometry(0.085, 0);
+        shard.scale(0.6, 2.2, 0.6);
+        shard.rotateZ(0.35);
+        shard.rotateY(a);
+        shard.translate(Math.sin(a) * 0.08, 0.16, Math.cos(a) * 0.08);
+        parts.push(shard);
       }
       tuftGeo = mergeDecorParts(parts);
     } else {

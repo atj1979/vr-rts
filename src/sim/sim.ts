@@ -179,7 +179,7 @@ export type SimEvent =
   | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +10%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
-  | { type: 'trainComplete'; owner: Owner; kind: UnitKind }
+  | { type: 'trainComplete'; owner: Owner; kind: UnitKind; buildingId: number; x: number; z: number }
   | { type: 'underAttack'; owner: Owner; x: number; z: number }
   | { type: 'contact'; owner: Owner; x: number; z: number }
   | { type: 'win'; winner: Owner }
@@ -1120,7 +1120,15 @@ export class Simulation {
         building.queue.shift();
         this.spawnTrained(building, item.kind);
         this.stats.unitsTrained[building.owner] += 1;
-        this.events.push({ type: 'trainComplete', owner: building.owner, kind: item.kind });
+        const bSt = BUILDING_STATS[building.kind];
+        this.events.push({
+          type: 'trainComplete',
+          owner: building.owner,
+          kind: item.kind,
+          buildingId: building.id,
+          x: building.cx + bSt.w / 2,
+          z: building.cz + bSt.h / 2,
+        });
       }
     }
   }

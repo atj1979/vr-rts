@@ -1938,18 +1938,19 @@ class Match {
           if (event.kind === 'prism') {
             this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary);
             this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, event.owner === 0 ? '#7dff9b' : '#ff7ad9', 0.26);
-            if (!event.secondary && event.owner === 0) this.sfx.prismBeam();
+            if (!event.secondary) this.sfx.prismBeam(this.cueAt(event.tx, event.tz));
           } else if (event.kind === 'warden') {
             // Twin Relic Warden prism-lances + bright impact ring
             this.view.addBeam(event.x - 0.14, event.z, event.tx, event.tz, event.owner, false);
             this.view.addBeam(event.x + 0.14, event.z, event.tx, event.tz, event.owner, true);
             this.view.addWave(event.tx, event.tz, 0.78, event.owner === 0 ? '#ffe066' : '#c4b6ff', 0.28);
-            if (event.owner === 0) { this.sfx.prismBeam(); this.feel('hit'); }
+            this.sfx.prismBeam(this.cueAt(event.tx, event.tz));
+            if (event.owner === 0) this.feel('hit');
           } else if (event.kind === 'bastion') {
             // Double concentric siege crater shockwave
             this.view.addWave(event.tx, event.tz, 1.95, event.owner === 0 ? (event.focused ? '#ffe066' : '#b48cff') : '#ff7ad9', 0.4);
             this.view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
-            if (event.owner === 0) this.sfx.bastionImpact();
+            this.sfx.bastionImpact(this.cueAt(event.tx, event.tz));
           } else if (event.kind === 'rampart') {
             this.view.addWave(event.tx, event.tz, 0.78, event.focused ? '#ffe066' : '#ffd27a', 0.24);
             if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
@@ -2001,7 +2002,7 @@ class Match {
         }
       } else if (event.type === 'relicSpawn') {
         this.note(`${RESOURCE_LABEL[event.kind]} appeared on the mesa!`);
-        this.sfx.relicSpawn();
+        this.sfx.relicSpawn(this.cueAt(event.x, event.z));
         this.view.addPing(event.x, event.z);
         this.view.addCallout(event.x, event.z, `${RESOURCE_LABEL[event.kind].toUpperCase()}!`, '#ffe066');
       } else if (event.type === 'courierIdle' && event.owner === 0) this.note('Courier idle — assign a resource node');
@@ -2058,12 +2059,8 @@ class Match {
         this.sfx.ready(this.cueAt(event.x, event.z));
         this.feel('ready');
       } else if (event.type === 'trainComplete' && event.owner === 0) {
-        const hall = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === UNIT_STATS[event.kind].builtAt);
-        if (hall) {
-          const bStat = BUILDING_STATS[hall.kind];
-          this.view.addCallout(hall.cx + bStat.w / 2, hall.cz + bStat.h / 2, `${UNIT_STATS[event.kind].label.toUpperCase()} READY`, '#ffe066');
-        }
-        this.sfx.ready();
+        this.view.addCallout(event.x, event.z, `${UNIT_STATS[event.kind].label.toUpperCase()} READY`, '#ffe066');
+        this.sfx.ready(this.cueAt(event.x, event.z));
         this.feel('ready');
       }
       else if (event.type === 'win') {

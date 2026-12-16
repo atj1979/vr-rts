@@ -14,6 +14,7 @@ import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
 import { buildDart, DART_VERSIONS } from './dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from './foundry/build.ts';
 import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
+import { SPIRE_VERSIONS, buildSpire } from './spire/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
 import {
   BEETLE_VERSIONS,
@@ -41,6 +42,7 @@ export const STRUCTURE_RIGS: Record<
   foundry: { versions: FOUNDRY_VERSIONS, build: buildFoundry },
   armory: { versions: ARMORY_VERSIONS, build: buildArmory },
   waystation: { versions: WAYSTATION_VERSIONS, build: buildWaystation },
+  spire: { versions: SPIRE_VERSIONS, build: buildSpire },
 };
 
 export const FEATURE_RIGS: Record<

@@ -43,7 +43,7 @@ interface TemperamentTuning {
 const TUNING: Record<AiTemperament, TemperamentTuning> = {
   scout: { courierCap: 6, armyCap: 8, waveMin: 4, earlyWaveTime: 90, earlyWaveMin: 3, rampartRatio: 0.25 },
   balanced: { courierCap: 7, armyCap: 8, waveMin: 6, earlyWaveTime: 140, earlyWaveMin: 4, rampartRatio: 0.5 },
-  siege: { courierCap: 8, armyCap: 10, waveMin: 7, earlyWaveTime: 165, earlyWaveMin: 5, rampartRatio: 1.0 },
+  siege: { courierCap: 8, armyCap: 9, waveMin: 5, earlyWaveTime: 135, earlyWaveMin: 3, rampartRatio: 1.0 },
 };
 
 /** Skirmish opponent for Umbra Compact. Gathers, claims features/relics, raises Armories, and telegraphs waves. */
@@ -110,6 +110,17 @@ export class Opponent {
       }
     }
     const armoryUp = sim.hasStructure(1, 'armory', false);
+    if (armoryUp && !sim.kilnOf(1)) {
+      const fire =
+        this.temperament === 'scout'
+          ? 'lance'
+          : this.temperament === 'siege'
+            ? 'plate'
+            : (sim.map.sites.nodes.length + this.waveCount) % 2 === 0
+              ? 'lance'
+              : 'plate';
+      sim.chooseKiln(1, fire);
+    }
     if (armoryUp && !sim.hasStructure(1, 'waystation', true) && this.canAffordBuilding(sim, 'waystation') && couriers.length >= 5) {
       const spot = sim.findBuildSite(1, 'waystation', 24, 24);
       if (spot) {
@@ -208,9 +219,10 @@ export class Opponent {
   }
 
   private balanceCinder(sim: Simulation, couriers: Unit[]): void {
-    if (sim.players[1].cinder > 70) return;
+    const plate = sim.kilnOf(1) === 'plate' || this.temperament === 'siege';
+    if (sim.players[1].cinder > (plate ? 130 : 70)) return;
     const onCinder = couriers.filter((u) => this.gatheringKind(sim, u) === 'cinder').length;
-    if (onCinder >= 1) return;
+    if (onCinder >= (plate ? 2 : 1)) return;
     const cinder = this.nearestNode(sim, 'cinder');
     if (!cinder) return;
     const donor = couriers.find((u) => !u.carry && this.gatheringKind(sim, u) === 'shard');
@@ -220,7 +232,20 @@ export class Opponent {
 
   private claimRelic(sim: Simulation, couriers: Unit[]): void {
     if (couriers.length < 5) return;
-    const relic = sim.nodes.find((n) => n.amount > 0 && isRelicKind(n.kind));
+    const foundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
+    const ax = foundry ? foundry.cx + 1.5 : 32;
+    const az = foundry ? foundry.cz + 1.5 : 32;
+    const enemyFoundry = sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    const ex = enemyFoundry ? enemyFoundry.cx + 1.5 : 6;
+    const ez = enemyFoundry ? enemyFoundry.cz + 1.5 : 6;
+    const relic = sim.nodes
+      .filter((n) => {
+        if (n.amount <= 0 || !isRelicKind(n.kind)) return false;
+        const distEnemy = Math.hypot(n.cx + 1 - ex, n.cz + 1 - ez);
+        // Avoid maphacking relics tucked right outside the player's Foundry unless scouted.
+        return distEnemy > 12 || sim.footprintExplored(1, n.cx, n.cz, 2, 2);
+      })
+      .sort((a, b) => Math.hypot(a.cx + 1 - ax, a.cz + 1 - az) - Math.hypot(b.cx + 1 - ax, b.cz + 1 - az))[0];
     if (!relic) return;
     const claimed = couriers.some((u) => u.order?.type === 'gather' && u.order.nodeId === relic.id);
     if (claimed) return;
@@ -250,6 +275,27 @@ export class Opponent {
     const stock = sim.players[1];
     if (this.combatUnits(sim).length >= armyCap) return;
     if (sim.crewUsed(1) >= sim.crewMax(1)) return;
+    const kiln = sim.kilnOf(1);
+    if (kiln === 'plate') {
+      if (stock.geode > 0 && canAfford(stock, UNIT_STATS.bastion)) {
+        sim.train(1, 'bastion');
+        return;
+      }
+      if (canAfford(stock, UNIT_STATS.rampart)) {
+        sim.train(1, 'rampart');
+      }
+      return;
+    }
+    if (kiln === 'lance') {
+      if (stock.prism > 0 && canAfford(stock, UNIT_STATS.prism)) {
+        sim.train(1, 'prism');
+        return;
+      }
+      if (canAfford(stock, UNIT_STATS.dart)) {
+        sim.train(1, 'dart');
+      }
+      return;
+    }
     if (stock.geode > 0 && canAfford(stock, UNIT_STATS.bastion)) {
       sim.train(1, 'bastion');
       return;
@@ -280,12 +326,16 @@ export class Opponent {
     const fighters = this.combatUnits(sim);
     if (this.marching && fighters.length < 2) {
       this.marching = false;
-      const aiFoundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
-      if (fighters.length && aiFoundry) {
+      // Regroup & heal wounded survivors inside the forward Waystation repair aura when available.
+      const rally =
+        sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'waystation' && b.buildLeft <= 0) ??
+        sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
+      if (fighters.length && rally) {
+        const st = BUILDING_STATS[rally.kind];
         sim.command(1, fighters.map((u) => u.id), {
           type: 'move',
-          x: Math.max(2, aiFoundry.cx - 2),
-          z: Math.max(2, aiFoundry.cz - 2),
+          x: Math.max(2, rally.cx + st.w / 2 - 1.2),
+          z: Math.max(2, rally.cz + st.h / 2 - 1.2),
           attackMove: false,
         });
       }
@@ -320,6 +370,20 @@ export class Opponent {
       }
     }
     if (!this.marching) return;
+    if (this.difficulty === 'commander' && fighters.length >= 3 && sim.focusTargetId(1) === null) {
+      const lead = fighters[0];
+      const priority = sim.units
+        .filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier' && sim.cellVisible(1, u.x, u.z))
+        .sort((a, b) => {
+          const prio = (k: UnitKind) => (k === 'prism' || k === 'warden' || k === 'bastion' ? -6 : 0);
+          return Math.hypot(a.x - lead.x, a.z - lead.z) + prio(a.kind) - (Math.hypot(b.x - lead.x, b.z - lead.z) + prio(b.kind));
+        })[0];
+      if (priority && Math.hypot(priority.x - lead.x, priority.z - lead.z) < 11) {
+        sim.setFocusTarget(1, priority.id);
+        sim.command(1, fighters.map((u) => u.id), { type: 'attack', targetId: priority.id });
+        return;
+      }
+    }
     const foundry = sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
     if (!foundry) return;
     const stat = BUILDING_STATS.foundry;

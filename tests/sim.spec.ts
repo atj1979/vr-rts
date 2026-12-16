@@ -1140,6 +1140,18 @@ for (let i = 0; i < 60; i++) qSim.update(0.05);
 check(qSim.obelisk.charge < 99, 'unguarded Sun Obelisk gently decays toward neutral');
 check(qSim.timeline.length >= 1 && qSim.timeline[0].lumen > 0 && qSim.timeline[0].umbra > 0, 'match timeline samples Lumen and Umbra momentum');
 
+// --- Sprint 4: AI commits to a readable kiln fire (Scout -> Lance, Siege -> Plate) ---
+const aiKilnSim = new Simulation(1979);
+const siegeAi = new Opponent('siege', 'standard');
+aiKilnSim.players[1].shard = 1000;
+aiKilnSim.players[1].flux = 500;
+aiKilnSim.players[1].cinder = 500;
+for (let i = 0; i < 400; i++) {
+  aiKilnSim.update(0.1);
+  siegeAi.update(aiKilnSim, 0.1);
+}
+check(aiKilnSim.kilnOf(1) === 'plate', 'Siege Umbra commits its Armory to Plate fire');
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

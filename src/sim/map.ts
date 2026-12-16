@@ -320,11 +320,17 @@ function placeBalancedNodes(blocked: Uint8Array, seed: number, mapId: MapId): Te
             { kind: 'shard', x: 12 + jx(2), z: 23 + jx(2) },
             { kind: 'flux', x: 22 + jx(2), z: 12 + jx(2) },
           ]
-        : [
-            { kind: 'shard', x: 18, z: 18 },
-            { kind: 'flux', x: 20, z: 22 },
-            { kind: 'cinder', x: 15, z: 23 },
-          ];
+        : mapId === 'frost-rift'
+          ? [
+              { kind: 'shard', x: 17 + jx(2), z: 11 + jx(2) },
+              { kind: 'flux', x: 11 + jx(2), z: 19 + jx(2) },
+              { kind: 'cinder', x: 16 + jx(2), z: 22 + jx(2) },
+            ]
+          : [
+              { kind: 'shard', x: 18, z: 18 },
+              { kind: 'flux', x: 20, z: 22 },
+              { kind: 'cinder', x: 15, z: 23 },
+            ];
 
   const placed: TerrainMap['sites']['nodes'] = [];
   const occupied = blocked.slice();
@@ -514,6 +520,7 @@ function placeBalancedFeatures(
   ];
   if (mapId === 'sun-basin') wishes.push({ kind: 'bloom', x: 17, z: 22 });
   else if (mapId === 'twin-spires') wishes.push({ kind: 'beetle', x: 18, z: 9 });
+  else if (mapId === 'frost-rift') wishes.push({ kind: 'bloom', x: 14, z: 18 });
 
   const features: FeatureSite[] = [];
   for (const wish of wishes) {
