@@ -491,6 +491,15 @@ export class Simulation {
           ob.surgeIn = 25;
           this.events.push({ type: 'obeliskClaimed', owner: 1, x: ob.x, z: ob.z });
         }
+      } else if (ob.owner !== null) {
+        // Slowly decay toward neutral (~55s unguarded) so the central Obelisk stays an active tug-of-war.
+        const decay = dt * 1.8;
+        if (ob.charge > 0) ob.charge = Math.max(0, ob.charge - decay);
+        else if (ob.charge < 0) ob.charge = Math.min(0, ob.charge + decay);
+        if (Math.abs(ob.charge) < 0.01) {
+          ob.charge = 0;
+          ob.owner = null;
+        }
       }
     }
     if (ob.owner !== null) {
@@ -683,6 +692,20 @@ export class Simulation {
     spendCost(this.players[owner], stat);
     building.queue.push({ kind, left: stat.train });
     return { ok: true };
+  }
+
+  /** Cancel and fully refund a queued unit (defaults to the last item on the chosen/first queued hall). */
+  cancelQueue(owner: Owner, preferredBuildingId?: number, index?: number): { ok: boolean; kind?: UnitKind; reason?: string } {
+    let building = preferredBuildingId !== undefined ? this.buildingById(preferredBuildingId) : undefined;
+    if (!building || !building.alive || building.owner !== owner || building.queue.length === 0) {
+      building = this.buildings.find((b) => b.alive && b.owner === owner && b.queue.length > 0);
+    }
+    if (!building) return { ok: false, reason: 'Nothing queued to cancel.' };
+    const idx = index !== undefined && index >= 0 && index < building.queue.length ? index : building.queue.length - 1;
+    const [removed] = building.queue.splice(idx, 1);
+    if (!removed) return { ok: false, reason: 'Nothing queued to cancel.' };
+    refundCost(this.players[owner], UNIT_STATS[removed.kind]);
+    return { ok: true, kind: removed.kind };
   }
 
   kilnOf(owner: Owner): KilnFire | null {
