@@ -70,6 +70,13 @@ export class XrRig {
   private readonly tmp = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
   private readonly tmpC = new THREE.Vector3();
+  private readonly rawOrigin = new THREE.Vector3();
+  private readonly rawDir = new THREE.Vector3();
+  private readonly tipPos = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly tipVisible = [false, false];
+  private readonly grabDelta = new THREE.Vector3();
+  private readonly grabMid = new THREE.Vector3();
+  private readonly grabPrevMid = new THREE.Vector3();
   private readonly quat = new THREE.Quaternion();
   private readonly forward = new THREE.Vector3();
   private readonly raycaster = new THREE.Raycaster();
@@ -219,8 +226,16 @@ export class XrRig {
       samples.push(sample);
       this.publishPointer(sample);
     }
-    this.texture.needsUpdate = true;
     return samples;
+  }
+
+  /** World-space positions of visible hand-tracking index tips for physical 3D menu pokes. */
+  indexTips(): readonly THREE.Vector3[] {
+    const out: THREE.Vector3[] = [];
+    for (let i = 0; i < 2; i++) {
+      if (this.tipVisible[i]) out.push(this.tipPos[i]);
+    }
+    return out;
   }
 
   private publishPointer(sample: PointerSample): void {
@@ -259,7 +274,8 @@ export class XrRig {
     if (ids.length === 1) {
       const i = ids[0];
       if (this.wasGrab[i]) {
-        this.table.position.add(this.curr[i].clone().sub(this.prev[i]));
+        this.grabDelta.subVectors(this.curr[i], this.prev[i]);
+        this.table.position.add(this.grabDelta);
         this.rotateAround(this.curr[i], yawDelta(this.currYaw[i], this.prevYaw[i]));
         const dp = yawDelta(this.currPitch[i], this.prevPitch[i]);
         const step = THREE.MathUtils.clamp(dp, -0.12, 0.12);
@@ -269,19 +285,20 @@ export class XrRig {
       const a = ids[0];
       const b = ids[1];
       if (this.wasGrab[a] && this.wasGrab[b]) {
-        const mid = this.curr[a].clone().add(this.curr[b]).multiplyScalar(0.5);
-        const prevMid = this.prev[a].clone().add(this.prev[b]).multiplyScalar(0.5);
-        this.table.position.add(mid.clone().sub(prevMid));
+        this.grabMid.addVectors(this.curr[a], this.curr[b]).multiplyScalar(0.5);
+        this.grabPrevMid.addVectors(this.prev[a], this.prev[b]).multiplyScalar(0.5);
+        this.grabDelta.subVectors(this.grabMid, this.grabPrevMid);
+        this.table.position.add(this.grabDelta);
         const ang = Math.atan2(this.curr[b].z - this.curr[a].z, this.curr[b].x - this.curr[a].x);
         const prevAng = Math.atan2(this.prev[b].z - this.prev[a].z, this.prev[b].x - this.prev[a].x);
-        this.rotateAround(mid, yawDelta(ang, prevAng));
+        this.rotateAround(this.grabMid, yawDelta(ang, prevAng));
         if (scaling.has(a) && scaling.has(b)) {
           const dist = this.curr[a].distanceTo(this.curr[b]);
           const prevDist = this.prev[a].distanceTo(this.prev[b]);
           if (prevDist > 0.08) {
             const ratio = THREE.MathUtils.clamp(dist / prevDist, 0.8, 1.2);
             const next = THREE.MathUtils.clamp(this.table.scale.x * ratio, 0.012, 0.09);
-            this.scaleAround(mid, next / this.table.scale.x);
+            this.scaleAround(this.grabMid, next / this.table.scale.x);
           }
         }
       }
@@ -306,26 +323,27 @@ export class XrRig {
   private sampleSource(i: number, source: XRInputSource): PointerSample {
     const controller = this.controllers[i];
     controller.updateWorldMatrix(true, false);
-    const rawOrigin = new THREE.Vector3().setFromMatrixPosition(controller.matrixWorld);
-    const rawDir = new THREE.Vector3(0, 0, -1).transformDirection(controller.matrixWorld).normalize();
+    this.rawOrigin.setFromMatrixPosition(controller.matrixWorld);
+    this.rawDir.set(0, 0, -1).transformDirection(controller.matrixWorld).normalize();
     // Adaptive low-pass ray smoothing: damps Quest wrist jitter while snapping immediately on deliberate flicks.
     if (!this.smoothInit[i]) {
-      this.smoothOrigin[i].copy(rawOrigin);
-      this.smoothDir[i].copy(rawDir);
+      this.smoothOrigin[i].copy(this.rawOrigin);
+      this.smoothDir[i].copy(this.rawDir);
       this.smoothInit[i] = true;
     } else {
-      const posDelta = this.smoothOrigin[i].distanceTo(rawOrigin);
-      const angDelta = this.smoothDir[i].angleTo(rawDir);
+      const posDelta = this.smoothOrigin[i].distanceTo(this.rawOrigin);
+      const angDelta = this.smoothDir[i].angleTo(this.rawDir);
       const alpha = posDelta > 0.035 || angDelta > 0.055 ? 1 : 0.28;
-      this.smoothOrigin[i].lerp(rawOrigin, alpha);
-      this.smoothDir[i].lerp(rawDir, alpha).normalize();
+      this.smoothOrigin[i].lerp(this.rawOrigin, alpha);
+      this.smoothDir[i].lerp(this.rawDir, alpha).normalize();
     }
-    const origin = this.smoothOrigin[i].clone();
-    const dir = this.smoothDir[i].clone();
+    const origin = this.smoothOrigin[i];
+    const dir = this.smoothDir[i];
     const usingHand = !!source.hand;
     const pad = source.gamepad;
     const dots = this.handDots[i];
     this.grips[i].visible = !usingHand;
+    this.tipVisible[i] = false;
     let pinch = false;
     let fist = false;
     let tip: THREE.Vector3 | null = null;
@@ -340,7 +358,11 @@ export class XrRig {
       pinch = buttonPinch || (jointPinch && !jointFist);
       fist = jointFist && !pinch;
       const index = joints?.['index-finger-tip'];
-      if (index?.visible) tip = index.getWorldPosition(new THREE.Vector3());
+      if (index?.visible) {
+        index.getWorldPosition(this.tipPos[i]);
+        this.tipVisible[i] = true;
+        tip = this.tipPos[i];
+      }
       const thumb = joints?.['thumb-tip'];
       const wrist = joints?.['wrist'];
       if (wrist?.visible) {

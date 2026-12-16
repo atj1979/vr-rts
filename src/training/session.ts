@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SCENE_GRAB, SCENE_RELEASE } from '../input/actions.ts';
 import type { ActionFrame, ActionPulse, DeviceSnapshot } from '../input/router.ts';
 import type { BuildingKind } from '../sim/defs.ts';
-import { TRAINING_SECONDS } from './boosts.ts';
+import { magnitudeForScore, tierName, TRAINING_SECONDS } from './boosts.ts';
 import type { HandSample, PropView } from './carry.ts';
 import { ExampleDemo } from './demo.ts';
 import { createScene, pickSceneId, type TrainingScene } from './scenes.ts';
@@ -696,7 +696,18 @@ export class TrainingSession {
     );
     ctx.fillStyle = tierColor;
     ctx.textAlign = 'right';
-    ctx.fillText(view.tier === 'none' ? 'Next: Glint (20)' : view.tier.toUpperCase(), canvas.width - 36, 150);
+    const liveTier = this.phase === 'results' ? view.tier : tierName(magnitudeForScore(view.score));
+    const nextGoal =
+      view.score >= 100
+        ? 'BEACON +26% MAX'
+        : view.score >= 70
+          ? 'FLARE +20% · Next: 100'
+          : view.score >= 40
+            ? 'GLOW +14% · Next: 70'
+            : view.score >= 20
+              ? 'GLINT +8% · Next: 40'
+              : 'Next: Glint (20)';
+    ctx.fillText(this.phase === 'results' ? (liveTier === 'none' ? 'LIGHT SHIFT' : liveTier.toUpperCase()) : nextGoal, canvas.width - 36, 150);
     ctx.textAlign = 'left';
 
     ctx.font = '32px system-ui, sans-serif';

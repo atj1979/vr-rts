@@ -75,7 +75,8 @@ export function effectLine(kind: BuildingKind, magnitude: number, stacks: number
     return `+${pct}% courier training, +${gather}% gather${stack}`;
   }
   if (kind === 'armory') return `+${pct}% hp and damage on units trained here${stack}`;
-  return `+${pct}% haul speed, wider drop-off${stack}`;
+  if (kind === 'waystation') return `+${pct}% haul speed, wider drop-off${stack}`;
+  return 'No drill boost';
 }
 
 export function productionRate(kind: BuildingKind, magnitude: number): number {

@@ -34,7 +34,7 @@ import {
 } from './ui/context-commands.ts';
 import { TrainingSession, type HarnessOptions } from './training/session.ts';
 import { effectLine } from './training/boosts.ts';
-import { sceneMeta } from './training/catalog.ts';
+import { sceneMeta, scenesForBuilding } from './training/catalog.ts';
 import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL } from './input/actions.ts';
 import { ControlsMenu } from './ui/controls-menu.ts';
 import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
@@ -452,7 +452,7 @@ export async function boot(root: HTMLElement): Promise<void> {
           }
         } else {
           if (front.root.classList.contains('hidden')) front.setVisible(true);
-          front.poke(xr.pointers);
+          front.poke(xr.pointers, xr.indexTips());
         }
       } else if (mode === 'dev') {
         if (!renderer.xr.isPresenting) {
@@ -1955,9 +1955,19 @@ class Match {
         this.view.addCallout(event.x, event.z, 'OVERCHARGE!', '#ffe066');
       } else if (event.type === 'buildComplete' && event.owner === 0) {
         const label = BUILDING_STATS[event.kind].label;
-        this.view.addCallout(event.x, event.z, `${label.toUpperCase()} READY!`, '#7ef0e4');
+        const needsKiln = event.kind === 'armory' && !this.sim.kilnOf(0);
+        this.view.addCallout(
+          event.x,
+          event.z,
+          needsKiln ? 'PICK LANCE OR PLATE!' : `${label.toUpperCase()} READY!`,
+          needsKiln ? '#ffe066' : '#7ef0e4',
+        );
+        if (needsKiln && this.selected.size === 0) {
+          const armory = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'armory' && b.buildLeft <= 0);
+          if (armory) this.selected = new Set([armory.id]);
+        }
         this.note(
-          event.kind === 'armory' && !this.sim.kilnOf(0)
+          needsKiln
             ? 'Armory ready — select to pick Lance or Plate fire!'
             : `${label} ready!`,
         );
@@ -2027,6 +2037,10 @@ class Match {
     const building = this.finishedHall();
     if (!building) {
       this.note('Select one finished hall of your own.');
+      return;
+    }
+    if (scenesForBuilding(building.kind).length === 0) {
+      this.note(`${BUILDING_STATS[building.kind].label} is automated — drill a Foundry, Armory, or Waystation.`);
       return;
     }
     if (building.boostCooldown > 0) {

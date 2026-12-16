@@ -1,4 +1,4 @@
-import { Opponent, type AiTemperament } from '../src/sim/ai.ts';
+import { Opponent, type AiDifficulty, type AiTemperament } from '../src/sim/ai.ts';
 import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, UNIT_STATS, type KilnFire, type MapId, type UnitKind } from '../src/sim/defs.ts';
 import { canAfford, Simulation, type Unit } from '../src/sim/sim.ts';
 
@@ -6,6 +6,7 @@ interface PlaytestCase {
   mapId: MapId;
   seed: number;
   temperament: AiTemperament;
+  difficulty: AiDifficulty;
   playerKiln: KilnFire;
 }
 
@@ -24,10 +25,11 @@ interface PlaytestReport {
 }
 
 const CASES: readonly PlaytestCase[] = [
-  { mapId: 'shattered-mesa', seed: 1979, temperament: 'scout', playerKiln: 'lance' },
-  { mapId: 'twin-spires', seed: 2401, temperament: 'balanced', playerKiln: 'plate' },
-  { mapId: 'sun-basin', seed: 3188, temperament: 'siege', playerKiln: 'lance' },
-  { mapId: 'frost-rift', seed: 4815, temperament: 'balanced', playerKiln: 'lance' },
+  { mapId: 'shattered-mesa', seed: 1979, temperament: 'scout', difficulty: 'standard', playerKiln: 'lance' },
+  { mapId: 'twin-spires', seed: 2401, temperament: 'balanced', difficulty: 'standard', playerKiln: 'plate' },
+  { mapId: 'sun-basin', seed: 3188, temperament: 'siege', difficulty: 'standard', playerKiln: 'lance' },
+  { mapId: 'frost-rift', seed: 4815, temperament: 'balanced', difficulty: 'commander', playerKiln: 'lance' },
+  { mapId: 'shattered-mesa', seed: 1979, temperament: 'balanced', difficulty: 'casual', playerKiln: 'lance' },
 ];
 
 /** Realistic Lumen player bot used for automated full-match playtesting. */
@@ -162,7 +164,7 @@ class PlayerBot {
 
 function runCase(spec: PlaytestCase): PlaytestReport {
   const sim = new Simulation(spec.seed, spec.mapId);
-  const ai = new Opponent(spec.temperament);
+  const ai = new Opponent(spec.temperament, spec.difficulty);
   const bot = new PlayerBot(spec.playerKiln);
 
   let relicsClaimed = 0;
@@ -175,7 +177,7 @@ function runCase(spec: PlaytestCase): PlaytestReport {
   let nanErrors = 0;
 
   const maxSeconds = 720; // 12-minute ceiling so we catch stalled matches
-  const dt = 0.1;
+  const dt = 0.05;
   for (let step = 0; step < maxSeconds / dt && sim.winner === null; step++) {
     sim.update(dt);
     bot.update(sim, dt);
@@ -198,7 +200,7 @@ function runCase(spec: PlaytestCase): PlaytestReport {
   }
 
   return {
-    label: `${spec.mapId} (${spec.temperament} vs ${spec.playerKiln})`,
+    label: `${spec.mapId} (${spec.temperament}/${spec.difficulty} vs ${spec.playerKiln})`,
     winner: sim.winner === 0 ? 'Lumen' : sim.winner === 1 ? 'Umbra' : 'Draw',
     seconds: Math.round(sim.time),
     relicsClaimed,
