@@ -1,4 +1,4 @@
-import type { MapId } from '../sim/defs.ts';
+import { LIVERY_IDS, type LiveryId, type MapId } from '../sim/defs.ts';
 import type { AiDifficulty, AiTemperament } from '../sim/ai.ts';
 
 export interface MapPreset {
@@ -56,6 +56,8 @@ export interface GameSettings {
   aiDifficulty: AiDifficulty;
   /** Optional eye-through-hand shoulder-ray VR aiming mode (steadier on far mesa rim). */
   shoulderRay: boolean;
+  /** Selected Glassworks guild livery palette for the player's Lumen forces. */
+  playerLivery: LiveryId;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -71,6 +73,7 @@ export function defaultSettings(): GameSettings {
     aiTemperament: 'balanced',
     aiDifficulty: 'casual',
     shoulderRay: false,
+    playerLivery: 'sunburst',
   };
 }
 
@@ -101,6 +104,10 @@ export function loadSettings(): GameSettings {
           ? parsed.aiDifficulty
           : fallback.aiDifficulty,
       shoulderRay: typeof parsed.shoulderRay === 'boolean' ? parsed.shoulderRay : fallback.shoulderRay,
+      playerLivery:
+        typeof parsed.playerLivery === 'string' && LIVERY_IDS.includes(parsed.playerLivery as LiveryId)
+          ? (parsed.playerLivery as LiveryId)
+          : fallback.playerLivery,
     };
   } catch {
     return fallback;

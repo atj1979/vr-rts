@@ -1,6 +1,7 @@
 import {
   BUILDING_STATS,
   FACTIONS,
+  GUILD_LIVERIES,
   isRelicKind,
   MAP_FEATURE_STATS,
   MAP_H,
@@ -9,6 +10,7 @@ import {
   RESOURCE_LABEL,
   UNIT_STATS,
   type BuildingKind,
+  type GuildLivery,
 } from '../sim/defs.ts';
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
 import { scenesForBuilding } from '../training/catalog.ts';
@@ -100,6 +102,15 @@ export class Hud {
   private lastQueueKey = '';
   private groupsEl: HTMLElement;
   private intentEl: HTMLElement;
+  private liveryColors: [string, string] = [GUILD_LIVERIES.sunburst.color, GUILD_LIVERIES.amethyst.color];
+
+  setLiveries(lumen: GuildLivery, umbra: GuildLivery): void {
+    this.liveryColors = [lumen.color, umbra.color];
+    this.root.style.setProperty('--lumen', lumen.color);
+    this.root.style.setProperty('--umbra', umbra.color);
+    const sub = this.root.querySelector('.subtitle');
+    if (sub) sub.textContent = `Lumen · ${lumen.name}`;
+  }
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -424,7 +435,7 @@ export class Hud {
           <span>Obelisk <b>${sim.stats.obeliskSurges[0]}</b></span>
           <span>Drills <b>${sim.stats.drillsCompleted}</b></span>
         </div>
-        ${buildSparklineSvg(sim.timeline)}
+        ${buildSparklineSvg(sim.timeline, this.liveryColors[0], this.liveryColors[1])}
         <div class="banner-actions">
           <button type="button" data-testid="restart" data-action="match.restart">Rematch</button>
           <button type="button" data-testid="next-map" data-action="match.nextMap">Next Map</button>
@@ -715,20 +726,20 @@ export class Hud {
       if (!building.alive) continue;
       if (building.owner !== 0 && !sim.ghosts.has(building.id)) continue;
       const stat = BUILDING_STATS[building.kind];
-      dot(building.cx + stat.w / 2, building.cz + stat.h / 2, FACTIONS[building.owner].color, 3);
+      dot(building.cx + stat.w / 2, building.cz + stat.h / 2, this.liveryColors[building.owner], 3);
     }
     for (const unit of sim.units) {
       if (!unit.alive) continue;
       if (unit.owner !== 0 && !sim.cellVisible(0, unit.x, unit.z)) continue;
       const idleCourier = unit.owner === 0 && unit.kind === 'courier' && !unit.order && !unit.hold && !unit.carry;
-      dot(unit.x, unit.z, idleCourier ? '#ffe066' : FACTIONS[unit.owner].color, idleCourier ? 2.5 : 1.5);
+      dot(unit.x, unit.z, idleCourier ? '#ffe066' : this.liveryColors[unit.owner], idleCourier ? 2.5 : 1.5);
     }
     // Central Sun Obelisk marker (ring + owner tint)
     {
       const ob = sim.obelisk;
       const ox = (ob.x / MAP_W) * w;
       const oz = (ob.z / MAP_H) * w;
-      const obColor = ob.contested ? '#ff7a6b' : ob.owner === 0 ? '#e39b3a' : ob.owner === 1 ? '#9b72ff' : '#ffe066';
+      const obColor = ob.contested ? '#ff7a6b' : ob.owner === 0 ? this.liveryColors[0] : ob.owner === 1 ? this.liveryColors[1] : '#ffe066';
       ctx.strokeStyle = obColor;
       ctx.lineWidth = 1.8;
       ctx.beginPath();
@@ -868,7 +879,7 @@ export class Hud {
       ctx.fillText(`Time ${mins}:${String(secs).padStart(2, '0')}  ·  Trained ${sim.stats.unitsTrained[0]}  ·  Standing ${standing}`, 42, 250);
       ctx.fillStyle = '#ffe066';
       ctx.fillText(`Relics ${sim.stats.relicsClaimed[0]}  ·  Obelisk ${sim.stats.obeliskSurges[0]}  ·  Drills ${sim.stats.drillsCompleted}`, 42, 284);
-      drawCanvasSparkline(ctx, sim.timeline, 28, 312, 456, 56);
+      drawCanvasSparkline(ctx, sim.timeline, 28, 312, 456, 56, this.liveryColors[0], this.liveryColors[1]);
 
       this.vrButtons = [
         { id: 'match.restart', x: 28, y: 382, w: 220, h: 64 },
@@ -1282,7 +1293,11 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-function buildSparklineSvg(samples: readonly { t: number; lumen: number; umbra: number }[]): string {
+function buildSparklineSvg(
+  samples: readonly { t: number; lumen: number; umbra: number }[],
+  lumenColor = '#e39b3a',
+  umbraColor = '#7d6bff',
+): string {
   if (samples.length < 2) return '';
   const w = 320;
   const h = 54;
@@ -1297,11 +1312,11 @@ function buildSparklineSvg(samples: readonly { t: number; lumen: number; umbra: 
       .join(' ');
   return `<div class="sparkline" style="margin:8px 0 4px;background:rgba(255,255,255,0.04);border-radius:8px;padding:4px 8px;">
     <svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" aria-label="Match momentum">
-      <polyline fill="none" stroke="#7d6bff" stroke-width="2" points="${pts((s) => s.umbra)}" />
-      <polyline fill="none" stroke="#e39b3a" stroke-width="2.5" points="${pts((s) => s.lumen)}" />
+      <polyline fill="none" stroke="${umbraColor}" stroke-width="2" points="${pts((s) => s.umbra)}" />
+      <polyline fill="none" stroke="${lumenColor}" stroke-width="2.5" points="${pts((s) => s.lumen)}" />
     </svg>
     <div style="display:flex;justify-content:space-between;font-size:11px;color:#9aa3ad;">
-      <span style="color:#e39b3a">■ Lumen</span><span>Momentum</span><span style="color:#b48cff">■ Umbra</span>
+      <span style="color:${lumenColor}">■ Lumen</span><span>Momentum</span><span style="color:${umbraColor}">■ Umbra</span>
     </div>
   </div>`;
 }
@@ -1313,6 +1328,8 @@ function drawCanvasSparkline(
   y: number,
   w: number,
   h: number,
+  lumenColor = '#e39b3a',
+  umbraColor = '#9b72ff',
 ): void {
   if (samples.length < 2) return;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
@@ -1331,8 +1348,8 @@ function drawCanvasSparkline(
     });
     ctx.stroke();
   };
-  plot('#9b72ff', (s) => s.umbra);
-  plot('#e39b3a', (s) => s.lumen);
+  plot(umbraColor, (s) => s.umbra);
+  plot(lumenColor, (s) => s.lumen);
 }
 
 function drawCursor(ctx: CanvasRenderingContext2D, x: number, y: number): void {

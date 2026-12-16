@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
 import { loadBiomeRecords, MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
 import { AI_DIFFICULTY_LABEL, AI_TEMPERAMENT_LABEL, type AiDifficulty, type AiTemperament } from '../sim/ai.ts';
+import { GUILD_LIVERIES, LIVERY_IDS, rivalLiveryFor, type LiveryId } from '../sim/defs.ts';
 
 export type FrontMenuView = 'home' | 'maps' | 'settings';
 
@@ -180,6 +181,8 @@ export class FrontMenu {
       this.updateSettings({ aiTemperament: value });
     } else if (action === 'ai-diff' && (value === 'casual' || value === 'standard' || value === 'commander')) {
       this.updateSettings({ aiDifficulty: value });
+    } else if (action === 'livery' && value && LIVERY_IDS.includes(value as LiveryId)) {
+      this.updateSettings({ playerLivery: value as LiveryId });
     } else if (action === 'controls') this.onOpenControls();
     else if (action === 'dev') this.onOpenDev();
   }
@@ -211,6 +214,10 @@ export class FrontMenu {
       this.updateSettings({ haptics: !this.settings.haptics });
     } else if (id === 'set:aim') {
       this.updateSettings({ shoulderRay: !this.settings.shoulderRay });
+    } else if (id === 'set:livery') {
+      const idx = LIVERY_IDS.indexOf(this.settings.playerLivery);
+      const next = LIVERY_IDS[(idx + 1) % LIVERY_IDS.length] ?? 'sunburst';
+      this.updateSettings({ playerLivery: next });
     } else if (id === 'set:ai') {
       const idx = AI_TEMPERAMENTS.findIndex((t) => t.value === this.settings.aiTemperament);
       const next = AI_TEMPERAMENTS[(idx + 1) % AI_TEMPERAMENTS.length] ?? AI_TEMPERAMENTS[1];
@@ -247,7 +254,8 @@ export class FrontMenu {
     if (this.view === 'maps') {
       const aiButtons = AI_TEMPERAMENTS.map((opt) => {
         const active = this.settings.aiTemperament === opt.value;
-        return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="ai-temp" data-value="${opt.value}" data-testid="ai-temp-${opt.value}" title="${opt.hint}">${opt.label}</button>`;
+        const rival = rivalLiveryFor(this.settings.playerLivery, opt.value);
+        return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="ai-temp" data-value="${opt.value}" data-testid="ai-temp-${opt.value}" title="${opt.hint} (${rival.name})"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${rival.color};margin-right:5px;vertical-align:middle;"></span>${opt.label}</button>`;
       }).join('');
       const diffButtons = AI_DIFFICULTIES.map((opt) => {
         const active = this.settings.aiDifficulty === opt.value;
@@ -299,6 +307,11 @@ export class FrontMenu {
       const active = Math.abs(this.settings.cameraSpeed - opt.value) < 0.08;
       return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="cam-speed" data-value="${opt.value}" data-testid="cam-speed-${opt.label.toLowerCase()}">${opt.label}</button>`;
     }).join('');
+    const liveryButtons = LIVERY_IDS.map((id) => {
+      const liv = GUILD_LIVERIES[id];
+      const active = this.settings.playerLivery === id;
+      return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="livery" data-value="${id}" data-testid="livery-${id}" title="${liv.name}"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${liv.color};margin-right:5px;vertical-align:middle;"></span>${liv.name.split(' ')[0]}</button>`;
+    }).join('');
     this.root.innerHTML = `
       <div class="menu-card menu-wide">
         <div class="menu-subhead">
@@ -317,6 +330,10 @@ export class FrontMenu {
           <div class="setting-row">
             <span>Camera Speed</span>
             <div class="setting-ctrl seg-group">${camButtons}</div>
+          </div>
+          <div class="setting-row">
+            <span>Guild Livery</span>
+            <div class="setting-ctrl seg-group">${liveryButtons}</div>
           </div>
           <div class="setting-row">
             <span>Training Drills</span>
@@ -374,8 +391,10 @@ export class FrontMenu {
       return;
     }
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
-    this.makeButton('set:mute', this.settings.muted ? 'Sound: Muted' : `Sound: ${Math.round(this.settings.sfxVolume * 100)}%`, -0.26, 1.44, -1.25);
-    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 0.26, 1.44, -1.25);
+    const liveryName = GUILD_LIVERIES[this.settings.playerLivery]?.name.split(' ')[0] ?? 'Sunburst';
+    this.makeButton('set:mute', this.settings.muted ? 'Sound: Muted' : `Sound: ${Math.round(this.settings.sfxVolume * 100)}%`, -0.44, 1.44, -1.25);
+    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 0, 1.44, -1.25);
+    this.makeButton('set:livery', `Livery: ${liveryName}`, 0.44, 1.44, -1.25);
     this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', -0.26, 1.24, -1.25);
     this.makeButton('set:controls', 'Controls', 0.26, 1.24, -1.25);
     this.makeButton('set:dev', 'Developer Tools', -0.44, 1.04, -1.25);

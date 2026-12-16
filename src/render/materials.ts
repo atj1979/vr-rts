@@ -7,16 +7,16 @@ interface CompiledShader {
 
 const compiled: CompiledShader[] = [];
 
-/** Lit unit material. White vertices in `teamMask` take the per-instance team color. */
+/** Lit unit material. White vertices in `teamMask` take per-instance team color; hull takes per-instance hull finish. */
 export function createUnitMaterial(): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#9aa3ad'),
-    roughness: 0.46,
-    metalness: 0.4,
+    color: new THREE.Color('#ffffff'),
+    roughness: 0.44,
+    metalness: 0.44,
     emissive: new THREE.Color('#000000'),
     emissiveIntensity: 1,
   });
-  material.customProgramCacheKey = () => 'glassreach-unit-v2';
+  material.customProgramCacheKey = () => 'glassreach-unit-v3';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = { value: 0 };
     const entry: CompiledShader = {
@@ -36,9 +36,11 @@ attribute float teamMask;
 attribute float partId;
 attribute vec3 aAnim;
 attribute vec3 aTeam;
+attribute vec3 aHull;
 uniform float uTime;
 varying float vTeamMask;
 varying vec3 vTeamColor;
+varying vec3 vHullColor;
 varying float vSelected;`,
       )
       .replace(
@@ -66,6 +68,7 @@ transformed.z = mix(transformed.z, rz, halo);
 transformed.y += halo * (sin(uTime * 3.8 + aAnim.x) * 0.045 + working * sin(uTime * 7.0 + aAnim.x) * 0.05);
 vTeamMask = teamMask;
 vTeamColor = aTeam;
+vHullColor = aHull;
 vSelected = aAnim.z;`,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -75,9 +78,10 @@ vSelected = aAnim.z;`,
 uniform float uTime;
 varying float vTeamMask;
 varying vec3 vTeamColor;
+varying vec3 vHullColor;
 varying float vSelected;`,
       )
-      .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(diffuseColor.rgb, vTeamColor, vTeamMask);')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(vHullColor, vTeamColor, vTeamMask);')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -136,6 +140,8 @@ export function setSelectionHighlight(root: THREE.Object3D, selected: boolean, p
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
       if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+      // Never mutate shared per-side hull materials when a single unit is selected.
+      if (m.userData.shared) continue;
       if (m.userData._baseEmissive === undefined) {
         m.userData._baseEmissive = m.emissive.getHex();
         m.userData._baseEmissiveIntensity = m.emissiveIntensity;
@@ -185,6 +191,29 @@ export function paintTeam(root: THREE.Object3D, color: THREE.Color, ghost: boole
         std.emissive.copy(tint);
         std.emissiveIntensity = ghost ? 0.05 : 0.22;
       }
+    }
+  });
+}
+
+/** Paint a structure or model's `hull` finish to distinguish porcelain-brass Lumen vs smoked-obsidian Umbra. */
+export function paintHullFinish(
+  root: THREE.Object3D,
+  hullColor: THREE.Color,
+  owner: number,
+  ghost: boolean,
+): void {
+  const tint = hullColor.clone();
+  if (ghost) tint.lerp(new THREE.Color('#4a5266'), 0.65);
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (std.name !== 'hull' || !std.color || std.userData.shared) continue;
+      std.color.copy(tint);
+      std.roughness = owner === 0 ? 0.36 : 0.48;
+      std.metalness = owner === 0 ? 0.46 : 0.78;
     }
   });
 }

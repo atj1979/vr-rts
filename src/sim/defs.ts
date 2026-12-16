@@ -137,6 +137,100 @@ export const FACTIONS: readonly [FactionInfo, FactionInfo] = [
   { id: 'umbra', name: 'Umbra Compact', short: 'Umbra', color: '#7d6bff' },
 ];
 
+export type LiveryId = 'sunburst' | 'jade' | 'cobalt' | 'crimson' | 'amethyst';
+
+export interface GuildLivery {
+  id: LiveryId;
+  name: string;
+  /** Team glass, rings, and UI accent */
+  color: string;
+  /** Light porcelain/brass hull tint when worn by Lumen (owner 0) */
+  lumenHull: string;
+  /** Dark smoked-metal/obsidian hull tint when worn by Umbra (owner 1) */
+  umbraHull: string;
+  /** Ranged bolt tracer color */
+  bolt: string;
+  /** Primary prism/warden beam color */
+  beam: string;
+  /** Secondary chain beam color */
+  beamAlt: string;
+}
+
+export const LIVERY_IDS: readonly LiveryId[] = ['sunburst', 'jade', 'cobalt', 'crimson', 'amethyst'];
+
+export const GUILD_LIVERIES: Record<LiveryId, GuildLivery> = {
+  sunburst: {
+    id: 'sunburst',
+    name: 'Sunburst Brass',
+    color: '#e39b3a',
+    lumenHull: '#ece2cf',
+    umbraHull: '#4a3d34',
+    bolt: '#ffd27a',
+    beam: '#7dff9b',
+    beamAlt: '#b5ffd0',
+  },
+  jade: {
+    id: 'jade',
+    name: 'Verdant Jade',
+    color: '#34d399',
+    lumenHull: '#dfece4',
+    umbraHull: '#2b403c',
+    bolt: '#8ef5c8',
+    beam: '#7ef0e4',
+    beamAlt: '#c4fff4',
+  },
+  cobalt: {
+    id: 'cobalt',
+    name: 'Cobalt Glaze',
+    color: '#4ea8ff',
+    lumenHull: '#dfe8f4',
+    umbraHull: '#2d3b52',
+    bolt: '#96d0ff',
+    beam: '#7ee6ff',
+    beamAlt: '#c8f4ff',
+  },
+  crimson: {
+    id: 'crimson',
+    name: 'Crimson Kiln',
+    color: '#f26457',
+    lumenHull: '#f0dfd8',
+    umbraHull: '#472c32',
+    bolt: '#ff9b8a',
+    beam: '#ff8a6b',
+    beamAlt: '#ffd0b8',
+  },
+  amethyst: {
+    id: 'amethyst',
+    name: 'Obsidian Violet',
+    color: '#8f7bff',
+    lumenHull: '#e6e0f2',
+    umbraHull: '#33364a',
+    bolt: '#c4b6ff',
+    beam: '#ff7ad9',
+    beamAlt: '#ffc2ee',
+  },
+};
+
+export function rivalLiveryFor(
+  playerLivery: LiveryId,
+  temperament: 'scout' | 'balanced' | 'siege',
+): GuildLivery {
+  const preferred: LiveryId =
+    temperament === 'scout' ? 'cobalt' : temperament === 'siege' ? 'crimson' : 'amethyst';
+  if (preferred !== playerLivery) return GUILD_LIVERIES[preferred];
+  const fallbackOrder: readonly LiveryId[] = ['amethyst', 'crimson', 'cobalt', 'jade', 'sunburst'];
+  const picked = fallbackOrder.find((id) => id !== playerLivery) ?? 'amethyst';
+  return GUILD_LIVERIES[picked];
+}
+
+export function resolveMatchLiveries(
+  playerLivery: LiveryId,
+  temperament: 'scout' | 'balanced' | 'siege',
+): [GuildLivery, GuildLivery] {
+  const mine = GUILD_LIVERIES[playerLivery] ?? GUILD_LIVERIES.sunburst;
+  return [mine, rivalLiveryFor(mine.id, temperament)];
+}
+
 export const CORE_RESOURCES: readonly CoreResourceKind[] = ['shard', 'flux', 'cinder'];
 export const RELIC_RESOURCES: readonly RelicResourceKind[] = ['prism', 'geode', 'solar'];
 

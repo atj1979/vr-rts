@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   BIOME_THEMES,
   BUILDING_STATS,
-  FACTIONS,
+  GUILD_LIVERIES,
   isRelicKind,
   MAP_FEATURE_STATS,
   MAP_H,
@@ -10,6 +10,8 @@ import {
   RESOURCE_ASSET_ID,
   RESOURCE_COLOR,
   UNIT_KINDS,
+  type GuildLivery,
+  type KilnFire,
   type UnitKind,
 } from '../sim/defs.ts';
 import type { MapFeature, ResourceNode, Simulation, Unit } from '../sim/sim.ts';
@@ -17,11 +19,22 @@ import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFeatureModel } from '../assets/flora/build.ts';
-import { crackHeight, createUnitMaterial, paintTeam, setSelectionHighlight, setUnitTime, woundTint } from './materials.ts';
+import {
+  crackHeight,
+  createUnitMaterial,
+  paintHullFinish,
+  paintTeam,
+  setSelectionHighlight,
+  setUnitTime,
+  woundTint,
+} from './materials.ts';
 import type { RoleCard } from '../ui/role-hints.ts';
 
 const MAX = 180;
-const TEAM = [new THREE.Color(FACTIONS[0].color), new THREE.Color(FACTIONS[1].color)];
+const TEAM = [new THREE.Color(GUILD_LIVERIES.sunburst.color), new THREE.Color(GUILD_LIVERIES.amethyst.color)];
+const HULL = [new THREE.Color(GUILD_LIVERIES.sunburst.lumenHull), new THREE.Color(GUILD_LIVERIES.amethyst.umbraHull)];
+const LANCE_GLOW = new THREE.Color('#9ef5ff');
+const PLATE_TRIM = new THREE.Color('#ffcf6e');
 const _matrix = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
 const _pos = new THREE.Vector3();
@@ -39,6 +52,9 @@ interface SkinnedSlot {
   lastOwner: number;
   lastFlash: boolean;
   lastWound: number;
+  lastLivery: number;
+  lastKiln: KilnFire | null;
+  kilnCrest: THREE.Object3D | null;
 }
 
 interface UnitBatch {
@@ -46,6 +62,8 @@ interface UnitBatch {
   mesh: THREE.InstancedMesh;
   anim: THREE.InstancedBufferAttribute;
   team: THREE.InstancedBufferAttribute;
+  hull: THREE.InstancedBufferAttribute;
+  hullMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] | null;
   skinnedById: Map<number, SkinnedSlot>;
   skinnedPool: SkinnedSlot[];
   asset: GameAsset;
@@ -59,6 +77,7 @@ interface Bolt {
   life: number;
   color: number;
   focused: boolean;
+  kiln: KilnFire | null;
 }
 
 interface Beam {
@@ -132,7 +151,11 @@ export class Battlefield {
   private fogMesh: THREE.Mesh | null = null;
   private fogColors: Float32Array | null = null;
   private rings: THREE.InstancedMesh;
+  private umbraRings: THREE.InstancedMesh;
   private bars: THREE.InstancedMesh;
+  private liveries: [GuildLivery, GuildLivery] = [GUILD_LIVERIES.sunburst, GUILD_LIVERIES.amethyst];
+  private liverySerial = 0;
+  private cornerLamps: THREE.Mesh[] = [];
   private carries: THREE.InstancedMesh;
   private boltsMesh: THREE.InstancedMesh;
   private beamsMesh: THREE.InstancedMesh;
@@ -176,6 +199,7 @@ export class Battlefield {
   private readonly wantedSkinned = new Set<number>();
   private readonly wantedBuildings = new Set<number>();
   private prevRingCount = 0;
+  private prevUmbraRingCount = 0;
   private prevBarCount = 0;
   private prevCarryCount = 0;
   private cracks: THREE.InstancedMesh;
@@ -218,7 +242,8 @@ export class Battlefield {
     this.coachMesh.visible = false;
     this.leanPivot.add(this.coachMesh);
     this.dressTable();
-    this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 14), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
+    this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 20), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
+    this.umbraRings = this.makeInstances(new THREE.RingGeometry(0.44, 0.59, 6), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 48);
     this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 80);
     this.cracks = this.makeInstances(
       new THREE.BoxGeometry(0.14, 1, 0.045),
@@ -273,6 +298,7 @@ export class Battlefield {
     );
     this.pingsMesh = this.makeInstances(new THREE.RingGeometry(0.15, 0.28, 12), new THREE.MeshBasicMaterial({ color: '#f0c27a', transparent: true, opacity: 0.9, side: THREE.DoubleSide }), 12);
     this.orientFlat(this.rings);
+    this.orientFlat(this.umbraRings);
     this.orientFlat(this.bars);
     this.orientFlat(this.wavesMesh);
     this.orientFlat(this.pingsMesh);
@@ -349,6 +375,7 @@ export class Battlefield {
     this.wavesMesh.count = 0;
     this.pingsMesh.count = 0;
     this.rings.count = 0;
+    this.umbraRings.count = 0;
     this.bars.count = 0;
     this.carries.count = 0;
     this.orderLines.geometry.setDrawRange(0, 0);
@@ -463,8 +490,38 @@ export class Battlefield {
     return this.mapRoot.localToWorld(target.set(x, y, z));
   }
 
-  addBolt(x: number, z: number, tx: number, tz: number, owner: number, focused = false): void {
-    this.bolts.push({ x, z, tx, tz, life: 0.22, color: owner, focused });
+  /** Update Lumen (0) & Umbra (1) guild liveries (team glass, contrasting hulls, VFX & table lamps). */
+  setLiveries(lumen: GuildLivery, umbra: GuildLivery): void {
+    this.liveries = [lumen, umbra];
+    TEAM[0].set(lumen.color);
+    TEAM[1].set(umbra.color);
+    HULL[0].set(lumen.lumenHull);
+    HULL[1].set(umbra.umbraHull);
+    this.liverySerial++;
+    for (const batch of this.batches.values()) {
+      if (batch.hullMats) {
+        batch.hullMats[0].color.copy(HULL[0]);
+        batch.hullMats[1].color.copy(HULL[1]);
+      }
+    }
+    const lampHex = [lumen.color, umbra.color, '#7ecfc4', lumen.color];
+    this.cornerLamps.forEach((lamp, i) => {
+      const mat = lamp.material as THREE.MeshStandardMaterial;
+      mat.color.set(lampHex[i] ?? lumen.color);
+      mat.emissive.set(lampHex[i] ?? lumen.color);
+    });
+  }
+
+  addBolt(
+    x: number,
+    z: number,
+    tx: number,
+    tz: number,
+    owner: number,
+    focused = false,
+    kiln: KilnFire | null = null,
+  ): void {
+    this.bolts.push({ x, z, tx, tz, life: 0.22, color: owner, focused, kiln });
     if (this.bolts.length > 48) this.bolts.shift();
   }
 
@@ -1105,6 +1162,7 @@ export class Battlefield {
       buckets[unit.kind].push(unit);
     }
     let ring = 0;
+    let umbraRing = 0;
     let bar = 0;
     let carry = 0;
     for (const kind of UNIT_KINDS) {
@@ -1138,20 +1196,35 @@ export class Battlefield {
         if (useInstanced) {
           batch.mesh.setMatrixAt(i, _matrix);
           const frac = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
+          const kiln = this.sim.kilnOf(unit.owner);
           woundTint(TEAM[unit.owner], unit.alive ? frac : 1, unit.flash, _color);
+          if (unit.alive && unit.flash <= 0 && unit.kind === 'dart' && kiln === 'lance') {
+            _color.lerp(LANCE_GLOW, 0.24);
+          }
           batch.team.setXYZ(i, _color.r, _color.g, _color.b);
+          _color.copy(HULL[unit.owner]);
+          if (unit.alive && (unit.kind === 'rampart' || unit.kind === 'bastion') && kiln === 'plate') {
+            _color.lerp(PLATE_TRIM, unit.owner === 0 ? 0.22 : 0.16);
+          }
+          batch.hull.setXYZ(i, _color.r, _color.g, _color.b);
           const state = unit.anim === 'walk' ? 1 : unit.anim === 'attack' ? 2 : unit.anim === 'gather' || unit.anim === 'build' ? 3 : 0;
           batch.anim.setXYZ(i, unit.animPhase, state, selected.has(unit.id) ? 1 : 0);
         }
-        if (selected.has(unit.id) && ring < 80) {
+        if (selected.has(unit.id)) {
           _pos.y = y + 0.05;
           const rs = unitRingScaleFor(unit.kind);
           _scale.set(rs, 1, rs);
           _quat.identity();
           _matrix.compose(_pos, _quat, _scale);
-          this.rings.setMatrixAt(ring, _matrix);
-          this.rings.setColorAt(ring, unit.owner === 0 ? TEAM[0] : TEAM[1]);
-          ring++;
+          if (unit.owner === 0 && ring < 80) {
+            this.rings.setMatrixAt(ring, _matrix);
+            this.rings.setColorAt(ring, TEAM[0]);
+            ring++;
+          } else if (unit.owner === 1 && umbraRing < 48) {
+            this.umbraRings.setMatrixAt(umbraRing, _matrix);
+            this.umbraRings.setColorAt(umbraRing, TEAM[1]);
+            umbraRing++;
+          }
         }
         if (unit.alive && (unit.hp < unit.hpMax * 0.88 || this.hoverEntityId === unit.id) && bar < 80) {
           const frac = Math.max(0.05, unit.hp / Math.max(1, unit.hpMax));
@@ -1198,14 +1271,20 @@ export class Battlefield {
         batch.mesh.instanceMatrix.needsUpdate = true;
         batch.anim.needsUpdate = true;
         batch.team.needsUpdate = true;
+        batch.hull.needsUpdate = true;
       }
     }
     this.rings.count = ring;
+    this.umbraRings.count = umbraRing;
     this.bars.count = bar;
     this.carries.count = carry;
     if (ring > 0 || this.prevRingCount > 0) {
       this.rings.instanceMatrix.needsUpdate = true;
       if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    }
+    if (umbraRing > 0 || this.prevUmbraRingCount > 0) {
+      this.umbraRings.instanceMatrix.needsUpdate = true;
+      if (this.umbraRings.instanceColor) this.umbraRings.instanceColor.needsUpdate = true;
     }
     if (bar > 0 || this.prevBarCount > 0) {
       this.bars.instanceMatrix.needsUpdate = true;
@@ -1216,6 +1295,7 @@ export class Battlefield {
       if (this.carries.instanceColor) this.carries.instanceColor.needsUpdate = true;
     }
     this.prevRingCount = ring;
+    this.prevUmbraRingCount = umbraRing;
     this.prevBarCount = bar;
     this.prevCarryCount = carry;
   }
@@ -1257,7 +1337,17 @@ export class Battlefield {
           this.applyLod(root);
           const mixer = new THREE.AnimationMixer(root);
           this.mapRoot.add(root);
-          slot = { root, mixer, action: '', lastOwner: -1, lastFlash: false, lastWound: -1 };
+          slot = {
+            root,
+            mixer,
+            action: '',
+            lastOwner: -1,
+            lastFlash: false,
+            lastWound: -1,
+            lastLivery: -1,
+            lastKiln: null,
+            kilnCrest: null,
+          };
         }
         batch.skinnedById.set(unit.id, slot);
       }
@@ -1271,12 +1361,44 @@ export class Battlefield {
       const flashing = unit.flash > 0;
       const frac = unit.alive && unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
       const woundStep = Math.round((1 - Math.min(1, frac)) * 8);
-      if (slot.lastOwner !== unit.owner || flashing || slot.lastFlash || slot.lastWound !== woundStep) {
+      const kiln = this.sim.kilnOf(unit.owner);
+      const ownerChanged = slot.lastOwner !== unit.owner;
+      if (ownerChanged && batch.hullMats) {
+        const hullMat = batch.hullMats[unit.owner];
+        slot.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          if (Array.isArray(mesh.material)) {
+            mesh.material = mesh.material.map((m) => (m.name === 'hull' ? hullMat : m));
+          } else if (mesh.material.name === 'hull') {
+            mesh.material = hullMat;
+          }
+        });
+      }
+      if (ownerChanged || flashing || slot.lastFlash || slot.lastWound !== woundStep || slot.lastLivery !== this.liverySerial || slot.lastKiln !== kiln) {
         woundTint(TEAM[unit.owner], frac, unit.flash, _color);
+        if (unit.alive && !flashing && unit.kind === 'dart' && kiln === 'lance') {
+          _color.lerp(LANCE_GLOW, 0.22);
+        }
         paintTeam(slot.root, _color, false);
         slot.lastOwner = unit.owner;
         slot.lastFlash = flashing;
         slot.lastWound = woundStep;
+        slot.lastLivery = this.liverySerial;
+        slot.lastKiln = kiln;
+      }
+      const wantCrest =
+        unit.alive && ((unit.kind === 'dart' && kiln === 'lance') || (unit.kind === 'rampart' && kiln === 'plate'));
+      if (wantCrest && !slot.kilnCrest) {
+        const crest = buildUnitKilnCrest(unit.kind === 'dart' ? 'lance' : 'plate', unit.owner);
+        slot.root.add(crest);
+        slot.kilnCrest = crest;
+      }
+      if (slot.kilnCrest) {
+        slot.kilnCrest.visible = wantCrest;
+        if (wantCrest) {
+          slot.kilnCrest.rotation.y = unit.kind === 'dart' ? this.time * 2.4 : 0;
+        }
       }
       setSelectionHighlight(slot.root, selected.has(unit.id), 0.5 + 0.5 * Math.sin(this.time * 6));
       const clipName = unit.anim;
@@ -1306,12 +1428,15 @@ export class Battlefield {
     const wanted = this.wantedBuildings;
     wanted.clear();
     let ringDirty = false;
+    let umbraRingDirty = false;
     const draw = (id: number, kind: string, owner: number, cx: number, cz: number, progress: number, ghost: boolean) => {
       wanted.add(id);
       let group = this.buildings.get(id);
       if (!group) {
         const asset = this.assets.get(kind);
         group = asset ? asset.structure(TEAM[owner] ?? TEAM[0]) : new THREE.Group();
+        const heraldry = buildStructureHeraldry(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0]);
+        if (heraldry) group.add(heraldry);
         this.applyLod(group);
         this.mapRoot.add(group);
         this.buildings.set(id, group);
@@ -1326,12 +1451,19 @@ export class Battlefield {
       const maxHp = stat?.hp ?? 1;
       const frac = !ghost && live ? live.hp / maxHp : 1;
       const woundStep = Math.round((1 - Math.min(1, Math.max(0, frac))) * 8);
-      if (group.userData.lastOwner !== owner || group.userData.lastGhost !== ghost || group.userData.lastWound !== woundStep) {
+      if (
+        group.userData.lastOwner !== owner ||
+        group.userData.lastGhost !== ghost ||
+        group.userData.lastWound !== woundStep ||
+        group.userData.lastLivery !== this.liverySerial
+      ) {
         woundTint(TEAM[owner] ?? TEAM[0], frac, 0, _color);
         paintTeam(group, _color, ghost);
+        paintHullFinish(group, HULL[owner] ?? HULL[0], owner, ghost);
         group.userData.lastOwner = owner;
         group.userData.lastGhost = ghost;
         group.userData.lastWound = woundStep;
+        group.userData.lastLivery = this.liverySerial;
       }
       if (!ghost && live?.alive && live.hp < maxHp) {
         const height = crackHeight(frac, true);
@@ -1380,16 +1512,24 @@ export class Battlefield {
         }
       }
       setSelectionHighlight(group, !ghost && selected.has(id), 0.5 + 0.5 * Math.sin(this.time * 6));
-      if (selected.has(id) && this.rings.count < 96) {
-        const idx = this.rings.count;
+      if (selected.has(id)) {
         _pos.set(cx + w / 2, y + 0.08, cz + h / 2);
         _quat.identity();
         _scale.set(w * 0.55, 1, h * 0.55);
         _matrix.compose(_pos, _quat, _scale);
-        this.rings.setMatrixAt(idx, _matrix);
-        this.rings.setColorAt(idx, TEAM[owner] ?? TEAM[0]);
-        this.rings.count = idx + 1;
-        ringDirty = true;
+        if (owner === 0 && this.rings.count < 96) {
+          const idx = this.rings.count;
+          this.rings.setMatrixAt(idx, _matrix);
+          this.rings.setColorAt(idx, TEAM[0]);
+          this.rings.count = idx + 1;
+          ringDirty = true;
+        } else if (owner === 1 && this.umbraRings.count < 48) {
+          const idx = this.umbraRings.count;
+          this.umbraRings.setMatrixAt(idx, _matrix);
+          this.umbraRings.setColorAt(idx, TEAM[1]);
+          this.umbraRings.count = idx + 1;
+          umbraRingDirty = true;
+        }
       }
     };
     for (const building of this.sim.buildings) {
@@ -1412,6 +1552,11 @@ export class Battlefield {
       this.rings.instanceMatrix.needsUpdate = true;
       if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
       this.prevRingCount = this.rings.count;
+    }
+    if (umbraRingDirty) {
+      this.umbraRings.instanceMatrix.needsUpdate = true;
+      if (this.umbraRings.instanceColor) this.umbraRings.instanceColor.needsUpdate = true;
+      this.prevUmbraRingCount = this.umbraRings.count;
     }
     for (const [id, group] of this.buildings) {
       if (wanted.has(id)) continue;
@@ -1463,13 +1608,14 @@ export class Battlefield {
       const y = this.sim.sampleHeight(x, z) + 0.45;
       _pos.set(x, y, z);
       _quat.identity();
-      _scale.setScalar(bolt.focused ? 1.45 : 1);
+      const lanceScale = bolt.kiln === 'lance' ? 1.32 : 1;
+      _scale.setScalar((bolt.focused ? 1.45 : 1) * lanceScale);
       _matrix.compose(_pos, _quat, _scale);
       this.boltsMesh.setMatrixAt(boltCount, _matrix);
-      this.boltsMesh.setColorAt(
-        boltCount,
-        bolt.color === 0 ? _color.set(bolt.focused ? '#ffe066' : '#ffd27a') : _color.set('#c4b6ff'),
-      );
+      const liv = this.liveries[bolt.color === 0 ? 0 : 1];
+      _color.set(bolt.focused ? '#ffe066' : liv.bolt);
+      if (bolt.kiln === 'lance') _color.lerp(LANCE_GLOW, 0.45);
+      this.boltsMesh.setColorAt(boltCount, _color);
       boltCount++;
     }
     this.boltsMesh.count = boltCount;
@@ -1498,7 +1644,8 @@ export class Battlefield {
       _scale.set(thick, len, thick);
       _matrix.compose(_pos, _quat, _scale);
       this.beamsMesh.setMatrixAt(beamCount, _matrix);
-      const hex = beam.owner === 0 ? (beam.secondary ? '#b5ffd0' : '#7dff9b') : beam.secondary ? '#ffc2ee' : '#ff7ad9';
+      const liv = this.liveries[beam.owner === 0 ? 0 : 1];
+      const hex = beam.secondary ? liv.beamAlt : liv.beam;
       this.beamsMesh.setColorAt(beamCount, _color.set(hex));
       beamCount++;
     }
@@ -1806,13 +1953,13 @@ export class Battlefield {
     const hex = ob.contested
       ? (Math.sin(this.time * 10) > 0 ? '#ff7a6b' : '#ffffff')
       : ob.owner === 0
-        ? '#e39b3a'
+        ? this.liveries[0].color
         : ob.owner === 1
-          ? '#9b72ff'
+          ? this.liveries[1].color
           : ob.charge > 10
-            ? '#f0c27a'
+            ? this.liveries[0].bolt
             : ob.charge < -10
-              ? '#b48cff'
+              ? this.liveries[1].bolt
               : '#ffe8a3';
     const chargeFrac = Math.min(1, Math.abs(ob.charge) / 100);
     const beamMat = this.obeliskBeam.material as THREE.MeshBasicMaterial;
@@ -1913,20 +2060,52 @@ export class Battlefield {
     }
     const anim = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
     const team = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
+    const hull = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
     anim.setUsage(THREE.DynamicDrawUsage);
     team.setUsage(THREE.DynamicDrawUsage);
+    hull.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAnim', anim);
     geo.setAttribute('aTeam', team);
+    geo.setAttribute('aHull', hull);
     const mesh = new THREE.InstancedMesh(geo, createUnitMaterial(), MAX);
     mesh.count = 0;
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mapRoot.add(mesh);
+    let hullMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] | null = null;
+    if (asset?.skinnedTemplate) {
+      let baseHull: THREE.MeshStandardMaterial | null = null;
+      asset.skinnedTemplate.traverse((obj) => {
+        if (baseHull) return;
+        const m = obj as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        const found = mats.find((mat) => mat.name === 'hull' && mat instanceof THREE.MeshStandardMaterial);
+        if (found) baseHull = found as THREE.MeshStandardMaterial;
+      });
+      if (baseHull) {
+        const lumenMat = (baseHull as THREE.MeshStandardMaterial).clone();
+        lumenMat.name = 'hull';
+        lumenMat.color.copy(HULL[0]);
+        lumenMat.roughness = 0.34;
+        lumenMat.metalness = 0.44;
+        lumenMat.userData.shared = true;
+        const umbraMat = (baseHull as THREE.MeshStandardMaterial).clone();
+        umbraMat.name = 'hull';
+        umbraMat.color.copy(HULL[1]);
+        umbraMat.roughness = 0.48;
+        umbraMat.metalness = 0.78;
+        umbraMat.userData.shared = true;
+        hullMats = [lumenMat, umbraMat];
+      }
+    }
     return {
       kind,
       mesh,
       anim,
       team,
+      hull,
+      hullMats,
       skinnedById: new Map(),
       skinnedPool: [],
       asset: asset ?? {
@@ -1977,11 +2156,12 @@ export class Battlefield {
     frame(MAP_W + 3.4, 0.55, 0, o);
     frame(0.55, MAP_H + 2.4, -o, 0);
     frame(0.55, MAP_H + 2.4, o, 0);
+    this.cornerLamps = [];
     for (const [x, z, color] of [
-      [-o, -o, '#e39b3a'],
-      [o, -o, '#7d6bff'],
+      [-o, -o, this.liveries[0].color],
+      [o, -o, this.liveries[1].color],
       [-o, o, '#7ecfc4'],
-      [o, o, '#e39b3a'],
+      [o, o, this.liveries[0].color],
     ] as const) {
       const lamp = new THREE.Mesh(
         new THREE.SphereGeometry(0.28, 8, 6),
@@ -1989,6 +2169,7 @@ export class Battlefield {
       );
       lamp.position.set(x, 0.45, z);
       this.table.add(lamp);
+      this.cornerLamps.push(lamp);
     }
   }
 }
@@ -2300,6 +2481,105 @@ function unitRingScaleFor(kind: UnitKind): number {
   return 0.85;
 }
 
+/** Procedural faction crown/crest silhouette added on top of structures (no hitbox impact). */
+function buildStructureHeraldry(
+  kind: string,
+  owner: number,
+  teamColor: THREE.Color,
+  hullColor: THREE.Color,
+): THREE.Group | null {
+  const heightByKind: Record<string, number> = {
+    foundry: 2.35,
+    armory: 2.05,
+    waystation: 1.55,
+    spire: 2.45,
+  };
+  const baseY = heightByKind[kind];
+  if (baseY === undefined) return null;
+  const group = new THREE.Group();
+  group.name = 'faction-heraldry';
+  const hullMat = new THREE.MeshStandardMaterial({
+    name: 'hull',
+    color: hullColor.clone(),
+    roughness: owner === 0 ? 0.34 : 0.48,
+    metalness: owner === 0 ? 0.46 : 0.78,
+  });
+  const teamMat = new THREE.MeshStandardMaterial({
+    name: 'team_color',
+    color: teamColor.clone(),
+    emissive: teamColor.clone(),
+    emissiveIntensity: 0.25,
+    roughness: 0.35,
+    metalness: 0.25,
+  });
+  if (owner === 0) {
+    // Lumen: Sun-disc brass halo finial + crisp triangular pennant banner
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(kind === 'spire' ? 0.24 : 0.34, 0.045, 6, 16), hullMat);
+    halo.position.set(0, baseY + 0.14, 0);
+    const sunCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), teamMat);
+    sunCore.position.set(0, baseY + 0.14, 0);
+    group.add(halo, sunCore);
+    if (kind === 'foundry' || kind === 'waystation') {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.72, 6), hullMat);
+      pole.position.set(0.55, baseY - 0.35, 0.55);
+      const flag = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 3), teamMat);
+      flag.rotation.z = -Math.PI / 2;
+      flag.position.set(0.75, baseY - 0.08, 0.55);
+      group.add(pole, flag);
+    }
+  } else {
+    // Umbra: Twin angled obsidian chevron horns + swallowtail crystal standard
+    const hornGeo = new THREE.ConeGeometry(0.085, 0.46, 4);
+    const leftHorn = new THREE.Mesh(hornGeo, hullMat);
+    leftHorn.position.set(-0.22, baseY + 0.16, 0);
+    leftHorn.rotation.z = 0.36;
+    const rightHorn = new THREE.Mesh(hornGeo, hullMat);
+    rightHorn.position.set(0.22, baseY + 0.16, 0);
+    rightHorn.rotation.z = -0.36;
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), teamMat);
+    gem.scale.set(0.85, 1.45, 0.85);
+    gem.position.set(0, baseY + 0.18, 0);
+    group.add(leftHorn, rightHorn, gem);
+    if (kind === 'foundry' || kind === 'waystation') {
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.78, 4), hullMat);
+      mast.position.set(-0.55, baseY - 0.34, -0.55);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.035), teamMat);
+      blade.position.set(-0.73, baseY - 0.06, -0.55);
+      group.add(mast, blade);
+    }
+  }
+  return group;
+}
+
+/** Subtle glowing crest mounted on Darts (Lance kiln) or Ramparts (Plate kiln) once tempered. */
+function buildUnitKilnCrest(fire: KilnFire, owner: number): THREE.Object3D {
+  const group = new THREE.Group();
+  group.name = 'kiln-crest';
+  if (fire === 'lance') {
+    // Ionized dorsal prism-tip fin for Lance-tempered Darts
+    const mat = new THREE.MeshBasicMaterial({ color: owner === 0 ? '#9ef5ff' : '#d6b4ff' });
+    const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), mat);
+    tip.scale.set(0.65, 1.75, 0.65);
+    tip.position.set(0, 0.66, 0.04);
+    group.add(tip);
+  } else {
+    // Forged brass/ember shoulder rim crown for Plate-tempered Ramparts
+    const color = owner === 0 ? '#ffcf6e' : '#ff8c6b';
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+      metalness: 0.72,
+    });
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.042, 6, 12, Math.PI), mat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0.56, 0.06);
+    group.add(collar);
+  }
+  return group;
+}
+
 function disposeObject(root: THREE.Object3D, disposeMaps = false): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -2307,7 +2587,7 @@ function disposeObject(root: THREE.Object3D, disposeMaps = false): void {
     mesh.geometry?.dispose();
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
-      if (!mat) continue;
+      if (!mat || mat.userData?.shared) continue;
       if (disposeMaps) (mat as THREE.MeshStandardMaterial).map?.dispose();
       mat.dispose();
     }

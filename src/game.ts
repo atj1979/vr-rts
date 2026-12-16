@@ -1,6 +1,21 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { BIOME_THEMES, BUILDING_STATS, isRelicKind, MAP_FEATURE_STATS, MAP_H, MAP_W, RESOURCE_LABEL, UNIT_STATS, type BuildingKind, type KilnFire, type MapId, type UnitKind } from './sim/defs.ts';
+import {
+  BIOME_THEMES,
+  BUILDING_STATS,
+  isRelicKind,
+  MAP_FEATURE_STATS,
+  MAP_H,
+  MAP_W,
+  resolveMatchLiveries,
+  RESOURCE_LABEL,
+  UNIT_STATS,
+  type BuildingKind,
+  type GuildLivery,
+  type KilnFire,
+  type MapId,
+  type UnitKind,
+} from './sim/defs.ts';
 import { AI_TEMPERAMENT_LABEL, Opponent, type AiDifficulty, type AiTemperament } from './sim/ai.ts';
 import { Simulation, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
@@ -123,6 +138,12 @@ export async function boot(root: HTMLElement): Promise<void> {
   const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend, training, harness);
   controls.onChange = () => session.refreshHints();
   let settings = loadSettings();
+  const syncLiveries = (s: GameSettings) => {
+    const [lumen, umbra] = resolveMatchLiveries(s.playerLivery, s.aiTemperament);
+    view.setLiveries(lumen, umbra);
+    hud.setLiveries(lumen, umbra);
+    session.setLiveries(lumen, umbra);
+  };
   const applySettings = (next: GameSettings) => {
     settings = { ...next };
     saveSettings(settings);
@@ -133,6 +154,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
     session.setAiDifficulty(settings.aiDifficulty);
+    syncLiveries(settings);
     controls.muted = settings.muted;
     hud.setPause(settings.pauseTraining);
     front.setSettings(settings);
@@ -151,6 +173,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   session.pauseMatch = settings.pauseTraining;
   session.setAiTemperament(settings.aiTemperament);
   session.setAiDifficulty(settings.aiDifficulty);
+  syncLiveries(settings);
   controls.muted = settings.muted;
   controls.onRestart = () => emitAction('match.restart');
   controls.onNextMap = () => emitAction('match.nextMap');
@@ -593,6 +616,11 @@ class Match {
 
   private aiTemperament: AiTemperament = 'balanced';
   private aiDifficulty: AiDifficulty = 'casual';
+  private liveries: [GuildLivery, GuildLivery] = resolveMatchLiveries('sunburst', 'balanced');
+
+  setLiveries(lumen: GuildLivery, umbra: GuildLivery): void {
+    this.liveries = [lumen, umbra];
+  }
 
   setAiTemperament(next: AiTemperament): void {
     this.aiTemperament = next;
@@ -1937,25 +1965,31 @@ class Match {
           }
           if (event.kind === 'prism') {
             this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary);
-            this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, event.owner === 0 ? '#7dff9b' : '#ff7ad9', 0.26);
+            const liv = this.liveries[event.owner];
+            this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, event.secondary ? liv.beamAlt : liv.beam, 0.26);
             if (!event.secondary) this.sfx.prismBeam(this.cueAt(event.tx, event.tz));
           } else if (event.kind === 'warden') {
             // Twin Relic Warden prism-lances + bright impact ring
             this.view.addBeam(event.x - 0.14, event.z, event.tx, event.tz, event.owner, false);
             this.view.addBeam(event.x + 0.14, event.z, event.tx, event.tz, event.owner, true);
-            this.view.addWave(event.tx, event.tz, 0.78, event.owner === 0 ? '#ffe066' : '#c4b6ff', 0.28);
+            this.view.addWave(event.tx, event.tz, 0.78, this.liveries[event.owner].bolt, 0.28);
             this.sfx.prismBeam(this.cueAt(event.tx, event.tz));
             if (event.owner === 0) this.feel('hit');
           } else if (event.kind === 'bastion') {
             // Double concentric siege crater shockwave
-            this.view.addWave(event.tx, event.tz, 1.95, event.owner === 0 ? (event.focused ? '#ffe066' : '#b48cff') : '#ff7ad9', 0.4);
+            const plate = this.sim.kilnOf(event.owner) === 'plate';
+            const slamColor = plate ? (event.owner === 0 ? '#ffb84d' : '#ff8c6b') : this.liveries[event.owner].beam;
+            this.view.addWave(event.tx, event.tz, 1.95, event.focused ? '#ffe066' : slamColor, 0.4);
             this.view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
             this.sfx.bastionImpact(this.cueAt(event.tx, event.tz));
           } else if (event.kind === 'rampart') {
-            this.view.addWave(event.tx, event.tz, 0.78, event.focused ? '#ffe066' : '#ffd27a', 0.24);
+            const plate = this.sim.kilnOf(event.owner) === 'plate';
+            const hitCol = event.focused ? '#ffe066' : plate ? (event.owner === 0 ? '#ffb84d' : '#ff8c6b') : this.liveries[event.owner].bolt;
+            this.view.addWave(event.tx, event.tz, plate ? 0.92 : 0.78, hitCol, 0.24);
             if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
           } else {
-            if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused);
+            const kiln = this.sim.kilnOf(event.owner);
+            if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused, kiln);
             if (event.focused) this.view.addWave(event.tx, event.tz, 0.44, '#ffe066', 0.18);
             if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
           }

@@ -6,12 +6,14 @@ import {
   COMBINED_ARMS_DMG_BONUS,
   HIGH_GROUND_DELTA,
   HIGH_GROUND_DMG_BONUS,
+  LIVERY_IDS,
   MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
   NODE_AMOUNT,
   NODE_SATURATION,
   RELIC_MAX_ACTIVE,
+  resolveMatchLiveries,
   SOLAR_REWARD_CORE,
   UNIT_STATS,
   footprintOf,
@@ -1151,6 +1153,16 @@ for (let i = 0; i < 400; i++) {
   siegeAi.update(aiKilnSim, 0.1);
 }
 check(aiKilnSim.kilnOf(1) === 'plate', 'Siege Umbra commits its Armory to Plate fire');
+
+// --- Variety Sprint 1: Guild liveries & contrasting Lumen/Umbra hull finishes ---
+for (const livId of LIVERY_IDS) {
+  for (const temp of ['scout', 'balanced', 'siege'] as const) {
+    const [lumen, umbra] = resolveMatchLiveries(livId, temp);
+    check(lumen.id === livId, `player livery preserves ${livId}`);
+    check(lumen.id !== umbra.id && lumen.color !== umbra.color, `rival livery contrasts against ${livId} for ${temp}`);
+    check(lumen.lumenHull !== umbra.umbraHull, `lumen and umbra hull finishes differ for ${livId}/${temp}`);
+  }
+}
 
 if (failed) {
   console.error(`${failed} check(s) failed`);
