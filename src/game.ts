@@ -2008,11 +2008,12 @@ class Match {
             this.sfx.prismBeam(this.cueAt(event.tx, event.tz));
             if (event.owner === 0) this.feel('hit');
           } else if (event.kind === 'bastion') {
-            // Double concentric siege crater shockwave
+            // Double concentric siege crater shockwave + lasting blast scar on diorama
             const plate = this.sim.kilnOf(event.owner) === 'plate';
             const slamColor = plate ? (event.owner === 0 ? '#ffb84d' : '#ff8c6b') : this.liveries[event.owner].beam;
             this.view.addWave(event.tx, event.tz, 1.95, event.focused ? '#ffe066' : slamColor, 0.4);
             this.view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
+            this.view.addScar(event.tx, event.tz, 1.5, '#241a18', 130);
             this.sfx.bastionImpact(this.cueAt(event.tx, event.tz));
           } else if (event.kind === 'rampart') {
             const plate = this.sim.kilnOf(event.owner) === 'plate';
@@ -2052,8 +2053,14 @@ class Match {
         }
       } else if (event.type === 'death') {
         if (event.owner === 0 || this.sim.cellVisible(0, event.x, event.z)) {
-          const r = event.kind === 'foundry' || event.kind === 'armory' ? 2.1 : 0.85;
-          this.view.addWave(event.x, event.z, r, event.owner === 0 ? '#7ef0e4' : '#c4b6ff', 0.4);
+          const isHall =
+            event.kind === 'foundry' ||
+            event.kind === 'armory' ||
+            event.kind === 'waystation' ||
+            event.kind === 'spire';
+          const r = isHall ? 2.1 : 0.85;
+          this.view.addWave(event.x, event.z, r, event.owner === 0 ? this.liveries[0].bolt : this.liveries[1].bolt, 0.4);
+          this.view.addScar(event.x, event.z, isHall ? 2.2 : 0.7, isHall ? '#18141a' : '#262024', isHall ? 180 : 95);
         }
       } else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
       else if (event.type === 'deliver' && event.owner === 0) {

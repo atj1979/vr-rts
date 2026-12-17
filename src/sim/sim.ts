@@ -43,7 +43,14 @@ import {
   type ResourceKind,
   type UnitKind,
 } from './defs.ts';
-import { generateMap, sampleHeight, type TerrainMap } from './map.ts';
+import {
+  generateMap,
+  sampleHeight,
+  SURFACE_CAUSEWAY,
+  SURFACE_RESONANT,
+  SURFACE_SCREE,
+  type TerrainMap,
+} from './map.ts';
 import { smoothPath, type PathCell } from './kernels.ts';
 import { getNative, nativeGeneration } from '../wasm/native.ts';
 import {
@@ -594,6 +601,12 @@ export class Simulation {
 
   sampleHeight(x: number, z: number): number {
     return sampleHeight(this.map.heights, x, z);
+  }
+
+  surfaceAt(x: number, z: number): number {
+    const gx = Math.max(0, Math.min(MAP_W - 1, Math.floor(x)));
+    const gz = Math.max(0, Math.min(MAP_H - 1, Math.floor(z)));
+    return this.map.surfaces[gz * MAP_W + gx] ?? 0;
   }
 
   isWalkable(x: number, z: number): boolean {
@@ -1641,12 +1654,18 @@ export class Simulation {
 
   effectiveSpeed(unit: Unit): number {
     const h = this.sampleHeight(unit.x, unit.z);
+    const surf = this.surfaceAt(unit.x, unit.z);
     let terrainMul = 1;
     if (this.map.mapId === 'frost-rift' && h < 0.45) {
       terrainMul = 1.15;
     } else if (this.map.mapId === 'mirror-atoll') {
       if (h >= 0.42) terrainMul = 1.12;
       else if (h < 0.34 && (unit.kind === 'rampart' || unit.kind === 'bastion')) terrainMul = 0.88;
+    }
+    if (surf === SURFACE_CAUSEWAY) {
+      terrainMul = Math.max(terrainMul, 1.1);
+    } else if (surf === SURFACE_SCREE) {
+      terrainMul *= 0.85;
     }
     const surge = unit.overchargeLeft && unit.overchargeLeft > 0 ? 1.25 : 1;
     return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * terrainMul * surge;
@@ -1772,7 +1791,8 @@ export class Simulation {
         if (!unit.alive || unit.owner !== owner) continue;
         xs.push(Math.floor(unit.x));
         zs.push(Math.floor(unit.z));
-        rs.push(UNIT_STATS[unit.kind].sight);
+        const padBonus = this.surfaceAt(unit.x, unit.z) === SURFACE_RESONANT ? 2 : 0;
+        rs.push(UNIT_STATS[unit.kind].sight + padBonus);
       }
       for (const building of this.buildings) {
         if (!building.alive || building.owner !== owner) continue;

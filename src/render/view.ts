@@ -15,6 +15,7 @@ import {
   type UnitKind,
 } from '../sim/defs.ts';
 import type { MapFeature, ResourceNode, Simulation, Unit } from '../sim/sim.ts';
+import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../sim/map.ts';
 import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -106,6 +107,16 @@ interface Ping {
   life: number;
 }
 
+interface Scar {
+  x: number;
+  z: number;
+  radius: number;
+  rot: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
 interface Flare {
   x: number;
   z: number;
@@ -164,6 +175,9 @@ export class Battlefield {
   private beamsMesh: THREE.InstancedMesh;
   private wavesMesh: THREE.InstancedMesh;
   private pingsMesh: THREE.InstancedMesh;
+  private scarsMesh: THREE.InstancedMesh;
+  private scars: Scar[] = [];
+  private resonantPadMeshes: THREE.Mesh[] = [];
   private orderLines: THREE.LineSegments;
   private orderPos: Float32Array;
   private orderCol: Float32Array;
@@ -300,11 +314,24 @@ export class Battlefield {
       40,
     );
     this.pingsMesh = this.makeInstances(new THREE.RingGeometry(0.15, 0.28, 12), new THREE.MeshBasicMaterial({ color: '#f0c27a', transparent: true, opacity: 0.9, side: THREE.DoubleSide }), 12);
+    this.scarsMesh = this.makeInstances(
+      new THREE.CircleGeometry(0.55, 7),
+      new THREE.MeshBasicMaterial({
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+      48,
+    );
+    this.scarsMesh.name = 'battle-scars';
     this.orientFlat(this.rings);
     this.orientFlat(this.umbraRings);
     this.orientFlat(this.bars);
     this.orientFlat(this.wavesMesh);
     this.orientFlat(this.pingsMesh);
+    this.orientFlat(this.scarsMesh);
     this.orderPos = new Float32Array(MAX_ORDER_VERTS * 3);
     this.orderCol = new Float32Array(MAX_ORDER_VERTS * 3);
     const orderGeo = new THREE.BufferGeometry();
@@ -369,6 +396,7 @@ export class Battlefield {
     this.beams = [];
     this.waves = [];
     this.pings = [];
+    this.scars = [];
     this.clearFlares();
     this.crackCursor = 0;
     this.cracks.count = 0;
@@ -377,6 +405,7 @@ export class Battlefield {
     this.beamsMesh.count = 0;
     this.wavesMesh.count = 0;
     this.pingsMesh.count = 0;
+    this.scarsMesh.count = 0;
     this.rings.count = 0;
     this.umbraRings.count = 0;
     this.bars.count = 0;
@@ -541,6 +570,13 @@ export class Battlefield {
 
   addPing(x: number, z: number): void {
     this.pings.push({ x, z, life: 0.6 });
+  }
+
+  /** Stamp a lasting scorch or glass-shatter scar onto the mesa (frozen on post-match diorama). */
+  addScar(x: number, z: number, radius: number, color = '#1f181a', dur = 120): void {
+    const rot = (x * 1.73 + z * 2.41) % (Math.PI * 2);
+    this.scars.push({ x, z, radius, rot, life: dur, maxLife: dur, color });
+    if (this.scars.length > 48) this.scars.shift();
   }
 
   /** Spawn a rising diegetic world-space callout pill on the mesa (works on Desktop, Touch, and VR). */
@@ -904,6 +940,12 @@ export class Battlefield {
       const mat = this.waterMesh.material as THREE.MeshStandardMaterial;
       mat.opacity = 0.5 + Math.sin(this.time * 2.1) * 0.05;
     }
+    if (this.resonantPadMeshes.length) {
+      const pulse = 0.36 + 0.16 * Math.sin(this.time * 2.6);
+      for (const pad of this.resonantPadMeshes) {
+        (pad.material as THREE.MeshBasicMaterial).opacity = pulse;
+      }
+    }
     this.syncCompass();
     this.syncOrderLines(selected);
     this.syncFx(dt);
@@ -978,7 +1020,7 @@ export class Battlefield {
       this.mapRoot.remove(oldTerrain);
       disposeObject(oldTerrain, true);
     }
-    for (const name of ['biome-props', 'biome-decor-rocks', 'biome-decor-tufts', 'biome-water']) {
+    for (const name of ['biome-props', 'biome-decor-rocks', 'biome-decor-tufts', 'biome-water', 'biome-resonant-pads']) {
       const old = this.mapRoot.getObjectByName(name);
       if (old) {
         this.mapRoot.remove(old);
@@ -986,6 +1028,7 @@ export class Battlefield {
       }
     }
     this.waterMesh = null;
+    this.resonantPadMeshes = [];
     if (this.fogMesh) {
       this.mapRoot.remove(this.fogMesh);
       disposeObject(this.fogMesh);
@@ -1031,6 +1074,29 @@ export class Battlefield {
     const props = buildBiomeProps(this.sim);
     if (props) this.mapRoot.add(props);
     for (const decoMesh of buildBiomeDecor(this.sim)) this.mapRoot.add(decoMesh);
+    if (this.sim.map.sites.resonantPads.length) {
+      const padGroup = new THREE.Group();
+      padGroup.name = 'biome-resonant-pads';
+      for (const pad of this.sim.map.sites.resonantPads) {
+        const py = this.sim.sampleHeight(pad.x, pad.z) + 0.055;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.85, 1.08, 6),
+          new THREE.MeshBasicMaterial({
+            color: '#7ef0e4',
+            transparent: true,
+            opacity: 0.44,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(pad.x, py, pad.z);
+        ring.raycast = () => {};
+        padGroup.add(ring);
+        this.resonantPadMeshes.push(ring);
+      }
+      this.mapRoot.add(padGroup);
+    }
     const fog = buildFog(this.sim);
     this.fogMesh = fog.mesh;
     this.fogColors = fog.colors;
@@ -1474,6 +1540,8 @@ export class Battlefield {
         group = asset ? asset.structure(TEAM[owner] ?? TEAM[0]) : new THREE.Group();
         const heraldry = buildStructureHeraldry(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0]);
         if (heraldry) group.add(heraldry);
+        const paver = buildFactionPaver(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0]);
+        if (paver) group.add(paver);
         this.applyLod(group);
         this.mapRoot.add(group);
         this.buildings.set(id, group);
@@ -1732,6 +1800,31 @@ export class Battlefield {
     }
     this.pingsMesh.count = pingCount;
     this.pingsMesh.instanceMatrix.needsUpdate = true;
+
+    let scarCount = 0;
+    const freezeScars = this.sim.winner !== null;
+    for (let i = this.scars.length - 1; i >= 0; i--) {
+      const scar = this.scars[i];
+      if (!freezeScars) scar.life -= dt;
+      if (scar.life <= 0) {
+        this.scars.splice(i, 1);
+        continue;
+      }
+      const fade = Math.min(1, scar.life / 12);
+      const y = this.sim.sampleHeight(scar.x, scar.z) + 0.036;
+      _pos.set(scar.x, y, scar.z);
+      _quat.setFromAxisAngle(_up, scar.rot);
+      _scale.setScalar(scar.radius * (0.55 + 0.45 * fade));
+      _matrix.compose(_pos, _quat, _scale);
+      this.scarsMesh.setMatrixAt(scarCount, _matrix);
+      this.scarsMesh.setColorAt(scarCount, _color.set(scar.color));
+      scarCount++;
+    }
+    this.scarsMesh.count = scarCount;
+    if (scarCount > 0) {
+      this.scarsMesh.instanceMatrix.needsUpdate = true;
+      if (this.scarsMesh.instanceColor) this.scarsMesh.instanceColor.needsUpdate = true;
+    }
 
     const focusId = this.sim.focusTargetId(0);
     const focusTarget = focusId !== null ? this.sim.combatantById(focusId) : undefined;
@@ -2222,6 +2315,9 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
   const low = new THREE.Color(theme.low);
   const mid = new THREE.Color(theme.mid);
   const high = new THREE.Color(theme.high);
+  const roadTint = new THREE.Color('#efe7d4');
+  const screeTint = new THREE.Color('#3d3a3c');
+  const padTint = new THREE.Color('#7ef0e4');
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + MAP_W / 2;
     const z = pos.getZ(i) + MAP_H / 2;
@@ -2229,6 +2325,10 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
     pos.setY(i, h);
     const t = Math.min(1, h / 1.15);
     _color.copy(low).lerp(mid, Math.min(1, t * 1.35)).lerp(high, Math.max(0, (t - 0.55) / 0.45));
+    const surf = sim.surfaceAt(x, z);
+    if (surf === SURFACE_CAUSEWAY) _color.lerp(roadTint, 0.24);
+    else if (surf === SURFACE_SCREE) _color.lerp(screeTint, 0.32);
+    else if (surf === SURFACE_RESONANT) _color.lerp(padTint, 0.42);
     colors[i * 3] = _color.r;
     colors[i * 3 + 1] = _color.g;
     colors[i * 3 + 2] = _color.b;
@@ -2742,6 +2842,54 @@ function buildStructureHeraldry(
       blade.position.set(-0.73, baseY - 0.06, -0.55);
       group.add(mast, blade);
     }
+  }
+  return group;
+}
+
+/** Faction-styled foundation courtyard/paver under structures (warm square plinth vs dark octagonal slab). */
+function buildFactionPaver(
+  kind: string,
+  owner: number,
+  teamColor: THREE.Color,
+  hullColor: THREE.Color,
+): THREE.Group | null {
+  const stat = BUILDING_STATS[kind as keyof typeof BUILDING_STATS];
+  if (!stat) return null;
+  const group = new THREE.Group();
+  group.name = 'faction-paver';
+  const padW = stat.w + 0.48;
+  const padH = stat.h + 0.48;
+  const hullMat = new THREE.MeshStandardMaterial({
+    name: 'hull',
+    color: hullColor.clone(),
+    roughness: owner === 0 ? 0.58 : 0.46,
+    metalness: owner === 0 ? 0.22 : 0.64,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    name: 'team_color',
+    color: teamColor.clone(),
+    emissive: teamColor.clone(),
+    emissiveIntensity: 0.2,
+    roughness: 0.4,
+    metalness: 0.25,
+  });
+  if (owner === 0) {
+    // Lumen: Warm stepped rectangular porcelain-stone courtyard apron + brass trim ring
+    const base = new THREE.Mesh(new THREE.BoxGeometry(padW, 0.06, padH), hullMat);
+    base.position.y = 0.03;
+    const border = new THREE.Mesh(new THREE.BoxGeometry(padW + 0.14, 0.025, padH + 0.14), trimMat);
+    border.position.y = 0.015;
+    group.add(border, base);
+  } else {
+    // Umbra: Dark chamfered octagonal obsidian foundation pad + recessed glowing rune rim
+    const r = Math.max(padW, padH) * 0.58;
+    const slab = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r, 0.065, 8), hullMat);
+    slab.rotation.y = Math.PI / 8;
+    slab.position.y = 0.032;
+    const rune = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.07, r + 0.07, 0.024, 8), trimMat);
+    rune.rotation.y = Math.PI / 8;
+    rune.position.y = 0.014;
+    group.add(rune, slab);
   }
   return group;
 }

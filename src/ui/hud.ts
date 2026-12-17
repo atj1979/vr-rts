@@ -13,6 +13,7 @@ import {
   type GuildLivery,
 } from '../sim/defs.ts';
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
+import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../sim/map.ts';
 import { scenesForBuilding } from '../training/catalog.ts';
 import { boostGlyph, effectLine } from '../training/boosts.ts';
 import { wristActionHint } from './role-hints.ts';
@@ -671,20 +672,28 @@ export class Hud {
         for (let x = 0; x < w; x++) {
           const gx = Math.min(MAP_W - 1, Math.floor((x / w) * MAP_W));
           const gz = Math.min(MAP_H - 1, Math.floor((y / w) * MAP_H));
-          const state = fog[gz * MAP_W + gx];
+          const cellIdx = gz * MAP_W + gx;
+          const state = fog[cellIdx];
+          const surf = sim.map.surfaces[cellIdx] ?? 0;
           const o = (y * w + x) * 4;
           if (state === 0) {
             img.data[o] = 12;
             img.data[o + 1] = 14;
             img.data[o + 2] = 20;
           } else if (state === 1) {
-            img.data[o] = 48;
-            img.data[o + 1] = 52;
-            img.data[o + 2] = 46;
+            const lift = surf === SURFACE_CAUSEWAY ? 16 : surf === SURFACE_SCREE ? -10 : 0;
+            img.data[o] = Math.max(0, Math.min(255, 48 + lift));
+            img.data[o + 1] = Math.max(0, Math.min(255, 52 + lift));
+            img.data[o + 2] = Math.max(0, Math.min(255, 46 + lift));
+          } else if (surf === SURFACE_RESONANT) {
+            img.data[o] = 126;
+            img.data[o + 1] = 232;
+            img.data[o + 2] = 224;
           } else {
-            img.data[o] = 186;
-            img.data[o + 1] = 170;
-            img.data[o + 2] = 130;
+            const lift = surf === SURFACE_CAUSEWAY ? 22 : surf === SURFACE_SCREE ? -34 : 0;
+            img.data[o] = Math.max(0, Math.min(255, 186 + lift));
+            img.data[o + 1] = Math.max(0, Math.min(255, 170 + lift));
+            img.data[o + 2] = Math.max(0, Math.min(255, 130 + lift));
           }
           img.data[o + 3] = 255;
         }
@@ -733,6 +742,21 @@ export class Hud {
       if (unit.owner !== 0 && !sim.cellVisible(0, unit.x, unit.z)) continue;
       const idleCourier = unit.owner === 0 && unit.kind === 'courier' && !unit.order && !unit.hold && !unit.carry;
       dot(unit.x, unit.z, idleCourier ? '#ffe066' : this.liveryColors[unit.owner], idleCourier ? 2.5 : 1.5);
+    }
+    // Resonant Glass Pad scouting perches (cyan diamond outlines once explored)
+    for (const pad of sim.map.sites.resonantPads) {
+      if (!sim.footprintExplored(0, Math.floor(pad.x - 1), Math.floor(pad.z - 1), 2, 2)) continue;
+      const px = (pad.x / MAP_W) * w;
+      const pz = (pad.z / MAP_H) * w;
+      ctx.strokeStyle = '#7ef0e4';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(px, pz - 4);
+      ctx.lineTo(px + 4, pz);
+      ctx.lineTo(px, pz + 4);
+      ctx.lineTo(px - 4, pz);
+      ctx.closePath();
+      ctx.stroke();
     }
     // Central Sun Obelisk marker (ring + owner tint)
     {
