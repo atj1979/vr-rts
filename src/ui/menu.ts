@@ -377,17 +377,19 @@ export class FrontMenu {
     }
     if (this.view === 'maps') {
       const records = loadBiomeRecords();
+      const cols = MAP_PRESETS.length > 4 ? 3 : 2;
+      const dx = cols === 3 ? 0.46 : 0.5;
       MAP_PRESETS.forEach((m, i) => {
-        const col = i % 2;
-        const row = Math.floor(i / 2);
+        const col = i % cols;
+        const row = Math.floor(i / cols);
         const rec = records[m.id];
         const label = rec && rec.wins > 0 ? `★ ${m.name} (${rec.wins}W)` : m.name;
-        this.makeButton(`map:${m.id}`, label, (col - 0.5) * 0.5, 1.44 - row * 0.2, -1.25, i === 0);
+        this.makeButton(`map:${m.id}`, label, (col - (cols - 1) * 0.5) * dx, 1.46 - row * 0.2, -1.25, i === 0);
       });
-      this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, -0.42, 1.0, -1.25);
-      this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0.04, 1.0, -1.25);
-      this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0.5, 1.0, -1.25);
-      this.makeButton('nav:home', 'Back', 0, 0.8, -1.25);
+      this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, -0.46, 1.02, -1.25);
+      this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0, 1.02, -1.25);
+      this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0.46, 1.02, -1.25);
+      this.makeButton('nav:home', 'Back', 0, 0.82, -1.25);
       return;
     }
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];

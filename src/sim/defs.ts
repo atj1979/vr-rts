@@ -10,7 +10,13 @@ export type ResourceKind = CoreResourceKind | RelicResourceKind;
 export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden';
 /** One heat for a player's Armory, for the whole match. */
 export type KilnFire = 'lance' | 'plate';
-export type MapId = 'shattered-mesa' | 'twin-spires' | 'sun-basin' | 'frost-rift';
+export type MapId =
+  | 'shattered-mesa'
+  | 'twin-spires'
+  | 'sun-basin'
+  | 'frost-rift'
+  | 'mirror-atoll'
+  | 'stepped-quarry';
 export type MapFeatureKind = 'bloom' | 'beetle' | 'warden';
 
 export interface MapFeatureStat {
@@ -73,6 +79,17 @@ export interface BiomeTheme {
   propAccent: string;
   modifierLabel: string;
   modifierBlurb: string;
+  groundStyle: 'sandstone' | 'flagstone' | 'magma' | 'glacier' | 'lagoon' | 'quarry';
+  bgHex: string;
+  hemiSky: string;
+  hemiGround: string;
+  sunColor: string;
+  sunIntensity: number;
+  sunPos: [number, number, number];
+  plinthColor: string;
+  lipColor: string;
+  waterLevel?: number;
+  waterColor?: string;
 }
 
 export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
@@ -86,6 +103,15 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propAccent: '#7ef0e4',
     modifierLabel: 'Crystal Veins',
     modifierBlurb: '+15% Shardglass gather speed',
+    groundStyle: 'sandstone',
+    bgHex: '#14151b',
+    hemiSky: '#dfebff',
+    hemiGround: '#7a6144',
+    sunColor: '#fff1d4',
+    sunIntensity: 1.5,
+    sunPos: [6, 10, 3],
+    plinthColor: '#2a2621',
+    lipColor: '#d9c7a4',
   },
   'twin-spires': {
     id: 'twin-spires',
@@ -97,6 +123,15 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propAccent: '#b48cff',
     modifierLabel: 'Eagle Perches',
     modifierBlurb: '+0.5m extra high-ground range',
+    groundStyle: 'flagstone',
+    bgHex: '#101320',
+    hemiSky: '#c6d4ff',
+    hemiGround: '#3c4059',
+    sunColor: '#dde6ff',
+    sunIntensity: 1.38,
+    sunPos: [-5, 11, 4],
+    plinthColor: '#1e2230',
+    lipColor: '#8d98b0',
   },
   'sun-basin': {
     id: 'sun-basin',
@@ -108,6 +143,15 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propAccent: '#ffb84d',
     modifierLabel: 'Caldera Heat',
     modifierBlurb: '+20% faster Foundry & Armory training',
+    groundStyle: 'magma',
+    bgHex: '#1a1210',
+    hemiSky: '#ffe0c2',
+    hemiGround: '#6b3622',
+    sunColor: '#ffd1a3',
+    sunIntensity: 1.55,
+    sunPos: [7, 8, -4],
+    plinthColor: '#291c18',
+    lipColor: '#c68c5c',
   },
   'frost-rift': {
     id: 'frost-rift',
@@ -119,6 +163,57 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propAccent: '#9ef5ff',
     modifierLabel: 'Glacial Glide',
     modifierBlurb: '+15% move speed on low ice & bridges',
+    groundStyle: 'glacier',
+    bgHex: '#0f1924',
+    hemiSky: '#dff4ff',
+    hemiGround: '#3d5e75',
+    sunColor: '#eaf7ff',
+    sunIntensity: 1.46,
+    sunPos: [-4, 10, -5],
+    plinthColor: '#1c2c3b',
+    lipColor: '#c2dce9',
+  },
+  'mirror-atoll': {
+    id: 'mirror-atoll',
+    low: '#236978',
+    mid: '#c8c4a6',
+    high: '#f3eedc',
+    propKind: 'pillar',
+    propColor: '#5c7c7f',
+    propAccent: '#6ff5e8',
+    modifierLabel: 'Atoll Causeways',
+    modifierBlurb: '+12% speed on dry islands & causeways; heavy units wade slower',
+    groundStyle: 'lagoon',
+    bgHex: '#0e1920',
+    hemiSky: '#d4f7ff',
+    hemiGround: '#3d696e',
+    sunColor: '#fff8e3',
+    sunIntensity: 1.52,
+    sunPos: [5, 11, 5],
+    plinthColor: '#1b2c33',
+    lipColor: '#d4d2be',
+    waterLevel: 0.34,
+    waterColor: '#42c4d6',
+  },
+  'stepped-quarry': {
+    id: 'stepped-quarry',
+    low: '#6e5e4e',
+    mid: '#bfa684',
+    high: '#efe4cc',
+    propKind: 'pillar',
+    propColor: '#695c4e',
+    propAccent: '#ffd479',
+    modifierLabel: 'Quarry Vantage',
+    modifierBlurb: '+15% high-ground damage from elevated terraces',
+    groundStyle: 'quarry',
+    bgHex: '#161412',
+    hemiSky: '#f5ead6',
+    hemiGround: '#594a3c',
+    sunColor: '#fff0d4',
+    sunIntensity: 1.5,
+    sunPos: [8, 9, 2],
+    plinthColor: '#2a2520',
+    lipColor: '#d4ba8b',
   },
 };
 export type BuildingKind = 'foundry' | 'armory' | 'waystation' | 'spire';

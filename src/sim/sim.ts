@@ -176,7 +176,7 @@ export type Order =
 
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number; x: number; z: number }
-  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +10%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
+  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +10%' | 'HIGH +15%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind; buildingId: number; x: number; z: number }
@@ -1216,14 +1216,16 @@ export class Simulation {
             const isSiege = !!(stats.siegeBonus && !this.isUnit(target));
             const primaryDmg = isSiege ? baseDmg * stats.siegeBonus! : baseDmg;
             this.damage(target, primaryDmg, unit);
-            const tag: 'HIGH +10%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' | undefined = isSiege
+            const tag: 'HIGH +10%' | 'HIGH +15%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' | undefined = isSiege
               ? 'SIEGE!'
               : stats.chainRange
                 ? 'CHAIN!'
                 : tactical.combinedArms
                   ? 'COMBO!'
                   : tactical.highGround
-                    ? 'HIGH +10%'
+                    ? this.map.mapId === 'stepped-quarry'
+                      ? 'HIGH +15%'
+                      : 'HIGH +10%'
                     : undefined;
             this.events.push({
               type: 'attack',
@@ -1638,9 +1640,16 @@ export class Simulation {
   }
 
   effectiveSpeed(unit: Unit): number {
-    const glide = this.map.mapId === 'frost-rift' && this.sampleHeight(unit.x, unit.z) < 0.45 ? 1.15 : 1;
+    const h = this.sampleHeight(unit.x, unit.z);
+    let terrainMul = 1;
+    if (this.map.mapId === 'frost-rift' && h < 0.45) {
+      terrainMul = 1.15;
+    } else if (this.map.mapId === 'mirror-atoll') {
+      if (h >= 0.42) terrainMul = 1.12;
+      else if (h < 0.34 && (unit.kind === 'rampart' || unit.kind === 'bastion')) terrainMul = 0.88;
+    }
     const surge = unit.overchargeLeft && unit.overchargeLeft > 0 ? 1.25 : 1;
-    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * glide * surge;
+    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * terrainMul * surge;
   }
 
   private haulMultiplier(unit: Unit): number {
@@ -2087,7 +2096,8 @@ export class Simulation {
       (highGround && stats.range > 2
         ? HIGH_GROUND_RANGE_BONUS + (this.map.mapId === 'twin-spires' ? 0.5 : 0)
         : 0) + (lancePassive ? stats.range * KILN_LANCE_RANGE_BONUS : 0);
-    let dmgMul = highGround ? 1 + HIGH_GROUND_DMG_BONUS : 1;
+    const hgBonus = this.map.mapId === 'stepped-quarry' ? HIGH_GROUND_DMG_BONUS + 0.05 : HIGH_GROUND_DMG_BONUS;
+    let dmgMul = highGround ? 1 + hgBonus : 1;
     let cooldownMul = lancePassive ? 1 / (1 + KILN_LANCE_ROF_BONUS) : 1;
     let focused = false;
     let combinedArms = false;

@@ -29,6 +29,8 @@ const CASES: readonly PlaytestCase[] = [
   { mapId: 'twin-spires', seed: 2401, temperament: 'balanced', difficulty: 'standard', playerKiln: 'plate' },
   { mapId: 'sun-basin', seed: 3188, temperament: 'siege', difficulty: 'standard', playerKiln: 'lance' },
   { mapId: 'frost-rift', seed: 4815, temperament: 'balanced', difficulty: 'commander', playerKiln: 'lance' },
+  { mapId: 'mirror-atoll', seed: 5624, temperament: 'scout', difficulty: 'standard', playerKiln: 'plate' },
+  { mapId: 'stepped-quarry', seed: 6731, temperament: 'siege', difficulty: 'standard', playerKiln: 'lance' },
   { mapId: 'shattered-mesa', seed: 1979, temperament: 'balanced', difficulty: 'casual', playerKiln: 'lance' },
 ];
 

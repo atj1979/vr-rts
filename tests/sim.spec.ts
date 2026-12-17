@@ -1164,6 +1164,43 @@ for (const livId of LIVERY_IDS) {
   }
 }
 
+// --- Variety Sprint 2: Mirror Atoll & Stepped Quarry terrain generation & biome twists ---
+for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
+  const mSim = new Simulation(5624, mapId);
+  check(mSim.map.mapId === mapId, `Simulation builds ${mapId}`);
+  check(mSim.nodes.length >= 12, `${mapId} spawns symmetric resource veins`);
+  check(mSim.features.length >= 6, `${mapId} spawns symmetric landscape features`);
+  // Verify exact 180-degree rotational elevation symmetry
+  const h1 = mSim.sampleHeight(10, 12);
+  const h2 = mSim.sampleHeight(MAP_W - 10, MAP_H - 12);
+  check(Math.abs(h1 - h2) < 1e-4, `${mapId} terrain elevation is 180-degree rotationally symmetric`);
+}
+{
+  const atoll = new Simulation(5624, 'mirror-atoll');
+  const rampart = atoll.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+  const drySpeed = (() => {
+    rampart.x = 6.5;
+    rampart.z = 6.5;
+    return atoll.effectiveSpeed(rampart);
+  })();
+  // Sample a shallow lagoon coordinate (height < 0.34)
+  let shallowX = 20;
+  let shallowZ = 10;
+  for (let z = 8; z < 32; z++) {
+    for (let x = 8; x < 32; x++) {
+      if (atoll.sampleHeight(x, z) < 0.32) {
+        shallowX = x;
+        shallowZ = z;
+        break;
+      }
+    }
+  }
+  rampart.x = shallowX;
+  rampart.z = shallowZ;
+  const wetSpeed = atoll.effectiveSpeed(rampart);
+  check(drySpeed > wetSpeed, 'Mirror Atoll dry causeways/islands move faster than shallow lagoon');
+}
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

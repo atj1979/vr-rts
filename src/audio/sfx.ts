@@ -301,6 +301,8 @@ export class Sfx {
     if (mapId === 'twin-spires') return [130.8, 196.0, 293.7];
     if (mapId === 'sun-basin') return [98.0, 146.8, 196.0];
     if (mapId === 'frost-rift') return [146.8, 220.0, 329.6];
+    if (mapId === 'mirror-atoll') return [164.8, 246.9, 370.0];
+    if (mapId === 'stepped-quarry') return [116.5, 174.6, 261.6];
     return [110, 164.8, 220];
   }
 

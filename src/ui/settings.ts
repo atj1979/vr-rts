@@ -33,6 +33,18 @@ export const MAP_PRESETS: readonly MapPreset[] = [
     seed: 4815,
     description: 'Glacial chasm & 3 ice bridges · Twist: Glacial Glide (+15% speed on low ice).',
   },
+  {
+    id: 'mirror-atoll',
+    name: 'Mirror Atoll',
+    seed: 5624,
+    description: 'Shallow glass lagoon & stone causeways · Twist: Atoll Causeways (+12% dry stride).',
+  },
+  {
+    id: 'stepped-quarry',
+    name: 'Stepped Quarry',
+    seed: 6731,
+    description: '3-tier amphitheater terraces · Twist: Quarry Vantage (+15% high-ground damage).',
+  },
 ];
 
 export function pickRandomMap(rng: () => number = Math.random): MapPreset {
