@@ -21,6 +21,11 @@ export interface FeatureSite {
   cz: number;
 }
 
+export const SURFACE_NORMAL = 0;
+export const SURFACE_CAUSEWAY = 1;
+export const SURFACE_SCREE = 2;
+export const SURFACE_RESONANT = 3;
+
 export interface TerrainMap {
   w: number;
   h: number;
@@ -29,6 +34,8 @@ export interface TerrainMap {
   heights: Float32Array;
   /** Terrain impassable (cliffs). Buildings/nodes are layered on later. */
   terrainBlocked: Uint8Array;
+  /** Per-cell surface type: 0 = normal, 1 = causeway (+10% speed), 2 = scree (-15% speed), 3 = resonant pad (+sight). */
+  surfaces: Uint8Array;
   sites: {
     playerFoundry: { x: number; z: number };
     aiFoundry: { x: number; z: number };
@@ -37,6 +44,7 @@ export interface TerrainMap {
     decor: DecorSite[];
     features: FeatureSite[];
     relicAnchors: { x: number; z: number }[];
+    resonantPads: { x: number; z: number }[];
   };
 }
 
@@ -87,6 +95,7 @@ export function generateMap(seed: number, mapId: MapId = 'shattered-mesa'): Terr
 
   const nodes = placeBalancedNodes(terrainBlocked, seed, mapId);
   const features = placeBalancedFeatures(terrainBlocked, nodes, seed, mapId);
+  const { surfaces, resonantPads } = buildSurfaces(terrainBlocked, heights, nodes, mapId);
   const props = placeBiomeProps(terrainBlocked, heights, nodes, seed, mapId);
   const decor = placeBiomeDecor(terrainBlocked, heights, nodes, features, seed);
   const relicAnchors = contestedAnchors(mapId);
@@ -97,6 +106,7 @@ export function generateMap(seed: number, mapId: MapId = 'shattered-mesa'): Terr
     mapId,
     heights,
     terrainBlocked,
+    surfaces,
     sites: {
       playerFoundry: playerCell,
       aiFoundry: aiCell,
@@ -105,6 +115,7 @@ export function generateMap(seed: number, mapId: MapId = 'shattered-mesa'): Terr
       decor,
       features,
       relicAnchors,
+      resonantPads,
     },
   };
 }
@@ -663,6 +674,128 @@ function placeBiomeDecor(
     [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
   }
   return candidates.slice(0, 38);
+}
+
+/** Paint rotationally symmetric terrain surfaces: Ancient Causeways, Scree flanks, and Resonant Glass Pads. */
+function buildSurfaces(
+  blocked: Uint8Array,
+  heights: Float32Array,
+  nodes: TerrainMap['sites']['nodes'],
+  mapId: MapId,
+): { surfaces: Uint8Array; resonantPads: { x: number; z: number }[] } {
+  const surfaces = new Uint8Array(MAP_W * MAP_H);
+  const markSym = (x: number, z: number, kind: number) => {
+    if (x < 1 || z < 1 || x >= MAP_W - 1 || z >= MAP_H - 1) return;
+    const mx = MAP_W - 1 - x;
+    const mz = MAP_H - 1 - z;
+    if (!blocked[z * MAP_W + x]) surfaces[z * MAP_W + x] = kind;
+    if (!blocked[mz * MAP_W + mx]) surfaces[mz * MAP_W + mx] = kind;
+  };
+  const paintRoad = (pts: readonly [number, number][], halfWidth = 1) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i];
+      const [x1, z1] = pts[i + 1];
+      const steps = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+      for (let s = 0; s <= steps; s++) {
+        const t = steps === 0 ? 0 : s / steps;
+        const cx = Math.round(x0 + (x1 - x0) * t);
+        const cz = Math.round(z0 + (z1 - z0) * t);
+        for (let dz = -halfWidth; dz <= halfWidth; dz++) {
+          for (let dx = -halfWidth; dx <= halfWidth; dx++) {
+            if (Math.abs(dx) + Math.abs(dz) > halfWidth + 1) continue;
+            const px = cx + dx;
+            const pz = cz + dz;
+            // Don't paint inside Foundry starting aprons
+            if ((px < 9 && pz < 9) || (px > MAP_W - 10 && pz > MAP_H - 10)) continue;
+            markSym(px, pz, SURFACE_CAUSEWAY);
+          }
+        }
+      }
+    }
+  };
+
+  // 1. Ancient Causeways guiding natural lanes for each biome
+  if (mapId === 'twin-spires') {
+    paintRoad([[8, 8], [18, 7], [30, 10], [32, 32]], 1);
+  } else if (mapId === 'frost-rift') {
+    paintRoad([[8, 8], [20, 20], [32, 32]], 1);
+    paintRoad([[8, 8], [19, 8], [31, 10]], 0);
+  } else if (mapId === 'mirror-atoll') {
+    paintRoad([[8, 8], [20, 20], [32, 32]], 1);
+    // Dry high-ground island rings
+    for (let z = 3; z < MAP_H - 3; z++) {
+      for (let x = 3; x < MAP_W - 3; x++) {
+        if ((x < 9 && z < 9) || (x > MAP_W - 10 && z > MAP_H - 10)) continue;
+        if (!blocked[z * MAP_W + x] && sampleHeight(heights, x + 0.5, z + 0.5) >= 0.45) {
+          markSym(x, z, SURFACE_CAUSEWAY);
+        }
+      }
+    }
+  } else if (mapId === 'stepped-quarry') {
+    paintRoad([[8, 8], [16, 16], [20, 20]], 1);
+    paintRoad([[9, 20], [16, 20]], 1);
+    paintRoad([[20, 9], [20, 16]], 1);
+  } else {
+    paintRoad([[8, 8], [20, 20], [32, 32]], 1);
+  }
+
+  // 2. Symmetric Basalt Scree / Deep Drift shortcut patches on off-lane flanks
+  const screeCenter: [number, number] =
+    mapId === 'twin-spires'
+      ? [14, 24]
+      : mapId === 'frost-rift'
+        ? [13, 25]
+        : mapId === 'mirror-atoll'
+          ? [14, 21]
+          : [13, 25];
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (dx * dx + dz * dz > 5) continue;
+      const sx = screeCenter[0] + dx;
+      const sz = screeCenter[1] + dz;
+      const nearNode = nodes.some((n) => Math.hypot(n.x + 1 - (sx + 0.5), n.z + 1 - (sz + 0.5)) < 2.2);
+      if (nearNode || surfaces[sz * MAP_W + sx] === SURFACE_CAUSEWAY) continue;
+      markSym(sx, sz, SURFACE_SCREE);
+    }
+  }
+
+  // 3. Two symmetric Resonant Glass Pads (high-value flank scouting perches)
+  const padWish: [number, number] =
+    mapId === 'twin-spires'
+      ? [11, 29]
+      : mapId === 'mirror-atoll'
+        ? [11, 28]
+        : mapId === 'stepped-quarry'
+          ? [11, 27]
+          : [11, 28];
+  const resonantPads: { x: number; z: number }[] = [];
+  let chosen: { x: number; z: number } | null = null;
+  for (let r = 0; r <= 5 && !chosen; r++) {
+    for (let dz = -r; dz <= r && !chosen; dz++) {
+      for (let dx = -r; dx <= r && !chosen; dx++) {
+        const cx = padWish[0] + dx;
+        const cz = padWish[1] + dz;
+        const mx = MAP_W - 2 - cx;
+        const mz = MAP_H - 2 - cz;
+        if (!padFree(blocked, cx, cz, 2) || !padFree(blocked, mx, mz, 2)) continue;
+        const nearNode = nodes.some((n) => Math.hypot(n.x - cx, n.z - cz) < 3.0 || Math.hypot(n.x - mx, n.z - mz) < 3.0);
+        if (nearNode) continue;
+        chosen = { x: cx, z: cz };
+      }
+    }
+  }
+  if (chosen) {
+    for (let dz = 0; dz < 2; dz++) {
+      for (let dx = 0; dx < 2; dx++) {
+        markSym(chosen.x + dx, chosen.z + dz, SURFACE_RESONANT);
+      }
+    }
+    resonantPads.push(
+      { x: chosen.x + 1, z: chosen.z + 1 },
+      { x: MAP_W - 1 - chosen.x, z: MAP_H - 1 - chosen.z },
+    );
+  }
+  return { surfaces, resonantPads };
 }
 
 function fbm(x: number, y: number): number {

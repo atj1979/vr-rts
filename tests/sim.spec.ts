@@ -31,6 +31,7 @@ import { buildContextCommands } from '../src/ui/context-commands.ts';
 import { buildingRoleCard, obeliskRoleCard, unitRoleCard, wristActionHint } from '../src/ui/role-hints.ts';
 import { getNative, loadNative, useJsBackend } from '../src/wasm/native.ts';
 import { pickMap } from '../src/input/pick.ts';
+import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../src/sim/map.ts';
 
 let failed = 0;
 
@@ -1199,6 +1200,40 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   rampart.z = shallowZ;
   const wetSpeed = atoll.effectiveSpeed(rampart);
   check(drySpeed > wetSpeed, 'Mirror Atoll dry causeways/islands move faster than shallow lagoon');
+}
+
+// --- Variety Sprint 3: Terrain Surface Tiles (Causeways, Scree & Resonant Glass Pads) ---
+{
+  const sSim = new Simulation(1979, 'shattered-mesa');
+  let causewayCell: { x: number; z: number } | null = null;
+  let screeCell: { x: number; z: number } | null = null;
+  let normalCell: { x: number; z: number } | null = null;
+  for (let z = 4; z < MAP_H - 4; z++) {
+    for (let x = 4; x < MAP_W - 4; x++) {
+      const s = sSim.surfaceAt(x + 0.5, z + 0.5);
+      if (s === SURFACE_CAUSEWAY && !causewayCell) causewayCell = { x: x + 0.5, z: z + 0.5 };
+      else if (s === SURFACE_SCREE && !screeCell) screeCell = { x: x + 0.5, z: z + 0.5 };
+      else if (s === 0 && !normalCell && !sSim.map.terrainBlocked[z * MAP_W + x]) normalCell = { x: x + 0.5, z: z + 0.5 };
+    }
+  }
+  check(!!causewayCell && !!screeCell && sSim.map.sites.resonantPads.length === 2, 'shattered-mesa places causeway, scree, and 2 symmetric resonant pads');
+  if (causewayCell && screeCell && normalCell) {
+    const u = sSim.units.find((x) => x.alive && x.owner === 0 && x.kind === 'courier')!;
+    u.carry = null;
+    u.x = normalCell.x;
+    u.z = normalCell.z;
+    const baseSpd = sSim.effectiveSpeed(u);
+    u.x = causewayCell.x;
+    u.z = causewayCell.z;
+    const roadSpd = sSim.effectiveSpeed(u);
+    u.x = screeCell.x;
+    u.z = screeCell.z;
+    const screeSpd = sSim.effectiveSpeed(u);
+    check(roadSpd > baseSpd * 1.08, 'Ancient Causeway grants +10% move speed');
+    check(screeSpd < baseSpd * 0.88, 'Basalt Scree slows movement by 15%');
+  }
+  const pad = sSim.map.sites.resonantPads[0];
+  check(sSim.surfaceAt(pad.x - 0.2, pad.z - 0.2) === SURFACE_RESONANT, 'Resonant Glass Pad cells carry SURFACE_RESONANT');
 }
 
 if (failed) {
