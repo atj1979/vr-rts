@@ -767,7 +767,7 @@ body > button {
 }
 
 .menu-card.menu-wide {
-  width: min(600px, calc(100% - 32px));
+  width: min(680px, calc(100% - 32px));
 }
 
 .menu-card h1 {
@@ -842,7 +842,10 @@ body > button {
 
 .map-grid {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 10px;
+  max-height: 52vh;
+  overflow-y: auto;
 }
 
 .map-option {

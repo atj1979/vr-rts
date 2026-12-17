@@ -74,6 +74,13 @@ export function generateMap(seed: number, mapId: MapId = 'shattered-mesa'): Terr
       // Also carve the central glacial bridge directly across the Sun Obelisk.
       carveSymmetricCorridor(heights, terrainBlocked, playerCell.x + 1, playerCell.z + 1, aiCell.x + 1, aiCell.z + 1);
     }
+  } else if (mapId === 'stepped-quarry') {
+    // Carve 4 clean symmetric quarry ramp staircases linking high perimeter shelves, middle terraces, and sunken pit.
+    carveRampSymmetric(heights, 9, 9, 16, 16);
+    carveRampSymmetric(heights, 9, 20, 15, 20);
+    carveRampSymmetric(heights, 20, 9, 20, 15);
+    recomputeBlocked(heights, terrainBlocked);
+    carveSymmetricCorridor(heights, terrainBlocked, playerCell.x + 1, playerCell.z + 1, aiCell.x + 1, aiCell.z + 1);
   } else {
     carveSymmetricCorridor(heights, terrainBlocked, playerCell.x + 1, playerCell.z + 1, aiCell.x + 1, aiCell.z + 1);
   }
@@ -158,6 +165,35 @@ function rawBiomeHeight(x: number, z: number, seed: number, mapId: MapId): numbe
     return h;
   }
 
+  if (mapId === 'mirror-atoll') {
+    // Shallow shimmering lagoon (y ~ 0.18..0.28) with dry corner islands, central sanctuary & winding stone causeways
+    let h = 0.17 + Math.pow(n, 1.2) * 0.14;
+    const cornerA = Math.exp(-((x - 6.5) ** 2 + (z - 6.5) ** 2) / 56) * 0.52;
+    const cornerB = Math.exp(-((x - (MAP_W - 6.5)) ** 2 + (z - (MAP_H - 6.5)) ** 2) / 56) * 0.52;
+    const centerIsle = Math.exp(-(dx * dx + dz * dz) / 22) * 0.44;
+    // Central diagonal causeway
+    const diagDist = Math.abs(dx - dz) / Math.SQRT2;
+    const midCauseway = Math.exp(-(diagDist * diagDist) / 4.2) * 0.34;
+    // Twin curved stepping-stone flank islands
+    const sideIsleA = Math.exp(-((dx + 9) ** 2 + (dz - 9) ** 2) / 24) * 0.48;
+    const sideIsleB = Math.exp(-((dx - 9) ** 2 + (dz + 9) ** 2) / 24) * 0.48;
+    const outerArcA = Math.exp(-((x - 19) ** 2 / 44 + (z - 7.5) ** 2 / 7)) * 0.36;
+    const outerArcB = Math.exp(-((x - 21) ** 2 / 44 + (z - 32.5) ** 2 / 7)) * 0.36;
+    h += Math.max(cornerA, cornerB, centerIsle, midCauseway, sideIsleA, sideIsleB, outerArcA, outerArcB);
+    return Math.max(0.12, Math.min(0.88, h));
+  }
+
+  if (mapId === 'stepped-quarry') {
+    // Crisp 3-tier amphitheater quarry: sunken central pit (0.14) -> mid terrace (0.68) -> outer quarry rim (1.24)
+    const r = Math.hypot(dx, dz);
+    const tier1 = smooth(clamp((r - 5.6) / 1.15, 0, 1));
+    const tier2 = smooth(clamp((r - 12.2) / 1.15, 0, 1));
+    const overlookA = smooth(clamp((5.2 - Math.hypot(dx + 8, dz - 8)) / 1.1, 0, 1)) * 0.56;
+    const overlookB = smooth(clamp((5.2 - Math.hypot(dx - 8, dz + 8)) / 1.1, 0, 1)) * 0.56;
+    const micro = (n - 0.5) * 0.06;
+    return Math.max(0.1, Math.min(1.42, 0.14 + tier1 * 0.54 + tier2 * 0.54 + Math.max(overlookA, overlookB) + micro));
+  }
+
   // 'shattered-mesa': central sandstone rift with passable mid corridor and high flanking mesas
   let h = Math.pow(n, 1.2) * 1.15;
   const ridgeX = dx / 2.25;
@@ -231,6 +267,28 @@ function carveSymmetricCorridor(
   if (reachable(blocked, x0, z0, x1, z1)) return;
   carveSegmentSymmetric(heights, blocked, x0, z0, x1, z1);
   recomputeBlocked(heights, blocked);
+}
+
+/** Always grade a symmetric walkable ramp between two points (for stepped quarry staircases). */
+function carveRampSymmetric(heights: Float32Array, x0: number, z0: number, x1: number, z1: number): void {
+  const h0 = heights[z0 * (MAP_W + 1) + x0];
+  const h1 = heights[z1 * (MAP_W + 1) + x1];
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+  for (let i = 0; i <= steps; i++) {
+    const t = steps === 0 ? 0 : i / steps;
+    const x = Math.round(x0 + (x1 - x0) * t);
+    const z = Math.round(z0 + (z1 - z0) * t);
+    const h = h0 + (h1 - h0) * t;
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const vx = x + dx;
+        const vz = z + dz;
+        if (vx < 0 || vz < 0 || vx > MAP_W || vz > MAP_H) continue;
+        heights[vz * (MAP_W + 1) + vx] = h;
+        heights[(MAP_H - vz) * (MAP_W + 1) + (MAP_W - vx)] = h;
+      }
+    }
+  }
 }
 
 function carveSegmentSymmetric(
@@ -326,11 +384,23 @@ function placeBalancedNodes(blocked: Uint8Array, seed: number, mapId: MapId): Te
               { kind: 'flux', x: 11 + jx(2), z: 19 + jx(2) },
               { kind: 'cinder', x: 16 + jx(2), z: 22 + jx(2) },
             ]
-          : [
-              { kind: 'shard', x: 18, z: 18 },
-              { kind: 'flux', x: 20, z: 22 },
-              { kind: 'cinder', x: 15, z: 23 },
-            ];
+          : mapId === 'mirror-atoll'
+            ? [
+                { kind: 'shard', x: 18 + jx(2), z: 7 + jx(2) },
+                { kind: 'flux', x: 11 + jx(2), z: 27 + jx(2) },
+                { kind: 'cinder', x: 14 + jx(2), z: 15 + jx(2) },
+              ]
+            : mapId === 'stepped-quarry'
+              ? [
+                  { kind: 'shard', x: 18 + jx(2), z: 8 + jx(2) },
+                  { kind: 'flux', x: 11 + jx(2), z: 25 + jx(2) },
+                  { kind: 'cinder', x: 14 + jx(2), z: 16 + jx(2) },
+                ]
+              : [
+                  { kind: 'shard', x: 18, z: 18 },
+                  { kind: 'flux', x: 20, z: 22 },
+                  { kind: 'cinder', x: 15, z: 23 },
+                ];
 
   const placed: TerrainMap['sites']['nodes'] = [];
   const occupied = blocked.slice();
@@ -423,7 +493,6 @@ function contestedAnchors(mapId: MapId): { x: number; z: number }[] {
       { x: 27, z: 21 },
     ];
   }
-
   if (mapId === 'sun-basin') {
     return [
       { x: 19, z: 19 },
@@ -433,6 +502,28 @@ function contestedAnchors(mapId: MapId): { x: number; z: number }[] {
       { x: 19, z: 25 },
       { x: 11, z: 27 },
       { x: 27, z: 11 },
+    ];
+  }
+  if (mapId === 'mirror-atoll') {
+    return [
+      { x: 19, z: 19 },
+      { x: 11, z: 28 },
+      { x: 28, z: 11 },
+      { x: 19, z: 8 },
+      { x: 20, z: 31 },
+      { x: 14, z: 14 },
+      { x: 25, z: 25 },
+    ];
+  }
+  if (mapId === 'stepped-quarry') {
+    return [
+      { x: 19, z: 19 },
+      { x: 12, z: 27 },
+      { x: 27, z: 12 },
+      { x: 19, z: 9 },
+      { x: 20, z: 30 },
+      { x: 14, z: 20 },
+      { x: 25, z: 19 },
     ];
   }
   return [
@@ -521,6 +612,8 @@ function placeBalancedFeatures(
   if (mapId === 'sun-basin') wishes.push({ kind: 'bloom', x: 17, z: 22 });
   else if (mapId === 'twin-spires') wishes.push({ kind: 'beetle', x: 18, z: 9 });
   else if (mapId === 'frost-rift') wishes.push({ kind: 'bloom', x: 14, z: 18 });
+  else if (mapId === 'mirror-atoll') wishes.push({ kind: 'bloom', x: 11, z: 27 });
+  else if (mapId === 'stepped-quarry') wishes.push({ kind: 'beetle', x: 18, z: 9 });
 
   const features: FeatureSite[] = [];
   for (const wish of wishes) {

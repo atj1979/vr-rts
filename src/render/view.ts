@@ -156,6 +156,9 @@ export class Battlefield {
   private liveries: [GuildLivery, GuildLivery] = [GUILD_LIVERIES.sunburst, GUILD_LIVERIES.amethyst];
   private liverySerial = 0;
   private cornerLamps: THREE.Mesh[] = [];
+  private plinthMat: THREE.MeshStandardMaterial | null = null;
+  private lipMat: THREE.MeshStandardMaterial | null = null;
+  private waterMesh: THREE.Mesh | null = null;
   private carries: THREE.InstancedMesh;
   private boltsMesh: THREE.InstancedMesh;
   private beamsMesh: THREE.InstancedMesh;
@@ -894,6 +897,13 @@ export class Battlefield {
     this.syncFeatures(selected);
     this.syncObelisk();
     this.syncAmbientMotes();
+    if (this.waterMesh) {
+      const theme = BIOME_THEMES[this.sim.map.mapId];
+      const baseLevel = theme.waterLevel ?? 0.34;
+      this.waterMesh.position.y = baseLevel + Math.sin(this.time * 1.4) * 0.012;
+      const mat = this.waterMesh.material as THREE.MeshStandardMaterial;
+      mat.opacity = 0.5 + Math.sin(this.time * 2.1) * 0.05;
+    }
     this.syncCompass();
     this.syncOrderLines(selected);
     this.syncFx(dt);
@@ -968,13 +978,14 @@ export class Battlefield {
       this.mapRoot.remove(oldTerrain);
       disposeObject(oldTerrain, true);
     }
-    for (const name of ['biome-props', 'biome-decor-rocks', 'biome-decor-tufts']) {
+    for (const name of ['biome-props', 'biome-decor-rocks', 'biome-decor-tufts', 'biome-water']) {
       const old = this.mapRoot.getObjectByName(name);
       if (old) {
         this.mapRoot.remove(old);
         disposeObject(old);
       }
     }
+    this.waterMesh = null;
     if (this.fogMesh) {
       this.mapRoot.remove(this.fogMesh);
       disposeObject(this.fogMesh);
@@ -990,7 +1001,33 @@ export class Battlefield {
     }
     this.featureMeshes.clear();
 
+    const theme = BIOME_THEMES[this.sim.map.mapId];
+    if (this.plinthMat) this.plinthMat.color.set(theme.plinthColor);
+    if (this.lipMat) this.lipMat.color.set(theme.lipColor);
+
     this.mapRoot.add(buildTerrain(this.sim));
+    if (theme.waterLevel !== undefined && theme.waterColor) {
+      const water = new THREE.Mesh(
+        new THREE.PlaneGeometry(MAP_W - 0.2, MAP_H - 0.2, 1, 1),
+        new THREE.MeshStandardMaterial({
+          color: theme.waterColor,
+          emissive: theme.waterColor,
+          emissiveIntensity: 0.14,
+          roughness: 0.14,
+          metalness: 0.34,
+          transparent: true,
+          opacity: 0.52,
+          depthWrite: false,
+        }),
+      );
+      water.name = 'biome-water';
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(MAP_W / 2, theme.waterLevel, MAP_H / 2);
+      water.renderOrder = 1;
+      water.raycast = () => {};
+      this.mapRoot.add(water);
+      this.waterMesh = water;
+    }
     const props = buildBiomeProps(this.sim);
     if (props) this.mapRoot.add(props);
     for (const decoMesh of buildBiomeDecor(this.sim)) this.mapRoot.add(decoMesh);
@@ -2143,6 +2180,8 @@ export class Battlefield {
   private dressTable(): void {
     const ceramic = new THREE.MeshStandardMaterial({ color: '#2a2723', roughness: 0.78, metalness: 0.08 });
     const lip = new THREE.MeshStandardMaterial({ color: '#d9c7a4', roughness: 0.42, metalness: 0.18 });
+    this.plinthMat = ceramic;
+    this.lipMat = lip;
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(MAP_W + 3.2, 7.5, MAP_H + 3.2), ceramic);
     plinth.position.set(0, -3.75, 0);
     this.table.add(plinth);
@@ -2199,10 +2238,10 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
   const mesh = new THREE.Mesh(
     geo,
     new THREE.MeshStandardMaterial({
-      map: gridTexture(),
+      map: biomeGroundTexture(theme.groundStyle),
       vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.02,
+      roughness: theme.groundStyle === 'glacier' || theme.groundStyle === 'lagoon' ? 0.68 : 0.9,
+      metalness: theme.groundStyle === 'flagstone' || theme.groundStyle === 'glacier' ? 0.1 : 0.03,
     }),
   );
   mesh.name = 'terrain';
@@ -2290,6 +2329,23 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
       b.rotateZ(-0.28);
       b.translate(0.12, 0.13, 0.05);
       rockGeo = mergeDecorParts([a, b]);
+    } else if (sim.map.mapId === 'mirror-atoll') {
+      // Smooth coastal reef stone & sea-glass boulder
+      const a = new THREE.DodecahedronGeometry(0.22, 0);
+      a.scale(1.25, 0.55, 1.05);
+      a.translate(0, 0.1, 0);
+      const b = new THREE.DodecahedronGeometry(0.14, 0);
+      b.scale(1.1, 0.72, 1.1);
+      b.translate(0.14, 0.12, -0.06);
+      rockGeo = mergeDecorParts([a, b]);
+    } else if (sim.map.mapId === 'stepped-quarry') {
+      // Cut ashlar quarry stone blocks
+      const a = new THREE.BoxGeometry(0.34, 0.16, 0.24);
+      a.translate(0, 0.08, 0);
+      const b = new THREE.BoxGeometry(0.2, 0.14, 0.18);
+      b.rotateY(0.35);
+      b.translate(0.05, 0.22, -0.02);
+      rockGeo = mergeDecorParts([a, b]);
     } else {
       // Stepped sandstone shelf rock
       const a = new THREE.CylinderGeometry(0.2, 0.28, 0.14, 6);
@@ -2353,6 +2409,27 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
         shard.translate(Math.sin(a) * 0.08, 0.16, Math.cos(a) * 0.08);
         parts.push(shard);
       }
+      tuftGeo = mergeDecorParts(parts);
+    } else if (sim.map.mapId === 'mirror-atoll') {
+      // Branching sea-glass coral fan
+      const parts: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < 3; i++) {
+        const tilt = (i - 1) * 0.42;
+        const branch = new THREE.CylinderGeometry(0.022, 0.048, 0.34, 5);
+        branch.rotateZ(tilt);
+        branch.translate(Math.sin(tilt) * 0.08, 0.16, 0);
+        parts.push(branch);
+      }
+      tuftGeo = mergeDecorParts(parts);
+    } else if (sim.map.mapId === 'stepped-quarry') {
+      // Chiseled quartz obelisk tuft
+      const parts: THREE.BufferGeometry[] = [];
+      const main = new THREE.BoxGeometry(0.09, 0.34, 0.09);
+      main.translate(0, 0.17, 0);
+      const side = new THREE.BoxGeometry(0.07, 0.22, 0.07);
+      side.rotateZ(0.28);
+      side.translate(0.09, 0.11, 0.04);
+      parts.push(main, side);
       tuftGeo = mergeDecorParts(parts);
     } else {
       // 4-blade Glassbloom agave rosette
@@ -2437,19 +2514,137 @@ function quadIndex(quads: number): THREE.BufferAttribute {
   return new THREE.BufferAttribute(index, 1);
 }
 
-function gridTexture(): THREE.CanvasTexture {
+function biomeGroundTexture(
+  style: 'sandstone' | 'flagstone' | 'magma' | 'glacier' | 'lagoon' | 'quarry',
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (!ctx) return new THREE.CanvasTexture(canvas);
-  ctx.fillStyle = '#f3efe6';
+  // Base bright albedo multiplied by biome vertexColors
+  ctx.fillStyle = style === 'flagstone' ? '#e7eaef' : style === 'glacier' ? '#f3f9fd' : '#f3efe6';
   ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 3500; i++) {
-    ctx.fillStyle = `rgba(90, 70, 40, ${Math.random() * 0.07})`;
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+
+  // Deterministic pseudo-random so textures look consistent across reloads
+  let seed = 1337;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  if (style === 'sandstone') {
+    // Wind-blown contour strata + warm grit
+    ctx.strokeStyle = 'rgba(130, 96, 54, 0.14)';
+    ctx.lineWidth = 2;
+    for (let y = 12; y < 512; y += 18) {
+      ctx.beginPath();
+      for (let x = 0; x <= 512; x += 32) {
+        const wy = y + Math.sin(x * 0.03 + y * 0.07) * 5;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 2800; i++) {
+      ctx.fillStyle = `rgba(98, 74, 44, ${rnd() * 0.08})`;
+      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
+    }
+  } else if (style === 'flagstone') {
+    // Tiled obsidian-slate courtyard flagstones
+    ctx.strokeStyle = 'rgba(42, 50, 68, 0.24)';
+    ctx.lineWidth = 1.5;
+    const step = 512 / MAP_W;
+    for (let row = 0; row < MAP_W; row++) {
+      const y = row * step;
+      const offset = (row % 2) * (step * 0.5);
+      for (let col = -1; col <= MAP_W; col++) {
+        const x = col * step + offset;
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(30,38,54,0.06)';
+        ctx.fillRect(x, y, step, step);
+        ctx.strokeRect(x, y, step, step);
+      }
+    }
+  } else if (style === 'magma') {
+    // Cracked basalt crust with faint glowing ember fissures
+    for (let i = 0; i < 2400; i++) {
+      ctx.fillStyle = `rgba(54, 30, 22, ${rnd() * 0.11})`;
+      ctx.fillRect(rnd() * 512, rnd() * 512, 3, 2);
+    }
+    ctx.strokeStyle = 'rgba(255, 160, 72, 0.22)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 56; i++) {
+      let cx = rnd() * 512;
+      let cy = rnd() * 512;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 4; s++) {
+        cx += (rnd() - 0.5) * 44;
+        cy += (rnd() - 0.5) * 44;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+  } else if (style === 'glacier') {
+    // Crisp crystalline ice fracture lines + fine snow grain
+    ctx.strokeStyle = 'rgba(110, 178, 215, 0.25)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 64; i++) {
+      const x0 = rnd() * 512;
+      const y0 = rnd() * 512;
+      const ang = (rnd() * 0.8 + 0.2) * Math.PI;
+      const len = 24 + rnd() * 64;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 2400; i++) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.12 + rnd() * 0.18})`;
+      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
+    }
+  } else if (style === 'lagoon') {
+    // Sunlit shallow ripples & sandy shoal caustics
+    ctx.strokeStyle = 'rgba(130, 225, 232, 0.22)';
+    ctx.lineWidth = 1.6;
+    for (let y = 10; y < 512; y += 16) {
+      ctx.beginPath();
+      for (let x = 0; x <= 512; x += 24) {
+        const wy = y + Math.sin(x * 0.05 + y * 0.1) * 4;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 2000; i++) {
+      ctx.fillStyle = `rgba(80, 110, 96, ${rnd() * 0.06})`;
+      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
+    }
+  } else {
+    // 'quarry': chiselled ashlar rectangular masonry courses
+    const rowH = 512 / MAP_W;
+    const blockW = rowH * 2;
+    ctx.strokeStyle = 'rgba(72, 58, 42, 0.24)';
+    ctx.lineWidth = 1.3;
+    for (let r = 0; r < MAP_W; r++) {
+      const y = r * rowH;
+      const shift = (r % 2) * rowH;
+      for (let c = -1; c <= MAP_W / 2 + 1; c++) {
+        const x = c * blockW + shift;
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(255, 248, 232, 0.08)' : 'rgba(68, 54, 38, 0.07)';
+        ctx.fillRect(x, y, blockW, rowH);
+        ctx.strokeRect(x, y, blockW, rowH);
+      }
+    }
   }
-  ctx.strokeStyle = 'rgba(80, 64, 40, 0.28)';
+
+  // Subtle tactical cell grid overlaid consistently on every biome
+  ctx.strokeStyle =
+    style === 'glacier'
+      ? 'rgba(55, 110, 150, 0.24)'
+      : style === 'flagstone'
+        ? 'rgba(30, 38, 56, 0.22)'
+        : 'rgba(80, 64, 40, 0.24)';
   ctx.lineWidth = 1;
   for (let i = 0; i <= MAP_W; i++) {
     const p = (i / MAP_W) * 512;

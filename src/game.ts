@@ -87,10 +87,31 @@ export async function boot(root: HTMLElement): Promise<void> {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#12151c');
   scene.fog = new THREE.Fog('#12151c', 7, 18);
-  scene.add(new THREE.HemisphereLight('#d7e6ff', '#6d5a44', 1.15));
+  const hemi = new THREE.HemisphereLight('#d7e6ff', '#6d5a44', 1.15);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff3df', 1.45);
   sun.position.set(6, 10, 3);
   scene.add(sun);
+  const applyBiomeAtmosphere = (mapId: MapId | null) => {
+    if (!mapId) {
+      scene.background = new THREE.Color('#14161c');
+      scene.fog = new THREE.Fog('#14161c', 8, 18);
+      hemi.color.set('#d7e6ff');
+      hemi.groundColor.set('#6d5a44');
+      sun.color.set('#fff3df');
+      sun.intensity = 1.45;
+      sun.position.set(6, 10, 3);
+      return;
+    }
+    const theme = BIOME_THEMES[mapId];
+    scene.background = new THREE.Color(theme.bgHex);
+    scene.fog = new THREE.Fog(theme.bgHex, 7, 18);
+    hemi.color.set(theme.hemiSky);
+    hemi.groundColor.set(theme.hemiGround);
+    sun.color.set(theme.sunColor);
+    sun.intensity = theme.sunIntensity;
+    sun.position.set(...theme.sunPos);
+  };
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(5, 48),
     new THREE.MeshStandardMaterial({ color: '#191c22', roughness: 1, metalness: 0 }),
@@ -184,6 +205,9 @@ export async function boot(root: HTMLElement): Promise<void> {
   session.onPauseChange = (paused) => {
     applySettings({ ...settings, pauseTraining: paused });
   };
+  session.onMapChange = (mapId) => {
+    if (mode === 'match') applyBiomeAtmosphere(mapId);
+  };
   const devMenu = new DevToolsMenu(root);
   scene.add(devMenu.group);
   const galleryChrome = document.createElement('div');
@@ -247,8 +271,14 @@ export async function boot(root: HTMLElement): Promise<void> {
     xr.grabEnabled = next === 'match' && !inMatchDrill;
     xr.panelEnabled = next === 'match' && !inMatchDrill;
     syncChrome();
-    scene.background = new THREE.Color(next === 'gallery' ? '#14161c' : '#12151c');
-    scene.fog = new THREE.Fog(next === 'gallery' ? '#14161c' : '#12151c', next === 'gallery' ? 8 : 7, 18);
+    if (next === 'match') {
+      applyBiomeAtmosphere(session.mapId);
+    } else if (next === 'gallery') {
+      applyBiomeAtmosphere(null);
+    } else {
+      scene.background = new THREE.Color('#12151c');
+      scene.fog = new THREE.Fog('#12151c', 7, 18);
+    }
     if ((next === 'menu' || next === 'dev') && !renderer.xr.isPresenting) {
       camera.position.set(0, 1.55, 0.55);
       camera.lookAt(0, 1.25, -1.25);
@@ -561,6 +591,7 @@ class Match {
   mapId: MapId = 'shattered-mesa';
   seed = 1979;
   onPauseChange?: (paused: boolean) => void;
+  onMapChange?: (mapId: MapId) => void;
   private pauseAi = false;
   private revealMap = false;
   private strikeOnce = false;
@@ -1659,6 +1690,7 @@ class Match {
     this.view.bind(this.sim);
     this.sfx.setBiome(mapId);
     this.sfx.setTension(0);
+    this.onMapChange?.(mapId);
     const theme = BIOME_THEMES[mapId];
     this.note(`${this.mapName} — ${theme.modifierLabel}: ${theme.modifierBlurb}`);
     this.hud.setContact(false, this.lookHint);
