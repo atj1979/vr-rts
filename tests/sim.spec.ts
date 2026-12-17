@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import {
+  biomeFeatureStyle,
   BUILDING_STATS,
   CARRY_SPEED_FRACTION,
   COMBINED_ARMS_DMG_BONUS,
@@ -1234,6 +1235,26 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   }
   const pad = sSim.map.sites.resonantPads[0];
   check(sSim.surfaceAt(pad.x - 0.2, pad.z - 0.2) === SURFACE_RESONANT, 'Resonant Glass Pad cells carry SURFACE_RESONANT');
+}
+
+// --- Variety Sprint 4: Biome-adapted features & optional Board Twists (Relic Rush / Open Board) ---
+{
+  check(biomeFeatureStyle('frost-rift', 'bloom').label === 'Frostbloom Cluster', 'Frost Rift adapts Bloom feature name');
+  check(biomeFeatureStyle('sun-basin', 'beetle').label === 'Cinderback Pack', 'Sun Basin adapts Beetle feature name');
+  check(biomeFeatureStyle('mirror-atoll', 'bloom').label === 'Tidebloom Cluster', 'Mirror Atoll adapts Bloom feature name');
+
+  const openSim = new Simulation(1979, 'shattered-mesa', 'open-table');
+  check(openSim.cellVisible(0, 20, 20) && openSim.cellVisible(0, 35, 35), 'Open Board twist reveals full tabletop at start');
+  for (let i = 0; i < 10; i++) openSim.update(0.05);
+  check(openSim.cellVisible(0, 35, 35), 'Open Board twist keeps fog lifted across updates');
+
+  const rushSim = new Simulation(1979, 'shattered-mesa', 'relic-rush');
+  let rushRelics = 0;
+  for (let i = 0; i < 820; i++) {
+    rushSim.update(0.05);
+    for (const ev of rushSim.events) if (ev.type === 'relicSpawn') rushRelics++;
+  }
+  check(rushRelics >= 1, 'Relic Rush twist spawns its first relic by ~35s');
 }
 
 if (failed) {

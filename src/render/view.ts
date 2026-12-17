@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {
   BIOME_THEMES,
+  biomeFeatureStyle,
   BUILDING_STATS,
   GUILD_LIVERIES,
   isRelicKind,
-  MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
   RESOURCE_ASSET_ID,
@@ -1113,7 +1113,8 @@ export class Battlefield {
   private attachFeature(feat: MapFeature): void {
     const built = buildFeatureModel(feat.kind, 'v3');
     const group = built.root;
-    paintTeam(group, new THREE.Color(MAP_FEATURE_STATS[feat.kind].color), false);
+    const style = biomeFeatureStyle(this.sim.map.mapId, feat.kind);
+    paintTeam(group, new THREE.Color(style.color), false);
     this.applyLod(group);
     const bx = feat.cx + 0.5;
     const bz = feat.cz + 0.5;
@@ -1165,6 +1166,7 @@ export class Battlefield {
       }
       if (selected.has(feat.id)) {
         const y = this.sim.sampleHeight(feat.cx + 0.5, feat.cz + 0.5);
+        const featColor = biomeFeatureStyle(this.sim.map.mapId, feat.kind).color;
         if (this.rings.count < 96) {
           const idx = this.rings.count;
           _pos.set(feat.cx + 0.5, y + 0.06, feat.cz + 0.5);
@@ -1172,7 +1174,7 @@ export class Battlefield {
           _scale.set(0.95, 1, 0.95);
           _matrix.compose(_pos, _quat, _scale);
           this.rings.setMatrixAt(idx, _matrix);
-          this.rings.setColorAt(idx, _color.set(MAP_FEATURE_STATS[feat.kind].color));
+          this.rings.setColorAt(idx, _color.set(featColor));
           this.rings.count = idx + 1;
           this.rings.instanceMatrix.needsUpdate = true;
           if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
@@ -1185,7 +1187,7 @@ export class Battlefield {
           _quat.identity();
           _matrix.compose(_pos, _quat, _scale);
           this.bars.setMatrixAt(bi, _matrix);
-          this.bars.setColorAt(bi, _color.set(MAP_FEATURE_STATS[feat.kind].color));
+          this.bars.setColorAt(bi, _color.set(featColor));
           this.bars.count = bi + 1;
           this.bars.instanceMatrix.needsUpdate = true;
           if (this.bars.instanceColor) this.bars.instanceColor.needsUpdate = true;

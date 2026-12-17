@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import {
   BIOME_THEMES,
+  biomeFeatureStyle,
+  BOARD_TWIST_LABEL,
   BUILDING_STATS,
   isRelicKind,
-  MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
   resolveMatchLiveries,
   RESOURCE_LABEL,
   UNIT_STATS,
+  type BoardTwist,
   type BuildingKind,
   type GuildLivery,
   type KilnFire,
@@ -175,6 +177,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
     session.setAiDifficulty(settings.aiDifficulty);
+    session.setBoardTwist(settings.boardTwist);
     syncLiveries(settings);
     controls.muted = settings.muted;
     hud.setPause(settings.pauseTraining);
@@ -194,6 +197,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   session.pauseMatch = settings.pauseTraining;
   session.setAiTemperament(settings.aiTemperament);
   session.setAiDifficulty(settings.aiDifficulty);
+  session.setBoardTwist(settings.boardTwist);
   syncLiveries(settings);
   controls.muted = settings.muted;
   controls.onRestart = () => emitAction('match.restart');
@@ -647,7 +651,12 @@ class Match {
 
   private aiTemperament: AiTemperament = 'balanced';
   private aiDifficulty: AiDifficulty = 'casual';
+  private boardTwist: BoardTwist = 'classic';
   private liveries: [GuildLivery, GuildLivery] = resolveMatchLiveries('sunburst', 'balanced');
+
+  setBoardTwist(next: BoardTwist): void {
+    this.boardTwist = next;
+  }
 
   setLiveries(lumen: GuildLivery, umbra: GuildLivery): void {
     this.liveries = [lumen, umbra];
@@ -1684,7 +1693,7 @@ class Match {
   private restart(seed = this.seed, mapId = this.mapId): void {
     this.seed = seed;
     this.mapId = mapId;
-    this.sim = new Simulation(seed, mapId);
+    this.sim = new Simulation(seed, mapId, this.boardTwist);
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent(this.aiTemperament, this.aiDifficulty);
     this.view.bind(this.sim);
@@ -1692,7 +1701,8 @@ class Match {
     this.sfx.setTension(0);
     this.onMapChange?.(mapId);
     const theme = BIOME_THEMES[mapId];
-    this.note(`${this.mapName} — ${theme.modifierLabel}: ${theme.modifierBlurb}`);
+    const twistNote = this.boardTwist === 'classic' ? '' : ` · ${BOARD_TWIST_LABEL[this.boardTwist]}`;
+    this.note(`${this.mapName}${twistNote} — ${theme.modifierLabel}: ${theme.modifierBlurb}`);
     this.hud.setContact(false, this.lookHint);
     this.selected.clear();
     this.build = null;
@@ -1961,7 +1971,7 @@ class Match {
     } else if (h.kind === 'feature') {
       const f = this.sim.featureById(h.id);
       if (f?.active) {
-        this.view.setHoverCard(featureRoleCard(f.kind), h.x, h.z);
+        this.view.setHoverCard(featureRoleCard(f.kind, this.sim.map.mapId), h.x, h.z);
         this.view.showRangeRing(0, 0, 0);
         return;
       }
@@ -1999,13 +2009,13 @@ class Match {
             this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary);
             const liv = this.liveries[event.owner];
             this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, event.secondary ? liv.beamAlt : liv.beam, 0.26);
-            if (!event.secondary) this.sfx.prismBeam(this.cueAt(event.tx, event.tz));
+            if (!event.secondary) this.sfx.prismBeam(this.cueAt(event.tx, event.tz), event.owner);
           } else if (event.kind === 'warden') {
             // Twin Relic Warden prism-lances + bright impact ring
             this.view.addBeam(event.x - 0.14, event.z, event.tx, event.tz, event.owner, false);
             this.view.addBeam(event.x + 0.14, event.z, event.tx, event.tz, event.owner, true);
             this.view.addWave(event.tx, event.tz, 0.78, this.liveries[event.owner].bolt, 0.28);
-            this.sfx.prismBeam(this.cueAt(event.tx, event.tz));
+            this.sfx.prismBeam(this.cueAt(event.tx, event.tz), event.owner);
             if (event.owner === 0) this.feel('hit');
           } else if (event.kind === 'bastion') {
             // Double concentric siege crater shockwave + lasting blast scar on diorama
@@ -2014,17 +2024,19 @@ class Match {
             this.view.addWave(event.tx, event.tz, 1.95, event.focused ? '#ffe066' : slamColor, 0.4);
             this.view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
             this.view.addScar(event.tx, event.tz, 1.5, '#241a18', 130);
-            this.sfx.bastionImpact(this.cueAt(event.tx, event.tz));
+            this.sfx.bastionImpact(this.cueAt(event.tx, event.tz), event.owner);
           } else if (event.kind === 'rampart') {
             const plate = this.sim.kilnOf(event.owner) === 'plate';
             const hitCol = event.focused ? '#ffe066' : plate ? (event.owner === 0 ? '#ffb84d' : '#ff8c6b') : this.liveries[event.owner].bolt;
             this.view.addWave(event.tx, event.tz, plate ? 0.92 : 0.78, hitCol, 0.24);
-            if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
+            this.sfx.hit(this.cueAt(event.tx, event.tz), event.owner);
+            if (event.owner === 0) this.feel('hit');
           } else {
             const kiln = this.sim.kilnOf(event.owner);
             if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused, kiln);
             if (event.focused) this.view.addWave(event.tx, event.tz, 0.44, '#ffe066', 0.18);
-            if (event.owner === 0) { this.sfx.hit(this.cueAt(event.tx, event.tz)); this.feel('hit'); }
+            this.sfx.hit(this.cueAt(event.tx, event.tz), event.owner);
+            if (event.owner === 0) this.feel('hit');
           }
         }
       } else if (event.type === 'focusMark' && event.owner === 0) {
@@ -2033,8 +2045,8 @@ class Match {
         this.sfx.ready();
         this.note('Focus mark locked — group volley active');
       } else if (event.type === 'featureClaimed' && event.owner === 0) {
-        const stat = MAP_FEATURE_STATS[event.kind];
-        this.view.addWave(event.x, event.z, 1.15, stat.color, 0.34);
+        const fStyle = biomeFeatureStyle(this.sim.map.mapId, event.kind);
+        this.view.addWave(event.x, event.z, 1.15, fStyle.color, 0.34);
         const callout =
           event.kind === 'warden'
             ? event.mode === 'harvest'
@@ -2043,10 +2055,10 @@ class Match {
             : event.kind === 'bloom'
               ? '+25 FLUX'
               : '+35 SHARD';
-        this.view.addCallout(event.x, event.z, callout, stat.color);
+        this.view.addCallout(event.x, event.z, callout, fStyle.color);
         this.sfx.ready();
         const verb = event.mode === 'harvest' ? (event.kind === 'warden' ? 'restored — Relic Warden joined!' : 'harvested') : 'salvaged';
-        this.note(`${stat.label} ${verb}`);
+        this.note(`${fStyle.label} ${verb}`);
       } else if (event.type === 'featureReset') {
         if (this.sim.cellVisible(0, event.x, event.z)) {
           this.view.addPing(event.x, event.z);

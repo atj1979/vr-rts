@@ -14,12 +14,15 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await expect(page.getByTestId('menu-maps')).toBeVisible();
   await expect(page.getByTestId('menu-settings')).toBeVisible();
 
-  // Select Map lists all 4 prebuilt options + New Seed randomizer and launches chosen sector
+  // Select Map lists all 6 prebuilt options + Board Rules + New Seed randomizer and launches chosen sector
   await page.getByTestId('menu-maps').click();
   await expect(page.getByTestId('map-shattered-mesa')).toBeVisible();
   await expect(page.getByTestId('map-twin-spires')).toBeVisible();
   await expect(page.getByTestId('map-sun-basin')).toBeVisible();
   await expect(page.getByTestId('map-frost-rift')).toBeVisible();
+  await expect(page.getByTestId('map-mirror-atoll')).toBeVisible();
+  await expect(page.getByTestId('map-stepped-quarry')).toBeVisible();
+  await expect(page.getByTestId('board-twist-relic-rush')).toBeVisible();
   await expect(page.getByTestId('maps-new-seed')).toBeVisible();
   await page.getByTestId('map-twin-spires').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
@@ -41,6 +44,8 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
   await page.getByTestId('menu-settings').click();
   await expect(page.getByTestId('settings-mute')).toBeVisible();
+  await expect(page.getByTestId('livery-jade')).toBeVisible();
+  await page.getByTestId('livery-jade').click();
   await page.getByTestId('cam-speed-fast').click();
   await page.getByTestId('settings-mute').check();
   await page.getByTestId('settings-dev').click();

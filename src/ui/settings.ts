@@ -1,4 +1,4 @@
-import { LIVERY_IDS, type LiveryId, type MapId } from '../sim/defs.ts';
+import { BOARD_TWIST_IDS, LIVERY_IDS, type BoardTwist, type LiveryId, type MapId } from '../sim/defs.ts';
 import type { AiDifficulty, AiTemperament } from '../sim/ai.ts';
 
 export interface MapPreset {
@@ -70,6 +70,8 @@ export interface GameSettings {
   shoulderRay: boolean;
   /** Selected Glassworks guild livery palette for the player's Lumen forces. */
   playerLivery: LiveryId;
+  /** Optional match rule preset (Classic, Relic Rush, Open Board). */
+  boardTwist: BoardTwist;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -86,6 +88,7 @@ export function defaultSettings(): GameSettings {
     aiDifficulty: 'casual',
     shoulderRay: false,
     playerLivery: 'sunburst',
+    boardTwist: 'classic',
   };
 }
 
@@ -120,6 +123,10 @@ export function loadSettings(): GameSettings {
         typeof parsed.playerLivery === 'string' && LIVERY_IDS.includes(parsed.playerLivery as LiveryId)
           ? (parsed.playerLivery as LiveryId)
           : fallback.playerLivery,
+      boardTwist:
+        typeof parsed.boardTwist === 'string' && BOARD_TWIST_IDS.includes(parsed.boardTwist as BoardTwist)
+          ? (parsed.boardTwist as BoardTwist)
+          : fallback.boardTwist,
     };
   } catch {
     return fallback;

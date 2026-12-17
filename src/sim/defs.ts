@@ -18,6 +18,21 @@ export type MapId =
   | 'mirror-atoll'
   | 'stepped-quarry';
 export type MapFeatureKind = 'bloom' | 'beetle' | 'warden';
+export type BoardTwist = 'classic' | 'relic-rush' | 'open-table';
+
+export const BOARD_TWIST_IDS: readonly BoardTwist[] = ['classic', 'relic-rush', 'open-table'];
+
+export const BOARD_TWIST_LABEL: Record<BoardTwist, string> = {
+  classic: 'Classic',
+  'relic-rush': 'Relic Rush',
+  'open-table': 'Open Board',
+};
+
+export const BOARD_TWIST_HINT: Record<BoardTwist, string> = {
+  classic: 'Standard fog of war & relic pacing',
+  'relic-rush': 'Early & frequent mid-mesa relics (35s / 40s)',
+  'open-table': 'Fog lifted from start — pure tabletop chess',
+};
 
 export interface MapFeatureStat {
   label: string;
@@ -68,6 +83,47 @@ export const MAP_FEATURE_STATS: Record<MapFeatureKind, MapFeatureStat> = {
     attackReward: { shard: 85, cinder: 45 },
   },
 };
+
+const BIOME_FEATURE_OVERRIDES: Record<MapId, Record<MapFeatureKind, { label: string; color: string }>> = {
+  'shattered-mesa': {
+    bloom: { label: 'Glassbloom Cluster', color: '#ff7ad9' },
+    beetle: { label: 'Glassback Pack', color: '#ffb84d' },
+    warden: { label: 'Dormant Relic Warden', color: '#7dff9b' },
+  },
+  'twin-spires': {
+    bloom: { label: 'Voidbloom Cluster', color: '#c084fc' },
+    beetle: { label: 'Quartzback Pack', color: '#a5b4fc' },
+    warden: { label: 'Dormant Spire Warden', color: '#7dff9b' },
+  },
+  'sun-basin': {
+    bloom: { label: 'Emberbloom Cluster', color: '#ff7849' },
+    beetle: { label: 'Cinderback Pack', color: '#ffcf56' },
+    warden: { label: 'Dormant Forge Warden', color: '#ffe066' },
+  },
+  'frost-rift': {
+    bloom: { label: 'Frostbloom Cluster', color: '#67e8f9' },
+    beetle: { label: 'Iceback Pack', color: '#bae6fd' },
+    warden: { label: 'Dormant Glacier Warden', color: '#7ef0e4' },
+  },
+  'mirror-atoll': {
+    bloom: { label: 'Tidebloom Cluster', color: '#5eead4' },
+    beetle: { label: 'Reefback Pack', color: '#fde047' },
+    warden: { label: 'Dormant Reef Warden', color: '#7dff9b' },
+  },
+  'stepped-quarry': {
+    bloom: { label: 'Chiselbloom Cluster', color: '#f9a8d4' },
+    beetle: { label: 'Shaleback Pack', color: '#fbbf24' },
+    warden: { label: 'Dormant Quarry Warden', color: '#a3e635' },
+  },
+};
+
+/** Biome-native display name & emissive tint for neutral map features (rules stay identical). */
+export function biomeFeatureStyle(mapId: MapId, kind: MapFeatureKind): { label: string; color: string } {
+  return BIOME_FEATURE_OVERRIDES[mapId]?.[kind] ?? {
+    label: MAP_FEATURE_STATS[kind].label,
+    color: MAP_FEATURE_STATS[kind].color,
+  };
+}
 
 export interface BiomeTheme {
   id: MapId;

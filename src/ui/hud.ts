@@ -1,4 +1,5 @@
 import {
+  biomeFeatureStyle,
   BUILDING_STATS,
   FACTIONS,
   GUILD_LIVERIES,
@@ -729,7 +730,8 @@ export class Hud {
     }
     for (const feat of sim.features) {
       if (!feat.active || !sim.footprintExplored(0, feat.cx, feat.cz, 1, 1)) continue;
-      dot(feat.cx + 0.5, feat.cz + 0.5, MAP_FEATURE_STATS[feat.kind].color, feat.kind === 'warden' ? 2.5 : 1.75);
+      const fStyle = biomeFeatureStyle(sim.map.mapId, feat.kind);
+      dot(feat.cx + 0.5, feat.cz + 0.5, fStyle.color, feat.kind === 'warden' ? 2.5 : 1.75);
     }
     for (const building of sim.buildings) {
       if (!building.alive) continue;
@@ -1191,12 +1193,13 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     const feat = !unit && !building ? sim.featureById(id) : undefined;
     if (feat && selected.size === 1) {
       const stat = MAP_FEATURE_STATS[feat.kind];
+      const fStyle = biomeFeatureStyle(sim.map.mapId, feat.kind);
       const status = feat.active
         ? `HP ${Math.ceil(feat.hp)} / ${stat.hp} · Harvest ${feat.harvestLeft.toFixed(1)}s`
         : feat.respawnLeft > 0
           ? `Regrowing in ${Math.ceil(feat.respawnLeft)}s`
           : 'Claimed';
-      return `<b>${stat.label}</b> · Neutral (${stat.category})<br>${status} · ${stat.blurb}`;
+      return `<b>${fStyle.label}</b> · Neutral (${stat.category})<br>${status} · ${stat.blurb}`;
     }
     const node = !unit && !building && !feat ? sim.nodeById(id) : undefined;
     if (node && node.amount > 0 && selected.size === 1) {
