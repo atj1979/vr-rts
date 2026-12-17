@@ -1,4 +1,14 @@
-import { MAP_FEATURE_STATS, RESOURCE_LABEL, type BuildingKind, type KilnFire, type MapFeatureKind, type ResourceKind, type UnitKind } from '../sim/defs.ts';
+import {
+  biomeFeatureStyle,
+  MAP_FEATURE_STATS,
+  RESOURCE_LABEL,
+  type BuildingKind,
+  type KilnFire,
+  type MapFeatureKind,
+  type MapId,
+  type ResourceKind,
+  type UnitKind,
+} from '../sim/defs.ts';
 import type { ObeliskState } from '../sim/sim.ts';
 import type { HudAction } from './context-commands.ts';
 
@@ -108,10 +118,11 @@ export function nodeRoleCard(kind: ResourceKind, amount: number): RoleCard {
   };
 }
 
-export function featureRoleCard(kind: MapFeatureKind): RoleCard {
+export function featureRoleCard(kind: MapFeatureKind, mapId: MapId = 'shattered-mesa'): RoleCard {
   const stat = MAP_FEATURE_STATS[kind];
+  const style = biomeFeatureStyle(mapId, kind);
   return {
-    title: stat.label,
+    title: style.label,
     role: stat.category === 'ruin' ? 'Ancient Ruin' : stat.category === 'flora' ? 'Mesa Flora' : 'Mesa Fauna',
     perk:
       kind === 'warden'
@@ -119,7 +130,7 @@ export function featureRoleCard(kind: MapFeatureKind): RoleCard {
         : kind === 'bloom'
           ? 'Courier harvests Flux + Sunstone · Regrows'
           : 'Hunt for Sunstone + Shardglass · Respawns',
-    accent: stat.color,
+    accent: style.color,
   };
 }
 

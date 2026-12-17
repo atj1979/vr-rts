@@ -33,6 +33,7 @@ import {
   START_FLUX,
   START_SHARD,
   UNIT_STATS,
+  type BoardTwist,
   type BuildingKind,
   type CostFields,
   type KilnFire,
@@ -276,6 +277,7 @@ export type CommandIntent =
  */
 export class Simulation {
   readonly map: TerrainMap;
+  readonly boardTwist: BoardTwist;
   readonly units: Unit[] = [];
   readonly buildings: Building[] = [];
   readonly nodes: ResourceNode[] = [];
@@ -350,7 +352,9 @@ export class Simulation {
     Array.from({ length: 64 }, () => []),
   ];
 
-  constructor(seed = 1979, mapId: MapId = 'shattered-mesa') {
+  constructor(seed = 1979, mapId: MapId = 'shattered-mesa', twist: BoardTwist = 'classic') {
+    this.boardTwist = twist;
+    this.nextRelicAt = twist === 'relic-rush' ? 35 : RELIC_FIRST_SPAWN;
     this.map = generateMap(seed, mapId);
     this.blocked = this.map.terrainBlocked.slice();
     for (const site of this.map.sites.nodes) {
@@ -1783,6 +1787,12 @@ export class Simulation {
     this.lastFog = this.time;
     this.fogDirty = false;
     this.fogSerial++;
+    if (this.boardTwist === 'open-table') {
+      this.fog[0].fill(2);
+      this.fog[1].fill(2);
+      this.refreshGhosts();
+      return;
+    }
     for (const owner of [0, 1] as const) {
       const xs: number[] = [];
       const zs: number[] = [];
@@ -2363,7 +2373,8 @@ export class Simulation {
     if (this.time < this.nextRelicAt) return;
     const active = this.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
     if (active < RELIC_MAX_ACTIVE) this.spawnRelicNow();
-    this.nextRelicAt = this.time + RELIC_SPAWN_INTERVAL;
+    const interval = this.boardTwist === 'relic-rush' ? 40 : RELIC_SPAWN_INTERVAL;
+    this.nextRelicAt = this.time + interval;
   }
 
   private removeNode(nodeId: number): void {

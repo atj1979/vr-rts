@@ -2,7 +2,16 @@ import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
 import { loadBiomeRecords, MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
 import { AI_DIFFICULTY_LABEL, AI_TEMPERAMENT_LABEL, type AiDifficulty, type AiTemperament } from '../sim/ai.ts';
-import { GUILD_LIVERIES, LIVERY_IDS, rivalLiveryFor, type LiveryId } from '../sim/defs.ts';
+import {
+  BOARD_TWIST_HINT,
+  BOARD_TWIST_IDS,
+  BOARD_TWIST_LABEL,
+  GUILD_LIVERIES,
+  LIVERY_IDS,
+  rivalLiveryFor,
+  type BoardTwist,
+  type LiveryId,
+} from '../sim/defs.ts';
 
 export type FrontMenuView = 'home' | 'maps' | 'settings';
 
@@ -183,6 +192,8 @@ export class FrontMenu {
       this.updateSettings({ aiDifficulty: value });
     } else if (action === 'livery' && value && LIVERY_IDS.includes(value as LiveryId)) {
       this.updateSettings({ playerLivery: value as LiveryId });
+    } else if (action === 'board-twist' && value && BOARD_TWIST_IDS.includes(value as BoardTwist)) {
+      this.updateSettings({ boardTwist: value as BoardTwist });
     } else if (action === 'controls') this.onOpenControls();
     else if (action === 'dev') this.onOpenDev();
   }
@@ -226,6 +237,10 @@ export class FrontMenu {
       const idx = AI_DIFFICULTIES.findIndex((d) => d.value === this.settings.aiDifficulty);
       const next = AI_DIFFICULTIES[(idx + 1) % AI_DIFFICULTIES.length] ?? AI_DIFFICULTIES[1];
       this.updateSettings({ aiDifficulty: next.value });
+    } else if (id === 'set:twist') {
+      const idx = BOARD_TWIST_IDS.indexOf(this.settings.boardTwist);
+      const next = BOARD_TWIST_IDS[(idx + 1) % BOARD_TWIST_IDS.length] ?? 'classic';
+      this.updateSettings({ boardTwist: next });
     } else if (id === 'set:controls') this.onOpenControls();
     else if (id === 'set:dev') this.onOpenDev();
   }
@@ -261,6 +276,10 @@ export class FrontMenu {
         const active = this.settings.aiDifficulty === opt.value;
         return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="ai-diff" data-value="${opt.value}" data-testid="ai-diff-${opt.value}" title="${opt.hint}">${opt.label}</button>`;
       }).join('');
+      const twistButtons = BOARD_TWIST_IDS.map((id) => {
+        const active = this.settings.boardTwist === id;
+        return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="board-twist" data-value="${id}" data-testid="board-twist-${id}" title="${BOARD_TWIST_HINT[id]}">${BOARD_TWIST_LABEL[id]}</button>`;
+      }).join('');
       const records = loadBiomeRecords();
       const cards = MAP_PRESETS.map(
         (m, idx) => {
@@ -288,6 +307,10 @@ export class FrontMenu {
           <div class="setting-row">
             <span>Umbra AI Style</span>
             <div class="setting-ctrl seg-group">${aiButtons}</div>
+          </div>
+          <div class="setting-row">
+            <span>Board Rules</span>
+            <div class="setting-ctrl seg-group">${twistButtons}</div>
           </div>
           <div class="setting-row">
             <span>Mesa Seed</span>
@@ -388,8 +411,9 @@ export class FrontMenu {
       });
       this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, -0.46, 1.02, -1.25);
       this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0, 1.02, -1.25);
-      this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0.46, 1.02, -1.25);
-      this.makeButton('nav:home', 'Back', 0, 0.82, -1.25);
+      this.makeButton('set:twist', `Rules: ${BOARD_TWIST_LABEL[this.settings.boardTwist]}`, 0.46, 1.02, -1.25);
+      this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', -0.26, 0.82, -1.25);
+      this.makeButton('nav:home', 'Back', 0.26, 0.82, -1.25);
       return;
     }
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];

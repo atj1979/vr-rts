@@ -51,6 +51,8 @@ export class Sfx {
   private cue: { kind: Heard['kind']; x: number; z: number; at: [number, number, number] } | null = null;
   private side = 0;
   private ambOscs: OscillatorNode[] = [];
+  private ambNoiseFilter: BiquadFilterNode | null = null;
+  private ambNoiseGain: GainNode | null = null;
   private tensionGain: GainNode | null = null;
   private biomeId = 'shattered-mesa';
   private noiseBuf: AudioBuffer | null = null;
@@ -136,11 +138,17 @@ export class Sfx {
     this.tone(660, 0.1, 'triangle', 0.05);
   }
 
-  ready(place?: CuePlace): void {
+  ready(place?: CuePlace, owner: 0 | 1 = 0): void {
     const bus = this.bus(place, 'ready');
-    this.tone(523, 0.08, 'sine', 0.08, undefined, 0, bus);
-    this.tone(659, 0.1, 'sine', 0.07, undefined, 0, bus);
-    this.tone(784, 0.14, 'triangle', 0.06, undefined, 0, bus);
+    if (owner === 0) {
+      this.tone(523, 0.08, 'sine', 0.08, undefined, 0, bus);
+      this.tone(659, 0.1, 'sine', 0.07, undefined, 0, bus);
+      this.tone(784, 0.14, 'triangle', 0.06, undefined, 0, bus);
+    } else {
+      this.tone(392, 0.09, 'triangle', 0.065, undefined, 0, bus);
+      this.tone(466, 0.11, 'triangle', 0.055, undefined, 0, bus);
+      this.tone(587, 0.15, 'sine', 0.05, undefined, 0, bus);
+    }
   }
 
   relicSpawn(place?: CuePlace): void {
@@ -155,31 +163,52 @@ export class Sfx {
     this.tone(1400, 0.04, 'sine', 0.04, 1800);
   }
 
-  hit(place?: CuePlace): void {
+  hit(place?: CuePlace, owner: 0 | 1 = 0): void {
     const now = performance.now();
     if (now - this.lastHit < 90) return;
     this.lastHit = now;
     const bus = this.bus(place, 'hit');
-    this.noise(0.05, 900, 0.05, bus);
-    this.tone(180, 0.06, 'square', 0.03, undefined, 0, bus);
+    if (owner === 0) {
+      // Lumen: bright crisp glass-brass tap
+      this.noise(0.045, 1180, 0.048, bus);
+      this.tone(265, 0.055, 'triangle', 0.036, 185, 0, bus);
+    } else {
+      // Umbra: darker hollow obsidian crack
+      this.noise(0.055, 620, 0.042, bus);
+      this.tone(142, 0.068, 'sawtooth', 0.028, 92, 0, bus);
+    }
   }
 
-  prismBeam(place?: CuePlace): void {
+  prismBeam(place?: CuePlace, owner: 0 | 1 = 0): void {
     const now = performance.now();
     if (now - this.lastBeam < 120) return;
     this.lastBeam = now;
     const bus = this.bus(place, 'hit');
-    this.tone(1120, 0.14, 'triangle', 0.055, 620, 0, bus);
-    this.tone(1680, 0.1, 'sine', 0.035, 940, 0, bus);
+    if (owner === 0) {
+      // Lumen: bright glass-harp major fifth shimmer
+      this.tone(1140, 0.14, 'triangle', 0.055, 660, 0, bus);
+      this.tone(1710, 0.11, 'sine', 0.035, 990, 0, bus);
+    } else {
+      // Umbra: darker obsidian crystal resonance
+      this.tone(740, 0.15, 'sawtooth', 0.042, 415, 0, bus);
+      this.tone(1110, 0.12, 'triangle', 0.03, 590, 0, bus);
+    }
   }
 
-  bastionImpact(place?: CuePlace): void {
+  bastionImpact(place?: CuePlace, owner: 0 | 1 = 0): void {
     const now = performance.now();
     if (now - this.lastSiege < 140) return;
     this.lastSiege = now;
     const bus = this.bus(place, 'hit');
-    this.tone(110, 0.22, 'sawtooth', 0.075, 48, 0, bus);
-    this.noise(0.14, 340, 0.06, bus);
+    if (owner === 0) {
+      // Lumen: heavy brass-anvil shock thump
+      this.tone(128, 0.21, 'triangle', 0.08, 56, 0, bus);
+      this.noise(0.13, 420, 0.058, bus);
+    } else {
+      // Umbra: deep seismic obsidian slam
+      this.tone(92, 0.24, 'sawtooth', 0.072, 38, 0, bus);
+      this.noise(0.15, 240, 0.058, bus);
+    }
   }
 
   alarm(place?: CuePlace): void {
@@ -288,6 +317,13 @@ export class Sfx {
     this.ambOscs.forEach((osc, i) => {
       osc.frequency.setTargetAtTime(freqs[i] ?? 110, t, 0.35);
     });
+    if (this.ambNoiseFilter && this.ambNoiseGain) {
+      const bed = this.biomeBed(mapId);
+      this.ambNoiseFilter.type = bed.type;
+      this.ambNoiseFilter.frequency.setTargetAtTime(bed.freq, t, 0.4);
+      this.ambNoiseFilter.Q.setTargetAtTime(bed.q, t, 0.4);
+      this.ambNoiseGain.gain.setTargetAtTime(bed.gain, t, 0.4);
+    }
   }
 
   /** Ramp subtle low-end battle tension (0 = calm, 1 = active clash / contested Obelisk). */
@@ -304,6 +340,15 @@ export class Sfx {
     if (mapId === 'mirror-atoll') return [164.8, 246.9, 370.0];
     if (mapId === 'stepped-quarry') return [116.5, 174.6, 261.6];
     return [110, 164.8, 220];
+  }
+
+  private biomeBed(mapId: string): { type: BiquadFilterType; freq: number; q: number; gain: number } {
+    if (mapId === 'sun-basin') return { type: 'lowpass', freq: 165, q: 0.9, gain: 0.018 };
+    if (mapId === 'frost-rift') return { type: 'bandpass', freq: 1650, q: 3.2, gain: 0.008 };
+    if (mapId === 'twin-spires') return { type: 'bandpass', freq: 290, q: 2.8, gain: 0.012 };
+    if (mapId === 'mirror-atoll') return { type: 'bandpass', freq: 620, q: 0.85, gain: 0.01 };
+    if (mapId === 'stepped-quarry') return { type: 'bandpass', freq: 340, q: 2.0, gain: 0.011 };
+    return { type: 'bandpass', freq: 430, q: 1.5, gain: 0.01 };
   }
 
   private ambient(ctx: AudioContext, master: GainNode): void {
@@ -323,6 +368,28 @@ export class Sfx {
       osc.start();
       this.ambOscs.push(osc);
     });
+    // Gentle biome surface ambience bed (filtered noise — wind, caldera rumble, frost shimmer, or lagoon wash)
+    const bedLen = Math.floor(ctx.sampleRate * 2);
+    const bedBuf = ctx.createBuffer(1, bedLen, ctx.sampleRate);
+    const bedData = bedBuf.getChannelData(0);
+    for (let i = 0; i < bedLen; i++) bedData[i] = Math.random() * 2 - 1;
+    const bedSrc = ctx.createBufferSource();
+    bedSrc.buffer = bedBuf;
+    bedSrc.loop = true;
+    const bedFilter = ctx.createBiquadFilter();
+    const bedCfg = this.biomeBed(this.biomeId);
+    bedFilter.type = bedCfg.type;
+    bedFilter.frequency.value = bedCfg.freq;
+    bedFilter.Q.value = bedCfg.q;
+    const bedGain = ctx.createGain();
+    bedGain.gain.value = bedCfg.gain;
+    bedSrc.connect(bedFilter);
+    bedFilter.connect(bedGain);
+    bedGain.connect(master);
+    bedSrc.start();
+    this.ambNoiseFilter = bedFilter;
+    this.ambNoiseGain = bedGain;
+
     const tOsc = ctx.createOscillator();
     tOsc.type = 'triangle';
     tOsc.frequency.value = 73.4;
