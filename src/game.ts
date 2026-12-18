@@ -2061,6 +2061,7 @@ class Match {
             this.view.addWave(event.tx, event.tz, 1.95, event.focused ? '#ffe066' : slamColor, 0.4);
             this.view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
             this.view.addScar(event.tx, event.tz, 1.5, '#241a18', 130);
+            this.view.addBurst(event.tx, event.tz, 12, slamColor, 3.1, 0.95);
             this.sfx.bastionImpact(this.cueAt(event.tx, event.tz), event.owner);
           } else if (event.kind === 'rampart') {
             const plate = this.sim.kilnOf(event.owner) === 'plate';
@@ -2108,8 +2109,13 @@ class Match {
             event.kind === 'waystation' ||
             event.kind === 'spire';
           const r = isHall ? 2.1 : 0.85;
-          this.view.addWave(event.x, event.z, r, event.owner === 0 ? this.liveries[0].bolt : this.liveries[1].bolt, 0.4);
+          const liv = this.liveries[event.owner];
+          this.view.addWave(event.x, event.z, r, liv.bolt, 0.4);
           this.view.addScar(event.x, event.z, isHall ? 2.2 : 0.7, isHall ? '#18141a' : '#262024', isHall ? 180 : 95);
+          this.view.addBurst(event.x, event.z, isHall ? 24 : 10, liv.color, isHall ? 3.8 : 2.5, isHall ? 1.2 : 0.85);
+          if (isHall) {
+            this.view.addBurst(event.x, event.z, 12, event.owner === 0 ? liv.lumenHull : liv.umbraHull, 3.2, 1.1);
+          }
         }
       } else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
       else if (event.type === 'deliver' && event.owner === 0) {
