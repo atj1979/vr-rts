@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LEAN_DETENTS } from './lean.ts';
 import type { PointerSample } from './router.ts';
 import type { WristHand } from './profiles.ts';
 
@@ -640,7 +641,7 @@ export class XrRig {
     const prev = pivot.rotation.x;
     const next = THREE.MathUtils.clamp(prev + delta, -0.62, 0.16);
     pivot.rotation.x = next;
-    for (const stop of [0, -0.34, -0.58]) {
+    for (const stop of LEAN_DETENTS) {
       if ((prev - stop) * (next - stop) <= 0 && Math.abs(next - prev) > 1e-4) {
         this.onDetent?.();
         break;

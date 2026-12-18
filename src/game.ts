@@ -27,6 +27,7 @@ import { Sfx } from './audio/sfx.ts';
 import { Haptics, type HapticReason } from './audio/haptics.ts';
 import { DesktopControls } from './input/desktop.ts';
 import { pickMap, rayToMap, type PickHit } from './input/pick.ts';
+import { LEAN_DRAFTING, LEAN_FLAT } from './input/lean.ts';
 import { XrRig } from './input/xr.ts';
 import {
   activeProfile,
@@ -516,6 +517,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
     if (params.has('strike')) session.armStrike();
     if (params.has('nick')) session.armNick();
+    if (params.has('paused')) session.holdMatch();
     if (mode === 'gallery') await ensureGallery();
     if (mode === 'dev') await ensureDevMenu();
     applyMode(mode);
@@ -873,7 +875,17 @@ class Match {
   setDraftingTilt(on: boolean): void {
     const changed = this.draftingTilt !== on;
     this.draftingTilt = on;
-    if (changed) this.view.setLean(on ? -0.22 : 0);
+    if (changed) this.view.setLean(this.restingLean());
+  }
+
+  /** Freeze the match before the first tick. Orders still apply; the sim does not step. */
+  holdMatch(): void {
+    this.userPaused = true;
+    this.hud.setMatchPaused(true);
+  }
+
+  private restingLean(): number {
+    return this.draftingTilt ? LEAN_DRAFTING[0] : 0;
   }
 
   setBoardTwist(next: BoardTwist): void {
@@ -1913,7 +1925,7 @@ class Match {
 
   private stepLean(): void {
     if (this.context() === 'menu' || this.context() === 'scene') return;
-    const stops = this.draftingTilt ? [-0.22, -0.44, -0.6] : [0, -0.22, -0.44];
+    const stops = this.draftingTilt ? LEAN_DRAFTING : LEAN_FLAT;
     let index = 0;
     let best = Infinity;
     stops.forEach((stop, i) => {
@@ -1944,7 +1956,7 @@ class Match {
     const yaw = Math.atan2(-_earForward.x, -_earForward.z);
     this.view.table.quaternion.setFromAxisAngle(_up, yaw);
     this.view.table.scale.setScalar(0.04);
-    this.view.setLean(this.draftingTilt ? -0.22 : 0);
+    this.view.setLean(this.restingLean());
     this.note('Table recentered to your gaze');
     this.sfx.select();
     this.feel('detent');
@@ -2799,7 +2811,7 @@ class Match {
     this.view.table.rotation.set(0, 0, 0);
     this.view.table.quaternion.identity();
     this.view.table.scale.setScalar(0.04);
-    this.view.setLean(this.draftingTilt ? -0.22 : 0);
+    this.view.setLean(this.restingLean());
     this.desktop.yaw = 0.72;
     this.desktop.pitch = 0.96;
     this.desktop.dist = 1.7;

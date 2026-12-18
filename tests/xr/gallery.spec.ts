@@ -1,4 +1,12 @@
 import { expect, test } from '@playwright/test';
+import {
+  APPROVED_ARMORY_VERSION,
+  APPROVED_COURIER_VERSION,
+  APPROVED_DART_VERSION,
+  APPROVED_FOUNDRY_VERSION,
+  APPROVED_RAMPART_VERSION,
+  APPROVED_WAYSTATION_VERSION,
+} from '../../src/assets/approved.ts';
 
 interface ButtonPoint {
   id: string;
@@ -89,32 +97,32 @@ test('gallery grab, version, gather, and approve', async ({ page }) => {
 
   await poke(page, 'unit:dart');
   await page.waitForTimeout(800);
-  expect((await state(page)).version).toBe('v5');
+  expect((await state(page)).version).toBe(APPROVED_DART_VERSION);
   expect((await state(page)).selectedId).toContain('dart');
 
   await poke(page, 'unit:rampart');
   await page.waitForTimeout(800);
-  expect((await state(page)).version).toBe('v5');
+  expect((await state(page)).version).toBe(APPROVED_RAMPART_VERSION);
   expect((await state(page)).selectedId).toContain('rampart');
 
   await poke(page, 'unit:foundry');
   await page.waitForTimeout(800);
-  expect((await state(page)).version).toBe('v3');
+  expect((await state(page)).version).toBe(APPROVED_FOUNDRY_VERSION);
   expect((await state(page)).selectedId).toContain('foundry');
 
   await poke(page, 'unit:armory');
   await page.waitForTimeout(800);
-  expect((await state(page)).version).toBe('v3');
+  expect((await state(page)).version).toBe(APPROVED_ARMORY_VERSION);
   expect((await state(page)).selectedId).toContain('armory');
 
   await poke(page, 'unit:waystation');
   await page.waitForTimeout(800);
-  expect((await state(page)).version).toBe('v3');
+  expect((await state(page)).version).toBe(APPROVED_WAYSTATION_VERSION);
   expect((await state(page)).selectedId).toContain('waystation');
 
   await poke(page, 'unit:courier');
   await page.waitForTimeout(800);
-  expect((await state(page)).version).toBe('v9');
+  expect((await state(page)).version).toBe(APPROVED_COURIER_VERSION);
   expect((await state(page)).selectedId).toContain('courier');
   expect(errors, errors.join('\n')).toEqual([]);
 });
