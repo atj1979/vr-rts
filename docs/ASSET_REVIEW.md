@@ -1,12 +1,12 @@
 # Asset review
 
-Rigged units (`courier`, `dart`, `rampart`) are reviewed in VR, exported as JSON, and fed into the next modelling pass. Starting units receive 5 passes (`v1`–`v5`), and `courier` was extended through 9 passes (`v1`–`v9`).
+Rigged units (`courier`, `dart`, `rampart`, `prism`, `bastion`, `warden`) are reviewed in VR, exported as JSON, and fed into the next modelling pass. Combat units receive 5 passes (`v1`–`v5`), and `courier` was extended through 9 passes (`v1`–`v9`).
 
 ## Gallery
 
 The main menu has **Asset gallery**. The same room opens directly at `?gallery` (the site base is `/vr-rts/`, so the deployed URL is `https://atj1979.github.io/vr-rts/?gallery`). On desktop, click the top-left **Main menu** button or press `Esc` at any time to return to the main menu.
 
-Every unit and building stands on a pedestal at authored scale, where 1 cell = 1 meter. Unit iterations (`courier` `v1`–`v9`, `dart` `v1`–`v5`, `rampart` `v1`–`v5`) stand in labeled rows beside the unit switcher, and the version named in `src/assets/approved.ts` is marked `match`.
+Every unit and building stands on a pedestal at authored scale, where 1 cell = 1 meter. Unit iterations (`courier` `v1`–`v9`, `dart`/`rampart`/`prism`/`bastion`/`warden` `v1`–`v5`) stand in labeled rows beside the unit switcher, and the version named in `src/assets/approved.ts` is marked `match`.
 
 An inspect copy sits in front of the pedestals:
 

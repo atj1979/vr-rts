@@ -2,9 +2,9 @@
 export const APPROVED_COURIER_VERSION = 'v9';
 export const APPROVED_DART_VERSION = 'v5';
 export const APPROVED_RAMPART_VERSION = 'v5';
-export const APPROVED_PRISM_VERSION = 'v1';
-export const APPROVED_BASTION_VERSION = 'v1';
-export const APPROVED_WARDEN_VERSION = 'v1';
+export const APPROVED_PRISM_VERSION = 'v5';
+export const APPROVED_BASTION_VERSION = 'v5';
+export const APPROVED_WARDEN_VERSION = 'v5';
 export const APPROVED_FOUNDRY_VERSION = 'v3';
 export const APPROVED_ARMORY_VERSION = 'v3';
 export const APPROVED_WAYSTATION_VERSION = 'v3';

@@ -1,0 +1,41 @@
+{
+  "triangles": {
+    "lod0": 2416,
+    "lod1": 556
+  },
+  "drawCalls": {
+    "lod0": 2,
+    "lod1": 2
+  },
+  "bones": 9,
+  "influencesPerVertex": 1,
+  "textures": [
+    {
+      "name": "hull",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "name": "team_color",
+      "width": 512,
+      "height": 512
+    }
+  ],
+  "boundingRadius": 0.948,
+  "footprint": [
+    1,
+    1
+  ],
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "death",
+    "build",
+    "gather",
+    "work"
+  ],
+  "id": "warden",
+  "version": "v5"
+}

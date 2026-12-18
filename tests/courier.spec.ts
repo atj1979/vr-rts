@@ -184,7 +184,7 @@ for (const [id, versions, approved, build] of [
   ['bastion', BASTION_VERSIONS, APPROVED_BASTION_VERSION, buildBastion],
   ['warden', WARDEN_VERSIONS, APPROVED_WARDEN_VERSION, buildWarden],
 ] as const) {
-  check(versions.includes(approved), `${id} includes approved version ${approved}`);
+  check(versions.length === 5 && versions.includes(approved), `${id} has 5 versions including approved ${approved}`);
   for (const version of versions) {
     const model = build(version);
     const audit = auditModel(model);
@@ -213,5 +213,5 @@ if (failed) {
   process.exit(1);
 }
 console.log(
-  `unit & building checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length}, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length})`,
+  `unit & building checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length}, prism:${PRISM_VERSIONS.length}, bastion:${BASTION_VERSIONS.length}, warden:${WARDEN_VERSIONS.length}, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length})`,
 );

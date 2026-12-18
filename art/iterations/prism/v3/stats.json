@@ -1,0 +1,41 @@
+{
+  "triangles": {
+    "lod0": 2432,
+    "lod1": 532
+  },
+  "drawCalls": {
+    "lod0": 2,
+    "lod1": 2
+  },
+  "bones": 10,
+  "influencesPerVertex": 1,
+  "textures": [
+    {
+      "name": "hull",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "name": "team_color",
+      "width": 512,
+      "height": 512
+    }
+  ],
+  "boundingRadius": 0.867,
+  "footprint": [
+    1,
+    1
+  ],
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "death",
+    "build",
+    "gather",
+    "work"
+  ],
+  "id": "prism",
+  "version": "v3"
+}
