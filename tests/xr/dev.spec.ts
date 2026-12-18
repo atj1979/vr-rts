@@ -9,12 +9,13 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
 
-  // Home card shows Quick Start, Select Map, Settings
+  // Home card shows Quick Start, Today's Mesa, Select Map, Settings
   await expect(page.getByTestId('menu-quickstart')).toBeVisible();
+  await expect(page.getByTestId('menu-daily')).toBeVisible();
   await expect(page.getByTestId('menu-maps')).toBeVisible();
   await expect(page.getByTestId('menu-settings')).toBeVisible();
 
-  // Select Map lists all 6 prebuilt options + Board Rules + New Seed randomizer and launches chosen sector
+  // Select Map lists all 6 skirmish biomes + Peaceful Sandbox + Board Rules + New Seed randomizer
   await page.getByTestId('menu-maps').click();
   await expect(page.getByTestId('map-shattered-mesa')).toBeVisible();
   await expect(page.getByTestId('map-twin-spires')).toBeVisible();
@@ -22,22 +23,42 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await expect(page.getByTestId('map-frost-rift')).toBeVisible();
   await expect(page.getByTestId('map-mirror-atoll')).toBeVisible();
   await expect(page.getByTestId('map-stepped-quarry')).toBeVisible();
+  await expect(page.getByTestId('map-sandbox-mesa')).toBeVisible();
   await expect(page.getByTestId('board-twist-relic-rush')).toBeVisible();
   await expect(page.getByTestId('maps-new-seed')).toBeVisible();
-  await page.getByTestId('map-twin-spires').click();
+  await page.getByTestId('map-sandbox-mesa').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   let snap = await state(page);
+  expect(snap.mapId).toBe('sandbox-mesa');
+  expect(snap.buildings.filter((b) => b.owner === 1).length).toBe(0);
+  expect(snap.orders.filter((u) => u.owner === 1).length).toBe(0);
+  expect(snap.winner).toBeNull();
+  // Tabletop pause button toggles cleanly
+  await expect(page.getByTestId('match-pause')).toHaveText('Pause');
+  await page.getByTestId('match-pause').click();
+  await expect(page.getByTestId('match-pause')).toHaveText(/Resume/);
+  await page.getByTestId('match-pause').click();
+  await expect(page.getByTestId('match-pause')).toHaveText('Pause');
+
+  // Launch Twin Spires from Select Map & verify deterministic seed
+  await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
+  await page.getByTestId('menu-maps').click();
+  await page.getByTestId('map-twin-spires').click();
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
+  snap = await state(page);
   expect(snap.mapName).toBe('Twin Spires');
   expect(snap.mapId).toBe('twin-spires');
   expect(snap.seed).toBe(2401);
 
-  // Quick Start picks a map from the preset list and starts immediately
+  // Quick Start picks a skirmish map from the preset list and starts immediately
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
   await page.getByTestId('menu-quickstart').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   snap = await state(page);
   expect(MAP_PRESETS.map((m) => m.seed)).toContain(snap.seed);
+  expect(snap.mapId).not.toBe('sandbox-mesa');
 
   // Settings adjusts audio/camera speed and leads into Developer Tools
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
