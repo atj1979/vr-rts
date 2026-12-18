@@ -10,11 +10,14 @@ import {
   type StructureAssetKind,
 } from './approved.ts';
 import { ARMORY_VERSIONS, buildArmory } from './armory/build.ts';
+import { BASTION_VERSIONS, buildBastion } from './bastion/build.ts';
 import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
 import { buildDart, DART_VERSIONS } from './dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from './foundry/build.ts';
+import { buildPrism, PRISM_VERSIONS } from './prism/build.ts';
 import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
 import { SPIRE_VERSIONS, buildSpire } from './spire/build.ts';
+import { buildWarden, WARDEN_VERSIONS } from './warden/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
 import {
   BEETLE_VERSIONS,
@@ -33,6 +36,9 @@ export const UNIT_RIGS: Record<
   courier: { versions: COURIER_VERSIONS, build: buildCourier },
   dart: { versions: DART_VERSIONS, build: buildDart },
   rampart: { versions: RAMPART_VERSIONS, build: buildRampart },
+  prism: { versions: PRISM_VERSIONS, build: buildPrism },
+  bastion: { versions: BASTION_VERSIONS, build: buildBastion },
+  warden: { versions: WARDEN_VERSIONS, build: buildWarden },
 };
 
 export const STRUCTURE_RIGS: Record<

@@ -1,17 +1,23 @@
 import * as THREE from 'three';
 import {
   APPROVED_ARMORY_VERSION,
+  APPROVED_BASTION_VERSION,
   APPROVED_COURIER_VERSION,
   APPROVED_DART_VERSION,
   APPROVED_FOUNDRY_VERSION,
+  APPROVED_PRISM_VERSION,
   APPROVED_RAMPART_VERSION,
+  APPROVED_WARDEN_VERSION,
   APPROVED_WAYSTATION_VERSION,
 } from '../src/assets/approved.ts';
 import { ARMORY_VERSIONS, buildArmory } from '../src/assets/armory/build.ts';
+import { BASTION_VERSIONS, buildBastion } from '../src/assets/bastion/build.ts';
 import { COURIER_VERSIONS, buildCourier, poseCourier } from '../src/assets/courier/build.ts';
 import { DART_VERSIONS, buildDart } from '../src/assets/dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from '../src/assets/foundry/build.ts';
+import { PRISM_VERSIONS, buildPrism } from '../src/assets/prism/build.ts';
 import { RAMPART_VERSIONS, buildRampart } from '../src/assets/rampart/build.ts';
+import { WARDEN_VERSIONS, buildWarden } from '../src/assets/warden/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from '../src/assets/waystation/build.ts';
 import {
   APPROVED_BEETLE_VERSION,
@@ -170,6 +176,35 @@ for (const [id, versions, approved, build, fp] of [
   }
   if (fp === 1) {
     check(triCounts[0] < triCounts[1] && triCounts[1] < triCounts[2], `${id} grows in detail across v1 -> v2 -> v3 (${triCounts.join(' -> ')})`);
+  }
+}
+
+for (const [id, versions, approved, build] of [
+  ['prism', PRISM_VERSIONS, APPROVED_PRISM_VERSION, buildPrism],
+  ['bastion', BASTION_VERSIONS, APPROVED_BASTION_VERSION, buildBastion],
+  ['warden', WARDEN_VERSIONS, APPROVED_WARDEN_VERSION, buildWarden],
+] as const) {
+  check(versions.includes(approved), `${id} includes approved version ${approved}`);
+  for (const version of versions) {
+    const model = build(version);
+    const audit = auditModel(model);
+    check(audit.passed, `${id}@${version} passes headless audit (${audit.issues.join(', ')})`);
+    for (const clipName of ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work']) {
+      check(model.clips.some((c) => c.name === clipName), `${id}@${version} clip ${clipName}`);
+    }
+    const hull = model.root.getObjectByName(`${id}_lod0`)?.children[0] as THREE.SkinnedMesh;
+    model.root.updateMatrixWorld(true);
+    const pos = hull.geometry.getAttribute('position');
+    const raw = new THREE.Vector3();
+    const skinned = new THREE.Vector3();
+    let drift = 0;
+    for (let i = 0; i < pos.count; i += 17) {
+      raw.fromBufferAttribute(pos, i);
+      hull.getVertexPosition(i, skinned);
+      drift = Math.max(drift, raw.distanceTo(skinned));
+    }
+    check(drift < 0.001, `${id}@${version} rest pose is bound (${drift.toFixed(4)})`);
+    poseModel(model, 'attack', 0.35);
   }
 }
 
