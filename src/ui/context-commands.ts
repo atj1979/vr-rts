@@ -56,6 +56,7 @@ export type HudAction =
   | 'power.overcharge'
   | 'queue.cancel'
   | 'table.tilt.step'
+  | 'table.recenter'
   | 'coach.skip';
 
 export type SelectionContext =

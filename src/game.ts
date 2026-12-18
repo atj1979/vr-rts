@@ -76,9 +76,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   const canvas = document.createElement('canvas');
   canvas.className = 'view';
   root.appendChild(canvas);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor('#12151c', 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -173,6 +174,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     sfx.setOutput(settings.sfxVolume, settings.muted);
     session.haptics.enabled = settings.haptics;
     xr.shoulderRay = settings.shoulderRay;
+    session.setDraftingTilt(settings.draftingTilt);
     desktop.panSpeed = settings.cameraSpeed;
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
@@ -190,6 +192,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   sfx.setOutput(settings.sfxVolume, settings.muted);
   session.haptics.enabled = settings.haptics;
   xr.shoulderRay = settings.shoulderRay;
+  session.setDraftingTilt(settings.draftingTilt);
   xr.onDetent = (hand) => {
     session.haptics.pulse('detent', hand);
   };
@@ -275,11 +278,19 @@ export async function boot(root: HTMLElement): Promise<void> {
     xr.grabEnabled = next === 'match' && !inMatchDrill;
     xr.panelEnabled = next === 'match' && !inMatchDrill;
     syncChrome();
-    if (next === 'match') {
+    if (arSession && renderer.xr.isPresenting) {
+      scene.background = null;
+      scene.fog = null;
+      floor.visible = false;
+      renderer.setClearAlpha(0);
+    } else if (next === 'match') {
+      renderer.setClearAlpha(1);
       applyBiomeAtmosphere(session.mapId);
     } else if (next === 'gallery') {
+      renderer.setClearAlpha(1);
       applyBiomeAtmosphere(null);
     } else {
+      renderer.setClearAlpha(1);
       scene.background = new THREE.Color('#12151c');
       scene.fog = new THREE.Fog('#12151c', 7, 18);
     }
@@ -425,16 +436,60 @@ export async function boot(root: HTMLElement): Promise<void> {
     applyMode(mode);
   }
 
+  let arSession = false;
   const vrButton = VRButton.createButton(renderer, { optionalFeatures: ['hand-tracking', 'local-floor'] });
   document.body.appendChild(vrButton);
-  // iPhone Safari has no immersive WebXR. three's "WEBXR NOT AVAILABLE" badge would sit on top of
-  // the dock and menu, so drop it on touch devices that cannot enter VR. Desktop keeps the badge.
+  // Quest 3 / Mixed-Reality Passthrough button (shown automatically when immersive-ar is supported).
   const touchDevice = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const xrApi = (navigator as Navigator & { xr?: { isSessionSupported(mode: string): Promise<boolean> } }).xr;
+  const xrApi = (navigator as Navigator & {
+    xr?: {
+      isSessionSupported(mode: string): Promise<boolean>;
+      requestSession(mode: string, init?: { optionalFeatures?: string[] }): Promise<XRSession>;
+    };
+  }).xr;
   if (!xrApi) {
     if (touchDevice) vrButton.remove();
-  } else if (touchDevice) {
-    xrApi.isSessionSupported('immersive-vr').then((ok) => { if (!ok) vrButton.remove(); }, () => vrButton.remove());
+  } else {
+    if (touchDevice) {
+      xrApi.isSessionSupported('immersive-vr').then((ok) => { if (!ok) vrButton.remove(); }, () => vrButton.remove());
+    }
+    xrApi.isSessionSupported('immersive-ar').then((supported) => {
+      if (!supported) return;
+      const mrBtn = document.createElement('button');
+      mrBtn.type = 'button';
+      mrBtn.id = 'MRButton';
+      mrBtn.dataset.testid = 'mr-button';
+      mrBtn.textContent = 'ENTER MR (PASSTHROUGH)';
+      Object.assign(mrBtn.style, {
+        position: 'fixed',
+        bottom: '20px',
+        left: 'calc(50% + 92px)',
+        padding: '12px 14px',
+        border: '1px solid #7ef0e4',
+        borderRadius: '4px',
+        background: 'rgba(14, 24, 28, 0.82)',
+        color: '#dffbf8',
+        font: '600 13px sans-serif',
+        cursor: 'pointer',
+        zIndex: '999',
+      });
+      mrBtn.addEventListener('click', async () => {
+        if (renderer.xr.isPresenting) {
+          await renderer.xr.getSession()?.end();
+          return;
+        }
+        try {
+          arSession = true;
+          const xrSess = await xrApi.requestSession('immersive-ar', {
+            optionalFeatures: ['hand-tracking', 'local-floor'],
+          });
+          await renderer.xr.setSession(xrSess);
+        } catch {
+          arSession = false;
+        }
+      });
+      document.body.appendChild(mrBtn);
+    }, () => { /* AR unsupported */ });
   }
   const markTouchUi = () => {
     document.documentElement.classList.add('touch-ui');
@@ -452,13 +507,32 @@ export async function boot(root: HTMLElement): Promise<void> {
     document.addEventListener(name, (ev) => ev.preventDefault(), { passive: false });
   }
   renderer.xr.addEventListener('sessionstart', () => {
+    const sess = renderer.xr.getSession() as (XRSession & { environmentBlendMode?: string }) | null;
+    if (sess?.environmentBlendMode === 'alpha-blend' || sess?.environmentBlendMode === 'additive') {
+      arSession = true;
+    }
     hud.setVr(true);
     view.setVr(true);
     controls.setPresenting(true);
+    if (arSession) {
+      scene.background = null;
+      scene.fog = null;
+      floor.visible = false;
+      renderer.setClearAlpha(0);
+    }
     syncChrome();
     sfx.resume();
   });
   renderer.xr.addEventListener('sessionend', () => {
+    arSession = false;
+    renderer.setClearAlpha(1);
+    floor.visible = mode !== 'gallery';
+    if (mode === 'match') applyBiomeAtmosphere(session.mapId);
+    else if (mode === 'gallery') applyBiomeAtmosphere(null);
+    else {
+      scene.background = new THREE.Color('#12151c');
+      scene.fog = new THREE.Fog('#12151c', 7, 18);
+    }
     hud.setVr(false);
     view.setVr(false);
     controls.setPresenting(false);
@@ -655,7 +729,14 @@ class Match {
   private aiTemperament: AiTemperament = 'balanced';
   private aiDifficulty: AiDifficulty = 'casual';
   private boardTwist: BoardTwist = 'classic';
+  private draftingTilt = false;
   private liveries: [GuildLivery, GuildLivery] = resolveMatchLiveries('sunburst', 'balanced');
+
+  setDraftingTilt(on: boolean): void {
+    const changed = this.draftingTilt !== on;
+    this.draftingTilt = on;
+    if (changed) this.view.setLean(on ? -0.22 : 0);
+  }
 
   setBoardTwist(next: BoardTwist): void {
     this.boardTwist = next;
@@ -1111,6 +1192,7 @@ class Match {
     onAction('table.tilt.near', () => this.tipTable(-1));
     onAction('table.tilt.far', () => this.tipTable(1));
     onAction('table.tilt.step', () => this.stepLean());
+    onAction('table.recenter', () => this.recenterTable());
     onAction('table.grab', (pulse) => { if (pulse.index !== undefined) this.grabIds.add(pulse.index); });
     onAction('table.scale', (pulse) => { if (pulse.index !== undefined) this.scaleIds.add(pulse.index); });
     onAction('menu.toggle', () => {
@@ -1132,12 +1214,14 @@ class Match {
     const box = frame.xrMarquee;
     if (!box || this.context() === 'menu' || this.context() === 'scene') {
       this.marquee.visible = false;
+      this.view.showSweepBubble(0, 0, 0);
       return;
     }
     const start = this.pickRay(box.startOrigin, box.startDir);
     const end = this.pickRay(box.origin, box.dir);
     if (!start || !end) {
       this.marquee.visible = false;
+      this.view.showSweepBubble(0, 0, 0);
       return;
     }
     const y = 0.2;
@@ -1148,6 +1232,11 @@ class Match {
     pos.setXYZ(3, start.x, y, end.z);
     pos.needsUpdate = true;
     this.marquee.visible = true;
+    // Also render a glowing 3D sweep bubble centered on the VR selection sweep for clear depth reading.
+    const cx = (start.x + end.x) * 0.5;
+    const cz = (start.z + end.z) * 0.5;
+    const radius = Math.max(0.85, Math.hypot(end.x - start.x, end.z - start.z) * 0.54);
+    this.view.showSweepBubble(cx, cz, radius);
   }
 
   private capture(snapshot: DeviceSnapshot): void {
@@ -1674,7 +1763,7 @@ class Match {
 
   private stepLean(): void {
     if (this.context() === 'menu' || this.context() === 'scene') return;
-    const stops = [0, -0.34, -0.58];
+    const stops = this.draftingTilt ? [-0.22, -0.44, -0.6] : [0, -0.22, -0.44];
     let index = 0;
     let best = Infinity;
     stops.forEach((stop, i) => {
@@ -1685,6 +1774,29 @@ class Match {
       }
     });
     this.view.setLean(stops[(index + 1) % stops.length] ?? 0);
+    this.feel('detent');
+  }
+
+  /** Ergonomically snap the VR tabletop to chest height directly in front of the user's current gaze. */
+  private recenterTable(): void {
+    if (!this.renderer.xr.isPresenting) {
+      this.resetTable();
+      return;
+    }
+    const head = this.renderer.xr.getCamera();
+    head.getWorldPosition(_ear);
+    head.getWorldDirection(_earForward);
+    _earForward.y = 0;
+    if (_earForward.lengthSq() < 1e-4) _earForward.set(0, 0, -1);
+    else _earForward.normalize();
+    const tableY = Math.max(0.62, Math.min(1.18, _ear.y - 0.56));
+    this.view.table.position.set(_ear.x + _earForward.x * 0.56, tableY, _ear.z + _earForward.z * 0.56);
+    const yaw = Math.atan2(-_earForward.x, -_earForward.z);
+    this.view.table.quaternion.setFromAxisAngle(_up, yaw);
+    this.view.table.scale.setScalar(0.04);
+    this.view.setLean(this.draftingTilt ? -0.22 : 0);
+    this.note('Table recentered to your gaze');
+    this.sfx.select();
     this.feel('detent');
   }
 
@@ -2520,7 +2632,7 @@ class Match {
     this.view.table.rotation.set(0, 0, 0);
     this.view.table.quaternion.identity();
     this.view.table.scale.setScalar(0.04);
-    this.view.setLean(0);
+    this.view.setLean(this.draftingTilt ? -0.22 : 0);
     this.desktop.yaw = 0.72;
     this.desktop.pitch = 0.96;
     this.desktop.dist = 1.7;

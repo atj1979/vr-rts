@@ -984,6 +984,20 @@ export class Hud {
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Menu', 408, 40);
 
+    if (sim.winner === null) {
+      const centerHot = hoverAction === 'table.recenter';
+      this.vrButtons.push({ id: 'table.recenter', x: 28, y: 446, w: 120, h: 30 });
+      ctx.fillStyle = centerHot ? '#2e4a47' : '#1b2626';
+      roundRect(ctx, 28, 446, 120, 30, 8);
+      ctx.fill();
+      ctx.lineWidth = centerHot ? 3 : 1.5;
+      ctx.strokeStyle = centerHot ? '#ffffff' : '#7ef0e4';
+      ctx.stroke();
+      ctx.fillStyle = '#dffbf8';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText('Recenter', 56, 466);
+    }
+
     if (this.coachLive && sim.winner === null) {
       const hot = hoverAction === 'coach.skip';
       // Positioned in bottom-right footer band so it never overlaps 5-slot menus (y<=356) or drill buttons (y<=405).
