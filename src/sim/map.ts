@@ -205,6 +205,14 @@ function rawBiomeHeight(x: number, z: number, seed: number, mapId: MapId): numbe
     return Math.max(0.1, Math.min(1.42, 0.14 + tier1 * 0.54 + tier2 * 0.54 + Math.max(overlookA, overlookB) + micro));
   }
 
+  if (mapId === 'sandbox-mesa') {
+    // Open sunlit practice plateau with gentle rolling overlooks and plenty of buildable ground
+    const ridge = Math.exp(-((dx * dx + dz * dz) / 90)) * 0.24;
+    const perchA = Math.exp(-((dx + 10) ** 2 + (dz - 10) ** 2) / 18) * 0.62;
+    const perchB = Math.exp(-((dx - 10) ** 2 + (dz + 10) ** 2) / 18) * 0.62;
+    return Math.max(0.12, Math.pow(n, 1.15) * 0.55 + ridge + perchA + perchB);
+  }
+
   // 'shattered-mesa': central sandstone rift with passable mid corridor and high flanking mesas
   let h = Math.pow(n, 1.2) * 1.15;
   const ridgeX = dx / 2.25;
@@ -407,11 +415,18 @@ function placeBalancedNodes(blocked: Uint8Array, seed: number, mapId: MapId): Te
                   { kind: 'flux', x: 11 + jx(2), z: 25 + jx(2) },
                   { kind: 'cinder', x: 14 + jx(2), z: 16 + jx(2) },
                 ]
-              : [
-                  { kind: 'shard', x: 18, z: 18 },
-                  { kind: 'flux', x: 20, z: 22 },
-                  { kind: 'cinder', x: 15, z: 23 },
-                ];
+              : mapId === 'sandbox-mesa'
+                ? [
+                    { kind: 'shard', x: 15, z: 10 },
+                    { kind: 'flux', x: 11, z: 18 },
+                    { kind: 'cinder', x: 18, z: 15 },
+                    { kind: 'shard', x: 19, z: 22 },
+                  ]
+                : [
+                    { kind: 'shard', x: 18, z: 18 },
+                    { kind: 'flux', x: 20, z: 22 },
+                    { kind: 'cinder', x: 15, z: 23 },
+                  ];
 
   const placed: TerrainMap['sites']['nodes'] = [];
   const occupied = blocked.slice();

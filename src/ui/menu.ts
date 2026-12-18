@@ -400,20 +400,31 @@ export class FrontMenu {
     }
     if (this.view === 'maps') {
       const records = loadBiomeRecords();
-      const cols = MAP_PRESETS.length > 4 ? 3 : 2;
+      const skirmish = MAP_PRESETS.filter((m) => !m.sandbox);
+      const sandbox = MAP_PRESETS.find((m) => m.sandbox);
+      const cols = skirmish.length > 4 ? 3 : 2;
       const dx = cols === 3 ? 0.46 : 0.5;
-      MAP_PRESETS.forEach((m, i) => {
+      skirmish.forEach((m, i) => {
         const col = i % cols;
         const row = Math.floor(i / cols);
         const rec = records[m.id];
         const label = rec && rec.wins > 0 ? `★ ${m.name} (${rec.wins}W)` : m.name;
-        this.makeButton(`map:${m.id}`, label, (col - (cols - 1) * 0.5) * dx, 1.46 - row * 0.2, -1.25, i === 0);
+        this.makeButton(`map:${m.id}`, label, (col - (cols - 1) * 0.5) * dx, 1.5 - row * 0.19, -1.25, i === 0);
       });
-      this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, -0.46, 1.02, -1.25);
-      this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0, 1.02, -1.25);
-      this.makeButton('set:twist', `Rules: ${BOARD_TWIST_LABEL[this.settings.boardTwist]}`, 0.46, 1.02, -1.25);
-      this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', -0.26, 0.82, -1.25);
-      this.makeButton('nav:home', 'Back', 0.26, 0.82, -1.25);
+      if (sandbox) {
+        this.makeButton(`map:${sandbox.id}`, 'Sandbox (No Enemies)', -0.46, 1.11, -1.25);
+        this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, 0, 1.11, -1.25);
+        this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0.46, 1.11, -1.25);
+        this.makeButton('set:twist', `Rules: ${BOARD_TWIST_LABEL[this.settings.boardTwist]}`, -0.46, 0.91, -1.25);
+        this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0, 0.91, -1.25);
+        this.makeButton('nav:home', 'Back', 0.46, 0.91, -1.25);
+      } else {
+        this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, -0.46, 1.02, -1.25);
+        this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0, 1.02, -1.25);
+        this.makeButton('set:twist', `Rules: ${BOARD_TWIST_LABEL[this.settings.boardTwist]}`, 0.46, 1.02, -1.25);
+        this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', -0.26, 0.82, -1.25);
+        this.makeButton('nav:home', 'Back', 0.26, 0.82, -1.25);
+      }
       return;
     }
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];

@@ -32,8 +32,10 @@ export type HudAction =
   | 'order.retreat'
   | 'order.stop'
   | 'order.hold'
+  | 'order.patrol'
   | 'order.assistSelected'
   | 'order.callIdle'
+  | 'match.pause'
   | 'select.foundry'
   | 'select.armory'
   | 'select.idle'
@@ -115,8 +117,18 @@ export function buildContextCommands(
   selected: ReadonlySet<number>,
   buildMenuOpen: boolean,
   buildGhost: BuildingKind | null,
-  targetPower: 'scan' | 'overcharge' | null = null,
+  targetPower: 'scan' | 'overcharge' | 'patrol' | null = null,
 ): ContextMenuState {
+  if (targetPower === 'patrol') {
+    return {
+      kind: 'placement',
+      title: 'Set Patrol Point',
+      help: '<b>Patrol Route</b> · Click or trigger a point on the mesa · Units loop back & forth (combat squads attack foes along the way) · Esc / Right-click cancels',
+      slots: [
+        { id: 'build.cancel', label: 'Cancel Patrol', sub: 'Esc / Right-click', key: '1', enabled: true },
+      ],
+    };
+  }
   if (targetPower) {
     const label = targetPower === 'scan' ? 'Scan Flare (7.5m)' : 'Overcharge (6.5m)';
     return {
@@ -175,6 +187,7 @@ export function buildContextCommands(
           { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
           { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '4', enabled: true },
           { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '5', enabled: true },
+          { id: 'order.patrol', label: 'Patrol', sub: 'loop route', key: 'P', enabled: true },
         ],
       };
     }
@@ -191,6 +204,7 @@ export function buildContextCommands(
           { id: 'order.retreat', label: 'Retreat', sub: 'to Foundry', key: '3', enabled: true },
           { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '4', enabled: true },
           { id: 'power.overcharge', label: 'Overcharge', sub: ocCd > 0 ? `${ocCd}s rest` : '45 Sunstone · +30%', key: '5', enabled: ocReady, warn: !ocReady },
+          { id: 'order.patrol', label: 'Patrol', sub: 'guard & loop', key: 'P', enabled: true },
         ],
       };
     }
@@ -204,6 +218,7 @@ export function buildContextCommands(
         { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
         { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '4', enabled: true },
         { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '5', enabled: true },
+        { id: 'order.patrol', label: 'Patrol', sub: 'guard & loop', key: 'P', enabled: true },
       ],
     };
   }
@@ -328,10 +343,13 @@ export function resolveHoverIntent(
   selected: ReadonlySet<number>,
   hit: PickHit | null,
   buildGhost: BuildingKind | null,
-  targetPower: 'scan' | 'overcharge' | null = null,
+  targetPower: 'scan' | 'overcharge' | 'patrol' | null = null,
 ): HoverIntent | null {
   if (!hit) return null;
   if (targetPower) {
+    if (targetPower === 'patrol') {
+      return { label: 'Set Patrol waypoint (loop & guard)', tone: 'move' };
+    }
     return {
       label: targetPower === 'scan' ? 'Drop Scan Flare (7.5m reveal)' : 'Cast Overcharge (6.5m surge)',
       tone: targetPower === 'scan' ? 'build' : 'gather',

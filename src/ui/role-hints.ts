@@ -184,6 +184,8 @@ const WRIST_HINTS: Partial<Record<HudAction, string>> = {
   'power.overcharge': 'Overcharge: +30% squad speed & fire rate (45C)',
   'order.focus': 'Focus: Squad volley + combined-arms +15% bonus',
   'order.hold': 'Hold: Stand ground without chasing into traps',
+  'order.patrol': 'Patrol: Loop back & forth, attacking foes along the way',
+  'match.pause': 'Pause / Resume: Freeze skirmish while inspecting the board',
 };
 
 export function wristActionHint(action: HudAction | null): string | null {

@@ -70,13 +70,14 @@ export class Opponent {
   }
 
   update(sim: Simulation, dt: number): void {
-    if (sim.winner !== null) return;
+    if (sim.winner !== null || sim.sandbox) return;
     this.thinkIn -= dt;
     if (this.thinkIn > 0) return;
     // Deterministic jitter scaled by challenge level avoids lock-step resonance.
     const diff = DIFFICULTY[this.difficulty];
     this.thinkIn = diff.thinkBase + (this.thinkCount++ % 5) * 0.1;
     this.defend(sim);
+    if (this.difficulty !== 'casual') this.preserveElites(sim);
     this.economy(sim);
     if (this.difficulty !== 'casual') this.repairDamaged(sim);
     this.claimFeatures(sim);
@@ -409,6 +410,25 @@ export class Opponent {
     if (!fixer) return;
     const stat = BUILDING_STATS[hurt.kind];
     sim.command(1, [fixer.id], { type: 'repair', targetId: hurt.id, x: hurt.cx + stat.w / 2, z: hurt.cz + stat.h / 2 });
+  }
+
+  /** Standard/Commander AI withdraws critically wounded Tier-2/Hero units toward Waystation repair aura. */
+  private preserveElites(sim: Simulation): void {
+    const retreatHall =
+      sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'waystation' && b.buildLeft <= 0) ??
+      sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
+    if (!retreatHall) return;
+    const st = BUILDING_STATS[retreatHall.kind];
+    const rx = retreatHall.cx + st.w / 2;
+    const rz = retreatHall.cz + st.h / 2;
+    for (const unit of sim.units) {
+      if (!unit.alive || unit.owner !== 1) continue;
+      if (unit.kind !== 'prism' && unit.kind !== 'bastion' && unit.kind !== 'warden') continue;
+      if (unit.hp >= unit.hpMax * 0.35) continue;
+      if (Math.hypot(unit.x - rx, unit.z - rz) <= 4.5) continue;
+      if (unit.order?.type === 'move' && !unit.order.attackMove) continue;
+      sim.command(1, [unit.id], { type: 'move', x: rx, z: rz, attackMove: false });
+    }
   }
 
   private defend(sim: Simulation): void {
