@@ -45,6 +45,7 @@ const _dir = new THREE.Vector3();
 const _start = new THREE.Vector3();
 const _end = new THREE.Vector3();
 const _color = new THREE.Color();
+const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 interface SkinnedSlot {
   root: THREE.Object3D;
@@ -117,6 +118,29 @@ interface Scar {
   color: string;
 }
 
+interface Shard {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  spin: number;
+  life: number;
+  maxLife: number;
+  scale: number;
+  color: string;
+}
+
+interface UnitPose {
+  yaw: number;
+  recoil: number;
+  lastFlash: number;
+  lastAttackT: number;
+}
+
 interface Flare {
   x: number;
   z: number;
@@ -177,6 +201,13 @@ export class Battlefield {
   private pingsMesh: THREE.InstancedMesh;
   private scarsMesh: THREE.InstancedMesh;
   private scars: Scar[] = [];
+  private shardsMesh: THREE.InstancedMesh;
+  private shards: Shard[] = [];
+  private shadows: THREE.InstancedMesh;
+  private shadowCursor = 0;
+  private prevShadowCount = 0;
+  private readonly unitPoses = new Map<number, UnitPose>();
+  private weldSparkT = 0;
   private resonantPadMeshes: THREE.Mesh[] = [];
   private orderLines: THREE.LineSegments;
   private orderPos: Float32Array;
@@ -184,6 +215,7 @@ export class Battlefield {
   private focusRing: THREE.Mesh;
   private ghost: THREE.Group | null = null;
   private cursorRing: THREE.Mesh;
+  private cursorInner: THREE.Mesh;
   private dropArc: THREE.Line;
   private dropArcPos = new Float32Array(17 * 3);
   private rallyFlag: THREE.Group;
@@ -326,12 +358,37 @@ export class Battlefield {
       48,
     );
     this.scarsMesh.name = 'battle-scars';
+    this.shadows = this.makeInstances(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        map: blobShadowTexture(),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.62,
+      }),
+      256,
+    );
+    this.shadows.name = 'contact-shadows';
+    this.shadows.renderOrder = 0;
+    this.shardsMesh = this.makeInstances(
+      new THREE.OctahedronGeometry(0.11, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        roughness: 0.18,
+        metalness: 0.28,
+        emissive: '#333333',
+        emissiveIntensity: 0.42,
+      }),
+      160,
+    );
+    this.shardsMesh.name = 'glass-shards';
     this.orientFlat(this.rings);
     this.orientFlat(this.umbraRings);
     this.orientFlat(this.bars);
     this.orientFlat(this.wavesMesh);
     this.orientFlat(this.pingsMesh);
     this.orientFlat(this.scarsMesh);
+    this.orientFlat(this.shadows);
     this.orderPos = new Float32Array(MAX_ORDER_VERTS * 3);
     this.orderCol = new Float32Array(MAX_ORDER_VERTS * 3);
     const orderGeo = new THREE.BufferGeometry();
@@ -346,10 +403,16 @@ export class Battlefield {
     this.mapRoot.add(this.orderLines);
     this.cursorRing = new THREE.Mesh(
       new THREE.RingGeometry(0.45, 0.62, 20),
-      new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
     );
     this.cursorRing.rotation.x = -Math.PI / 2;
     this.cursorRing.visible = false;
+    this.cursorInner = new THREE.Mesh(
+      new THREE.RingGeometry(0.14, 0.24, 4),
+      new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    this.cursorInner.position.z = 0.01;
+    this.cursorRing.add(this.cursorInner);
     this.mapRoot.add(this.cursorRing);
     const arcGeo = new THREE.BufferGeometry();
     arcGeo.setAttribute('position', new THREE.BufferAttribute(this.dropArcPos, 3));
@@ -397,6 +460,8 @@ export class Battlefield {
     this.waves = [];
     this.pings = [];
     this.scars = [];
+    this.shards = [];
+    this.unitPoses.clear();
     this.clearFlares();
     this.crackCursor = 0;
     this.cracks.count = 0;
@@ -406,6 +471,9 @@ export class Battlefield {
     this.wavesMesh.count = 0;
     this.pingsMesh.count = 0;
     this.scarsMesh.count = 0;
+    this.shardsMesh.count = 0;
+    this.shadows.count = 0;
+    this.prevShadowCount = 0;
     this.rings.count = 0;
     this.umbraRings.count = 0;
     this.bars.count = 0;
@@ -579,6 +647,32 @@ export class Battlefield {
     if (this.scars.length > 48) this.scars.shift();
   }
 
+  /** Burst faceted glass-and-brass shards with gravity + tabletop bounce (1 GPU draw call). */
+  addBurst(x: number, z: number, count: number, color: string, speed = 2.6, scale = 1): void {
+    const baseY = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z))) + 0.35;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
+      const spd = speed * (0.45 + Math.random() * 0.85);
+      const life = 0.45 + Math.random() * 0.45;
+      this.shards.push({
+        x: x + (Math.random() - 0.5) * 0.25,
+        y: baseY + Math.random() * 0.3,
+        z: z + (Math.random() - 0.5) * 0.25,
+        vx: Math.cos(ang) * spd,
+        vy: 1.8 + Math.random() * (speed * 0.95),
+        vz: Math.sin(ang) * spd,
+        rx: Math.random() * Math.PI,
+        ry: Math.random() * Math.PI,
+        spin: 6 + Math.random() * 9,
+        life,
+        maxLife: life,
+        scale: scale * (0.65 + Math.random() * 0.7),
+        color,
+      });
+      if (this.shards.length > 160) this.shards.shift();
+    }
+  }
+
   /** Spawn a rising diegetic world-space callout pill on the mesa (works on Desktop, Touch, and VR). */
   addCallout(x: number, z: number, text: string, color = '#ffe066'): void {
     if (typeof document === 'undefined') return;
@@ -726,6 +820,24 @@ export class Battlefield {
     if (this.moteCursor > 0) this.motes.instanceMatrix.needsUpdate = true;
   }
 
+  private pushShadow(x: number, y: number, z: number, sx: number, sz = sx): void {
+    if (this.shadowCursor >= 256) return;
+    _pos.set(x, y + 0.025, z);
+    _quat.identity();
+    _scale.set(sx, 1, sz);
+    _matrix.compose(_pos, _quat, _scale);
+    this.shadows.setMatrixAt(this.shadowCursor, _matrix);
+    this.shadowCursor++;
+  }
+
+  private finishShadows(): void {
+    this.shadows.count = this.shadowCursor;
+    if (this.shadowCursor > 0 || this.prevShadowCount > 0) {
+      this.shadows.instanceMatrix.needsUpdate = true;
+    }
+    this.prevShadowCount = this.shadowCursor;
+  }
+
   showCursor(x: number, z: number, tone: 'gather' | 'move' | 'attack' | 'build' | 'select' | null, radius = 0.7): void {
     if (!tone) {
       this.cursorRing.visible = false;
@@ -734,17 +846,25 @@ export class Battlefield {
     const colors: Record<'gather' | 'move' | 'attack' | 'build' | 'select', string> = {
       gather: '#7ef0e4',
       move: '#8ee08a',
-      attack: '#ff7373',
+      attack: '#ff6b6b',
       build: '#f0c27a',
       select: '#f4efe4',
     };
     this.cursorRing.visible = true;
     const h = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z)));
     this.cursorRing.position.set(x, h + 0.09, z);
-    const pulse = 1 + Math.sin(this.time * 6.5) * 0.07;
+    const freq = tone === 'attack' ? 10 : tone === 'build' ? 5 : 6.5;
+    const amp = tone === 'attack' ? 0.11 : 0.07;
+    const pulse = 1 + Math.sin(this.time * freq) * amp;
     this.cursorRing.scale.setScalar(radius * pulse);
     const mat = this.cursorRing.material as THREE.MeshBasicMaterial;
     mat.color.set(colors[tone]);
+    const innerMat = this.cursorInner.material as THREE.MeshBasicMaterial;
+    innerMat.color.set(colors[tone]);
+    this.cursorInner.visible = tone !== 'select';
+    this.cursorInner.rotation.z =
+      tone === 'attack' ? this.time * 3.8 : tone === 'gather' ? this.time * 1.8 : Math.PI / 4;
+    this.cursorInner.scale.setScalar(tone === 'attack' ? 1.25 : 0.9);
   }
 
   setHoverEntity(id: number | null): void {
@@ -925,12 +1045,15 @@ export class Battlefield {
     this.crackCursor = 0;
     this.crackMarks = [];
     this.moteCursor = 0;
+    this.shadowCursor = 0;
+    this.weldSparkT = Math.max(0, this.weldSparkT - dt);
     this.syncUnits(selected, dt);
     this.finishMotes();
     this.syncBuildings(selected);
     this.finishCracks();
     this.syncNodes();
     this.syncFeatures(selected);
+    this.finishShadows();
     this.syncObelisk();
     this.syncAmbientMotes();
     if (this.waterMesh) {
@@ -1164,6 +1287,9 @@ export class Battlefield {
         group.scale.setScalar(s);
         group.rotation.z = 0;
       }
+      if (feat.active) {
+        this.pushShadow(group.position.x, group.position.y, group.position.z, 1.35);
+      }
       if (selected.has(feat.id)) {
         const y = this.sim.sampleHeight(feat.cx + 0.5, feat.cz + 0.5);
         const featColor = biomeFeatureStyle(this.sim.map.mapId, feat.kind).color;
@@ -1266,6 +1392,34 @@ export class Battlefield {
       if (!unit.alive && !unit.deathVisible) continue;
       buckets[unit.kind].push(unit);
     }
+    const turnAlpha = Math.min(1, 1 - Math.exp(-14 * Math.max(dt, 0.016)));
+    for (const kind of UNIT_KINDS) {
+      for (const unit of buckets[kind]) {
+        let pose = this.unitPoses.get(unit.id);
+        if (!pose) {
+          pose = { yaw: unit.yaw, recoil: 0, lastFlash: unit.flash, lastAttackT: unit.attackT };
+          this.unitPoses.set(unit.id, pose);
+        } else {
+          // Shortest-arc damped yaw interpolation + physical recoil on hit or shot
+          let diff = unit.yaw - pose.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          pose.yaw += diff * turnAlpha;
+          if (unit.flash > pose.lastFlash + 0.01 || (unit.anim === 'attack' && unit.attackT > pose.lastAttackT + 0.05)) {
+            pose.recoil = 1;
+          } else {
+            pose.recoil = Math.max(0, pose.recoil - dt * 6.5);
+          }
+          pose.lastFlash = unit.flash;
+          pose.lastAttackT = unit.attackT;
+        }
+      }
+    }
+    if (this.unitPoses.size > 220) {
+      for (const id of this.unitPoses.keys()) {
+        if (!this.sim.unitById(id)?.alive) this.unitPoses.delete(id);
+      }
+    }
     let ring = 0;
     let umbraRing = 0;
     let bar = 0;
@@ -1291,10 +1445,17 @@ export class Battlefield {
       batch.mesh.count = useInstanced ? count : 0;
       for (let i = 0; i < count; i++) {
         const unit = list[i];
+        const pose = this.unitPoses.get(unit.id);
+        const renderYaw = pose ? pose.yaw : unit.yaw;
+        const recoilPitch = pose ? -pose.recoil * 0.22 : 0;
         const y = this.sim.sampleHeight(unit.x, unit.z);
         const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
+        if (unit.alive) {
+          this.pushShadow(unit.x, y, unit.z, unitRingScaleFor(unit.kind) * 1.18);
+        }
         _pos.set(unit.x, y - sink * 0.45, unit.z);
-        _quat.setFromAxisAngle(_up, unit.yaw);
+        _euler.set(recoilPitch, renderYaw, 0);
+        _quat.setFromEuler(_euler);
         const s = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
         _scale.setScalar(s);
         _matrix.compose(_pos, _quat, _scale);
@@ -1457,11 +1618,14 @@ export class Battlefield {
         batch.skinnedById.set(unit.id, slot);
       }
       slot.root.visible = true;
+      const pose = this.unitPoses.get(unit.id);
+      const renderYaw = pose ? pose.yaw : unit.yaw;
+      const recoilPitch = pose ? -pose.recoil * 0.22 : 0;
       const y = this.sim.sampleHeight(unit.x, unit.z);
       const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
       const size = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
       slot.root.position.set(unit.x, y - sink * 0.45, unit.z);
-      slot.root.rotation.set(0, unit.yaw, 0);
+      slot.root.rotation.set(recoilPitch, renderYaw, 0, 'YXZ');
       slot.root.scale.setScalar(size);
       const flashing = unit.flash > 0;
       const frac = unit.alive && unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
@@ -1552,9 +1716,34 @@ export class Battlefield {
       const w = stat?.w ?? 2;
       const h = stat?.h ?? 2;
       const y = this.sim.sampleHeight(cx + w / 2, cz + h / 2);
-      group.position.set(cx + w / 2, y, cz + h / 2);
-      group.scale.set(1, 0.2 + 0.8 * progress, 1);
+      const underBuild = progress < 0.999;
+      // Rise naturally out of the foundation inside scaffolding rather than vertical squashing.
+      const riseDrop = underBuild ? (1 - progress) * 1.15 : 0;
+      group.position.set(cx + w / 2, y - riseDrop, cz + h / 2);
+      group.scale.set(1, 1, 1);
+      const paver = group.getObjectByName('faction-paver');
+      if (paver) paver.position.y = riseDrop;
+      let scaffold = group.getObjectByName('build-scaffold') as THREE.Group | undefined;
+      if (underBuild && !ghost) {
+        if (!scaffold) {
+          scaffold = buildScaffoldMesh(w, h);
+          group.add(scaffold);
+        }
+        scaffold.visible = true;
+        scaffold.position.y = riseDrop;
+        const brace = scaffold.getObjectByName('brace');
+        if (brace) brace.position.y = 0.25 + progress * 1.45;
+      } else if (scaffold) {
+        scaffold.visible = false;
+      }
+      if (!ghost) {
+        this.pushShadow(cx + w / 2, y, cz + h / 2, w * 1.24, h * 1.24);
+      }
       const live = this.sim.buildingById(id);
+      if (underBuild && !ghost && live && this.weldSparkT <= 0 && this.sim.countAssistants(live) > 0) {
+        this.weldSparkT = 0.34;
+        this.addBurst(cx + w / 2, cz + h / 2, 3, '#ffe066', 1.6, 0.55);
+      }
       const maxHp = stat?.hp ?? 1;
       const frac = !ghost && live ? live.hp / maxHp : 1;
       const woundStep = Math.round((1 - Math.min(1, Math.max(0, frac))) * 8);
@@ -1826,6 +2015,43 @@ export class Battlefield {
     if (scarCount > 0) {
       this.scarsMesh.instanceMatrix.needsUpdate = true;
       if (this.scarsMesh.instanceColor) this.scarsMesh.instanceColor.needsUpdate = true;
+    }
+
+    let shardCount = 0;
+    for (let i = this.shards.length - 1; i >= 0; i--) {
+      const sh = this.shards[i];
+      sh.life -= dt;
+      if (sh.life <= 0) {
+        this.shards.splice(i, 1);
+        continue;
+      }
+      sh.vy -= 9.5 * dt;
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      sh.z += sh.vz * dt;
+      const gy = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, sh.x)), Math.max(0, Math.min(MAP_H, sh.z))) + 0.06;
+      if (sh.y < gy) {
+        sh.y = gy;
+        sh.vy = Math.abs(sh.vy) * 0.36;
+        sh.vx *= 0.68;
+        sh.vz *= 0.68;
+      }
+      sh.rx += sh.spin * dt;
+      sh.ry += sh.spin * 0.7 * dt;
+      const fade = Math.min(1, sh.life / (sh.maxLife * 0.35));
+      _pos.set(sh.x, sh.y, sh.z);
+      _euler.set(sh.rx, sh.ry, 0);
+      _quat.setFromEuler(_euler);
+      _scale.setScalar(sh.scale * Math.max(0.05, fade));
+      _matrix.compose(_pos, _quat, _scale);
+      this.shardsMesh.setMatrixAt(shardCount, _matrix);
+      this.shardsMesh.setColorAt(shardCount, _color.set(sh.color));
+      shardCount++;
+    }
+    this.shardsMesh.count = shardCount;
+    if (shardCount > 0) {
+      this.shardsMesh.instanceMatrix.needsUpdate = true;
+      if (this.shardsMesh.instanceColor) this.shardsMesh.instanceColor.needsUpdate = true;
     }
 
     const focusId = this.sim.focusTargetId(0);
@@ -2928,6 +3154,57 @@ function buildUnitKilnCrest(fire: KilnFire, owner: number): THREE.Object3D {
     collar.position.set(0, 0.56, 0.06);
     group.add(collar);
   }
+  return group;
+}
+
+/** Soft radial contact-shadow disc texture for 1-draw-call tabletop grounding. */
+function blobShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(6, 8, 14, 0.72)');
+    grad.addColorStop(0.55, 'rgba(6, 8, 14, 0.32)');
+    grad.addColorStop(1, 'rgba(6, 8, 14, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Lightweight brass-and-cyan wireframe construction scaffold framing halls while built. */
+function buildScaffoldMesh(w: number, h: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'build-scaffold';
+  const postMat = new THREE.MeshBasicMaterial({ color: '#d6b274', transparent: true, opacity: 0.72 });
+  const braceMat = new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.65 });
+  const hw = w * 0.52;
+  const hh = h * 0.52;
+  const postGeo = new THREE.CylinderGeometry(0.032, 0.036, 1.85, 5);
+  for (const [ox, oz] of [[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]] as const) {
+    const post = new THREE.Mesh(postGeo, postMat);
+    post.position.set(ox, 0.92, oz);
+    group.add(post);
+  }
+  const brace = new THREE.Group();
+  brace.name = 'brace';
+  const barX = new THREE.BoxGeometry(w * 1.06, 0.045, 0.045);
+  const barZ = new THREE.BoxGeometry(0.045, 0.045, h * 1.06);
+  const bN = new THREE.Mesh(barX, braceMat);
+  bN.position.set(0, 0, -hh);
+  const bS = new THREE.Mesh(barX, braceMat);
+  bS.position.set(0, 0, hh);
+  const bW = new THREE.Mesh(barZ, braceMat);
+  bW.position.set(-hw, 0, 0);
+  const bE = new THREE.Mesh(barZ, braceMat);
+  bE.position.set(hw, 0, 0);
+  brace.add(bN, bS, bW, bE);
+  brace.position.y = 0.5;
+  group.add(brace);
   return group;
 }
 
