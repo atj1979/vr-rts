@@ -468,6 +468,9 @@ export async function boot(root: HTMLElement): Promise<void> {
   hud.onSceneStart = () => {
     if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_START);
   };
+  hud.onSceneExit = () => {
+    if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_EXIT);
+  };
   hud.onCoachSkip = () => session.dismissCoach();
   hud.onCopySeedLink = () => session.copySeedLink();
   hud.onToggleExample = () => {
@@ -677,6 +680,7 @@ export async function boot(root: HTMLElement): Promise<void> {
       return { mode: 'match', mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
     },
     project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
+    projectWorld: (x: number, y: number, z: number) => session.projectWorld(x, y, z),
     advance: (seconds: number) => session.advance(seconds),
   };
 
@@ -1232,7 +1236,11 @@ class Match {
       })),
       winner: this.sim.winner,
       wristButtons: this.renderer.xr.isPresenting && !this.training?.active
-        ? this.xr.wristCenters(this.hud.wristButtons.map((button) => ({ ...button })), this.hud.vrCanvas.width, this.hud.vrCanvas.height)
+        ? this.xr.wristCenters(
+            [...this.hud.wristButtons, ...this.hud.trainButtons].map((button) => ({ ...button })),
+            this.hud.vrCanvas.width,
+            this.hud.vrCanvas.height,
+          )
         : [],
       wristPanelDepthTest: (this.xr.panel.material as THREE.MeshBasicMaterial).depthTest,
       wristPanelRenderOrder: this.xr.panel.renderOrder,
@@ -2822,6 +2830,19 @@ class Match {
     return this.screenOf(x, y, z);
   }
 
+  /** Screen point of a world-space position. Training props are already in world space. */
+  projectWorld(x: number, y: number, z: number): { x: number; y: number } | null {
+    if (this.renderer.xr.isPresenting) return null;
+    this.camera.updateMatrixWorld();
+    _proj.set(x, y, z);
+    _proj.project(this.camera);
+    if (_proj.z > 1) return null;
+    return {
+      x: (_proj.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-_proj.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  }
+
   private screenOf(x: number, y: number, z: number): { x: number; y: number } | null {
     if (this.renderer.xr.isPresenting) return null;
     this.view.table.updateWorldMatrix(true, true);
@@ -2872,11 +2893,13 @@ function readHarness(): HarnessOptions {
   const params = new URLSearchParams(location.search);
   const enabled = params.has('harness');
   const raw = Number(params.get('trainingSeconds'));
+  const scaleRaw = Number(params.get('trainingScale'));
   return {
     enabled,
     trainingSeconds: enabled && Number.isFinite(raw) ? Math.min(60, Math.max(3, raw)) : 60,
     clockOnVr: enabled && params.has('clockOnVr'),
     instantBuild: enabled && params.has('instantBuild'),
+    timeScale: enabled && Number.isFinite(scaleRaw) && scaleRaw > 0 ? Math.min(6, scaleRaw) : 1,
   };
 }
 

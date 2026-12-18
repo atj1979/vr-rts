@@ -1,6 +1,8 @@
 export interface GlassreachHook {
   getState: () => unknown;
   project?: (x: number, y: number, z: number) => { x: number; y: number } | null;
+  /** Desktop screen point of a world-space position. Training props are already in world space. */
+  projectWorld?: (x: number, y: number, z: number) => { x: number; y: number } | null;
   /** Harness only. Moves the match clock forward without changing rules. */
   advance?: (seconds: number) => void;
 }
