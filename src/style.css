@@ -354,6 +354,7 @@ canvas.view {
 }
 
 .banner.hidden { display: none; }
+.banner.inspecting { pointer-events: none; background: transparent; }
 
 .banner-card {
   width: min(420px, calc(100vw - 32px));

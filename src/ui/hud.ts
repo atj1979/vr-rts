@@ -17,6 +17,7 @@ import type { Building, Simulation, Unit } from '../sim/sim.ts';
 import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../sim/map.ts';
 import { scenesForBuilding } from '../training/catalog.ts';
 import { boostGlyph, effectLine } from '../training/boosts.ts';
+import { loadDrillRecords, medalColor } from './settings.ts';
 import { wristActionHint } from './role-hints.ts';
 
 import {
@@ -52,6 +53,7 @@ export class Hud {
   onSceneStart: () => void = () => {};
   onToggleExample: () => void = () => {};
   onCoachSkip: () => void = () => {};
+  onCopySeedLink: () => void = () => {};
   coachLive = false;
   hints: Partial<Record<HudAction, string>> = {};
   toastText = '';
@@ -83,6 +85,7 @@ export class Hud {
   private vrButtons: ButtonBox[] = [];
   private vrCtx: CanvasRenderingContext2D | null;
   private bannerShown = false;
+  private bannerInspect = false;
   private lastStocksHtml = '';
   private lastSelectionHtml = '';
   private lastBackendText = '';
@@ -432,17 +435,31 @@ export class Hud {
     const wristDirty = presenting ? this.drawWrist(sim, selected, backend, wristHover, ctxView) : false;
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
+      this.banner.classList.remove('inspecting');
       this.bannerShown = false;
+      this.bannerInspect = false;
       return wristDirty;
     }
     if (this.bannerShown) return wristDirty;
     this.bannerShown = true;
-    this.banner.classList.remove('hidden');
+    this.bannerInspect = false;
+    this.banner.classList.remove('hidden', 'inspecting');
     const won = sim.winner === 0;
     const mins = Math.floor(sim.time / 60);
     const secs = Math.floor(sim.time % 60);
     const standing = sim.units.filter((u) => u.alive && u.owner === 0).length;
-    this.banner.innerHTML = `
+    const renderBanner = () => {
+      if (this.bannerInspect) {
+        this.banner.classList.add('inspecting');
+        this.banner.innerHTML = `<button type="button" class="inspect-return" data-testid="show-summary" style="position:fixed;right:20px;bottom:20px;pointer-events:auto;padding:10px 16px;border-radius:10px;border:1px solid #e39b3a;background:rgba(16,18,24,0.92);color:#f4efe4;font:600 13px system-ui,sans-serif;cursor:pointer;">Show Match Summary</button>`;
+        this.banner.querySelector('[data-testid="show-summary"]')?.addEventListener('click', () => {
+          this.bannerInspect = false;
+          renderBanner();
+        });
+        return;
+      }
+      this.banner.classList.remove('inspecting');
+      this.banner.innerHTML = `
       <div class="banner-card">
         <h2>${won ? 'The mesa is yours' : 'Foundry shattered'}</h2>
         <p>${won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.'}</p>
@@ -454,19 +471,34 @@ export class Hud {
           <span>Obelisk <b>${sim.stats.obeliskSurges[0]}</b></span>
           <span>Drills <b>${sim.stats.drillsCompleted}</b></span>
         </div>
-        ${buildSparklineSvg(sim.timeline, this.liveryColors[0], this.liveryColors[1])}
+        ${buildSparklineSvg(sim.timeline, this.liveryColors[0], this.liveryColors[1], sim.milestones)}
         <div class="banner-actions">
           <button type="button" data-testid="restart" data-action="match.restart">Rematch</button>
           <button type="button" data-testid="next-map" data-action="match.nextMap">Next Map</button>
+          <button type="button" data-testid="inspect-board">Inspect Board</button>
+          <button type="button" data-testid="copy-seed-link">Copy Link</button>
         </div>
       </div>`;
-    this.banner.querySelector('[data-action="match.restart"]')?.addEventListener('click', () => this.onAction('match.restart'), { once: true });
-    this.banner.querySelector('[data-action="match.nextMap"]')?.addEventListener('click', () => this.onAction('match.nextMap'), { once: true });
+      this.banner.querySelector('[data-action="match.restart"]')?.addEventListener('click', () => this.onAction('match.restart'), { once: true });
+      this.banner.querySelector('[data-action="match.nextMap"]')?.addEventListener('click', () => this.onAction('match.nextMap'), { once: true });
+      this.banner.querySelector('[data-testid="inspect-board"]')?.addEventListener('click', () => {
+        this.bannerInspect = true;
+        renderBanner();
+      });
+      this.banner.querySelector('[data-testid="copy-seed-link"]')?.addEventListener('click', () => {
+        this.onCopySeedLink();
+      });
+    };
+    renderBanner();
     return wristDirty;
   }
 
   get wristButtons(): readonly ButtonBox[] {
     return this.vrButtons;
+  }
+
+  get isInspecting(): boolean {
+    return this.bannerInspect;
   }
 
   hitVr(u: number, v: number): HudAction | null {
@@ -516,11 +548,18 @@ export class Hud {
       bar.appendChild(note);
       return;
     }
+    const drillRecs = loadDrillRecords();
     const add = (id: string, label: string) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.scene = id;
-      button.textContent = label;
+      const rec = drillRecs[id];
+      const mColor = rec ? medalColor(rec.medal) : '';
+      if (mColor) {
+        button.innerHTML = `${label} <span style="color:${mColor};" title="Best: ${rec.best} (${rec.medal})">★</span>`;
+      } else {
+        button.textContent = label;
+      }
       button.addEventListener('click', (ev) => {
         ev.stopPropagation();
         this.onTrain(id);
@@ -922,7 +961,7 @@ export class Hud {
       ctx.fillText(`Time ${mins}:${String(secs).padStart(2, '0')}  ·  Trained ${sim.stats.unitsTrained[0]}  ·  Standing ${standing}`, 42, 250);
       ctx.fillStyle = '#ffe066';
       ctx.fillText(`Relics ${sim.stats.relicsClaimed[0]}  ·  Obelisk ${sim.stats.obeliskSurges[0]}  ·  Drills ${sim.stats.drillsCompleted}`, 42, 284);
-      drawCanvasSparkline(ctx, sim.timeline, 28, 312, 456, 56, this.liveryColors[0], this.liveryColors[1]);
+      drawCanvasSparkline(ctx, sim.timeline, 28, 312, 456, 56, this.liveryColors[0], this.liveryColors[1], sim.milestones);
 
       this.vrButtons = [
         { id: 'match.restart', x: 28, y: 382, w: 220, h: 64 },
@@ -1106,22 +1145,29 @@ export class Hud {
       ctx.fillText('Hall drill', 28, slotsEnd + 11);
       const rowH = 27;
       const btnH = 23;
+      const drillRecs = loadDrillRecords();
       shown.forEach((choice, index) => {
         const col = index % 2;
         const row = Math.floor(index / 2);
         const x = 28 + col * 236;
         const y = slotsEnd + 16 + row * rowH;
         const hot = hoverTrain === choice.id;
+        const rec = drillRecs[choice.id];
+        const mColor = rec ? medalColor(rec.medal) : '';
         this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: btnH });
         ctx.fillStyle = hot ? '#1f3f3c' : '#24292b';
         roundRect(ctx, x, y, 220, btnH, 6);
         ctx.fill();
         ctx.lineWidth = hot ? 3 : 1.5;
-        ctx.strokeStyle = hot ? '#ffffff' : '#7ef0e4';
+        ctx.strokeStyle = hot ? '#ffffff' : mColor || '#7ef0e4';
         ctx.stroke();
         ctx.fillStyle = '#f4efe4';
         ctx.font = '12px system-ui, sans-serif';
-        ctx.fillText(choice.label.slice(0, 26), x + 8, y + 15);
+        ctx.fillText(choice.label.slice(0, 22), x + 8, y + 15);
+        if (mColor) {
+          ctx.fillStyle = mColor;
+          ctx.fillText('★', x + 202, y + 15);
+        }
       });
       slotsEnd += 16 + Math.ceil(shown.length / 2) * rowH;
     } else if (hall && hall.boostCooldown > 0) {
@@ -1368,27 +1414,39 @@ function buildSparklineSvg(
   samples: readonly { t: number; lumen: number; umbra: number }[],
   lumenColor = '#e39b3a',
   umbraColor = '#7d6bff',
+  milestones: readonly { t: number; label: string; color: string }[] = [],
 ): string {
   if (samples.length < 2) return '';
   const w = 320;
-  const h = 54;
+  const h = 56;
   const max = Math.max(10, ...samples.map((s) => Math.max(s.lumen, s.umbra)));
+  const maxT = Math.max(1, samples[samples.length - 1].t);
   const pts = (pick: (s: { lumen: number; umbra: number }) => number) =>
     samples
       .map((s, i) => {
         const x = (i / (samples.length - 1)) * (w - 8) + 4;
-        const y = h - 6 - (pick(s) / max) * (h - 14);
+        const y = h - 6 - (pick(s) / max) * (h - 16);
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(' ');
+  const pins = milestones
+    .map((m) => {
+      const px = Math.min(w - 6, Math.max(6, (m.t / maxT) * (w - 8) + 4));
+      return `<line x1="${px.toFixed(1)}" y1="4" x2="${px.toFixed(1)}" y2="${h - 4}" stroke="${m.color}" stroke-opacity="0.4" stroke-dasharray="2 2" /><circle cx="${px.toFixed(1)}" cy="8" r="3" fill="${m.color}"><title>${m.label} (${Math.floor(m.t / 60)}:${String(m.t % 60).padStart(2, '0')})</title></circle>`;
+    })
+    .join('');
+  const legendPins = milestones.length
+    ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;font-size:10px;color:#b8c0c8;">${milestones.slice(0, 4).map((m) => `<span style="color:${m.color}">● ${m.label} ${Math.floor(m.t / 60)}:${String(m.t % 60).padStart(2, '0')}</span>`).join('')}</div>`
+    : '';
   return `<div class="sparkline" style="margin:8px 0 4px;background:rgba(255,255,255,0.04);border-radius:8px;padding:4px 8px;">
     <svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" aria-label="Match momentum">
+      ${pins}
       <polyline fill="none" stroke="${umbraColor}" stroke-width="2" points="${pts((s) => s.umbra)}" />
       <polyline fill="none" stroke="${lumenColor}" stroke-width="2.5" points="${pts((s) => s.lumen)}" />
     </svg>
     <div style="display:flex;justify-content:space-between;font-size:11px;color:#9aa3ad;">
       <span style="color:${lumenColor}">■ Lumen</span><span>Momentum</span><span style="color:${umbraColor}">■ Umbra</span>
-    </div>
+    </div>${legendPins}
   </div>`;
 }
 
@@ -1401,12 +1459,21 @@ function drawCanvasSparkline(
   h: number,
   lumenColor = '#e39b3a',
   umbraColor = '#9b72ff',
+  milestones: readonly { t: number; label: string; color: string }[] = [],
 ): void {
   if (samples.length < 2) return;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
   roundRect(ctx, x, y, w, h, 8);
   ctx.fill();
   const max = Math.max(10, ...samples.map((s) => Math.max(s.lumen, s.umbra)));
+  const maxT = Math.max(1, samples[samples.length - 1].t);
+  for (const m of milestones) {
+    const px = x + 10 + Math.min(1, m.t / maxT) * (w - 20);
+    ctx.fillStyle = m.color;
+    ctx.beginPath();
+    ctx.arc(px, y + 8, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const plot = (color: string, pick: (s: { lumen: number; umbra: number }) => number) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2.5;

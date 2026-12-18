@@ -193,6 +193,8 @@ export class Battlefield {
   private cornerLamps: THREE.Mesh[] = [];
   private plinthMat: THREE.MeshStandardMaterial | null = null;
   private lipMat: THREE.MeshStandardMaterial | null = null;
+  private grandGlasswright = false;
+  private cornerCrowns: THREE.Mesh[] = [];
   private waterMesh: THREE.Mesh | null = null;
   private carries: THREE.InstancedMesh;
   private boltsMesh: THREE.InstancedMesh;
@@ -640,6 +642,31 @@ export class Battlefield {
       mat.color.set(lampHex[i] ?? lumen.color);
       mat.emissive.set(lampHex[i] ?? lumen.color);
     });
+  }
+
+  /** Unlock ceremonial gilded burnished-gold tabletop trim & lamp crowns upon clearing the 6-Mesa Circuit. */
+  setGrandGlasswright(mastered: boolean): void {
+    this.grandGlasswright = mastered;
+    for (const crown of this.cornerCrowns) crown.visible = mastered;
+    const theme = BIOME_THEMES[this.sim.map.mapId];
+    this.syncTrimMaterial(theme.lipColor);
+  }
+
+  private syncTrimMaterial(defaultHex: string): void {
+    if (!this.lipMat) return;
+    if (this.grandGlasswright) {
+      this.lipMat.color.set('#f4ca6e');
+      this.lipMat.emissive.set('#6b4810');
+      this.lipMat.emissiveIntensity = 0.25;
+      this.lipMat.metalness = 0.64;
+      this.lipMat.roughness = 0.28;
+    } else {
+      this.lipMat.color.set(defaultHex);
+      this.lipMat.emissive.set('#000000');
+      this.lipMat.emissiveIntensity = 0;
+      this.lipMat.metalness = 0.18;
+      this.lipMat.roughness = 0.42;
+    }
   }
 
   addBolt(
@@ -1213,7 +1240,7 @@ export class Battlefield {
 
     const theme = BIOME_THEMES[this.sim.map.mapId];
     if (this.plinthMat) this.plinthMat.color.set(theme.plinthColor);
-    if (this.lipMat) this.lipMat.color.set(theme.lipColor);
+    this.syncTrimMaterial(theme.lipColor);
 
     this.mapRoot.add(buildTerrain(this.sim));
     if (theme.waterLevel !== undefined && theme.waterColor) {
@@ -2567,6 +2594,7 @@ export class Battlefield {
     frame(0.55, MAP_H + 2.4, -o, 0);
     frame(0.55, MAP_H + 2.4, o, 0);
     this.cornerLamps = [];
+    this.cornerCrowns = [];
     for (const [x, z, color] of [
       [-o, -o, this.liveries[0].color],
       [o, -o, this.liveries[1].color],
@@ -2580,6 +2608,15 @@ export class Battlefield {
       lamp.position.set(x, 0.45, z);
       this.table.add(lamp);
       this.cornerLamps.push(lamp);
+      const crown = new THREE.Mesh(
+        new THREE.TorusGeometry(0.42, 0.055, 6, 14),
+        new THREE.MeshStandardMaterial({ color: '#f7cf6a', emissive: '#e39b3a', emissiveIntensity: 0.55, metalness: 0.7, roughness: 0.24 }),
+      );
+      crown.rotation.x = Math.PI / 2;
+      crown.position.set(x, 0.82, z);
+      crown.visible = this.grandGlasswright;
+      this.table.add(crown);
+      this.cornerCrowns.push(crown);
     }
   }
 }

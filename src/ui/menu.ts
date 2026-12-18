@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
-import { loadBiomeRecords, MAP_PRESETS, type GameSettings, type MapPreset } from './settings.ts';
+import {
+  CIRCUIT_MAPS,
+  circuitProgress,
+  dailyMesaPreset,
+  loadBiomeRecords,
+  loadDailyBest,
+  MAP_PRESETS,
+  type DailyMesaPreset,
+  type GameSettings,
+  type MapPreset,
+} from './settings.ts';
 import { AI_DIFFICULTY_LABEL, AI_TEMPERAMENT_LABEL, type AiDifficulty, type AiTemperament } from '../sim/ai.ts';
 import {
   BOARD_TWIST_HINT,
@@ -44,6 +54,7 @@ export class FrontMenu {
   readonly group = new THREE.Group();
   view: FrontMenuView = 'home';
   onQuickStart: () => void = () => {};
+  onDailyMesa: (daily: DailyMesaPreset) => void = () => {};
   onSelectMap: (map: MapPreset) => void = () => {};
   onOpenControls: () => void = () => {};
   onOpenDev: () => void = () => {};
@@ -173,6 +184,7 @@ export class FrontMenu {
 
   private activate(action: string, value?: string): void {
     if (action === 'quickstart') this.onQuickStart();
+    else if (action === 'daily') this.onDailyMesa(dailyMesaPreset());
     else if (action === 'maps') this.setView('maps');
     else if (action === 'settings') this.setView('settings');
     else if (action === 'back') this.setView('home');
@@ -202,6 +214,7 @@ export class FrontMenu {
 
   private activateXr(id: string): void {
     if (id === 'home:quickstart') this.onQuickStart();
+    else if (id === 'home:daily') this.onDailyMesa(dailyMesaPreset());
     else if (id === 'home:maps') this.setView('maps');
     else if (id === 'home:settings') this.setView('settings');
     else if (id === 'nav:home') this.setView('home');
@@ -256,6 +269,11 @@ export class FrontMenu {
 
   private renderDom(): void {
     if (this.view === 'home') {
+      const daily = dailyMesaPreset();
+      const dailyBest = loadDailyBest(daily.dateKey);
+      const dailyNote = dailyBest
+        ? `★ Cleared ${Math.floor(dailyBest / 60)}:${String(dailyBest % 60).padStart(2, '0')}`
+        : `${daily.map.name} · ${AI_TEMPERAMENT_LABEL[daily.temperament]} · #${daily.seed}`;
       this.root.innerHTML = `
         <div class="menu-card">
           <div class="crest" aria-hidden="true"></div>
@@ -263,6 +281,7 @@ export class FrontMenu {
           <p>Lumen Foundry and Umbra Compact contest a crystalline mesa for Shardglass and Fluxwell.</p>
           <div class="menu-stack">
             <button type="button" class="primary" data-action="quickstart" data-testid="menu-quickstart">Quick Start</button>
+            <button type="button" data-action="daily" data-testid="menu-daily">Today's Mesa <small style="display:block;font-size:11px;opacity:0.85;">${dailyNote}</small></button>
             <button type="button" data-action="maps" data-testid="menu-maps">Select Map</button>
             <button type="button" data-action="settings" data-testid="menu-settings">Settings</button>
           </div>
@@ -285,6 +304,16 @@ export class FrontMenu {
         return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="board-twist" data-value="${id}" data-testid="board-twist-${id}" title="${BOARD_TWIST_HINT[id]}">${BOARD_TWIST_LABEL[id]}</button>`;
       }).join('');
       const records = loadBiomeRecords();
+      const circuit = circuitProgress();
+      const circuitNodes = CIRCUIT_MAPS.map((id) => {
+        const preset = MAP_PRESETS.find((m) => m.id === id);
+        const won = circuit.byMap[id];
+        return `<span title="${preset?.name ?? id}${won ? ' (Cleared)' : ''}" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 6px;border-radius:10px;border:1px solid ${won ? '#ffe066' : 'rgba(255,255,255,0.16)'};color:${won ? '#ffe066' : '#9aa3ad'};background:${won ? 'rgba(255,224,102,0.12)' : 'transparent'};">${won ? '◆' : '◇'} ${(preset?.name ?? id).split(' ')[0]}</span>`;
+      }).join('');
+      const circuitBanner = `<div class="setting-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+        <span>Mesa Circuit · <b>${circuit.cleared}/${circuit.total}</b>${circuit.mastered ? ' · <span style="color:#ffe066;">★ Grand Glasswright Gilded Trim Unlocked</span>' : ''}</span>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;">${circuitNodes}</div>
+      </div>`;
       const cards = MAP_PRESETS.map(
         (m, idx) => {
           const rec = records[m.id];
@@ -304,6 +333,7 @@ export class FrontMenu {
             <h2>Select Map</h2>
             <button type="button" class="back-btn" data-action="back" data-testid="maps-back">Back</button>
           </div>
+          ${circuitBanner}
           <div class="setting-row">
             <span>Challenge Level</span>
             <div class="setting-ctrl seg-group">${diffButtons}</div>
@@ -401,9 +431,11 @@ export class FrontMenu {
     this.buttons.length = 0;
 
     if (this.view === 'home') {
-      this.makeButton('home:quickstart', 'Quick Start', 0, 1.38, -1.25, true);
-      this.makeButton('home:maps', 'Select Map', -0.27, 1.18, -1.25);
-      this.makeButton('home:settings', 'Settings', 0.27, 1.18, -1.25);
+      const daily = dailyMesaPreset();
+      this.makeButton('home:quickstart', 'Quick Start', -0.25, 1.38, -1.25, true);
+      this.makeButton('home:daily', `Daily: ${daily.map.name.split(' ')[0]}`, 0.25, 1.38, -1.25);
+      this.makeButton('home:maps', 'Select Map', -0.25, 1.18, -1.25);
+      this.makeButton('home:settings', 'Settings', 0.25, 1.18, -1.25);
       return;
     }
     if (this.view === 'maps') {

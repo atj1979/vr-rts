@@ -3,6 +3,7 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import {
   BIOME_THEMES,
   biomeFeatureStyle,
+  BOARD_TWIST_IDS,
   BOARD_TWIST_LABEL,
   BUILDING_STATS,
   isRelicKind,
@@ -57,7 +58,20 @@ import { ControlsMenu } from './ui/controls-menu.ts';
 import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
-import { loadSettings, MAP_PRESETS, pickRandomMap, recordBiomeWin, saveSettings, type GameSettings, type MapPreset } from './ui/settings.ts';
+import {
+  circuitProgress,
+  dailyMesaPreset,
+  loadSettings,
+  MAP_PRESETS,
+  medalForDrillScore,
+  pickRandomMap,
+  recordBiomeWin,
+  recordDailyWin,
+  recordDrillScore,
+  saveSettings,
+  type GameSettings,
+  type MapPreset,
+} from './ui/settings.ts';
 import type { Gallery } from './gallery/showroom.ts';
 import './globals.ts';
 
@@ -130,6 +144,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   let sim = new Simulation(1979);
   let ai = new Opponent();
   const view = new Battlefield(scene, sim, assets);
+  view.setGrandGlasswright(circuitProgress().mastered);
   const sfx = new Sfx();
   const desktop = new DesktopControls(canvas, camera);
   const xr = new XrRig(renderer, scene, view.table, hud.vrCanvas);
@@ -322,6 +337,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
 
   const launchMap = (map: MapPreset) => {
+    session.activeDailyDate = null;
     session.startMatchWith({
       seed: map.seed,
       mapId: map.id,
@@ -332,7 +348,23 @@ export async function boot(root: HTMLElement): Promise<void> {
     applyMode('match');
   };
 
+  const launchDaily = () => {
+    const daily = dailyMesaPreset();
+    session.activeDailyDate = daily.dateKey;
+    session.setAiTemperament(daily.temperament);
+    session.setBoardTwist(daily.twist);
+    session.startMatchWith({
+      seed: daily.seed,
+      mapId: daily.map.id,
+      instantBuild: false,
+      revealMap: false,
+      pauseAi: false,
+    }, `Daily · ${daily.map.name}`);
+    applyMode('match');
+  };
+
   front.onQuickStart = () => launchMap(pickRandomMap());
+  front.onDailyMesa = () => launchDaily();
   front.onSelectMap = (map) => launchMap(map);
   front.onOpenControls = () => {
     controls.show();
@@ -351,6 +383,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   devMenu.onGallery = () => applyMode('gallery');
   devMenu.onTrain = (sceneId, opts) => startSandboxDrill(sceneId, opts);
   devMenu.onMatch = (opts) => {
+    session.activeDailyDate = null;
     session.startMatchWith(opts, `Custom #${opts.seed}`);
     applyMode('match');
   };
@@ -399,6 +432,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_START);
   };
   hud.onCoachSkip = () => session.dismissCoach();
+  hud.onCopySeedLink = () => session.copySeedLink();
   hud.onToggleExample = () => {
     if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_TOGGLE_EXAMPLE);
   };
@@ -415,20 +449,34 @@ export async function boot(root: HTMLElement): Promise<void> {
       skipIntro: params.has('skipIntro'),
     });
   } else {
-    if (params.has('reveal') || params.has('pauseAi') || params.has('seed') || params.has('map')) {
+    if (params.has('reveal') || params.has('pauseAi') || params.has('seed') || params.has('map') || params.has('twist')) {
       const seedNum = Number(params.get('seed'));
       const rawMap = params.get('map');
-      const mapId: MapId | undefined =
-        rawMap === 'shattered-mesa' || rawMap === 'twin-spires' || rawMap === 'sun-basin' || rawMap === 'frost-rift'
-          ? rawMap
-          : undefined;
-      session.startMatchWith({
-        seed: Number.isFinite(seedNum) && seedNum > 0 ? Math.floor(seedNum) : 1979,
-        mapId,
-        instantBuild: params.has('instantBuild'),
-        revealMap: params.has('reveal'),
-        pauseAi: params.has('pauseAi'),
-      });
+      const validMaps: MapId[] = [
+        'shattered-mesa',
+        'twin-spires',
+        'sun-basin',
+        'frost-rift',
+        'mirror-atoll',
+        'stepped-quarry',
+        'sandbox-mesa',
+      ];
+      const mapId: MapId | undefined = rawMap && validMaps.includes(rawMap as MapId) ? (rawMap as MapId) : undefined;
+      const rawTwist = params.get('twist');
+      if (rawTwist && BOARD_TWIST_IDS.includes(rawTwist as BoardTwist)) {
+        session.setBoardTwist(rawTwist as BoardTwist);
+      }
+      const preset = mapId ? MAP_PRESETS.find((m) => m.id === mapId) : undefined;
+      session.startMatchWith(
+        {
+          seed: Number.isFinite(seedNum) && seedNum > 0 ? Math.floor(seedNum) : (preset?.seed ?? 1979),
+          mapId,
+          instantBuild: params.has('instantBuild'),
+          revealMap: params.has('reveal'),
+          pauseAi: params.has('pauseAi'),
+        },
+        preset?.name ?? 'Shattered Mesa',
+      );
     }
     if (params.has('strike')) session.armStrike();
     if (params.has('nick')) session.armNick();
@@ -648,6 +696,11 @@ class Match {
     this.pauseMatch = readPause();
     this.training.onGrant = (buildingId, score, sceneId) => {
       const grant = this.sim.applyTrainingBoost(buildingId, score, sceneId);
+      const prevBest = recordDrillScore(sceneId, score);
+      const medal = medalForDrillScore(score);
+      if (medal !== 'none' && prevBest.best === score) {
+        this.note(`New ${medal.toUpperCase()} medal on drill (${score} pts)!`);
+      }
       return { effect: grant.effect, tier: grant.tier };
     };
     this.training.onExit = () => {
@@ -671,6 +724,7 @@ class Match {
   mapName = 'Shattered Mesa';
   mapId: MapId = 'shattered-mesa';
   seed = 1979;
+  activeDailyDate: string | null = null;
   onPauseChange?: (paused: boolean) => void;
   onMapChange?: (mapId: MapId) => void;
   private pauseAi = false;
@@ -687,9 +741,28 @@ class Match {
 
   context(): ContextId {
     if (this.training.active) return 'scene';
-    if (this.menu.open || this.sim.winner !== null) return 'menu';
+    if (this.menu.open || (this.sim.winner !== null && !this.hud.isInspecting)) return 'menu';
     if (this.build || this.targetPower) return 'placement';
     return 'battlefield';
+  }
+
+  copySeedLink(): void {
+    const url = new URL(location.href);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('match', '1');
+    url.searchParams.set('map', this.mapId);
+    url.searchParams.set('seed', String(this.seed));
+    if (this.boardTwist !== 'classic') url.searchParams.set('twist', this.boardTwist);
+    const link = url.toString();
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(link).then(
+        () => this.note('Shareable mesa link copied to clipboard'),
+        () => this.note(link),
+      );
+    } else {
+      this.note(link);
+    }
   }
 
   refreshHints(): void {
@@ -1812,6 +1885,7 @@ class Match {
   }
 
   private nextMap(): void {
+    this.activeDailyDate = null;
     const idx = MAP_PRESETS.findIndex((m) => m.id === this.mapId);
     const next = MAP_PRESETS[(idx + 1) % MAP_PRESETS.length] ?? MAP_PRESETS[0];
     this.mapName = next.name;
@@ -2319,6 +2393,14 @@ class Match {
       else if (event.type === 'win') {
         if (event.winner === 0) {
           recordBiomeWin(this.mapId, this.sim.time, this.aiTemperament);
+          if (this.activeDailyDate) {
+            recordDailyWin(this.activeDailyDate, this.sim.time);
+          }
+          const circuit = circuitProgress();
+          this.view.setGrandGlasswright(circuit.mastered);
+          if (circuit.mastered) {
+            this.note('Grand Glasswright — all 6 mesas mastered! Golden tabletop trim unlocked.');
+          }
           this.sfx.win();
         } else {
           this.sfx.lose();

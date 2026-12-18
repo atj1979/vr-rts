@@ -193,3 +193,135 @@ export function recordBiomeWin(mapId: MapId, seconds: number, temperament: AiTem
   }
   return next;
 }
+
+export const CIRCUIT_MAPS: readonly MapId[] = [
+  'shattered-mesa',
+  'twin-spires',
+  'sun-basin',
+  'frost-rift',
+  'mirror-atoll',
+  'stepped-quarry',
+];
+
+export function circuitProgress(): {
+  cleared: number;
+  total: number;
+  mastered: boolean;
+  byMap: Record<string, boolean>;
+} {
+  const recs = loadBiomeRecords();
+  const byMap: Record<string, boolean> = {};
+  let cleared = 0;
+  for (const id of CIRCUIT_MAPS) {
+    const won = (recs[id]?.wins ?? 0) > 0;
+    byMap[id] = won;
+    if (won) cleared++;
+  }
+  return { cleared, total: CIRCUIT_MAPS.length, mastered: cleared >= CIRCUIT_MAPS.length, byMap };
+}
+
+export interface DailyMesaPreset {
+  dateKey: string;
+  map: MapPreset;
+  seed: number;
+  temperament: AiTemperament;
+  twist: BoardTwist;
+}
+
+/** Deterministic daily challenge derived purely from YYYY-MM-DD (zero backend required). */
+export function dailyMesaPreset(date = new Date()): DailyMesaPreset {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const dateKey = `${y}-${m}-${d}`;
+  let h = 2166136261;
+  for (let i = 0; i < dateKey.length; i++) {
+    h ^= dateKey.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const u = h >>> 0;
+  const skirmish = MAP_PRESETS.filter((p) => !p.sandbox);
+  const map = skirmish[u % skirmish.length] ?? skirmish[0];
+  const temps: readonly AiTemperament[] = ['scout', 'balanced', 'siege'];
+  const temperament = temps[((u >>> 4) % temps.length)] ?? 'balanced';
+  const twist = BOARD_TWIST_IDS[((u >>> 8) % BOARD_TWIST_IDS.length)] ?? 'classic';
+  const seed = 1000 + ((u >>> 12) % 9000);
+  return { dateKey, map, seed, temperament, twist };
+}
+
+const DAILY_KEY = 'glassreach.daily.v1';
+
+export function loadDailyBest(dateKey: string): number | null {
+  try {
+    const raw = localStorage.getItem(DAILY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    return typeof parsed[dateKey] === 'number' ? parsed[dateKey] : null;
+  } catch {
+    return null;
+  }
+}
+
+export function recordDailyWin(dateKey: string, seconds: number): number {
+  const sec = Math.max(1, Math.round(seconds));
+  let all: Record<string, number> = {};
+  try {
+    const raw = localStorage.getItem(DAILY_KEY);
+    if (raw) all = JSON.parse(raw) as Record<string, number>;
+  } catch {
+    /* ignore */
+  }
+  const best = typeof all[dateKey] === 'number' ? Math.min(all[dateKey], sec) : sec;
+  all[dateKey] = best;
+  try {
+    localStorage.setItem(DAILY_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore */
+  }
+  return best;
+}
+
+export type DrillMedal = 'none' | 'bronze' | 'silver' | 'gold';
+
+export function medalForDrillScore(score: number): DrillMedal {
+  if (score >= 10) return 'gold';
+  if (score >= 6) return 'silver';
+  if (score >= 3) return 'bronze';
+  return 'none';
+}
+
+export function medalColor(medal: DrillMedal): string {
+  if (medal === 'gold') return '#ffe066';
+  if (medal === 'silver') return '#dbe6f2';
+  if (medal === 'bronze') return '#e39b5b';
+  return '';
+}
+
+const DRILL_RECORDS_KEY = 'glassreach.drills.v1';
+
+export function loadDrillRecords(): Record<string, { best: number; medal: DrillMedal }> {
+  try {
+    const raw = localStorage.getItem(DRILL_RECORDS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Record<string, { best: number; medal: DrillMedal }>;
+  } catch {
+    return {};
+  }
+}
+
+export function recordDrillScore(
+  sceneId: string,
+  score: number,
+): { best: number; medal: DrillMedal; isNewBest: boolean } {
+  const all = loadDrillRecords();
+  const prev = all[sceneId]?.best ?? 0;
+  const best = Math.max(prev, Math.round(score));
+  const medal = medalForDrillScore(best);
+  all[sceneId] = { best, medal };
+  try {
+    localStorage.setItem(DRILL_RECORDS_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore */
+  }
+  return { best, medal, isNewBest: score > prev && score > 0 };
+}
