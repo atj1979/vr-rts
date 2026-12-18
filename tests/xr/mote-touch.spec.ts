@@ -13,7 +13,7 @@ test('iPhone Stop raises a mote and a new order clears it', async ({ page }) => 
   await page.addInitScript(() => {
     delete (Navigator.prototype as unknown as { xr?: unknown }).xr;
   });
-  await openGame(page, false, 'match&pauseAi=1');
+  await openGame(page, false, 'match&pauseAi=1&paused=1');
   expect((await state(page)).motes).toBe(0);
   await page.getByRole('button', { name: /^Couriers/ }).tap();
   await frames(page, 2);

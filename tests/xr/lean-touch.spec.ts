@@ -22,7 +22,7 @@ test('iPhone Lean button cycles the mesa and leaves the finger verbs alone', asy
   expect(box).toBeTruthy();
   await touchTap(cdp, box!.x + box!.width / 2, box!.y + box!.height / 2);
   await frames(page, 4);
-  expect((await state(page)).table.lean).toBeCloseTo(-0.34, 2);
+  expect((await state(page)).table.lean).toBeCloseTo(-0.22, 2);
   await page.waitForTimeout(2800);
 });
 

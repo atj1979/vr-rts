@@ -93,7 +93,7 @@ The strip above the dock, the selection card, and the bottom line of the wrist s
 
 A finished Armory does not offer every unit at once. Until you choose, slot 1 is **Lance fire** and slot 2 is **Plate fire**. The button says what that fire keeps and what it closes. The choice is permanent. After it, the closed line stays on the dock in coral with the reason. See [TECH_TREE.md](TECH_TREE.md).
 
-`?harness=1` exposes `window.__glassreach.advance(seconds)` so a proof can finish a queue without waiting out the train time. It does nothing in a normal match.
+`?harness=1` exposes `window.__glassreach.advance(seconds)` so a proof can finish a queue without waiting out the train time. It does nothing in a normal match. `?paused=1` starts the match already paused, so a proof can Stop the opening crew before anyone picks up a load. The wrist Pause button still resumes it.
 
 ## First command
 
@@ -105,13 +105,15 @@ A harness page stays quiet unless the URL asks for `coach=1`. `coach=0` hides th
 
 ## Table lean
 
-The mesa can tip toward you so a long match is not an hour of looking down. The headset never moves. Lean stays while you grab, yaw, or scale. `V` flattens it with the rest of the reset. `L` is still Look.
+The mesa can tip toward you so a long match is not an hour of looking down. The headset never moves. Lean stays while you grab, yaw, or scale. `V` restores the resting lean: flat, or the drafting angle when that setting is on. `L` is still Look.
+
+`G`, the side-panel **Lean** button, and the wrist **Lean** button cycle three stops: flat, the drafting angle (−0.22 rad, the “12°” in Settings), and a deeper read (−0.44 rad). Settings → **12° drafting-table tilt** starts the mesa already at −0.22 and cycles −0.22, −0.44, and −0.6. A one-hand grab pitches with the wrist and clicks as it crosses those stops. Two-hand grab still only slides, yaws, and scales.
 
 | Path | How |
 | --- | --- |
-| Desktop | Hold `[` to tip the near edge up. Hold `]` to tip it back. `G`, or the side-panel **Lean** button, cycles flat, a little, and a lot. |
+| Desktop | Hold `[` to tip the near edge up. Hold `]` to tip it back. `G`, or the side-panel **Lean** button, cycles the three stops. |
 | Touch | Tap **Lean**. Tap, hold, drag, pinch, and twist are unchanged. |
-| Headset | **Lean** on the wrist panel cycles the same three stops. A one-hand grab also tips the mesa with the wrist: pitch the controller, or the fist, and the near edge follows. Two-hand grab still only slides, yaws, and scales. |
+| Headset | **Lean** on the wrist panel cycles the same three stops. A one-hand grab also tips the mesa with the wrist: pitch the controller, or the fist, and the near edge follows. |
 
 The actions are `table.tilt.near`, `table.tilt.far`, and `table.tilt.step`.
 
@@ -137,7 +139,7 @@ When Umbra damages something of yours, a glass column rises on that cell and sta
 
 ## Idle Couriers
 
-A Courier with no order, no hold, and nothing in hand carries a small yellow mote above the figurine. The minimap already paints that Courier yellow. The mote is what a headset sees, because the headset hides the minimap. Stop, or a finished order, raises the mote. A new order puts it away. No new binding.
+A Courier with no order, no hold, and nothing in hand carries a small yellow mote above the figurine. The minimap already paints that Courier yellow. The mote is what a headset sees, because the headset hides the minimap. Stop clears the order. The mote comes up when the hands are empty; a Courier who already picked up a load keeps it until they deliver. A new order puts the mote away. No new binding.
 
 ## Binding schema
 
