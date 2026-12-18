@@ -70,7 +70,7 @@ Touch is not a remappable input kind. `DesktopControls` (`src/input/desktop.ts`)
 
 A two-finger tap still commands when the lift is a little slow, or the fingers spread or drift a little before they come up. That jitter is not a pinch. A wider spread zooms, a two-finger drag pans, and a twist orbits, and those are not commands.
 
-In a training scene (`context === 'scene'`) one finger is the left mouse button, so grab and release work by dragging. Remapping the mouse bindings changes what tap and hold do. The camera gestures stay fixed. `pointercancel` releases any held button, which iOS needs when it takes over a gesture.
+In a training scene (`context === 'scene'`) one finger is the left mouse button, so grab and release work by dragging. **Exit** on the drill chrome leaves the intro, or ends an in-progress drill onto the results card. Remapping the mouse bindings changes what tap and hold do. The camera gestures stay fixed. `pointercancel` releases any held button, which iOS needs when it takes over a gesture.
 
 ## Making units
 
@@ -93,7 +93,7 @@ The strip above the dock, the selection card, and the bottom line of the wrist s
 
 A finished Armory does not offer every unit at once. Until you choose, slot 1 is **Lance fire** and slot 2 is **Plate fire**. The button says what that fire keeps and what it closes. The choice is permanent. After it, the closed line stays on the dock in coral with the reason. See [TECH_TREE.md](TECH_TREE.md).
 
-`?harness=1` exposes `window.__glassreach.advance(seconds)` so a proof can finish a queue without waiting out the train time. It does nothing in a normal match. `?paused=1` starts the match already paused, so a proof can Stop the opening crew before anyone picks up a load. The wrist Pause button still resumes it.
+`?harness=1` exposes `window.__glassreach.advance(seconds)` so a proof can finish a queue without waiting out the train time. It does nothing in a normal match. `?trainingSeconds=` and `?trainingScale=` shorten or speed the drill clock for those proofs; a normal match stays at twenty seconds and scale 1. `?paused=1` starts the match already paused, so a proof can Stop the opening crew before anyone picks up a load. The wrist Pause button still resumes it.
 
 ## First command
 
@@ -277,11 +277,27 @@ The gallery is a separate mode (`?gallery`, or the front-menu button). It does n
 
 The rays and grip flags the gallery reads are filled by the same sampler the match uses. They are not a second button parser.
 
-## Training scenes (open PR #2)
+## Training scenes
 
-`scene.grab`, `scene.release`, `scene.poke`, `scene.start`, and `scene.toggleExample` are registered actions. Their default bindings live on the `scene` layer (grip, fist, and pinch hold to grab; trigger, poke, and left click to poke). A training scene should call `registerAction` only if it needs a new id, then `onAction` to handle the pulse. It should not keep a second copy of `src/input/actions.ts`.
+`scene.grab`, `scene.release`, `scene.poke`, `scene.start`, `scene.toggleExample`, and `scene.exit` are registered actions. Their default bindings live on the `scene` layer (grip, fist, and pinch hold to grab; trigger, poke, and left click to poke; `Escape` leaves). A training scene should call `registerAction` only if it needs a new id, then `onAction` to handle the pulse. It should not keep a second copy of `src/input/actions.ts`.
 
-`scene.release` is bound to the release of the grab chord (grip click, pinch click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit, which is what #2 already does.
+`scene.release` is bound to the release of the grab chord (grip click, pinch click, fist click). When grab and poke share the left mouse button, a click on a button is poke and a press on a prop is grab; the scene decides that from the hit.
+
+Mouse and touch drag the prop on the bench face, a vertical plane through the stations. The same drag reaches the bench-height sockets and the raised ones: the third cradle in a sequence drill, and both the low and high stops on Pump valve. Headset controllers and hand tracking still move in 3D and are not flattened onto that plane.
+
+The wrist **Hall drill** row lists every drill for the selected hall. After an Armory chooses Lance or Plate fire, **Fit lances**, **Strike plates**, **Rack shields**, and **Temper blades** all stay on the panel.
+
+Leave early from the intro or while the drill is running:
+
+| Path | How |
+| --- | --- |
+| Desktop | **Exit** on the drill chrome, or `Escape` (`scene.exit`). `Enter` still starts the drill and leaves the results card. |
+| Touch | Tap **Exit** on the drill chrome. |
+| Headset | The **Exit** plaque in the drill room. Point and pull the trigger, or poke it with the index finger. The amber **Return** bar still leaves the results card. |
+
+From the intro, Exit returns to the match. During play, Exit ends the shift and shows the result, the same as `Escape`. From the results card, Exit, Return, `Enter`, or `Escape` leaves. The timer still ends the drill on its own.
+
+Pass — `tests/xr/drills-desktop.spec.ts`, `tests/xr/drills-touch.spec.ts`, `tests/xr/drills-vr.spec.ts`, and `tests/xr/drills-hands.spec.ts`.
 
 ## Test hook
 
@@ -290,6 +306,7 @@ The test hook is read-only:
 ```ts
 window.__glassreach.getState()
 window.__glassreach.project(x, y, z) // desktop screen point of a map position
+window.__glassreach.projectWorld(x, y, z) // desktop screen point of a world position, such as a training prop
 ```
 
 `getState()` includes the selection, unit orders, buildings, control groups, table transform, desktop camera, resources, the active profile, every profile name, the context, the active profile's bindings, the placement ghost, the toast history, live contact flares (`alerts`), the menu capture state, and (while presenting) the wrist and menu button positions.

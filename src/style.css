@@ -503,13 +503,27 @@ body > button {
 
 .scene-chrome {
   position: absolute;
-  left: 50%;
-  top: 128px;
-  transform: translateX(-50%);
+  left: 16px;
+  top: 76px;
   display: flex;
   gap: 10px;
   z-index: 4;
   pointer-events: auto;
+}
+
+/* The bench needs the right side of the screen. While a drill is open the side
+   card and dock would otherwise sit on the outer stations. */
+#hud.drilling .side,
+#hud.drilling .side *,
+#hud.drilling .bottom-bar,
+#hud.drilling .bottom-bar *,
+#hud.drilling .toast {
+  pointer-events: none !important;
+}
+
+#hud.drilling .scene-chrome,
+#hud.drilling .scene-chrome * {
+  pointer-events: auto !important;
 }
 
 .scene-chrome.hidden { display: none; }
@@ -537,6 +551,12 @@ body > button {
 }
 
 #scene-start.hidden { display: none; }
+
+#scene-exit {
+  background: #1c1612;
+  color: #f4efe4;
+  border-color: #e39b3a;
+}
 
 #open-controls {
   appearance: none;
@@ -1096,7 +1116,7 @@ input, textarea {
   .cmd small { font-size: 9px; }
   .toast { top: 52px; padding: 5px 10px; font-size: 12px; }
   .drill { top: 48px; font-size: 13px; padding: 5px 10px; }
-  .scene-chrome { top: 84px; }
+  .scene-chrome { top: 52px; left: 8px; gap: 6px; }
   .scene-chrome button { font-size: 13px; padding: 7px 12px; }
   #scene-start { font-size: 16px; padding: 9px 18px; min-width: 120px; }
   .banner-card { padding: 14px 18px; }
