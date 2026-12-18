@@ -16,7 +16,8 @@ export type MapId =
   | 'sun-basin'
   | 'frost-rift'
   | 'mirror-atoll'
-  | 'stepped-quarry';
+  | 'stepped-quarry'
+  | 'sandbox-mesa';
 export type MapFeatureKind = 'bloom' | 'beetle' | 'warden';
 export type BoardTwist = 'classic' | 'relic-rush' | 'open-table';
 
@@ -114,6 +115,11 @@ const BIOME_FEATURE_OVERRIDES: Record<MapId, Record<MapFeatureKind, { label: str
     bloom: { label: 'Chiselbloom Cluster', color: '#f9a8d4' },
     beetle: { label: 'Shaleback Pack', color: '#fbbf24' },
     warden: { label: 'Dormant Quarry Warden', color: '#a3e635' },
+  },
+  'sandbox-mesa': {
+    bloom: { label: 'Studio Glassbloom', color: '#ff7ad9' },
+    beetle: { label: 'Glassback Pack', color: '#ffb84d' },
+    warden: { label: 'Dormant Relic Warden', color: '#7dff9b' },
   },
 };
 
@@ -270,6 +276,26 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     sunPos: [8, 9, 2],
     plinthColor: '#2a2520',
     lipColor: '#d4ba8b',
+  },
+  'sandbox-mesa': {
+    id: 'sandbox-mesa',
+    low: '#5b8a78',
+    mid: '#d9caa8',
+    high: '#f5efe2',
+    propKind: 'pillar',
+    propColor: '#8d7b62',
+    propAccent: '#7ef0e4',
+    modifierLabel: 'Peaceful Sandbox',
+    modifierBlurb: 'No enemies · Extra veins & relics · Practice builds, patrols & drills',
+    groundStyle: 'sandstone',
+    bgHex: '#12181c',
+    hemiSky: '#e8f4ff',
+    hemiGround: '#7a6850',
+    sunColor: '#fff6e0',
+    sunIntensity: 1.52,
+    sunPos: [6, 11, 4],
+    plinthColor: '#252b28',
+    lipColor: '#dfd0ad',
   },
 };
 export type BuildingKind = 'foundry' | 'armory' | 'waystation' | 'spire';

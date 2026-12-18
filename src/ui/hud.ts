@@ -56,7 +56,9 @@ export class Hud {
   hints: Partial<Record<HudAction, string>> = {};
   toastText = '';
   contactLive = false;
+  matchPaused = false;
   private contactMark: { x: number; z: number } | null = null;
+  private freezeBtn!: HTMLButtonElement;
   private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
   private trainKey = '';
   private toastEl: HTMLElement;
@@ -126,6 +128,7 @@ export class Hud {
         </div>
         <div class="stocks" id="stocks"></div>
         <button type="button" id="coach-skip" data-testid="coach-skip" class="hidden">Skip tip</button>
+        <button type="button" id="match-pause" data-testid="match-pause">Pause</button>
         <button type="button" id="open-controls" data-testid="open-controls">Controls</button>
         <div class="backend" id="backend"></div>
         <button type="button" id="pause-match" class="pause">Training pauses match</button>
@@ -219,6 +222,12 @@ export class Hud {
       (ev.currentTarget as HTMLButtonElement).blur();
       this.onAction('menu.toggle');
     });
+    this.freezeBtn = this.root.querySelector('#match-pause') as HTMLButtonElement;
+    this.freezeBtn?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.freezeBtn.blur();
+      this.onAction('match.pause');
+    });
     this.minimap.addEventListener('pointerdown', (ev) => {
       const rect = this.minimap.getBoundingClientRect();
       const u = (ev.clientX - rect.left) / rect.width;
@@ -245,6 +254,14 @@ export class Hud {
 
   setSandbox(active: boolean): void {
     this.root.classList.toggle('sandbox', active);
+  }
+
+  setMatchPaused(paused: boolean): void {
+    this.matchPaused = paused;
+    if (this.freezeBtn) {
+      this.freezeBtn.textContent = paused ? 'Resume (Paused)' : 'Pause';
+      this.freezeBtn.classList.toggle('active', paused);
+    }
   }
 
   setPause(pauseMatch: boolean): void {
@@ -834,7 +851,7 @@ export class Hud {
       .filter((b) => b.alive && b.owner === 0 && b.queue.length > 0)
       .map((b) => `${b.id}:${b.queue.map((q) => `${q.kind}${Math.ceil(q.left)}`).join(',')}`)
       .join(';');
-    const wristKey = `${backend}|${sim.winner}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const wristKey = `${backend}|${sim.winner}|${this.matchPaused ? 1 : 0}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -930,30 +947,42 @@ export class Hud {
       return true;
     }
 
-    // Always keep Menu reachable in top-right corner of wrist
-    const menuHot = hoverAction === 'menu.toggle';
-    this.vrButtons.push({ id: 'menu.toggle', x: 372, y: 18, w: 112, h: 34 });
-    ctx.fillStyle = menuHot ? '#453726' : '#241c14';
-    roundRect(ctx, 372, 18, 112, 34, 8);
+    // Always keep Pause, Lean & Menu reachable in top-right bar of wrist
+    const pauseHot = hoverAction === 'match.pause';
+    this.vrButtons.push({ id: 'match.pause', x: 186, y: 18, w: 80, h: 34 });
+    ctx.fillStyle = this.matchPaused ? '#3b4a26' : pauseHot ? '#453726' : '#241c14';
+    roundRect(ctx, 186, 18, 80, 34, 8);
     ctx.fill();
-    ctx.lineWidth = menuHot ? 3 : 1.5;
-    ctx.strokeStyle = menuHot ? '#ffffff' : '#e39b3a';
+    ctx.lineWidth = pauseHot ? 3 : 1.5;
+    ctx.strokeStyle = pauseHot ? '#ffffff' : this.matchPaused ? '#8ee08a' : '#e39b3a';
     ctx.stroke();
     ctx.fillStyle = '#f4efe4';
-    ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText('Menu', 406, 40);
+    ctx.font = '15px system-ui, sans-serif';
+    ctx.fillText(this.matchPaused ? 'Play' : 'Pause', this.matchPaused ? 210 : 204, 40);
 
     const leanHot = hoverAction === 'table.tilt.step';
-    this.vrButtons.push({ id: 'table.tilt.step', x: 248, y: 18, w: 116, h: 34 });
+    this.vrButtons.push({ id: 'table.tilt.step', x: 274, y: 18, w: 94, h: 34 });
     ctx.fillStyle = leanHot ? '#453726' : '#241c14';
-    roundRect(ctx, 248, 18, 116, 34, 8);
+    roundRect(ctx, 274, 18, 94, 34, 8);
     ctx.fill();
     ctx.lineWidth = leanHot ? 3 : 1.5;
     ctx.strokeStyle = leanHot ? '#ffffff' : '#e39b3a';
     ctx.stroke();
     ctx.fillStyle = '#f4efe4';
     ctx.font = '16px system-ui, sans-serif';
-    ctx.fillText('Lean', 282, 40);
+    ctx.fillText('Lean', 302, 40);
+
+    const menuHot = hoverAction === 'menu.toggle';
+    this.vrButtons.push({ id: 'menu.toggle', x: 376, y: 18, w: 108, h: 34 });
+    ctx.fillStyle = menuHot ? '#453726' : '#241c14';
+    roundRect(ctx, 376, 18, 108, 34, 8);
+    ctx.fill();
+    ctx.lineWidth = menuHot ? 3 : 1.5;
+    ctx.strokeStyle = menuHot ? '#ffffff' : '#e39b3a';
+    ctx.stroke();
+    ctx.fillStyle = '#f4efe4';
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillText('Menu', 408, 40);
 
     if (this.coachLive && sim.winner === null) {
       const hot = hoverAction === 'coach.skip';
@@ -1165,6 +1194,7 @@ function unitOrderLabel(sim: Simulation, unit: Unit): string {
   if (unit.carry) return `Hauling ${RESOURCE_LABEL[unit.carry.kind]}`;
   if (unit.hold) return 'Holding ground';
   if (!unit.order) return unit.kind === 'courier' ? '<span class="idle-badge">Idle</span>' : 'Ready';
+  if (unit.order.type === 'patrol') return 'Patrolling';
   if (unit.order.type === 'gather') {
     const node = sim.nodeById(unit.order.nodeId);
     return node ? `Gathering ${RESOURCE_LABEL[node.kind]}` : 'Gathering';

@@ -6,6 +6,8 @@ export interface MapPreset {
   name: string;
   seed: number;
   description: string;
+  /** Peaceful build-and-practice level with no Umbra opponent (excluded from random Quick Start). */
+  sandbox?: boolean;
 }
 
 export const MAP_PRESETS: readonly MapPreset[] = [
@@ -45,11 +47,19 @@ export const MAP_PRESETS: readonly MapPreset[] = [
     seed: 6731,
     description: '3-tier amphitheater terraces · Twist: Quarry Vantage (+15% high-ground damage).',
   },
+  {
+    id: 'sandbox-mesa',
+    name: 'Peaceful Sandbox',
+    seed: 1001,
+    description: 'No enemies · Extra crystal veins, relics & features to practice builds, patrols & drills.',
+    sandbox: true,
+  },
 ];
 
 export function pickRandomMap(rng: () => number = Math.random): MapPreset {
-  const index = Math.floor(rng() * MAP_PRESETS.length) % MAP_PRESETS.length;
-  return MAP_PRESETS[index] ?? MAP_PRESETS[0];
+  const skirmish = MAP_PRESETS.filter((m) => !m.sandbox);
+  const index = Math.floor(rng() * skirmish.length) % skirmish.length;
+  return skirmish[index] ?? skirmish[0];
 }
 
 export interface GameSettings {

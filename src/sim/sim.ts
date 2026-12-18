@@ -174,6 +174,7 @@ export interface BuildingGhost {
 
 export type Order =
   | { type: 'move'; x: number; z: number; attackMove: boolean }
+  | { type: 'patrol'; ax: number; az: number; bx: number; bz: number; toB: boolean }
   | { type: 'attack'; targetId: number; resume: Order | null }
   | { type: 'gather'; nodeId: number }
   | { type: 'return'; buildingId?: number }
@@ -188,6 +189,7 @@ export type SimEvent =
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind; buildingId: number; x: number; z: number }
+  | { type: 'kilnLit'; owner: Owner; fire: KilnFire; x: number; z: number }
   | { type: 'underAttack'; owner: Owner; x: number; z: number }
   | { type: 'contact'; owner: Owner; x: number; z: number }
   | { type: 'win'; winner: Owner }
@@ -264,6 +266,7 @@ function refundCost(stock: PlayerStock, cost: CostFields): void {
 
 export type CommandIntent =
   | { type: 'move'; x: number; z: number; attackMove: boolean }
+  | { type: 'patrol'; x: number; z: number }
   | { type: 'attack'; targetId: number }
   | { type: 'gather'; nodeId: number; x: number; z: number }
   | { type: 'return'; buildingId?: number }
@@ -278,6 +281,7 @@ export type CommandIntent =
 export class Simulation {
   readonly map: TerrainMap;
   readonly boardTwist: BoardTwist;
+  readonly sandbox: boolean;
   readonly units: Unit[] = [];
   readonly buildings: Building[] = [];
   readonly nodes: ResourceNode[] = [];
@@ -354,7 +358,8 @@ export class Simulation {
 
   constructor(seed = 1979, mapId: MapId = 'shattered-mesa', twist: BoardTwist = 'classic') {
     this.boardTwist = twist;
-    this.nextRelicAt = twist === 'relic-rush' ? 35 : RELIC_FIRST_SPAWN;
+    this.sandbox = mapId === 'sandbox-mesa';
+    this.nextRelicAt = twist === 'relic-rush' ? 35 : this.sandbox ? 30 : RELIC_FIRST_SPAWN;
     this.map = generateMap(seed, mapId);
     this.blocked = this.map.terrainBlocked.slice();
     for (const site of this.map.sites.nodes) {
@@ -387,13 +392,19 @@ export class Simulation {
       this.featureMap.set(feat.id, feat);
     }
     this.addBuilding(0, 'foundry', this.map.sites.playerFoundry.x, this.map.sites.playerFoundry.z, 0);
-    this.addBuilding(1, 'foundry', this.map.sites.aiFoundry.x, this.map.sites.aiFoundry.z, 0);
+    if (!this.sandbox) {
+      this.addBuilding(1, 'foundry', this.map.sites.aiFoundry.x, this.map.sites.aiFoundry.z, 0);
+    } else {
+      this.players[0].shard = 320;
+      this.players[0].flux = 140;
+      this.players[0].cinder = 140;
+    }
     this.rebuildBlocked();
     this.spawnStartingCouriers(0);
-    this.spawnStartingCouriers(1);
+    if (!this.sandbox) this.spawnStartingCouriers(1);
     this.updateFog(true);
     this.bootEconomy(0);
-    this.bootEconomy(1);
+    if (!this.sandbox) this.bootEconomy(1);
     this.initObelisk();
   }
 
@@ -760,6 +771,14 @@ export class Simulation {
     const ready = this.buildings.some((b) => b.alive && b.owner === owner && b.kind === 'armory' && b.buildLeft <= 0);
     if (!ready) return { ok: false, reason: 'Needs a finished Armory.' };
     this.kilnFire[owner] = fire;
+    const armory = this.buildings.find((b) => b.alive && b.owner === owner && b.kind === 'armory');
+    this.events.push({
+      type: 'kilnLit',
+      owner,
+      fire,
+      x: armory ? armory.cx + 1.5 : owner === 0 ? 6.5 : MAP_W - 6.5,
+      z: armory ? armory.cz + 1.5 : owner === 0 ? 6.5 : MAP_H - 6.5,
+    });
     // Plate fire immediately reinforces living Ramparts (+20% max HP).
     if (fire === 'plate') {
       for (const u of this.units) {
@@ -774,17 +793,20 @@ export class Simulation {
   }
 
   command(owner: Owner, unitIds: number[], intent: CommandIntent): void {
+    const validUnits: Unit[] = [];
+    for (const id of unitIds) {
+      const u = this.unitById(id);
+      if (u && u.alive && u.owner === owner) validUnits.push(u);
+    }
     if (intent.type === 'attack') {
-      let combatCount = 0;
-      for (const id of unitIds) {
-        const u = this.unitById(id);
-        if (u && u.alive && u.owner === owner && u.kind !== 'courier') combatCount++;
-      }
+      const combatCount = validUnits.filter((u) => u.kind !== 'courier').length;
       if (combatCount >= 2) this.setFocusTarget(owner, intent.targetId);
     }
-    for (const id of unitIds) {
-      const unit = this.unitById(id);
-      if (!unit || !unit.alive || unit.owner !== owner) continue;
+    const formationTargets =
+      (intent.type === 'move' || intent.type === 'patrol') && validUnits.length >= 2
+        ? this.computeFormationTargets(validUnits, intent.x, intent.z)
+        : null;
+    for (const unit of validUnits) {
       unit.hold = false;
       unit.manualGather = false;
       unit.manualWait = false;
@@ -820,17 +842,79 @@ export class Simulation {
         unit.order = wantAttack
           ? { type: 'attackFeature', featureId: intent.featureId }
           : { type: 'harvestFeature', featureId: intent.featureId };
+      } else if (intent.type === 'patrol') {
+        const dest = formationTargets?.get(unit.id) ?? { x: intent.x, z: intent.z };
+        const bx = Math.max(0.5, Math.min(MAP_W - 0.5, dest.x));
+        const bz = Math.max(0.5, Math.min(MAP_H - 0.5, dest.z));
+        unit.order = { type: 'patrol', ax: unit.x, az: unit.z, bx, bz, toB: true };
+        if (unit.kind === 'courier' && unit.carry) unit.manualWait = true;
       } else {
+        const dest = formationTargets?.get(unit.id) ?? { x: intent.x, z: intent.z };
         unit.order = {
           type: 'move',
-          x: intent.x,
-          z: intent.z,
+          x: Math.max(0.5, Math.min(MAP_W - 0.5, dest.x)),
+          z: Math.max(0.5, Math.min(MAP_H - 0.5, dest.z)),
           attackMove: unit.kind !== 'courier' && intent.attackMove,
         };
         if (unit.kind === 'courier' && unit.carry) unit.manualWait = true;
       }
       this.clearPath(unit);
     }
+  }
+
+  /** Frontline-first 2-row arrival offsets oriented along the squad's travel vector. */
+  private computeFormationTargets(units: Unit[], tx: number, tz: number): Map<number, { x: number; z: number }> {
+    const out = new Map<number, { x: number; z: number }>();
+    let cx = 0;
+    let cz = 0;
+    for (const u of units) {
+      cx += u.x;
+      cz += u.z;
+    }
+    cx /= units.length;
+    cz /= units.length;
+    let fx = tx - cx;
+    let fz = tz - cz;
+    const len = Math.hypot(fx, fz);
+    if (len < 0.01) {
+      fx = 1;
+      fz = 0;
+    } else {
+      fx /= len;
+      fz /= len;
+    }
+    const rx = -fz;
+    const rz = fx;
+    const front = units.filter((u) => u.kind === 'rampart' || u.kind === 'bastion');
+    const ranged = units.filter((u) => u.kind === 'dart' || u.kind === 'prism' || u.kind === 'warden');
+    const support = units.filter((u) => u.kind === 'courier');
+    const assignRow = (row: Unit[], forwardOff: number, spacing: number) => {
+      const half = (row.length - 1) * 0.5;
+      row.forEach((u, i) => {
+        const side = (i - half) * spacing;
+        let gx = Math.max(1, Math.min(MAP_W - 2, tx + fx * forwardOff + rx * side));
+        let gz = Math.max(1, Math.min(MAP_H - 2, tz + fz * forwardOff + rz * side));
+        if (this.blocked[Math.floor(gz) * MAP_W + Math.floor(gx)]) {
+          gx = Math.max(1, Math.min(MAP_W - 2, tx));
+          gz = Math.max(1, Math.min(MAP_H - 2, tz));
+        }
+        out.set(u.id, { x: gx, z: gz });
+      });
+    };
+    if (front.length && ranged.length) {
+      assignRow(front, 0.55, 1.05);
+      assignRow(ranged, -0.65, 0.95);
+      if (support.length) assignRow(support, -1.55, 0.9);
+    } else if (front.length) {
+      assignRow(front, 0, 1.05);
+      if (support.length) assignRow(support, -1.0, 0.9);
+    } else if (ranged.length) {
+      assignRow(ranged, 0, 0.95);
+      if (support.length) assignRow(support, -1.0, 0.9);
+    } else {
+      assignRow(support, 0, 0.85);
+    }
+    return out;
   }
 
   stop(owner: Owner, unitIds: number[]): void {
@@ -1192,6 +1276,26 @@ export class Simulation {
           }
         }
         return;
+      }
+
+      if (order.type === 'patrol') {
+        if (!unit.hold && unit.kind !== 'courier') {
+          const foe = this.nearestFoe(unit, stats.sight);
+          if (foe) {
+            unit.order = { type: 'attack', targetId: foe.id, resume: order };
+            this.clearPath(unit);
+            continue;
+          }
+        }
+        const tx = order.toB ? order.bx : order.ax;
+        const tz = order.toB ? order.bz : order.az;
+        if (Math.hypot(tx - unit.x, tz - unit.z) < 0.85) {
+          order.toB = !order.toB;
+          this.clearPath(unit);
+          continue;
+        }
+        this.seek(unit, tx, tz);
+        continue;
       }
 
       if (order.type === 'move') {
@@ -1771,6 +1875,7 @@ export class Simulation {
 
   private checkWin(): void {
     if (this.winner !== null) return;
+    if (this.sandbox) return;
     const lumen = this.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
     const umbra = this.buildings.some((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
     if (lumen && !umbra) {

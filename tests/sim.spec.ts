@@ -1257,6 +1257,91 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   check(rushRelics >= 1, 'Relic Rush twist spawns its first relic by ~35s');
 }
 
+// --- Mega Sprint 1: Patrol loop & combat engagement, Peaceful Sandbox (no enemies), Frontline Formations & AI elite retreat ---
+{
+  // 1. Peaceful Sandbox has zero enemies and never auto-wins
+  const sbSim = new Simulation(1001, 'sandbox-mesa');
+  check(sbSim.sandbox === true, 'sandbox-mesa marks sim.sandbox true');
+  check(sbSim.units.every((u) => u.owner === 0), 'sandbox-mesa spawns zero Umbra units');
+  check(sbSim.buildings.every((b) => b.owner === 0), 'sandbox-mesa spawns zero Umbra buildings');
+  for (let i = 0; i < 60; i++) sbSim.update(0.05);
+  check(sbSim.winner === null, 'sandbox-mesa suppresses victory despite zero enemy Foundries');
+
+  // 2. Patrol loops back and forth AND combat units attack enemies along the route then resume patrolling
+  const pSim = new Simulation(1979);
+  pSim.players[0].shard = 500;
+  pSim.players[0].flux = 500;
+  pSim.players[0].cinder = 500;
+  const pArm = pSim.findBuildSite(0, 'armory', 8, 10)!;
+  const pArmId = pSim.place(0, 'armory', pArm.x, pArm.z).id!;
+  pSim.buildingById(pArmId)!.buildLeft = 0;
+  pSim.chooseKiln(0, 'lance');
+  check(pSim.train(0, 'dart', pArmId).ok, 'train Dart for patrol test');
+  for (let i = 0; i < 200; i++) pSim.update(0.05);
+  const patroller = pSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'dart')!;
+  patroller.x = 12;
+  patroller.z = 12;
+  pSim.command(0, [patroller.id], { type: 'patrol', x: 16.5, z: 12 });
+  check(patroller.order?.type === 'patrol' && patroller.order.toB === true, 'patrol command initializes A->B loop');
+  let reachedB = false;
+  let returnedNearA = false;
+  for (let i = 0; i < 180; i++) {
+    pSim.update(0.05);
+    if (patroller.order?.type === 'patrol' && !patroller.order.toB) reachedB = true;
+    if (reachedB && Math.hypot(patroller.x - 12, patroller.z - 12) < 1.3) {
+      returnedNearA = true;
+      break;
+    }
+  }
+  check(reachedB && returnedNearA, 'patrolling unit travels to endpoint B and returns back toward origin A');
+
+  // Enemy encountered along patrol triggers attack with patrol saved in resume, then resumes patrol after kill
+  const foeCourier = pSim.units.find((u) => u.alive && u.owner === 1 && u.kind === 'courier')!;
+  foeCourier.x = 14.5;
+  foeCourier.z = 12.2;
+  foeCourier.hp = 10;
+  pSim.stop(1, [foeCourier.id]);
+  let engaged = false;
+  for (let i = 0; i < 100; i++) {
+    pSim.update(0.05);
+    if (patroller.order?.type === 'attack' && patroller.order.resume?.type === 'patrol') engaged = true;
+  }
+  check(engaged, 'patrolling combat unit attacks enemy along route while keeping patrol in resume');
+  check(!foeCourier.alive && patroller.order?.type === 'patrol', 'patrolling combat unit resumes patrol after defeating enemy');
+
+  // 3. Frontline-first formation places combat unit ahead of support Courier (and Rampart ahead of Dart for Umbra)
+  const fCourier = pSim.units.find((u) => u.alive && u.owner === 0 && u.kind === 'courier')!;
+  fCourier.x = 10;
+  fCourier.z = 10;
+  patroller.x = 10;
+  patroller.z = 11;
+  pSim.command(0, [fCourier.id, patroller.id], { type: 'move', x: 20, z: 10, attackMove: false });
+  check(
+    patroller.order?.type === 'move' && fCourier.order?.type === 'move' && patroller.order.x > fCourier.order.x + 0.5,
+    'multi-unit move formation places combat Dart ahead of support Courier',
+  );
+  pSim.players[1].shard = 600;
+  pSim.players[1].flux = 600;
+  pSim.players[1].cinder = 600;
+  const eArmSpot = pSim.findBuildSite(1, 'armory', 28, 28)!;
+  const eArmId = pSim.place(1, 'armory', eArmSpot.x, eArmSpot.z).id!;
+  pSim.buildingById(eArmId)!.buildLeft = 0;
+  pSim.train(1, 'rampart', eArmId);
+  pSim.train(1, 'dart', eArmId);
+  for (let i = 0; i < 420; i++) pSim.update(0.05);
+  const eRampart = pSim.units.find((u) => u.alive && u.owner === 1 && u.kind === 'rampart')!;
+  const eDart = pSim.units.find((u) => u.alive && u.owner === 1 && u.kind === 'dart')!;
+  eRampart.x = 30;
+  eRampart.z = 20;
+  eDart.x = 30;
+  eDart.z = 21;
+  pSim.command(1, [eRampart.id, eDart.id], { type: 'move', x: 20, z: 20, attackMove: false });
+  check(
+    eRampart.order?.type === 'move' && eDart.order?.type === 'move' && eRampart.order.x < eDart.order.x - 0.5,
+    'multi-unit combat formation places frontline Rampart ahead of ranged Dart along travel direction',
+  );
+}
+
 if (failed) {
   console.error(`${failed} check(s) failed`);
   process.exit(1);

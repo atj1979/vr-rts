@@ -63,6 +63,8 @@ define({ id: 'ui.poke', label: 'Poke a panel', group: 'Pointer', kind: 'instant'
 
 define({ id: 'order.stop', label: 'Stop', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.hold', label: 'Hold', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.patrol', label: 'Patrol route', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'match.pause', label: 'Pause / resume match', group: 'System', kind: 'instant', contexts: play });
 define({ id: 'order.gather', label: 'Gather nearest', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.return', label: 'Return cargo', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.engage', label: 'Engage foe', group: 'Orders', kind: 'instant', contexts: play });

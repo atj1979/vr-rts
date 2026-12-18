@@ -533,9 +533,12 @@ export async function boot(root: HTMLElement): Promise<void> {
 class Match {
   selected = new Set<number>();
   build: BuildingKind | null = null;
-  targetPower: 'scan' | 'overcharge' | null = null;
+  targetPower: 'scan' | 'overcharge' | 'patrol' | null = null;
   buildMenuOpen = false;
   hover: PickHit | null = null;
+  userPaused = false;
+  private lastPickId = -1;
+  private lastPickAt = 0;
   private groups: number[][] = [[], [], []];
   private notes: string[] = [];
   private dt = 0.016;
@@ -767,7 +770,7 @@ class Match {
         ? this.xrHover(snapshot, commandHover)
         : this.desktopHover(commandHover);
     this.updateGhost();
-    if (this.sim.winner === null && !menuOpen) this.stepSim(dt);
+    if (this.sim.winner === null && !menuOpen && !this.userPaused) this.stepSim(dt);
     const hoverIntent: HoverIntent | null =
       menuOpen || inDrill || !this.hover
         ? null
@@ -1014,6 +1017,8 @@ class Match {
     play('build.menu', () => this.toggleBuildMenu());
     play('order.stop', () => { this.sim.stop(0, this.playerUnits()); this.sfx.command(); this.feel('command'); });
     play('order.hold', () => { this.sim.hold(0, this.playerUnits()); this.sfx.command(); this.feel('command'); });
+    play('order.patrol', () => this.triggerPatrolOrder());
+    play('match.pause', () => this.toggleUserPause());
     play('order.gather', () => this.orderGatherNearest());
     play('order.return', () => this.orderReturnCargo());
     play('order.engage', () => this.orderEngage());
@@ -1083,6 +1088,10 @@ class Match {
       if (this.context() !== 'battlefield' && this.context() !== 'placement') return;
       if (this.targetPower === 'scan' && pulse.x !== undefined && pulse.z !== undefined) {
         this.castScanAt(pulse.x, pulse.z);
+        return;
+      }
+      if (this.targetPower === 'patrol' && pulse.x !== undefined && pulse.z !== undefined) {
+        this.issuePatrolAt(pulse.x, pulse.z);
         return;
       }
       this.focusMap(pulse.x ?? 0, pulse.z ?? 0);
@@ -1228,6 +1237,10 @@ class Match {
     }
     if (this.targetPower === 'overcharge') {
       this.castOverchargeAt(hit.x, hit.z);
+      return;
+    }
+    if (this.targetPower === 'patrol') {
+      this.issuePatrolAt(hit.x, hit.z);
       return;
     }
     this.tryPlace(hit.x, hit.z);
@@ -1598,6 +1611,10 @@ class Match {
       this.castScanAt(x, z);
       return;
     }
+    if (this.targetPower === 'patrol') {
+      this.issuePatrolAt(x, z);
+      return;
+    }
     this.bringToGaze(x, z);
     this.view.addPing(x, z);
     this.sfx.select();
@@ -1708,6 +1725,8 @@ class Match {
     this.build = null;
     this.targetPower = null;
     this.buildMenuOpen = false;
+    this.userPaused = false;
+    this.hud.setMatchPaused(false);
     this.groups = [[], [], []];
     this.menu.close();
     this.sfx.select(); this.feel('select');
@@ -1875,6 +1894,24 @@ class Match {
   }
 
   private pickEntity(id: number, additive: boolean, hand?: 'left' | 'right' | 'either' | 'none'): void {
+    const now = performance.now();
+    if (!additive && id === this.lastPickId && now - this.lastPickAt <= 340) {
+      const clicked = this.sim.unitById(id);
+      if (clicked && clicked.alive && clicked.owner === 0) {
+        const sameKind = this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === clicked.kind);
+        const nearby = sameKind.filter((u) => Math.hypot(u.x - clicked.x, u.z - clicked.z) <= 18);
+        const pool = nearby.length > 1 ? nearby : sameKind;
+        this.selected = new Set(pool.map((u) => u.id));
+        this.lastPickId = -1;
+        this.note(`Selected ${pool.length} ${UNIT_STATS[clicked.kind].label}${pool.length === 1 ? '' : 's'}`);
+        this.sfx.select();
+        this.feel('select', hand);
+        if (clicked.kind === 'courier') this.coach.note('select');
+        return;
+      }
+    }
+    this.lastPickId = id;
+    this.lastPickAt = now;
     if (additive && this.selected.has(id)) this.selected.delete(id);
     else if (additive) this.selected.add(id);
     else this.selected = new Set([id]);
@@ -2097,10 +2134,23 @@ class Match {
         this.note('Umbra is pressing the claim');
         this.sfx.alarm(this.cueAt(event.x, event.z));
         this.feel('alarm');
+      } else if (event.type === 'kilnLit' && event.owner === 1) {
+        const line =
+          event.fire === 'lance'
+            ? 'Umbra lit Lance Fire — watch for fast Darts & Prisms!'
+            : 'Umbra lit Plate Fire — brace for heavy Ramparts & Bastions!';
+        this.view.addCallout(event.x, event.z, event.fire === 'lance' ? 'UMBRA: LANCE FIRE' : 'UMBRA: PLATE FIRE', '#ff9d73');
+        this.note(line);
       } else if (event.type === 'aiPush') {
         this.view.addContact(event.x, event.z);
         this.view.addPing(event.x, event.z);
-        this.view.addCallout(event.x, event.z, `UMBRA WAVE ${event.wave}!`, '#ff7a6b');
+        const waveTag =
+          event.temperament === 'scout'
+            ? `UMBRA RAID ${event.wave}!`
+            : event.temperament === 'siege'
+              ? `UMBRA SIEGE ${event.wave}!`
+              : `UMBRA WAVE ${event.wave}!`;
+        this.view.addCallout(event.x, event.z, waveTag, '#ff7a6b');
         this.note(`Umbra (${AI_TEMPERAMENT_LABEL[event.temperament]}) launching wave ${event.wave}!`);
         this.sfx.alarm(this.cueAt(event.x, event.z));
         this.feel('alarm');
@@ -2303,6 +2353,43 @@ class Match {
     this.note(`Cancelled ${UNIT_STATS[res.kind!].label} — resources refunded`);
     this.sfx.select();
     this.feel('select');
+  }
+
+  private toggleUserPause(): void {
+    if (this.sim.winner !== null) return;
+    this.userPaused = !this.userPaused;
+    this.hud.setMatchPaused(this.userPaused);
+    this.note(this.userPaused ? 'Match paused — freely orbit, lean & inspect the mesa' : 'Match resumed');
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private triggerPatrolOrder(): void {
+    const ids = this.playerUnits();
+    if (!ids.length) {
+      this.note('Select units first to set a patrol route');
+      return;
+    }
+    this.build = null;
+    this.buildMenuOpen = false;
+    this.targetPower = this.targetPower === 'patrol' ? null : 'patrol';
+    if (this.targetPower === 'patrol') {
+      this.note('Click or trigger a point on the mesa to patrol back & forth');
+    }
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private issuePatrolAt(x: number, z: number): void {
+    this.targetPower = null;
+    this.view.showRangeRing(0, 0, 0);
+    const ids = this.playerUnits();
+    if (!ids.length) return;
+    this.sim.command(0, ids, { type: 'patrol', x, z });
+    this.view.addPing(x, z);
+    this.note(`Patrol route set for ${ids.length} unit${ids.length === 1 ? '' : 's'}`);
+    this.sfx.command();
+    this.feel('command');
   }
 
   private triggerScanPower(): void {
@@ -2508,6 +2595,7 @@ function publicOrder(order: Order | null): Record<string, unknown> | null {
   if (!order) return null;
   if (order.type === 'attack') return { type: 'attack', targetId: order.targetId };
   if (order.type === 'move') return { type: 'move', x: order.x, z: order.z, attackMove: order.attackMove };
+  if (order.type === 'patrol') return { type: 'patrol', ax: order.ax, az: order.az, bx: order.bx, bz: order.bz, toB: order.toB };
   if (order.type === 'gather') return { type: 'gather', nodeId: order.nodeId };
   if (order.type === 'return') return { type: 'return', buildingId: order.buildingId };
   if (order.type === 'harvestFeature' || order.type === 'attackFeature') {

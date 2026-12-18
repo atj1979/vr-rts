@@ -1907,6 +1907,12 @@ export class Battlefield {
         const order = unit.order;
         if (order.type === 'move') {
           pushSeg(unit.x, unit.z, order.x, order.z, order.attackMove ? '#ff9d73' : '#8ee08a');
+        } else if (order.type === 'patrol') {
+          // Bidirectional patrol loop: unit -> active waypoint (cyan) + full A <-> B loop (gold)
+          const tx = order.toB ? order.bx : order.ax;
+          const tz = order.toB ? order.bz : order.az;
+          pushSeg(unit.x, unit.z, tx, tz, '#7ef0e4');
+          pushSeg(order.ax, order.az, order.bx, order.bz, '#ffe066');
         } else if (order.type === 'attack') {
           const target = this.sim.combatantById(order.targetId);
           if (target && target.alive) {
