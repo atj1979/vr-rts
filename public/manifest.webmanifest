@@ -1,0 +1,19 @@
+{
+  "name": "Glassreach — Tabletop VR RTS",
+  "short_name": "Glassreach",
+  "description": "Tabletop glass-and-brass real-time strategy built for Quest VR and desktop.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#12151c",
+  "theme_color": "#12141a",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

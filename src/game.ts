@@ -50,12 +50,12 @@ import {
   type ContextMenuState,
   type HoverIntent,
 } from './ui/context-commands.ts';
-import { TrainingSession, type HarnessOptions } from './training/session.ts';
+import type { TrainingSession, HarnessOptions } from './training/session.ts';
 import { effectLine } from './training/boosts.ts';
 import { sceneMeta, scenesForBuilding } from './training/catalog.ts';
 import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL } from './input/actions.ts';
 import { ControlsMenu } from './ui/controls-menu.ts';
-import { DevToolsMenu, type DevMatchOptions, type DevSandboxOptions } from './ui/dev-menu.ts';
+import type { DevToolsMenu, DevMatchOptions, DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
 import {
@@ -153,28 +153,52 @@ export async function boot(root: HTMLElement): Promise<void> {
   const controls = new ControlsMenu(scene, hud.root);
   xr.setMenuMesh(controls.mesh);
   const harness = readHarness();
-  const training = new TrainingSession(
-    scene,
-    renderer,
-    camera,
-    canvas,
-    {
-      grab: () => sfx.drillGrab(),
-      place: (combo?: number) => sfx.drillPlace(combo),
-      miss: () => sfx.drillMiss(),
-      done: () => sfx.drillDone(),
-      haptic: (reason) => {
-        session.haptics.pulse(reason);
-      },
-    },
-    harness,
-  );
-  training.setBaked((id) => {
-    const asset = assets.get(id);
-    return asset?.source === 'gltf' ? asset.geometry : null;
-  });
-  training.onButtonsChange = (buttons) => xr.setSceneButtons(buttons);
-  const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend, training, harness);
+  let training: TrainingSession | null = null;
+  let trainingPromise: Promise<TrainingSession> | null = null;
+  const ensureTraining = async (): Promise<TrainingSession> => {
+    if (training) return training;
+    if (!trainingPromise) {
+      trainingPromise = import('./training/session.ts').then(({ TrainingSession: TrainingClass }) => {
+        const instance = new TrainingClass(
+          scene,
+          renderer,
+          camera,
+          canvas,
+          {
+            grab: () => sfx.drillGrab(),
+            place: (combo?: number) => sfx.drillPlace(combo),
+            miss: () => sfx.drillMiss(),
+            done: () => sfx.drillDone(),
+            haptic: (reason) => {
+              session.haptics.pulse(reason);
+            },
+          },
+          harness,
+        );
+        instance.setBaked((id) => {
+          const asset = assets.get(id);
+          return asset?.source === 'gltf' ? asset.geometry : null;
+        });
+        instance.onButtonsChange = (buttons) => xr.setSceneButtons(buttons);
+        session.attachTraining(instance);
+        instance.onExit = () => {
+          hud.setDrill(null);
+          hud.setSceneChrome(null);
+          if (mode === 'sandbox') {
+            applyMode('dev');
+            return;
+          }
+          view.table.visible = true;
+          xr.grabEnabled = true;
+          xr.panelEnabled = true;
+        };
+        training = instance;
+        return instance;
+      });
+    }
+    return trainingPromise;
+  };
+  const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend, ensureTraining, harness);
   controls.onChange = () => session.refreshHints();
   let settings = loadSettings();
   const syncLiveries = (s: GameSettings) => {
@@ -230,8 +254,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   session.onMapChange = (mapId) => {
     if (mode === 'match') applyBiomeAtmosphere(mapId);
   };
-  const devMenu = new DevToolsMenu(root);
-  scene.add(devMenu.group);
+  let devMenu: DevToolsMenu | null = null;
+  let devMenuPromise: Promise<DevToolsMenu> | null = null;
   const galleryChrome = document.createElement('div');
   galleryChrome.id = 'gallery-chrome';
   galleryChrome.className = 'gallery-chrome hidden';
@@ -261,7 +285,34 @@ export async function boot(root: HTMLElement): Promise<void> {
     const presenting = renderer.xr.isPresenting;
     galleryChrome.classList.toggle('hidden', mode !== 'gallery' || presenting);
     sandboxChrome.classList.toggle('hidden', mode !== 'sandbox' || presenting);
-    devMenu.setVisible(mode === 'dev', presenting);
+    devMenu?.setVisible(mode === 'dev', presenting);
+  };
+
+  const ensureDevMenu = async (): Promise<DevToolsMenu> => {
+    if (devMenu) return devMenu;
+    if (!devMenuPromise) {
+      devMenuPromise = import('./ui/dev-menu.ts').then(({ DevToolsMenu: DevMenuClass }) => {
+        const instance = new DevMenuClass(root);
+        scene.add(instance.group);
+        instance.onBack = () => {
+          front.setView('home');
+          applyMode('menu');
+        };
+        instance.onGallery = () => applyMode('gallery');
+        instance.onTrain = (sceneId, opts) => {
+          void startSandboxDrill(sceneId, opts);
+        };
+        instance.onMatch = (opts) => {
+          session.activeDailyDate = null;
+          session.startMatchWith(opts, `Custom #${opts.seed}`);
+          applyMode('match');
+        };
+        instance.setVisible(mode === 'dev', renderer.xr.isPresenting);
+        devMenu = instance;
+        return instance;
+      });
+    }
+    return devMenuPromise;
   };
 
   const ensureGallery = async (): Promise<Gallery> => {
@@ -278,8 +329,11 @@ export async function boot(root: HTMLElement): Promise<void> {
     return galleryPromise;
   };
 
+  let arSession = false;
+
   const applyMode = (next: AppMode) => {
     mode = next;
+    if (next !== 'match') sfx.setTension(0);
     controls.inMatch = next === 'match';
     const inMatchDrill = next === 'match' && session.drilling;
     view.table.visible = next === 'match' && !session.drilling;
@@ -288,6 +342,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     hud.setSandbox(next === 'sandbox');
     front.setVisible(next === 'menu');
     if (next === 'gallery' && !gallery) void ensureGallery();
+    if (next === 'dev' && !devMenu) void ensureDevMenu();
     gallery?.setVisible(next === 'gallery');
     desktop.enabled = next === 'match' || next === 'sandbox';
     xr.grabEnabled = next === 'match' && !inMatchDrill;
@@ -315,25 +370,17 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
   };
 
-  const startSandboxDrill = (sceneId: string, opts: DevSandboxOptions = devMenu.sandbox) => {
+  const startSandboxDrill = async (
+    sceneId: string,
+    opts: DevSandboxOptions = devMenu?.sandbox ?? { freeplay: false, skipIntro: false },
+  ) => {
     const meta = sceneMeta(sceneId);
     const kind = meta?.building ?? 'foundry';
-    training.enter(0, kind, meta ? meta.id : 'any', opts);
+    const inst = await ensureTraining();
+    inst.enter(0, kind, meta ? meta.id : 'any', opts);
     sfx.resume();
     sfx.select();
     applyMode('sandbox');
-  };
-
-  training.onExit = () => {
-    hud.setDrill(null);
-    hud.setSceneChrome(null);
-    if (mode === 'sandbox') {
-      applyMode('dev');
-      return;
-    }
-    view.table.visible = true;
-    xr.grabEnabled = true;
-    xr.panelEnabled = true;
   };
 
   const launchMap = (map: MapPreset) => {
@@ -372,20 +419,9 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   front.onOpenDev = () => applyMode('dev');
   front.onSettingsChange = (next) => applySettings(next);
-  devMenu.onBack = () => {
-    front.setView('home');
-    applyMode('menu');
-  };
   controls.onMainMenu = () => {
     front.setView('home');
     applyMode('menu');
-  };
-  devMenu.onGallery = () => applyMode('gallery');
-  devMenu.onTrain = (sceneId, opts) => startSandboxDrill(sceneId, opts);
-  devMenu.onMatch = (opts) => {
-    session.activeDailyDate = null;
-    session.startMatchWith(opts, `Custom #${opts.seed}`);
-    applyMode('match');
   };
 
   const bindNavButton = (el: Element | null, dest: AppMode, before?: () => void) => {
@@ -398,8 +434,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   bindNavButton(galleryChrome.querySelector('#gallery-menu'), 'menu');
   bindNavButton(galleryChrome.querySelector('#gallery-dev'), 'dev');
-  bindNavButton(sandboxChrome.querySelector('#sandbox-dev'), 'dev', () => training.exitSandbox());
-  bindNavButton(sandboxChrome.querySelector('#sandbox-menu'), 'menu', () => training.exitSandbox());
+  bindNavButton(sandboxChrome.querySelector('#sandbox-dev'), 'dev', () => training?.exitSandbox());
+  bindNavButton(sandboxChrome.querySelector('#sandbox-menu'), 'menu', () => training?.exitSandbox());
 
   window.addEventListener('keydown', (ev) => {
     if (controls.open && mode !== 'match' && ev.code === 'Escape') {
@@ -444,7 +480,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   session.refreshHints();
   if (trainParam) {
-    startSandboxDrill(trainParam, {
+    await startSandboxDrill(trainParam, {
       freeplay: params.has('freeplay'),
       skipIntro: params.has('skipIntro'),
     });
@@ -481,10 +517,10 @@ export async function boot(root: HTMLElement): Promise<void> {
     if (params.has('strike')) session.armStrike();
     if (params.has('nick')) session.armNick();
     if (mode === 'gallery') await ensureGallery();
+    if (mode === 'dev') await ensureDevMenu();
     applyMode(mode);
   }
 
-  let arSession = false;
   const vrButton = VRButton.createButton(renderer, { optionalFeatures: ['hand-tracking', 'local-floor'] });
   document.body.appendChild(vrButton);
   // Quest 3 / Mixed-Reality Passthrough button (shown automatically when immersive-ar is supported).
@@ -598,13 +634,43 @@ export async function boot(root: HTMLElement): Promise<void> {
   window.addEventListener('orientationchange', () => { window.setTimeout(resizeView, 250); });
   window.visualViewport?.addEventListener('resize', resizeView);
 
+  // Graceful WebGL context-loss recovery (prevents white/black freeze after Quest/mobile sleep or GPU reset).
+  let contextLost = false;
+  const ctxBanner = document.createElement('div');
+  ctxBanner.id = 'context-lost-banner';
+  ctxBanner.style.cssText =
+    'position:fixed;inset:0;display:none;place-items:center;background:rgba(12,15,22,0.88);color:#f4efe4;font:600 15px system-ui,sans-serif;z-index:2000;text-align:center;padding:24px;';
+  ctxBanner.innerHTML =
+    '<div style="padding:20px 26px;border:1px solid #e39b3a;background:#161922;max-width:360px;">Graphics context paused — restoring Glassreach mesa…</div>';
+  root.appendChild(ctxBanner);
+  canvas.addEventListener('webglcontextlost', (ev) => {
+    ev.preventDefault();
+    contextLost = true;
+    ctxBanner.style.display = 'grid';
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    ctxBanner.style.display = 'none';
+    resizeView();
+    if (mode === 'match') applyBiomeAtmosphere(session.mapId);
+    hud.toast('Graphics restored');
+  });
+
   window.__glassreach = {
     getState: () => {
       if (mode === 'gallery') {
         return gallery ? gallery.getState(renderer.xr.isPresenting) : { mode: 'loading', presenting: renderer.xr.isPresenting };
       }
-      if (mode === 'dev') return { mode: 'dev', presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() };
-      if (mode === 'sandbox') return { mode: 'sandbox', ...(session.state() as Record<string, unknown>) };
+      if (mode === 'dev') {
+        return devMenu
+          ? { mode: 'dev', presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() }
+          : { mode: 'loading', presenting: renderer.xr.isPresenting };
+      }
+      if (mode === 'sandbox') {
+        return training
+          ? { mode: 'sandbox', ...(session.state() as Record<string, unknown>) }
+          : { mode: 'loading', presenting: renderer.xr.isPresenting };
+      }
       if (mode !== 'match') return { mode, frontView: front.view, mapName: session.mapName, seed: session.seed, presenting: renderer.xr.isPresenting };
       return { mode: 'match', mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
     },
@@ -614,6 +680,7 @@ export async function boot(root: HTMLElement): Promise<void> {
 
   let prev = -1;
   renderer.setAnimationLoop((time) => {
+    if (contextLost) return;
     const dt = prev < 0 ? 0.016 : Math.min(0.05, (time - prev) / 1000);
     prev = time;
     if (mode === 'match') session.frame(dt);
@@ -645,7 +712,7 @@ export async function boot(root: HTMLElement): Promise<void> {
           camera.position.set(0, 1.55, 0.55);
           camera.lookAt(0, 1.25, -1.25);
         }
-        devMenu.poke(xr.pointers);
+        devMenu?.poke(xr.pointers);
       } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
     renderer.render(scene, camera);
@@ -670,6 +737,7 @@ class Match {
   private readonly scaleIds = new Set<number>();
   private readonly router = new InputRouter();
   private readonly marquee: THREE.LineLoop;
+  private training: TrainingSession | null = null;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -683,7 +751,7 @@ class Match {
     private readonly xr: XrRig,
     private readonly menu: ControlsMenu,
     private readonly backend: string,
-    private readonly training: TrainingSession,
+    private readonly loadTraining: () => Promise<TrainingSession>,
     private readonly harness: HarnessOptions,
   ) {
     const geo = new THREE.BufferGeometry().setFromPoints([
@@ -694,7 +762,15 @@ class Match {
     this.marquee.frustumCulled = false;
     this.view.mapRoot.add(this.marquee);
     this.pauseMatch = readPause();
-    this.training.onGrant = (buildingId, score, sceneId) => {
+    this.bindActions();
+    this.haptics = new Haptics(() => this.renderer.xr.getSession() ?? null);
+    this.coach = new Coach();
+    this.syncCoach();
+  }
+
+  attachTraining(training: TrainingSession): void {
+    this.training = training;
+    training.onGrant = (buildingId, score, sceneId) => {
       const grant = this.sim.applyTrainingBoost(buildingId, score, sceneId);
       const prevBest = recordDrillScore(sceneId, score);
       const medal = medalForDrillScore(score);
@@ -703,17 +779,6 @@ class Match {
       }
       return { effect: grant.effect, tier: grant.tier };
     };
-    this.training.onExit = () => {
-      this.view.table.visible = true;
-      this.xr.grabEnabled = true;
-      this.xr.panelEnabled = true;
-      this.hud.setDrill(null);
-      this.hud.setSceneChrome(null);
-    };
-    this.bindActions();
-    this.haptics = new Haptics(() => this.renderer.xr.getSession() ?? null);
-    this.coach = new Coach();
-    this.syncCoach();
   }
 
   readonly coach!: Coach;
@@ -736,11 +801,11 @@ class Match {
   private lastToast = '';
 
   get drilling(): boolean {
-    return this.training.active;
+    return !!this.training?.active;
   }
 
   context(): ContextId {
-    if (this.training.active) return 'scene';
+    if (this.training?.active) return 'scene';
     if (this.menu.open || (this.sim.winner !== null && !this.hud.isInspecting)) return 'menu';
     if (this.build || this.targetPower) return 'placement';
     return 'battlefield';
@@ -856,6 +921,7 @@ class Match {
     dispatchPulses(actionFrame.pulses);
     this.hud.marquee(null);
     this.marquee.visible = false;
+    if (!this.training) return;
     this.training.update(dt, actionFrame, snapshot);
     const drill = this.training.view();
     const clock = this.training.isFreeplay ? '∞' : drill ? `${Math.ceil(drill.remaining)}s` : '';
@@ -868,7 +934,7 @@ class Match {
     const presenting = this.renderer.xr.isPresenting;
     const profile = activeProfile();
     this.xr.setWrist(profile.wrist);
-    const inDrill = this.training.active;
+    const inDrill = !!this.training?.active;
     this.view.table.visible = !inDrill;
     this.xr.grabEnabled = !inDrill;
     this.xr.panelEnabled = !inDrill;
@@ -901,7 +967,7 @@ class Match {
       this.hud.marquee(this.context() === 'menu' || inDrill ? null : actionFrame.marquee);
       this.previewBox(actionFrame);
     }
-    if (inDrill && actionFrame) {
+    if (inDrill && actionFrame && this.training) {
       this.training.update(dt, actionFrame, snapshot);
       if (!this.pauseMatch && this.sim.winner === null) this.stepSim(dt);
       const drill = this.training.view();
@@ -971,8 +1037,18 @@ class Match {
     }
     this.view.update(dt, this.selected);
     const flares = this.view.contacts();
-    const tension = this.sim.obelisk.contested ? 1 : flares.length > 0 ? 0.75 : 0;
+    const foundry = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    const foundrySiege = !!foundry && foundry.hp < BUILDING_STATS.foundry.hp * 0.55;
+    const tension =
+      this.sim.winner !== null || this.userPaused
+        ? 0
+        : foundrySiege || this.sim.obelisk.contested
+          ? 1
+          : flares.length > 0
+            ? 0.72
+            : 0;
     this.sfx.setTension(tension);
+    this.sfx.tick(dt);
     const latest = flares.reduce<{ x: number; z: number; life: number } | null>((best, flare) => (!best || flare.life > best.life ? flare : best), null);
     this.hud.setContact(flares.length > 0, this.lookHint, latest);
     const contextView = {
@@ -991,13 +1067,14 @@ class Match {
     this.view.table.updateMatrixWorld(true);
     const profile = activeProfile();
     const store = getControls();
-    const drill = this.training.view();
+    const drill = this.training?.view() ?? null;
+    const phase = this.training?.phase;
     const trainingPhase =
-      this.training.phase === 'play'
+      phase === 'play'
         ? 'training'
-        : this.training.phase === 'intro'
+        : phase === 'intro'
           ? 'intro'
-          : this.training.phase === 'results'
+          : phase === 'results'
             ? 'results'
             : 'table';
     return {
@@ -1059,7 +1136,7 @@ class Match {
         }),
       pads: this.harness.enabled ? this.padViews() : [],
       training: drill,
-      hands: this.training.hands(),
+      hands: this.training ? this.training.hands() : [],
       boosts: this.sim.buildings
         .filter((b) => b.alive && b.owner === 0 && (b.boostLeft > 0 || b.boostCooldown > 0 || b.boostMag > 0))
         .map((b) => ({
@@ -1142,7 +1219,7 @@ class Match {
         rayDir: pointer.rayDir,
       })),
       winner: this.sim.winner,
-      wristButtons: this.renderer.xr.isPresenting && !this.training.active
+      wristButtons: this.renderer.xr.isPresenting && !this.training?.active
         ? this.xr.wristCenters(this.hud.wristButtons.map((button) => ({ ...button })), this.hud.vrCanvas.width, this.hud.vrCanvas.height)
         : [],
       wristPanelDepthTest: (this.xr.panel.material as THREE.MeshBasicMaterial).depthTest,
@@ -1214,10 +1291,10 @@ class Match {
         this.sfx.select(); this.feel('select');
       });
     }
-    onAction(SCENE_START, () => { if (this.context() === 'scene') this.training.confirm(); });
-    onAction(SCENE_TOGGLE_EXAMPLE, () => { if (this.context() === 'scene') this.training.toggleExample(); });
-    onAction(SCENE_EXIT, () => { if (this.context() === 'scene') this.training.requestEnd(); });
-    onAction(SCENE_POKE, (pulse) => { if (this.context() === 'scene') this.training.poke(pulse); });
+    onAction(SCENE_START, () => { if (this.context() === 'scene') this.training?.confirm(); });
+    onAction(SCENE_TOGGLE_EXAMPLE, () => { if (this.context() === 'scene') this.training?.toggleExample(); });
+    onAction(SCENE_EXIT, () => { if (this.context() === 'scene') this.training?.requestEnd(); });
+    onAction(SCENE_POKE, (pulse) => { if (this.context() === 'scene') this.training?.poke(pulse); });
     onAction('camera.pan.forward', (pulse) => this.viewMove(pulse, 1, 0));
     onAction('camera.pan.back', (pulse) => this.viewMove(pulse, -1, 0));
     onAction('camera.pan.left', (pulse) => this.viewMove(pulse, 0, -1));
@@ -2449,7 +2526,7 @@ class Match {
   }
 
   startTraining(sceneId: string): void {
-    if (this.training.active) return;
+    if (this.training?.active) return;
     const building = this.finishedHall();
     if (!building) {
       this.note('Select one finished hall of your own.');
@@ -2463,9 +2540,17 @@ class Match {
       this.note(`Crew is resting (${Math.ceil(building.boostCooldown)}s).`);
       return;
     }
-    this.training.enter(building.id, building.kind, sceneId);
     this.sfx.resume();
     this.sfx.select(); this.feel('select');
+    if (this.training) {
+      this.training.enter(building.id, building.kind, sceneId);
+    } else {
+      void this.loadTraining().then((inst) => {
+        if (!inst.active && building.alive && building.boostCooldown <= 0) {
+          inst.enter(building.id, building.kind, sceneId);
+        }
+      });
+    }
   }
 
   private finishedHall() {

@@ -54,6 +54,9 @@ export class Sfx {
   private ambNoiseFilter: BiquadFilterNode | null = null;
   private ambNoiseGain: GainNode | null = null;
   private tensionGain: GainNode | null = null;
+  private tensionLevel = 0;
+  private pulseAccum = 0;
+  private pulseStep = 0;
   private biomeId = 'shattered-mesa';
   private noiseBuf: AudioBuffer | null = null;
 
@@ -326,11 +329,47 @@ export class Sfx {
     }
   }
 
-  /** Ramp subtle low-end battle tension (0 = calm, 1 = active clash / contested Obelisk). */
+  /** Ramp subtle low-end battle tension (0 = calm, 1 = active clash / contested Obelisk / Foundry siege). */
   setTension(level: number): void {
-    if (!this.ctx || !this.tensionGain) return;
     const clamped = Math.max(0, Math.min(1, level));
+    this.tensionLevel = clamped;
+    if (!this.ctx || !this.tensionGain) return;
     this.tensionGain.gain.setTargetAtTime(clamped * 0.045, this.ctx.currentTime, 0.4);
+  }
+
+  /**
+   * Advance the procedural battle-climax music pulse.
+   * Silent when calm (tension <= 0.35), muted, or paused; plays a subtle biome-tuned
+   * glass-marimba & low-drum rhythm during clashes, Obelisk contests, and sieges.
+   */
+  tick(dt: number): void {
+    if (this.tensionLevel <= 0.35 || this.muted || !this.ctx || !this.master || this.ctx.state !== 'running') {
+      this.pulseAccum = 0;
+      return;
+    }
+    const intensity = Math.min(1, (this.tensionLevel - 0.35) / 0.65);
+    const stepInterval = 0.48 - intensity * 0.16;
+    this.pulseAccum += Math.min(0.1, dt);
+    if (this.pulseAccum < stepInterval) return;
+    this.pulseAccum -= stepInterval;
+
+    const step = this.pulseStep++ % 8;
+    const [root] = this.biomeFreqs(this.biomeId);
+    // Warm muted tabletop drum on strong beats (and syncopated pulse at climax)
+    if (step === 0 || step === 4 || (intensity > 0.65 && (step === 2 || step === 6))) {
+      const strong = step === 0 || step === 4;
+      this.tone(strong ? 82 : 68, strong ? 0.12 : 0.08, 'triangle', (strong ? 0.032 : 0.018) * (0.55 + intensity * 0.45), 42);
+    }
+    // Delicate glass-marimba motif derived from the active biome harmonic series
+    const motif = [2, 0, 3, 2.5, 0, 4, 3, 2.5];
+    const ratio = motif[step];
+    if (ratio && (intensity > 0.35 || step === 0 || step === 3 || step === 5)) {
+      const freq = root * ratio;
+      this.tone(freq, 0.095, 'sine', 0.014 * (0.5 + intensity * 0.5));
+      if (intensity > 0.6) {
+        this.tone(freq * 1.5, 0.06, 'triangle', 0.007 * intensity);
+      }
+    }
   }
 
   private biomeFreqs(mapId: string): [number, number, number] {
