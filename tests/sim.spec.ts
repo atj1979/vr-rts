@@ -33,6 +33,7 @@ import { buildingRoleCard, obeliskRoleCard, unitRoleCard, wristActionHint } from
 import { getNative, loadNative, useJsBackend } from '../src/wasm/native.ts';
 import { pickMap } from '../src/input/pick.ts';
 import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../src/sim/map.ts';
+import { dailyMesaPreset, medalForDrillScore } from '../src/ui/settings.ts';
 
 let failed = 0;
 
@@ -1340,6 +1341,29 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
     eRampart.order?.type === 'move' && eDart.order?.type === 'move' && eRampart.order.x < eDart.order.x - 0.5,
     'multi-unit combat formation places frontline Rampart ahead of ranged Dart along travel direction',
   );
+}
+
+// --- Mega Sprint 5: Daily Mesa determinism, Drill Medals & Sim Milestones ---
+{
+  const d1 = dailyMesaPreset(new Date('2026-12-18T12:00:00Z'));
+  const d2 = dailyMesaPreset(new Date('2026-12-18T23:00:00Z'));
+  const d3 = dailyMesaPreset(new Date('2026-12-19T12:00:00Z'));
+  check(d1.seed === d2.seed && d1.map.id === d2.map.id && !d1.map.sandbox, 'dailyMesaPreset is deterministic per calendar date and excludes sandbox');
+  check(d1.seed !== d3.seed || d1.map.id !== d3.map.id, 'dailyMesaPreset rotates across days');
+  check(
+    medalForDrillScore(2) === 'none' &&
+      medalForDrillScore(3) === 'bronze' &&
+      medalForDrillScore(6) === 'silver' &&
+      medalForDrillScore(10) === 'gold',
+    'drill score medal tiers classify Bronze / Silver / Gold cleanly',
+  );
+  const msSim = new Simulation(1979);
+  msSim.players[0].shard = 500;
+  const spot = msSim.findBuildSite(0, 'armory', 8, 10)!;
+  const armId = msSim.place(0, 'armory', spot.x, spot.z).id!;
+  msSim.buildingById(armId)!.buildLeft = 0;
+  msSim.chooseKiln(0, 'lance');
+  check(msSim.milestones.some((m) => m.label === 'Lance Kiln'), 'lighting Armory kiln pins a timeline milestone');
 }
 
 if (failed) {

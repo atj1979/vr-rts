@@ -311,6 +311,8 @@ export class Simulation {
   };
   /** Periodic Lumen vs Umbra power samples (every 15s) for the post-match momentum sparkline. */
   readonly timeline: { t: number; lumen: number; umbra: number }[] = [];
+  /** Key match milestones pinned onto the post-match momentum sparkline. */
+  readonly milestones: { t: number; label: string; owner: Owner | null; color: string }[] = [];
   private nextSampleAt = 0;
   winner: Owner | null = null;
   time = 0;
@@ -507,6 +509,7 @@ export class Simulation {
         if (ob.charge >= 100 && ob.owner !== 0) {
           ob.owner = 0;
           ob.surgeIn = 25;
+          this.pushMilestone('Obelisk', 0, '#ffe066');
           this.events.push({ type: 'obeliskClaimed', owner: 0, x: ob.x, z: ob.z });
         }
       } else if (c1 > 0) {
@@ -514,6 +517,7 @@ export class Simulation {
         if (ob.charge <= -100 && ob.owner !== 1) {
           ob.owner = 1;
           ob.surgeIn = 25;
+          this.pushMilestone('Umbra Obelisk', 1, '#b48cff');
           this.events.push({ type: 'obeliskClaimed', owner: 1, x: ob.x, z: ob.z });
         }
       } else if (ob.owner !== null) {
@@ -572,6 +576,12 @@ export class Simulation {
     }
     this.checkWin();
     this.cullUnits();
+  }
+
+  private pushMilestone(label: string, owner: Owner | null, color: string): void {
+    if (this.milestones.length >= 6) return;
+    if (this.milestones.some((m) => m.label === label && Math.abs(m.t - this.time) < 20)) return;
+    this.milestones.push({ t: Math.round(this.time), label, owner, color });
   }
 
   private sampleTimeline(): void {
@@ -779,6 +789,7 @@ export class Simulation {
       x: armory ? armory.cx + 1.5 : owner === 0 ? 6.5 : MAP_W - 6.5,
       z: armory ? armory.cz + 1.5 : owner === 0 ? 6.5 : MAP_H - 6.5,
     });
+    if (owner === 0) this.pushMilestone(fire === 'lance' ? 'Lance Kiln' : 'Plate Kiln', 0, '#7ef0e4');
     // Plate fire immediately reinforces living Ramparts (+20% max HP).
     if (fire === 'plate') {
       for (const u of this.units) {
@@ -1868,6 +1879,13 @@ export class Simulation {
       target.queue = [];
       this.rebuildBlocked();
       this.fogDirty = true;
+      if (target.kind === 'foundry' || target.kind === 'armory') {
+        this.pushMilestone(
+          target.owner === 1 ? 'Hall Shattered' : 'Hall Lost',
+          target.owner === 1 ? 0 : 1,
+          target.owner === 1 ? '#ffe066' : '#ff7a6b',
+        );
+      }
     }
     this.events.push({ type: 'death', owner: target.owner, kind: target.kind, x: point.x, z: point.z });
     if (!this.isUnit(target) && target.kind === 'foundry') this.checkWin();
