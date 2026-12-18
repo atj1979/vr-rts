@@ -75,7 +75,7 @@ On desktop, **Export** downloads that file and copies it to the clipboard. In VR
      or `npm run iterate:assets -- --all-structures --fast`
    Output lands in `art/iterations/<id>/vN/` (stills on full passes, `contact.png`, `turntable.webm` on final passes, `stats.json`). `critique.md` in that folder is written after looking at the renders.
 3. The owner opens the gallery, compares `v1`…`vN` at real scale and on the inspect copy, and exports reviews.
-4. The next pass reads that JSON, plus the critique, and builds the next version. Stop once every brief score is at least 4 and the budgets pass (5 passes each for Dart/Rampart; 9 total passes for Courier; 3 passes for structures/nodes).
+4. The next pass reads that JSON, plus the critique, and builds the next version. Stop once every brief score is at least 4 and the budgets pass (5 passes each for Dart/Rampart/Prism/Bastion/Warden; 9 total passes for Courier; 8 passes for workshop buildings Foundry/Armory/Waystation/Spire; 3 passes for mesa features/nodes).
 5. `src/assets/approved.ts` is the one line that chooses which version the match loads. Older versions stay registered as `<id>@vN`.
 
 The render studio is `studio.html`. It loads a procedural builder or, if one is not registered, the manifest glTF, then the procedural stand-in.

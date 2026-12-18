@@ -7,6 +7,7 @@ import {
   APPROVED_FOUNDRY_VERSION,
   APPROVED_PRISM_VERSION,
   APPROVED_RAMPART_VERSION,
+  APPROVED_SPIRE_VERSION,
   APPROVED_WARDEN_VERSION,
   APPROVED_WAYSTATION_VERSION,
 } from '../src/assets/approved.ts';
@@ -17,6 +18,7 @@ import { DART_VERSIONS, buildDart } from '../src/assets/dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from '../src/assets/foundry/build.ts';
 import { PRISM_VERSIONS, buildPrism } from '../src/assets/prism/build.ts';
 import { RAMPART_VERSIONS, buildRampart } from '../src/assets/rampart/build.ts';
+import { SPIRE_VERSIONS, buildSpire } from '../src/assets/spire/build.ts';
 import { WARDEN_VERSIONS, buildWarden } from '../src/assets/warden/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from '../src/assets/waystation/build.ts';
 import {
@@ -156,15 +158,16 @@ const structAudit = auditModel(sampleStruct);
 check(structAudit.passed, `structkit sample passes headless audit (${structAudit.issues.join(', ')})`);
 check(sampleStruct.stats.drawCalls.lod0 === 2 && sampleStruct.stats.drawCalls.lod1 === 2, 'structkit merges to 2 draw calls per LOD');
 
-for (const [id, versions, approved, build, fp] of [
-  ['foundry', FOUNDRY_VERSIONS, APPROVED_FOUNDRY_VERSION, buildFoundry, 3],
-  ['armory', ARMORY_VERSIONS, APPROVED_ARMORY_VERSION, buildArmory, 3],
-  ['waystation', WAYSTATION_VERSIONS, APPROVED_WAYSTATION_VERSION, buildWaystation, 2],
-  ['bloom', BLOOM_VERSIONS, APPROVED_BLOOM_VERSION, buildBloom, 1],
-  ['beetle', BEETLE_VERSIONS, APPROVED_BEETLE_VERSION, buildBeetle, 1],
-  ['dormant-warden', DORMANT_WARDEN_VERSIONS, APPROVED_DORMANT_WARDEN_VERSION, buildDormantWarden, 1],
+for (const [id, versions, approved, build, fp, expectedCount] of [
+  ['foundry', FOUNDRY_VERSIONS, APPROVED_FOUNDRY_VERSION, buildFoundry, 3, 8],
+  ['armory', ARMORY_VERSIONS, APPROVED_ARMORY_VERSION, buildArmory, 3, 8],
+  ['waystation', WAYSTATION_VERSIONS, APPROVED_WAYSTATION_VERSION, buildWaystation, 2, 8],
+  ['spire', SPIRE_VERSIONS, APPROVED_SPIRE_VERSION, buildSpire, 2, 8],
+  ['bloom', BLOOM_VERSIONS, APPROVED_BLOOM_VERSION, buildBloom, 1, 3],
+  ['beetle', BEETLE_VERSIONS, APPROVED_BEETLE_VERSION, buildBeetle, 1, 3],
+  ['dormant-warden', DORMANT_WARDEN_VERSIONS, APPROVED_DORMANT_WARDEN_VERSION, buildDormantWarden, 1, 3],
 ] as const) {
-  check(versions.length === 3 && versions.includes(approved as never), `${id} has 3 versions including approved ${approved}`);
+  check(versions.length === expectedCount && versions.includes(approved as never), `${id} has ${expectedCount} versions including approved ${approved}`);
   const triCounts: number[] = [];
   for (const version of versions) {
     const model = build(version);
@@ -213,5 +216,5 @@ if (failed) {
   process.exit(1);
 }
 console.log(
-  `unit & building checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length}, prism:${PRISM_VERSIONS.length}, bastion:${BASTION_VERSIONS.length}, warden:${WARDEN_VERSIONS.length}, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length})`,
+  `unit & building checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length}, prism:${PRISM_VERSIONS.length}, bastion:${BASTION_VERSIONS.length}, warden:${WARDEN_VERSIONS.length}, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length}, spire:${SPIRE_VERSIONS.length})`,
 );

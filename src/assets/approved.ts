@@ -5,10 +5,10 @@ export const APPROVED_RAMPART_VERSION = 'v5';
 export const APPROVED_PRISM_VERSION = 'v5';
 export const APPROVED_BASTION_VERSION = 'v5';
 export const APPROVED_WARDEN_VERSION = 'v5';
-export const APPROVED_FOUNDRY_VERSION = 'v3';
-export const APPROVED_ARMORY_VERSION = 'v3';
-export const APPROVED_WAYSTATION_VERSION = 'v3';
-export const APPROVED_SPIRE_VERSION = 'v3';
+export const APPROVED_FOUNDRY_VERSION = 'v8';
+export const APPROVED_ARMORY_VERSION = 'v8';
+export const APPROVED_WAYSTATION_VERSION = 'v8';
+export const APPROVED_SPIRE_VERSION = 'v8';
 
 export type RiggedUnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden';
 export type StructureAssetKind = 'foundry' | 'armory' | 'waystation' | 'spire';
