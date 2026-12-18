@@ -216,6 +216,7 @@ export class Battlefield {
   private ghost: THREE.Group | null = null;
   private cursorRing: THREE.Mesh;
   private cursorInner: THREE.Mesh;
+  private sweepBubble: THREE.Group;
   private dropArc: THREE.Line;
   private dropArcPos = new Float32Array(17 * 3);
   private rallyFlag: THREE.Group;
@@ -414,6 +415,34 @@ export class Battlefield {
     this.cursorInner.position.z = 0.01;
     this.cursorRing.add(this.cursorInner);
     this.mapRoot.add(this.cursorRing);
+    this.sweepBubble = new THREE.Group();
+    this.sweepBubble.name = 'vr-sweep-bubble';
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: '#7ef0e4',
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.92, 1.0, 32),
+      new THREE.MeshBasicMaterial({
+        color: '#7ef0e4',
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = 0.04;
+    this.sweepBubble.add(dome, halo);
+    this.sweepBubble.visible = false;
+    this.sweepBubble.raycast = () => {};
+    this.mapRoot.add(this.sweepBubble);
     const arcGeo = new THREE.BufferGeometry();
     arcGeo.setAttribute('position', new THREE.BufferAttribute(this.dropArcPos, 3));
     this.dropArc = new THREE.Line(
@@ -480,6 +509,7 @@ export class Battlefield {
     this.carries.count = 0;
     this.orderLines.geometry.setDrawRange(0, 0);
     this.cursorRing.visible = false;
+    this.sweepBubble.visible = false;
     this.dropArc.visible = false;
     this.rallyFlag.visible = false;
     this.hoverEntityId = null;
@@ -869,6 +899,20 @@ export class Battlefield {
 
   setHoverEntity(id: number | null): void {
     this.hoverEntityId = id;
+  }
+
+  /** Glowing 3D VR sweep selection dome previewed while dragging the trigger across the mesa. */
+  showSweepBubble(cx: number, cz: number, radius: number): void {
+    if (radius <= 0.1) {
+      this.sweepBubble.visible = false;
+      return;
+    }
+    const clampedX = Math.max(0, Math.min(MAP_W, cx));
+    const clampedZ = Math.max(0, Math.min(MAP_H, cz));
+    const y = this.sim.sampleHeight(clampedX, clampedZ) + 0.06;
+    this.sweepBubble.visible = true;
+    this.sweepBubble.position.set(clampedX, y, clampedZ);
+    this.sweepBubble.scale.set(radius, Math.min(2.2, Math.max(0.7, radius * 0.45)), radius);
   }
 
   /** Show a subtle mesa ground ring for firing/aura radius (e.g. Prism Spire 6.8m, Prism 7.5m). */

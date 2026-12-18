@@ -88,6 +88,8 @@ export class FrontMenu {
         this.updateSettings({ haptics: input.checked });
       } else if (input.dataset.action === 'shoulder-ray') {
         this.updateSettings({ shoulderRay: input.checked });
+      } else if (input.dataset.action === 'drafting-tilt') {
+        this.updateSettings({ draftingTilt: input.checked });
       }
     });
 
@@ -225,6 +227,8 @@ export class FrontMenu {
       this.updateSettings({ haptics: !this.settings.haptics });
     } else if (id === 'set:aim') {
       this.updateSettings({ shoulderRay: !this.settings.shoulderRay });
+    } else if (id === 'set:tilt') {
+      this.updateSettings({ draftingTilt: !this.settings.draftingTilt });
     } else if (id === 'set:livery') {
       const idx = LIVERY_IDS.indexOf(this.settings.playerLivery);
       const next = LIVERY_IDS[(idx + 1) % LIVERY_IDS.length] ?? 'sunburst';
@@ -371,6 +375,10 @@ export class FrontMenu {
             <label class="toggle-inline"><input type="checkbox" data-action="shoulder-ray" data-testid="settings-shoulder-ray" ${this.settings.shoulderRay ? 'checked' : ''} /> Shoulder ray (steady far aim)</label>
           </div>
           <div class="setting-row">
+            <span>Table Ergonomics</span>
+            <label class="toggle-inline"><input type="checkbox" data-action="drafting-tilt" data-testid="settings-drafting-tilt" ${this.settings.draftingTilt ? 'checked' : ''} /> 12° drafting-table tilt</label>
+          </div>
+          <div class="setting-row">
             <span>Input Bindings</span>
             <button type="button" data-action="controls" data-testid="settings-controls">Open Controls</button>
           </div>
@@ -432,8 +440,9 @@ export class FrontMenu {
     this.makeButton('set:mute', this.settings.muted ? 'Sound: Muted' : `Sound: ${Math.round(this.settings.sfxVolume * 100)}%`, -0.44, 1.44, -1.25);
     this.makeButton('set:cam', `Cam: ${camOpt.label}`, 0, 1.44, -1.25);
     this.makeButton('set:livery', `Livery: ${liveryName}`, 0.44, 1.44, -1.25);
-    this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', -0.26, 1.24, -1.25);
-    this.makeButton('set:controls', 'Controls', 0.26, 1.24, -1.25);
+    this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', -0.44, 1.24, -1.25);
+    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Table: 12° Tilt' : 'Table: Flat', 0, 1.24, -1.25);
+    this.makeButton('set:controls', 'Controls', 0.44, 1.24, -1.25);
     this.makeButton('set:dev', 'Developer Tools', -0.44, 1.04, -1.25);
     this.makeButton('set:haptics', this.settings.haptics ? 'Haptics: On' : 'Haptics: Off', 0, 1.04, -1.25);
     this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 0.44, 1.04, -1.25);

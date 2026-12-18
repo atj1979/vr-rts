@@ -186,6 +186,7 @@ const WRIST_HINTS: Partial<Record<HudAction, string>> = {
   'order.hold': 'Hold: Stand ground without chasing into traps',
   'order.patrol': 'Patrol: Loop back & forth, attacking foes along the way',
   'match.pause': 'Pause / Resume: Freeze skirmish while inspecting the board',
+  'table.recenter': 'Center: Snap mesa comfortably in front of your current gaze',
 };
 
 export function wristActionHint(action: HudAction | null): string | null {

@@ -78,6 +78,8 @@ export interface GameSettings {
   aiDifficulty: AiDifficulty;
   /** Optional eye-through-hand shoulder-ray VR aiming mode (steadier on far mesa rim). */
   shoulderRay: boolean;
+  /** Gentle 12-degree drafting-table tilt toward the player for neck comfort in VR. */
+  draftingTilt: boolean;
   /** Selected Glassworks guild livery palette for the player's Lumen forces. */
   playerLivery: LiveryId;
   /** Optional match rule preset (Classic, Relic Rush, Open Board). */
@@ -97,6 +99,7 @@ export function defaultSettings(): GameSettings {
     aiTemperament: 'balanced',
     aiDifficulty: 'casual',
     shoulderRay: false,
+    draftingTilt: false,
     playerLivery: 'sunburst',
     boardTwist: 'classic',
   };
@@ -129,6 +132,7 @@ export function loadSettings(): GameSettings {
           ? parsed.aiDifficulty
           : fallback.aiDifficulty,
       shoulderRay: typeof parsed.shoulderRay === 'boolean' ? parsed.shoulderRay : fallback.shoulderRay,
+      draftingTilt: typeof parsed.draftingTilt === 'boolean' ? parsed.draftingTilt : fallback.draftingTilt,
       playerLivery:
         typeof parsed.playerLivery === 'string' && LIVERY_IDS.includes(parsed.playerLivery as LiveryId)
           ? (parsed.playerLivery as LiveryId)
