@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SCENE_GRAB, SCENE_RELEASE } from '../input/actions.ts';
 import type { ActionFrame, ActionPulse, DeviceSnapshot } from '../input/router.ts';
 import type { BuildingKind } from '../sim/defs.ts';
+import type { DrillMode } from './catalog.ts';
 import { magnitudeForScore, tierName, TRAINING_SECONDS } from './boosts.ts';
 import type { HandSample, PropView } from './carry.ts';
 import { ExampleDemo } from './demo.ts';
@@ -12,10 +13,13 @@ import { disposeTree } from './props.ts';
 type ControlPoint = 'start' | 'toggle' | 'return' | 'exit' | 'none';
 
 export interface DrillSfx {
-  grab(): void;
-  place(combo?: number): void;
-  miss(): void;
-  done(): void;
+  grab(mode?: DrillMode): void;
+  place(combo?: number, mode?: DrillMode): void;
+  ready?(mode?: DrillMode): void;
+  miss(mode?: DrillMode): void;
+  done(mode?: DrillMode): void;
+  dive?(entering: boolean): void;
+  ambience?(kind: BuildingKind | null): void;
   haptic?(reason: 'select' | 'command' | 'place' | 'alarm' | 'ready' | 'hit'): void;
 }
 
@@ -184,6 +188,8 @@ export class TrainingSession {
     this.onButtonsChange(this.pokeTargets);
     this.paintToggle();
     this.place();
+    this.sfx.dive?.(true);
+    this.sfx.ambience?.(kind);
     if (opts?.skipIntro) this.begin();
   }
 
@@ -209,28 +215,30 @@ export class TrainingSession {
       const views = this.scene.snapshot();
       this.held = views.filter((view) => view.held).length;
       let handledEvent = false;
+      const mode = this.scene.meta.mode;
       for (const ev of events) {
         handledEvent = true;
         if (ev.kind === 'score') {
-          this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)));
+          this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)), mode);
           this.sfx.haptic?.(ev.streak ? 'command' : ev.mode === 'strike' ? 'hit' : 'place');
         } else if (ev.kind === 'quenchReady') {
-          this.sfx.grab();
+          if (this.sfx.ready) this.sfx.ready(mode);
+          else this.sfx.grab(mode);
           this.sfx.haptic?.('ready');
         } else if (ev.kind === 'miss') {
-          this.sfx.miss();
+          this.sfx.miss(mode);
           this.sfx.haptic?.('alarm');
         }
       }
       if (!handledEvent) {
         if (this.scene.score > before) {
-          this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)));
+          this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)), mode);
           this.sfx.haptic?.('place');
         } else if (this.held < heldBefore) {
-          this.sfx.miss();
+          this.sfx.miss(mode);
           this.sfx.haptic?.('hit');
         } else if (this.held > heldBefore) {
-          this.sfx.grab();
+          this.sfx.grab(mode);
           this.sfx.haptic?.('select');
         }
       }
@@ -329,7 +337,7 @@ export class TrainingSession {
       const grant = this.onGrant(this.buildingId, this.scene.score, this.scene.id);
       this.effect = grant.effect;
       this.tier = grant.tier;
-      this.sfx.done();
+      this.sfx.done(this.scene.meta.mode);
       this.sfx.haptic?.('ready');
     }
     if (this.returnButton) this.returnButton.visible = true;
@@ -338,10 +346,14 @@ export class TrainingSession {
   private exit(): void {
     const was = this.active;
     this.exitQuiet();
-    if (was) this.onExit();
+    if (was) {
+      this.sfx.dive?.(false);
+      this.onExit();
+    }
   }
 
   private exitQuiet(): void {
+    this.sfx.ambience?.(null);
     this.heldIds.clear();
     this.panelSignature = '';
     this.onButtonsChange([]);

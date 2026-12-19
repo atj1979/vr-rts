@@ -61,6 +61,12 @@ import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
 import { FpsIndicator } from './ui/fps.ts';
 import {
+  evaluateTrial,
+  nextTrial,
+  recordTrialClear,
+  type CampaignTrial,
+} from './sim/campaign.ts';
+import {
   circuitProgress,
   dailyMesaPreset,
   loadSettings,
@@ -157,6 +163,15 @@ export async function boot(root: HTMLElement): Promise<void> {
   const harness = readHarness();
   let training: TrainingSession | null = null;
   let trainingPromise: Promise<TrainingSession> | null = null;
+  const diveVeil = document.createElement('div');
+  diveVeil.id = 'dive-veil';
+  root.appendChild(diveVeil);
+  const triggerDive = () => {
+    diveVeil.classList.remove('active');
+    void diveVeil.offsetWidth;
+    diveVeil.classList.add('active');
+  };
+
   const ensureTraining = async (): Promise<TrainingSession> => {
     if (training) return training;
     if (!trainingPromise) {
@@ -167,10 +182,16 @@ export async function boot(root: HTMLElement): Promise<void> {
           camera,
           canvas,
           {
-            grab: () => sfx.drillGrab(),
-            place: (combo?: number) => sfx.drillPlace(combo),
-            miss: () => sfx.drillMiss(),
-            done: () => sfx.drillDone(),
+            grab: (m) => sfx.drillGrab(m),
+            place: (combo, m) => sfx.drillPlace(combo, m),
+            ready: (m) => sfx.drillReady(m),
+            miss: (m) => sfx.drillMiss(m),
+            done: (m) => sfx.drillDone(m),
+            dive: (entering) => {
+              sfx.drillDive(entering);
+              triggerDive();
+            },
+            ambience: (kind) => sfx.setWorkshopAmbience(kind),
             haptic: (reason) => {
               session.haptics.pulse(reason);
             },
@@ -412,9 +433,22 @@ export async function boot(root: HTMLElement): Promise<void> {
     applyMode('match');
   };
 
-  front.onQuickStart = () => launchMap(pickRandomMap());
-  front.onDailyMesa = () => launchDaily();
-  front.onSelectMap = (map) => launchMap(map);
+  front.onQuickStart = () => {
+    session.activeTrial = null;
+    launchMap(pickRandomMap());
+  };
+  front.onDailyMesa = () => {
+    session.activeTrial = null;
+    launchDaily();
+  };
+  front.onSelectMap = (map) => {
+    session.activeTrial = null;
+    launchMap(map);
+  };
+  front.onStartTrial = (trial) => {
+    session.startTrial(trial);
+    applyMode('match');
+  };
   front.onOpenControls = () => {
     controls.show();
     front.setVisible(false);
@@ -728,6 +762,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         devMenu?.poke(xr.pointers);
       } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
+    view.setChamberVisible(mode === 'match' && !training?.active && !arSession);
     fps.tick(time, renderer);
     renderer.render(scene, camera);
   });
@@ -791,6 +826,31 @@ class Match {
       if (medal !== 'none' && prevBest.best === score) {
         this.note(`New ${medal.toUpperCase()} medal on drill (${score} pts)!`);
       }
+      if (grant.ok && grant.magnitude > 0) {
+        const b = this.sim.buildingById(buildingId);
+        if (b) {
+          const stat = BUILDING_STATS[b.kind];
+          const bx = b.cx + stat.w / 2;
+          const bz = b.cz + stat.h / 2;
+          const tierColor =
+            grant.tier === 'beacon'
+              ? '#7dff9b'
+              : grant.tier === 'flare'
+                ? '#ffe066'
+                : grant.tier === 'glow'
+                  ? '#7ef0e4'
+                  : '#f0c27a';
+          this.view.addWave(bx, bz, 3.8, tierColor, 0.65);
+          this.view.addWave(bx, bz, 2.0, '#ffffff', 0.4);
+          this.view.addBurst(bx, bz, 18, tierColor, 3.2, 1.15);
+          this.view.addCallout(
+            bx,
+            bz,
+            `${grant.tier.toUpperCase()} +${Math.round(grant.magnitude * 100)}%!`,
+            tierColor,
+          );
+        }
+      }
       return { effect: grant.effect, tier: grant.tier };
     };
   }
@@ -804,6 +864,8 @@ class Match {
   mapId: MapId = 'shattered-mesa';
   seed = 1979;
   activeDailyDate: string | null = null;
+  activeTrial: CampaignTrial | null = null;
+  private trialLatched = new Set<string>();
   onPauseChange?: (paused: boolean) => void;
   onMapChange?: (mapId: MapId) => void;
   private pauseAi = false;
@@ -926,6 +988,29 @@ class Match {
     this.pauseAi = opts.pauseAi;
     this.revealMap = opts.revealMap;
     this.restart(opts.seed, this.mapId);
+    if (!this.activeTrial) this.hud.setTrial(null);
+  }
+
+  startTrial(trial: CampaignTrial): void {
+    this.activeDailyDate = null;
+    this.activeTrial = trial;
+    this.trialLatched.clear();
+    this.ai.setDifficulty(trial.aiDifficulty);
+    this.ai.setTemperament(trial.aiTemperament);
+    this.startMatchWith(
+      {
+        seed: trial.seed,
+        mapId: trial.mapId,
+        instantBuild: false,
+        revealMap: false,
+        pauseAi: false,
+      },
+      trial.title,
+    );
+    if (trial.startShard && this.sim.players[0].shard < trial.startShard) {
+      this.sim.players[0].shard = trial.startShard;
+    }
+    this.note(`${trial.title} — ${trial.blurb}`);
   }
 
   sandboxFrame(dt: number): void {
@@ -1082,6 +1167,18 @@ class Match {
       hoverIntent,
     };
     this.syncCoach();
+    if (this.activeTrial) {
+      const states = evaluateTrial(this.activeTrial, this.sim, this.trialLatched);
+      for (const s of states) {
+        if (s.newlyDone) {
+          this.note(`✓ Objective complete: ${s.label}`);
+          this.sfx.ready();
+        }
+      }
+      this.hud.setTrial({ title: this.activeTrial.title, objectives: states });
+    } else {
+      this.hud.setTrial(null);
+    }
     const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
     if (this.menu.open) this.menu.draw();
     if (wristDirty) this.xr.texture.needsUpdate = true;
@@ -2501,6 +2598,15 @@ class Match {
           recordBiomeWin(this.mapId, this.sim.time, this.aiTemperament);
           if (this.activeDailyDate) {
             recordDailyWin(this.activeDailyDate, this.sim.time);
+          }
+          if (this.activeTrial) {
+            recordTrialClear(this.activeTrial.id);
+            const nxt = nextTrial(this.activeTrial.id);
+            this.note(
+              nxt
+                ? `${this.activeTrial.title} cleared! Next unlocked: ${nxt.title}`
+                : 'Glasswright Trial Complete — all 5 trials mastered!',
+            );
           }
           const circuit = circuitProgress();
           this.view.setGrandGlasswright(circuit.mastered);

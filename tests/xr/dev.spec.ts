@@ -65,6 +65,17 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
   await expect(page.getByTestId('fps-badge')).toBeVisible();
   await expect(page.getByTestId('fps-badge')).toHaveText(/\d+\s*FPS/, { timeout: 5_000 });
+  // Campaign menu & Trial I objective checklist
+  await page.getByTestId('menu-campaign').click();
+  await expect(page.getByTestId('campaign-trial-1')).toBeVisible();
+  await page.getByTestId('campaign-trial-1').click();
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
+  await expect(page.getByTestId('trial-objectives')).toBeVisible();
+  await expect(page.getByTestId('trial-objectives').locator('li')).toHaveCount(3);
+  await expect(page.getByTestId('fps-badge')).toBeVisible();
+  // Return to menu for the rest of the checks
+  await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
   await page.getByTestId('menu-settings').click();
   await expect(page.getByTestId('settings-mute')).toBeVisible();
   await expect(page.getByTestId('livery-jade')).toBeVisible();

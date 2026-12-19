@@ -1,3 +1,6 @@
+import type { BuildingKind } from '../sim/defs.ts';
+import type { DrillMode } from '../training/catalog.ts';
+
 /** Where a cue sits on the mesa, and where that point is in the room. */
 export interface CuePlace {
   x: number;
@@ -59,6 +62,11 @@ export class Sfx {
   private pulseStep = 0;
   private biomeId = 'shattered-mesa';
   private noiseBuf: AudioBuffer | null = null;
+  private wsGain: GainNode | null = null;
+  private wsOscA: OscillatorNode | null = null;
+  private wsOscB: OscillatorNode | null = null;
+  private wsNoiseFilter: BiquadFilterNode | null = null;
+  private wsNoiseGain: GainNode | null = null;
 
   setOutput(volume: number, muted: boolean): void {
     this.volume = Math.max(0, Math.min(1, volume));
@@ -228,25 +236,189 @@ export class Sfx {
     [392, 349, 311, 220].forEach((f, i) => this.tone(f, 0.28, 'triangle', 0.07, undefined, i * 0.1));
   }
 
-  drillGrab(): void {
-    this.tone(520, 0.04, 'triangle', 0.05, 740);
+  /**
+   * Subtle continuous workshop ambience matched to the active building interior.
+   * Pass `null` when exiting a drill back to the tabletop.
+   */
+  setWorkshopAmbience(kind: BuildingKind | null): void {
+    this.resume();
+    if (!this.ctx || !this.master) return;
+    if (!this.wsGain) {
+      this.wsGain = this.ctx.createGain();
+      this.wsGain.gain.value = 0;
+      this.wsGain.connect(this.master);
+
+      this.wsOscA = this.ctx.createOscillator();
+      this.wsOscB = this.ctx.createOscillator();
+      const oscGain = this.ctx.createGain();
+      oscGain.gain.value = 0.045;
+      this.wsOscA.type = 'sine';
+      this.wsOscB.type = 'triangle';
+      this.wsOscA.connect(oscGain);
+      this.wsOscB.connect(oscGain);
+      oscGain.connect(this.wsGain);
+      this.wsOscA.start();
+      this.wsOscB.start();
+
+      if (this.noiseBuf) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        src.loop = true;
+        this.wsNoiseFilter = this.ctx.createBiquadFilter();
+        this.wsNoiseFilter.type = 'bandpass';
+        this.wsNoiseFilter.Q.value = 1.6;
+        this.wsNoiseGain = this.ctx.createGain();
+        this.wsNoiseGain.gain.value = 0.05;
+        src.connect(this.wsNoiseFilter);
+        this.wsNoiseFilter.connect(this.wsNoiseGain);
+        this.wsNoiseGain.connect(this.wsGain);
+        src.start();
+      }
+    }
+    const t = this.ctx.currentTime;
+    if (!kind) {
+      this.wsGain.gain.setTargetAtTime(0, t, 0.14);
+      return;
+    }
+    const cfg =
+      kind === 'foundry'
+        ? { fA: 68, fB: 102, nf: 145, nq: 0.9, ng: 0.09, level: 0.55 }
+        : kind === 'armory'
+          ? { fA: 110, fB: 165, nf: 320, nq: 1.4, ng: 0.06, level: 0.45 }
+          : kind === 'waystation'
+            ? { fA: 92, fB: 184, nf: 480, nq: 2.2, ng: 0.035, level: 0.42 }
+            : { fA: 528, fB: 792, nf: 1600, nq: 3.0, ng: 0.02, level: 0.3 };
+    this.wsOscA?.frequency.setTargetAtTime(cfg.fA, t, 0.25);
+    this.wsOscB?.frequency.setTargetAtTime(cfg.fB, t, 0.25);
+    this.wsNoiseFilter?.frequency.setTargetAtTime(cfg.nf, t, 0.25);
+    this.wsNoiseFilter?.Q.setTargetAtTime(cfg.nq, t, 0.25);
+    this.wsNoiseGain?.gain.setTargetAtTime(cfg.ng, t, 0.25);
+    this.wsGain.gain.setTargetAtTime(cfg.level, t, 0.25);
   }
 
-  drillPlace(combo = 1): void {
+  /** Soft filtered iris swoosh on entering or leaving a workshop drill. */
+  drillDive(entering: boolean): void {
+    this.resume();
+    if (entering) {
+      this.noise(0.28, 620, 0.055);
+      this.tone(240, 0.24, 'sine', 0.045, 520);
+      this.tone(360, 0.22, 'triangle', 0.03, 740, 0.05);
+    } else {
+      this.noise(0.24, 980, 0.045);
+      this.tone(540, 0.2, 'sine', 0.04, 280);
+      this.tone(720, 0.16, 'triangle', 0.028, 420, 0.04);
+    }
+  }
+
+  drillGrab(mode?: DrillMode): void {
+    if (mode === 'strike') {
+      // Heavy timber/iron hammer heft
+      this.tone(175, 0.06, 'triangle', 0.065, 110);
+      this.noise(0.03, 900, 0.028);
+    } else if (mode === 'quench') {
+      // Metal tongs clink
+      this.tone(1180, 0.045, 'triangle', 0.04, 920);
+      this.tone(2120, 0.035, 'sine', 0.02);
+    } else if (mode === 'assemble') {
+      // Crisp brass latch click
+      this.tone(680, 0.035, 'square', 0.025, 940);
+      this.tone(1020, 0.04, 'triangle', 0.035, undefined, 0.015);
+    } else if (mode === 'sort') {
+      // Wooden crate pickup thump
+      this.tone(240, 0.055, 'triangle', 0.055, 320);
+    } else if (mode === 'pump') {
+      // Brass valve handle grip
+      this.tone(310, 0.045, 'triangle', 0.045, 420);
+    } else if (mode === 'align' || mode === 'sequence') {
+      // Crystalline optical/cell chime
+      this.tone(860, 0.055, 'sine', 0.045, 1240);
+    } else {
+      this.tone(520, 0.04, 'triangle', 0.05, 740);
+    }
+  }
+
+  /** Distinct mid-stage ready signal (steam hiss for quench, blown shimmer for kiln). */
+  drillReady(mode?: DrillMode): void {
+    if (mode === 'quench') {
+      this.noise(0.32, 3200, 0.085);
+      this.tone(820, 0.2, 'sine', 0.045, 460);
+    } else if (mode === 'kiln') {
+      this.tone(420, 0.16, 'sine', 0.05, 840);
+      this.tone(630, 0.18, 'triangle', 0.035, 1260, 0.04);
+      this.noise(0.18, 1800, 0.04);
+    } else {
+      this.tone(720, 0.09, 'sine', 0.05, 1080);
+    }
+  }
+
+  drillPlace(combo = 1, mode?: DrillMode): void {
     const step = Math.min(10, Math.max(0, combo - 1));
     const mul = Math.pow(2, step / 12);
-    this.tone(760 * mul, 0.06, 'sine', 0.065, 1120 * mul);
-    this.tone(1140 * mul, 0.055, 'triangle', 0.035);
+    if (mode === 'strike') {
+      // Resonant blacksmith anvil clang + spark hiss
+      this.tone(680 * (0.96 + (step % 4) * 0.03), 0.16, 'triangle', 0.08);
+      this.tone(1140 * (0.96 + (step % 4) * 0.03), 0.14, 'square', 0.03);
+      this.tone(1920, 0.09, 'sine', 0.025);
+      this.noise(0.06, 2600, 0.045);
+    } else if (mode === 'kiln') {
+      // Hollow blown glass cylinder ring
+      this.tone(540 * mul, 0.16, 'sine', 0.06, 560 * mul);
+      this.tone(1080 * mul, 0.12, 'triangle', 0.035);
+      this.noise(0.08, 1900, 0.025);
+    } else if (mode === 'quench') {
+      // Crisp tempered crystalline chime + steam puff
+      this.noise(0.16, 2900, 0.05);
+      this.tone(920 * mul, 0.14, 'sine', 0.055, 1380 * mul);
+      this.tone(1840 * mul, 0.1, 'triangle', 0.025, undefined, 0.03);
+    } else if (mode === 'assemble') {
+      // Mechanical brass snap + lock chord
+      this.tone(360, 0.04, 'square', 0.035, 180);
+      this.tone(740 * mul, 0.09, 'triangle', 0.055, 980 * mul, 0.025);
+      if (combo % 3 === 0) {
+        this.tone(1110, 0.2, 'sine', 0.045, undefined, 0.05);
+        this.tone(1480, 0.24, 'triangle', 0.03, undefined, 0.09);
+      }
+    } else if (mode === 'sort') {
+      // Wooden crate drop + falling chute whoosh + confirmation ping
+      this.tone(190, 0.07, 'triangle', 0.06, 110);
+      this.noise(0.11, 760, 0.04);
+      this.tone(820 * mul, 0.07, 'sine', 0.045, 1120 * mul, 0.04);
+    } else if (mode === 'pump') {
+      // Hydraulic flux hiss + rising manifold pitch
+      this.noise(0.14, 1500, 0.055);
+      this.tone(240 * mul, 0.1, 'sawtooth', 0.03, 420 * mul);
+      this.tone(480 * mul, 0.08, 'sine', 0.035, 640 * mul, 0.03);
+    } else if (mode === 'align') {
+      // Pure mirror ping + humming laser-lock chord
+      this.tone(880 * mul, 0.16, 'sine', 0.055);
+      this.tone(1320 * mul, 0.2, 'triangle', 0.035, undefined, 0.03);
+      this.tone(1760 * mul, 0.22, 'sine', 0.025, undefined, 0.06);
+    } else if (mode === 'sequence') {
+      // Capacitor charge lock
+      this.tone(380 * mul, 0.08, 'sawtooth', 0.028, 760 * mul);
+      this.tone(760 * mul, 0.11, 'sine', 0.045, 1140 * mul, 0.03);
+    } else {
+      this.tone(760 * mul, 0.06, 'sine', 0.065, 1120 * mul);
+      this.tone(1140 * mul, 0.055, 'triangle', 0.035);
+    }
   }
 
-  drillMiss(): void {
-    this.tone(180, 0.07, 'sine', 0.04, 90);
+  drillMiss(mode?: DrillMode): void {
+    if (mode === 'sort') {
+      // Wooden rejection clonk
+      this.tone(155, 0.09, 'square', 0.04, 85);
+      this.tone(110, 0.08, 'triangle', 0.04, 70, 0.05);
+    } else {
+      this.tone(180, 0.07, 'sine', 0.04, 90);
+    }
   }
 
-  drillDone(): void {
-    this.tone(440, 0.1, 'sine', 0.06);
-    this.tone(660, 0.14, 'triangle', 0.05, undefined, 0.06);
-    this.tone(880, 0.18, 'sine', 0.04, undefined, 0.12);
+  drillDone(mode?: DrillMode): void {
+    const base = mode === 'align' || mode === 'sequence' ? 523.25 : mode === 'strike' ? 392 : 440;
+    this.tone(base, 0.12, 'sine', 0.06);
+    this.tone(base * 1.25, 0.14, 'triangle', 0.05, undefined, 0.06);
+    this.tone(base * 1.5, 0.18, 'sine', 0.05, undefined, 0.12);
+    this.tone(base * 2, 0.24, 'triangle', 0.04, undefined, 0.18);
   }
 
   /** Hits, the alarm, and a finished hall go through a panner. Everything else stays on the master bus. */

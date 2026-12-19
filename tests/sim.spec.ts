@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
+import { CAMPAIGN_TRIALS, evaluateTrial, nextTrial } from '../src/sim/campaign.ts';
 import {
   biomeFeatureStyle,
   BUILDING_STATS,
@@ -1473,6 +1474,41 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   msSim.buildingById(armId)!.buildLeft = 0;
   msSim.chooseKiln(0, 'lance');
   check(msSim.milestones.some((m) => m.label === 'Lance Kiln'), 'lighting Armory kiln pins a timeline milestone');
+}
+
+// --- Pillar 3: 5-Mission Glasswright Trial Campaign ---
+{
+  check(CAMPAIGN_TRIALS.length === 5, 'campaign has exactly 5 handcrafted trials');
+  check(new Set(CAMPAIGN_TRIALS.map((t) => t.id)).size === 5, 'campaign trial ids are unique');
+  check(nextTrial('trial-1')?.id === 'trial-2' && nextTrial('trial-5') === null, 'nextTrial chains sequentially and ends cleanly');
+
+  const t1 = CAMPAIGN_TRIALS[0];
+  const tSim = new Simulation(t1.seed, t1.mapId);
+  const latched = new Set<string>();
+  let eval1 = evaluateTrial(t1, tSim, latched);
+  check(eval1.every((o) => !o.done), 'Trial I objectives start incomplete');
+
+  const foundry = tSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')!;
+  tSim.applyTrainingBoost(foundry.id, 40, 'foundry-cylinder');
+  eval1 = evaluateTrial(t1, tSim, latched);
+  check(
+    eval1.find((o) => o.id === 'foundry-drill')?.done === true &&
+      eval1.find((o) => o.id === 'foundry-drill')?.newlyDone === true,
+    'Trial I ticks off Foundry drill objective on boost',
+  );
+
+  // Second evaluation latches done=true without re-firing newlyDone
+  eval1 = evaluateTrial(t1, tSim, latched);
+  check(eval1.find((o) => o.id === 'foundry-drill')?.newlyDone === false, 'campaign objective latches without duplicate newlyDone');
+
+  tSim.players[0].shard = 800;
+  tSim.players[0].flux = 400;
+  tSim.players[0].cinder = 400;
+  const spot = tSim.findBuildSite(0, 'armory', foundry.cx + 2, foundry.cz + 2)!;
+  const armId = tSim.place(0, 'armory', spot.x, spot.z).id!;
+  tSim.buildingById(armId)!.buildLeft = 0;
+  eval1 = evaluateTrial(t1, tSim, latched);
+  check(eval1.find((o) => o.id === 'build-armory')?.done === true, 'Trial I ticks off Construct Armory objective');
 }
 
 if (failed) {

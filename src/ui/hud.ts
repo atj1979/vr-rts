@@ -63,6 +63,8 @@ export class Hud {
   private contactMark: { x: number; z: number } | null = null;
   private freezeBtn!: HTMLButtonElement;
   private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
+  private trialEl!: HTMLElement;
+  private lastTrialKey = '';
   private trainKey = '';
   private toastEl: HTMLElement;
   private alertEl: HTMLButtonElement;
@@ -173,6 +175,10 @@ export class Hud {
     this.alertEl = this.root.querySelector('#alert-look') as HTMLButtonElement;
     this.coachEl = this.root.querySelector('#coach') as HTMLElement;
     this.coachSkip = this.root.querySelector('#coach-skip') as HTMLButtonElement;
+    this.trialEl = document.createElement('div');
+    this.trialEl.className = 'trial-panel hidden';
+    this.trialEl.dataset.testid = 'trial-objectives';
+    this.root.appendChild(this.trialEl);
     this.coachSkip.addEventListener('click', (ev) => {
       ev.stopPropagation();
       this.coachSkip.blur();
@@ -316,6 +322,25 @@ export class Hud {
     this.alertEl.classList.toggle('hidden', !active);
     const kbd = this.alertEl.querySelector('kbd');
     if (kbd) kbd.textContent = hint;
+  }
+
+  setTrial(view: { title: string; objectives: { id: string; label: string; done: boolean }[] } | null): void {
+    if (!view) {
+      if (this.lastTrialKey !== '') {
+        this.lastTrialKey = '';
+        this.trialEl.classList.add('hidden');
+        this.trialEl.replaceChildren();
+      }
+      return;
+    }
+    const key = `${view.title}|${view.objectives.map((o) => `${o.id}:${o.done ? 1 : 0}`).join(',')}`;
+    if (key === this.lastTrialKey) return;
+    this.lastTrialKey = key;
+    this.trialEl.classList.remove('hidden');
+    const items = view.objectives
+      .map((o) => `<li class="${o.done ? 'done' : 'todo'}">${o.done ? '✓' : '○'} ${o.label}</li>`)
+      .join('');
+    this.trialEl.innerHTML = `<h4>${view.title}</h4><ul>${items}</ul>`;
   }
 
   setCoach(text: string | null): void {

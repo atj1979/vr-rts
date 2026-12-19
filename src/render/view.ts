@@ -193,6 +193,8 @@ export class Battlefield {
   private cornerLamps: THREE.Mesh[] = [];
   private plinthMat: THREE.MeshStandardMaterial | null = null;
   private lipMat: THREE.MeshStandardMaterial | null = null;
+  private chamberGroup: THREE.Group | null = null;
+  private chamberGlassMat: THREE.MeshBasicMaterial | null = null;
   private grandGlasswright = false;
   private cornerCrowns: THREE.Mesh[] = [];
   private waterMesh: THREE.Mesh | null = null;
@@ -294,6 +296,8 @@ export class Battlefield {
     this.coachMesh.visible = false;
     this.leanPivot.add(this.coachMesh);
     this.dressTable();
+    this.chamberGroup = this.buildCommandChamber();
+    scene.add(this.chamberGroup);
     this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 20), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
     this.umbraRings = this.makeInstances(new THREE.RingGeometry(0.44, 0.59, 6), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 48);
     this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 80);
@@ -535,6 +539,10 @@ export class Battlefield {
       disposeObject(this.ghost);
       this.ghost = null;
     }
+  }
+
+  setChamberVisible(on: boolean): void {
+    if (this.chamberGroup) this.chamberGroup.visible = on;
   }
 
   setVr(vr: boolean): void {
@@ -1240,6 +1248,7 @@ export class Battlefield {
 
     const theme = BIOME_THEMES[this.sim.map.mapId];
     if (this.plinthMat) this.plinthMat.color.set(theme.plinthColor);
+    if (this.chamberGlassMat) this.chamberGlassMat.color.set(theme.waterColor ?? theme.plinthColor).lerp(new THREE.Color('#243850'), 0.45);
     this.syncTrimMaterial(theme.lipColor);
 
     this.mapRoot.add(buildTerrain(this.sim));
@@ -1945,12 +1954,20 @@ export class Battlefield {
       const s = 0.35 + 0.65 * frac;
       mesh.scale.setScalar(s);
       if (relic) {
-        mesh.rotation.y = this.time * 0.85;
+        mesh.rotation.y = this.time * 0.55;
         const beacon = mesh.getObjectByName('beacon') as THREE.Mesh | undefined;
         if (beacon && beacon.material instanceof THREE.MeshBasicMaterial) {
           beacon.material.opacity = 0.24 + 0.16 * Math.sin(this.time * 3.4);
         }
       }
+      mesh.traverse((child) => {
+        if (typeof child.userData.spin === 'number') {
+          child.rotation.y = this.time * child.userData.spin;
+        }
+        if (child.userData.bob && typeof child.userData.baseY === 'number') {
+          child.position.y = child.userData.baseY + Math.sin(this.time * 2.4 + node.id) * 0.055;
+        }
+      });
     }
     for (const [id, obj] of this.nodeMeshes) {
       if (wanted.has(id)) continue;
@@ -2573,6 +2590,68 @@ export class Battlefield {
 
   private orientFlat(mesh: THREE.InstancedMesh): void {
     mesh.geometry.rotateX(-Math.PI / 2);
+  }
+
+  private buildCommandChamber(): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'command-chamber';
+    const stone = new THREE.MeshStandardMaterial({ color: '#1b1f28', roughness: 0.9, metalness: 0.12 });
+    const brass = new THREE.MeshStandardMaterial({ color: '#b48a44', roughness: 0.36, metalness: 0.78 });
+    const glassMat = new THREE.MeshBasicMaterial({
+      color: '#1e324a',
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.chamberGlassMat = glassMat;
+
+    // Real-scale octagonal chamber floor + brass compass ring around the tabletop pedestal
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(5.2, 8), stone);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0.0;
+    group.add(floor);
+    const compassRing = new THREE.Mesh(new THREE.RingGeometry(1.55, 1.66, 24), brass);
+    compassRing.rotation.x = -Math.PI / 2;
+    compassRing.position.set(0, 0.008, -0.45);
+    group.add(compassRing);
+
+    // 8 architectural arched basalt ribs + twilight stained-glass bays (peripheral VR grounding)
+    const ribGeo = new THREE.BoxGeometry(0.24, 3.6, 0.28);
+    const capGeo = new THREE.BoxGeometry(0.34, 0.1, 0.36);
+    const paneGeo = new THREE.PlaneGeometry(2.4, 2.7);
+    const r = 4.6;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const x = Math.sin(a) * r;
+      const z = -Math.cos(a) * r - 0.45;
+      const rib = new THREE.Mesh(ribGeo, stone);
+      rib.position.set(x, 1.8, z);
+      rib.rotation.y = -a;
+      group.add(rib);
+
+      const cap = new THREE.Mesh(capGeo, brass);
+      cap.position.set(x, 2.55, z);
+      cap.rotation.y = -a;
+      group.add(cap);
+
+      const pa = a + Math.PI / 8;
+      const pane = new THREE.Mesh(paneGeo, glassMat);
+      pane.position.set(Math.sin(pa) * (r + 0.05), 1.9, -Math.cos(pa) * (r + 0.05) - 0.45);
+      pane.rotation.y = -pa;
+      group.add(pane);
+    }
+
+    // Overhead brass oculus ring framing sky light softly
+    const oculus = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.06, 8, 24), brass);
+    oculus.rotation.x = Math.PI / 2;
+    oculus.position.set(0, 3.55, -0.45);
+    group.add(oculus);
+
+    group.traverse((obj) => {
+      obj.raycast = () => {};
+    });
+    return group;
   }
 
   private dressTable(): void {
@@ -3261,27 +3340,49 @@ function blobShadowTexture(): THREE.CanvasTexture {
 function buildScaffoldMesh(w: number, h: number): THREE.Group {
   const group = new THREE.Group();
   group.name = 'build-scaffold';
-  const postMat = new THREE.MeshBasicMaterial({ color: '#d6b274', transparent: true, opacity: 0.72 });
-  const braceMat = new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.65 });
-  const hw = w * 0.52;
-  const hh = h * 0.52;
-  const postGeo = new THREE.CylinderGeometry(0.032, 0.036, 1.85, 5);
+  const timberMat = new THREE.MeshStandardMaterial({ color: '#8f6940', roughness: 0.78, metalness: 0.08 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#d4aa58', roughness: 0.34, metalness: 0.78 });
+  const lampMat = new THREE.MeshBasicMaterial({ color: '#ffca64' });
+  const hw = w * 0.54;
+  const hh = h * 0.54;
+  const postGeo = new THREE.CylinderGeometry(0.036, 0.044, 1.95, 6);
+  const lampGeo = new THREE.SphereGeometry(0.065, 8, 6);
   for (const [ox, oz] of [[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]] as const) {
-    const post = new THREE.Mesh(postGeo, postMat);
-    post.position.set(ox, 0.92, oz);
+    const post = new THREE.Mesh(postGeo, timberMat);
+    post.position.set(ox, 0.96, oz);
     group.add(post);
+    const lamp = new THREE.Mesh(lampGeo, lampMat);
+    lamp.position.set(ox, 1.98, oz);
+    group.add(lamp);
   }
+  // Diagonal cross-braces on N/S/E/W faces for authentic timber scaffold look
+  const diagLen = Math.hypot(w * 1.06, 0.95);
+  const diagGeoX = new THREE.BoxGeometry(diagLen, 0.032, 0.032);
+  const diagGeoZ = new THREE.BoxGeometry(0.032, 0.032, Math.hypot(h * 1.06, 0.95));
+  for (const oz of [-hh, hh]) {
+    const d = new THREE.Mesh(diagGeoX, timberMat);
+    d.position.set(0, 0.62, oz);
+    d.rotation.z = 0.34;
+    group.add(d);
+  }
+  for (const ox of [-hw, hw]) {
+    const d = new THREE.Mesh(diagGeoZ, timberMat);
+    d.position.set(ox, 0.62, 0);
+    d.rotation.x = -0.34;
+    group.add(d);
+  }
+  // Rising brass deck collar that ascends smoothly with build completion
   const brace = new THREE.Group();
   brace.name = 'brace';
-  const barX = new THREE.BoxGeometry(w * 1.06, 0.045, 0.045);
-  const barZ = new THREE.BoxGeometry(0.045, 0.045, h * 1.06);
-  const bN = new THREE.Mesh(barX, braceMat);
+  const barX = new THREE.BoxGeometry(w * 1.1, 0.055, 0.085);
+  const barZ = new THREE.BoxGeometry(0.085, 0.055, h * 1.1);
+  const bN = new THREE.Mesh(barX, brassMat);
   bN.position.set(0, 0, -hh);
-  const bS = new THREE.Mesh(barX, braceMat);
+  const bS = new THREE.Mesh(barX, brassMat);
   bS.position.set(0, 0, hh);
-  const bW = new THREE.Mesh(barZ, braceMat);
+  const bW = new THREE.Mesh(barZ, brassMat);
   bW.position.set(-hw, 0, 0);
-  const bE = new THREE.Mesh(barZ, braceMat);
+  const bE = new THREE.Mesh(barZ, brassMat);
   bE.position.set(hw, 0, 0);
   brace.add(bN, bS, bW, bE);
   brace.position.y = 0.5;

@@ -252,129 +252,239 @@ function spire(group: THREE.Group, team: THREE.Color): void {
 
 function shardglass(group: THREE.Group): void {
   const baseMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#2b3338'),
-    roughness: 0.9,
-    metalness: 0.1,
+    color: new THREE.Color('#273038'),
+    roughness: 0.88,
+    metalness: 0.14,
   });
-  mesh(new THREE.CylinderGeometry(0.76, 0.9, 0.14, 7), baseMat, group, 0.07);
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#c89c52'),
+    roughness: 0.3,
+    metalness: 0.82,
+  });
   const crystal = new THREE.MeshStandardMaterial({
     name: 'shardglass',
-    color: new THREE.Color('#7ef0e4'),
-    emissive: new THREE.Color('#1a9c94'),
-    emissiveIntensity: 0.6,
-    roughness: 0.16,
-    metalness: 0.1,
+    color: new THREE.Color('#8bf6ec'),
+    emissive: new THREE.Color('#1daea4'),
+    emissiveIntensity: 0.68,
+    roughness: 0.14,
+    metalness: 0.14,
   });
-  const spires: [number, number, number, number, number, number][] = [
-    [0, 0.56, 0, 0.24, 0.96, 0.1],
-    [0.36, 0.4, 0.16, 0.16, 0.68, -0.22],
-    [-0.32, 0.36, -0.14, 0.15, 0.62, 0.24],
-    [0.1, 0.44, -0.34, 0.14, 0.72, 0.18],
-    [-0.14, 0.32, 0.34, 0.13, 0.52, -0.16],
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#e2fffc'),
+    emissive: new THREE.Color('#5ef0e4'),
+    emissiveIntensity: 0.9,
+    roughness: 0.1,
+    metalness: 0.08,
+  });
+  // Tiered dark-basalt fissure plinth
+  mesh(new THREE.CylinderGeometry(0.76, 0.92, 0.16, 6), baseMat, group, 0.08);
+  mesh(new THREE.CylinderGeometry(0.56, 0.68, 0.1, 6), baseMat, group, 0.2);
+  // Glowing fissure seam ring
+  const seam = mesh(new THREE.TorusGeometry(0.52, 0.032, 6, 12), coreMat, group, 0.22);
+  seam.rotation.x = Math.PI / 2;
+  // 3 angled brass surveyor stakes framing the vein
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    const stake = mesh(new THREE.CylinderGeometry(0.025, 0.034, 0.44, 6), brassMat, group, 0.26);
+    stake.position.set(Math.cos(a) * 0.7, 0.26, Math.sin(a) * 0.7);
+    stake.rotation.set(Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22);
+  }
+  // 7 beveled cyan crystal spires + bright core shards
+  const spires: [number, number, number, number, number, number, boolean][] = [
+    [0, 0.66, 0, 0.24, 1.06, 0.08, true],
+    [0.36, 0.46, 0.16, 0.16, 0.74, -0.24, false],
+    [-0.34, 0.42, -0.14, 0.15, 0.68, 0.26, false],
+    [0.12, 0.48, -0.34, 0.14, 0.78, 0.18, false],
+    [-0.14, 0.36, 0.34, 0.13, 0.56, -0.18, false],
+    [0.24, 0.32, -0.28, 0.1, 0.44, -0.3, true],
+    [-0.28, 0.3, 0.22, 0.1, 0.42, 0.32, true],
   ];
-  for (const [x, y, z, r, h, tilt] of spires) {
-    const m = mesh(new THREE.ConeGeometry(r, h, 5), crystal, group, y);
+  for (const [x, y, z, r, h, tilt, bright] of spires) {
+    const m = mesh(new THREE.ConeGeometry(r, h, 5), bright ? coreMat : crystal, group, y);
     m.position.x = x;
     m.position.z = z;
     m.rotation.z = tilt;
-    m.rotation.y = x * 2;
+    m.rotation.y = x * 2.1 + z;
   }
 }
 
 function fluxwell(group: THREE.Group): void {
   const basinMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#302636'),
-    roughness: 0.85,
-    metalness: 0.2,
+    color: new THREE.Color('#2a2030'),
+    roughness: 0.84,
+    metalness: 0.22,
   });
-  mesh(new THREE.CylinderGeometry(0.74, 0.88, 0.16, 8), basinMat, group, 0.08);
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#c89c52'),
+    roughness: 0.28,
+    metalness: 0.84,
+  });
   const ring = new THREE.MeshStandardMaterial({
     name: 'fluxwell',
-    color: new THREE.Color('#ff7ad9'),
-    emissive: new THREE.Color('#9e2978'),
-    emissiveIntensity: 0.7,
-    roughness: 0.2,
-    metalness: 0.2,
+    color: new THREE.Color('#ff84dc'),
+    emissive: new THREE.Color('#b8288c'),
+    emissiveIntensity: 0.72,
+    roughness: 0.18,
+    metalness: 0.18,
   });
-  const core = mesh(new THREE.TorusGeometry(0.56, 0.08, 6, 14), ring, group, 0.22);
-  core.rotation.x = Math.PI / 2;
-  mesh(new THREE.CylinderGeometry(0.14, 0.26, 0.72, 7), ring, group, 0.44);
-  mesh(new THREE.SphereGeometry(0.22, 10, 8), ring, group, 0.88);
+  const poolMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#e048b4'),
+    emissive: new THREE.Color('#9c1e76'),
+    emissiveIntensity: 0.65,
+    roughness: 0.1,
+    metalness: 0.22,
+  });
+  // Obsidian caldera with brass containment rings
+  mesh(new THREE.CylinderGeometry(0.76, 0.92, 0.2, 8), basinMat, group, 0.1);
+  const rimA = mesh(new THREE.TorusGeometry(0.74, 0.045, 6, 16), brassMat, group, 0.21);
+  rimA.rotation.x = Math.PI / 2;
+  const rimB = mesh(new THREE.TorusGeometry(0.56, 0.055, 6, 14), ring, group, 0.23);
+  rimB.rotation.x = Math.PI / 2;
+  // Glowing magenta liquid pool
+  mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.06, 12), poolMat, group, 0.2);
+  // Central brass-collared geyser spire
+  mesh(new THREE.CylinderGeometry(0.14, 0.28, 0.62, 8), ring, group, 0.48);
+  const collar = mesh(new THREE.TorusGeometry(0.24, 0.032, 6, 12), brassMat, group, 0.36);
+  collar.rotation.x = Math.PI / 2;
+  // 4 containment cage ribs
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const rib = mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.52, 6), brassMat, group, 0.42);
+    rib.position.set(Math.cos(a) * 0.42, 0.42, Math.sin(a) * 0.42);
+    rib.rotation.set(-Math.sin(a) * 0.38, 0, Math.cos(a) * 0.38);
+  }
+  // Hovering flux orb
+  const orb = mesh(new THREE.SphereGeometry(0.21, 12, 10), ring, group, 0.96);
+  orb.userData.bob = true;
+  orb.userData.baseY = 0.96;
 }
 
 function sunstone(group: THREE.Group): void {
   const rockMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#3b2c20'),
+    color: new THREE.Color('#34251c'),
     roughness: 0.9,
-    metalness: 0.15,
+    metalness: 0.14,
   });
-  mesh(new THREE.CylinderGeometry(0.78, 0.94, 0.16, 7), rockMat, group, 0.08);
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#c89c52'),
+    roughness: 0.32,
+    metalness: 0.8,
+  });
   const ore = new THREE.MeshStandardMaterial({
     name: 'sunstone',
-    color: new THREE.Color('#ffb84d'),
-    emissive: new THREE.Color('#a8580e'),
-    emissiveIntensity: 0.65,
-    roughness: 0.22,
-    metalness: 0.3,
+    color: new THREE.Color('#ffc458'),
+    emissive: new THREE.Color('#c0640a'),
+    emissiveIntensity: 0.72,
+    roughness: 0.2,
+    metalness: 0.28,
   });
-  const veins: [number, number, number, number, number, number][] = [
-    [0, 0.46, 0, 0.28, 0.74, 0.08],
-    [0.34, 0.34, -0.16, 0.2, 0.56, -0.22],
-    [-0.32, 0.38, 0.2, 0.21, 0.62, 0.24],
-    [-0.14, 0.32, -0.34, 0.16, 0.48, 0.14],
+  const magma = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#ff8a2a'),
+    emissive: new THREE.Color('#e04c00'),
+    emissiveIntensity: 0.95,
+    roughness: 0.18,
+  });
+  // Fractured volcanic outcrop + magma seam + brass rim
+  mesh(new THREE.CylinderGeometry(0.78, 0.96, 0.18, 7), rockMat, group, 0.09);
+  const seam = mesh(new THREE.TorusGeometry(0.6, 0.036, 6, 12), magma, group, 0.19);
+  seam.rotation.x = Math.PI / 2;
+  const collar = mesh(new THREE.TorusGeometry(0.78, 0.03, 6, 14), brassMat, group, 0.16);
+  collar.rotation.x = Math.PI / 2;
+  // 5 tiered hexagonal golden crystal pillars
+  const pillars: [number, number, number, number, number, number][] = [
+    [0, 0.56, 0, 0.24, 0.92, 0.06],
+    [0.36, 0.42, -0.14, 0.18, 0.68, -0.22],
+    [-0.34, 0.44, 0.18, 0.19, 0.72, 0.22],
+    [-0.14, 0.36, -0.34, 0.15, 0.56, 0.14],
+    [0.18, 0.32, 0.34, 0.14, 0.48, -0.16],
   ];
-  for (const [x, y, z, r, h, tilt] of veins) {
-    const m = mesh(new THREE.DodecahedronGeometry(r, 0), ore, group, y);
+  for (const [x, y, z, r, h, tilt] of pillars) {
+    const m = mesh(new THREE.CylinderGeometry(r * 0.55, r, h, 6), ore, group, y);
     m.position.x = x;
     m.position.z = z;
-    m.scale.set(1, h / Math.max(0.1, r * 2), 1);
     m.rotation.z = tilt;
+    m.rotation.y = x * 1.4;
   }
 }
 
 function relicPedestal(group: THREE.Group, baseHex: string, glowName: string, colorHex: string, emissiveHex: string): THREE.MeshStandardMaterial {
   const baseMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(baseHex),
-    roughness: 0.78,
-    metalness: 0.25,
+    roughness: 0.76,
+    metalness: 0.26,
   });
-  mesh(new THREE.CylinderGeometry(0.68, 0.86, 0.18, 8), baseMat, group, 0.09);
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#d4aa58'),
+    roughness: 0.26,
+    metalness: 0.86,
+  });
+  mesh(new THREE.CylinderGeometry(0.72, 0.92, 0.18, 8), baseMat, group, 0.09);
+  mesh(new THREE.CylinderGeometry(0.56, 0.66, 0.14, 8), baseMat, group, 0.24);
+  const trim = mesh(new THREE.TorusGeometry(0.68, 0.036, 6, 16), brassMat, group, 0.19);
+  trim.rotation.x = Math.PI / 2;
   return new THREE.MeshStandardMaterial({
     name: glowName,
     color: new THREE.Color(colorHex),
     emissive: new THREE.Color(emissiveHex),
-    emissiveIntensity: 0.9,
-    roughness: 0.14,
-    metalness: 0.25,
+    emissiveIntensity: 0.92,
+    roughness: 0.12,
+    metalness: 0.22,
   });
 }
 
 function prismheart(group: THREE.Group): void {
   const mat = relicPedestal(group, '#1d2b24', 'prismheart', '#7dff9b', '#1b9146');
-  const ring = mesh(new THREE.TorusGeometry(0.52, 0.055, 6, 16), mat, group, 0.28);
-  ring.rotation.x = Math.PI / 2;
-  const heart = mesh(new THREE.OctahedronGeometry(0.32, 0), mat, group, 0.78);
-  heart.scale.set(0.85, 1.35, 0.85);
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#d4aa58', roughness: 0.26, metalness: 0.86 });
+  // Twin angled brass caliper arches cradling the emerald heart
+  const archA = mesh(new THREE.TorusGeometry(0.54, 0.038, 6, 16, Math.PI), brassMat, group, 0.42);
+  archA.rotation.y = Math.PI / 4;
+  const archB = mesh(new THREE.TorusGeometry(0.54, 0.038, 6, 16, Math.PI), brassMat, group, 0.42);
+  archB.rotation.y = -Math.PI / 4;
+  // Rotating brass halo + bobbing emerald bipyramid
+  const halo = mesh(new THREE.TorusGeometry(0.42, 0.028, 6, 16), mat, group, 0.82);
+  halo.rotation.x = Math.PI / 2 - 0.35;
+  halo.userData.spin = 1.4;
+  const heart = mesh(new THREE.OctahedronGeometry(0.32, 0), mat, group, 0.84);
+  heart.scale.set(0.82, 1.38, 0.82);
+  heart.userData.bob = true;
+  heart.userData.baseY = 0.84;
 }
 
 function voidgeode(group: THREE.Group): void {
   const mat = relicPedestal(group, '#251d33', 'voidgeode', '#b48cff', '#5524b8');
-  mesh(new THREE.DodecahedronGeometry(0.36, 0), mat, group, 0.56);
-  const shardA = mesh(new THREE.ConeGeometry(0.14, 0.56, 5), mat, group, 0.88);
-  shardA.position.set(0.18, 0.78, 0.08);
-  shardA.rotation.z = -0.28;
-  const shardB = mesh(new THREE.ConeGeometry(0.12, 0.48, 5), mat, group, 0.72);
-  shardB.position.set(-0.2, 0.68, -0.1);
-  shardB.rotation.z = 0.32;
+  const obsMat = new THREE.MeshStandardMaterial({ color: '#1b1626', roughness: 0.65, metalness: 0.42 });
+  // Cracked obsidian shell + twin containment pylons
+  mesh(new THREE.DodecahedronGeometry(0.42, 0), obsMat, group, 0.48);
+  const shardA = mesh(new THREE.ConeGeometry(0.15, 0.6, 5), mat, group, 0.84);
+  shardA.position.set(0.18, 0.82, 0.08);
+  shardA.rotation.z = -0.32;
+  const shardB = mesh(new THREE.ConeGeometry(0.13, 0.52, 5), mat, group, 0.72);
+  shardB.position.set(-0.2, 0.72, -0.1);
+  shardB.rotation.z = 0.36;
+  const orbiter = new THREE.Group();
+  orbiter.position.y = 0.72;
+  orbiter.userData.spin = -1.6;
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), mat);
+    s.position.set(Math.cos(a) * 0.48, 0, Math.sin(a) * 0.48);
+    orbiter.add(s);
+  }
+  group.add(orbiter);
 }
 
 function suncore(group: THREE.Group): void {
   const mat = relicPedestal(group, '#362714', 'suncore', '#ffe066', '#ba7e0c');
-  mesh(new THREE.SphereGeometry(0.3, 12, 10), mat, group, 0.74);
-  const orbitA = mesh(new THREE.TorusGeometry(0.48, 0.045, 6, 18), mat, group, 0.74);
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#e2b85e', roughness: 0.24, metalness: 0.88 });
+  const core = mesh(new THREE.SphereGeometry(0.28, 12, 10), mat, group, 0.82);
+  core.userData.bob = true;
+  core.userData.baseY = 0.82;
+  const orbitA = mesh(new THREE.TorusGeometry(0.46, 0.04, 6, 18), brassMat, group, 0.82);
   orbitA.rotation.set(0.6, 0.3, 0);
-  const orbitB = mesh(new THREE.TorusGeometry(0.48, 0.045, 6, 18), mat, group, 0.74);
+  orbitA.userData.spin = 1.2;
+  const orbitB = mesh(new THREE.TorusGeometry(0.56, 0.032, 6, 18), mat, group, 0.82);
   orbitB.rotation.set(-0.6, -0.3, 0.5);
+  orbitB.userData.spin = -0.9;
 }
 
 export function attachmentMap(id: string): AttachmentMap {

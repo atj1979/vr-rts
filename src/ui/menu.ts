@@ -22,8 +22,9 @@ import {
   type BoardTwist,
   type LiveryId,
 } from '../sim/defs.ts';
+import { CAMPAIGN_TRIALS, loadCampaignProgress, type CampaignTrial } from '../sim/campaign.ts';
 
-export type FrontMenuView = 'home' | 'maps' | 'settings';
+export type FrontMenuView = 'home' | 'maps' | 'campaign' | 'settings';
 
 const AI_TEMPERAMENTS: { value: AiTemperament; label: string; hint: string }[] = [
   { value: 'scout', label: 'Scout', hint: 'Fast early pressure & raids' },
@@ -56,6 +57,7 @@ export class FrontMenu {
   onQuickStart: () => void = () => {};
   onDailyMesa: (daily: DailyMesaPreset) => void = () => {};
   onSelectMap: (map: MapPreset) => void = () => {};
+  onStartTrial: (trial: CampaignTrial) => void = () => {};
   onOpenControls: () => void = () => {};
   onOpenDev: () => void = () => {};
   onSettingsChange: (settings: GameSettings) => void = () => {};
@@ -185,6 +187,11 @@ export class FrontMenu {
   private activate(action: string, value?: string): void {
     if (action === 'quickstart') this.onQuickStart();
     else if (action === 'daily') this.onDailyMesa(dailyMesaPreset());
+    else if (action === 'campaign') this.setView('campaign');
+    else if (action === 'start-trial' && value) {
+      const trial = CAMPAIGN_TRIALS.find((t) => t.id === value);
+      if (trial) this.onStartTrial(trial);
+    }
     else if (action === 'maps') this.setView('maps');
     else if (action === 'settings') this.setView('settings');
     else if (action === 'back') this.setView('home');
@@ -215,6 +222,11 @@ export class FrontMenu {
   private activateXr(id: string): void {
     if (id === 'home:quickstart') this.onQuickStart();
     else if (id === 'home:daily') this.onDailyMesa(dailyMesaPreset());
+    else if (id === 'home:campaign') this.setView('campaign');
+    else if (id.startsWith('trial:')) {
+      const trial = CAMPAIGN_TRIALS.find((t) => t.id === id.slice(6));
+      if (trial) this.onStartTrial(trial);
+    }
     else if (id === 'home:maps') this.setView('maps');
     else if (id === 'home:settings') this.setView('settings');
     else if (id === 'nav:home') this.setView('home');
@@ -274,6 +286,7 @@ export class FrontMenu {
       const dailyNote = dailyBest
         ? `★ Cleared ${Math.floor(dailyBest / 60)}:${String(dailyBest % 60).padStart(2, '0')}`
         : `${daily.map.name} · ${AI_TEMPERAMENT_LABEL[daily.temperament]} · #${daily.seed}`;
+      const campaignDone = loadCampaignProgress().size;
       this.root.innerHTML = `
         <div class="menu-card">
           <div class="crest" aria-hidden="true"></div>
@@ -281,10 +294,37 @@ export class FrontMenu {
           <p>Lumen Foundry and Umbra Compact contest a crystalline mesa for Shardglass and Fluxwell.</p>
           <div class="menu-stack">
             <button type="button" class="primary" data-action="quickstart" data-testid="menu-quickstart">Quick Start</button>
+            <button type="button" data-action="campaign" data-testid="menu-campaign">Campaign · Glasswright Trial <small style="display:block;font-size:11px;opacity:0.85;">${campaignDone}/${CAMPAIGN_TRIALS.length} trials cleared</small></button>
             <button type="button" data-action="daily" data-testid="menu-daily">Today's Mesa <small style="display:block;font-size:11px;opacity:0.85;">${dailyNote}</small></button>
             <button type="button" data-action="maps" data-testid="menu-maps">Select Map</button>
             <button type="button" data-action="settings" data-testid="menu-settings">Settings</button>
           </div>
+        </div>`;
+      return;
+    }
+
+    if (this.view === 'campaign') {
+      const done = loadCampaignProgress();
+      const cards = CAMPAIGN_TRIALS.map((t) => {
+        const cleared = done.has(t.id);
+        const mapLabel = MAP_PRESETS.find((m) => m.id === t.mapId)?.name ?? t.mapId;
+        const objLine = t.objectives.map((o) => o.label).join(' · ');
+        return `<div class="campaign-card${cleared ? ' cleared' : ''}">
+          <div>
+            <h4>${cleared ? '✓ ' : ''}${t.title}</h4>
+            <p>${t.blurb}</p>
+            <div class="campaign-meta">${mapLabel} · ${AI_DIFFICULTY_LABEL[t.aiDifficulty]} · ${objLine}</div>
+          </div>
+          <button type="button" class="primary" data-action="start-trial" data-value="${t.id}" data-testid="campaign-${t.id}">${cleared ? 'Replay' : 'Play'}</button>
+        </div>`;
+      }).join('');
+      this.root.innerHTML = `
+        <div class="menu-card wide">
+          <div class="menu-head">
+            <h2>Glasswright Trial (${done.size}/${CAMPAIGN_TRIALS.length})</h2>
+            <button type="button" data-action="back" data-testid="menu-back">Back</button>
+          </div>
+          <div class="campaign-list">${cards}</div>
         </div>`;
       return;
     }
@@ -432,10 +472,21 @@ export class FrontMenu {
 
     if (this.view === 'home') {
       const daily = dailyMesaPreset();
-      this.makeButton('home:quickstart', 'Quick Start', -0.25, 1.38, -1.25, true);
-      this.makeButton('home:daily', `Daily: ${daily.map.name.split(' ')[0]}`, 0.25, 1.38, -1.25);
-      this.makeButton('home:maps', 'Select Map', -0.25, 1.18, -1.25);
-      this.makeButton('home:settings', 'Settings', 0.25, 1.18, -1.25);
+      const done = loadCampaignProgress().size;
+      this.makeButton('home:quickstart', 'Quick Start', -0.25, 1.48, -1.25, true);
+      this.makeButton('home:campaign', `Campaign (${done}/${CAMPAIGN_TRIALS.length})`, 0.25, 1.48, -1.25);
+      this.makeButton('home:daily', `Daily: ${daily.map.name.split(' ')[0]}`, -0.25, 1.28, -1.25);
+      this.makeButton('home:maps', 'Select Map', 0.25, 1.28, -1.25);
+      this.makeButton('home:settings', 'Settings', 0, 1.08, -1.25);
+      return;
+    }
+    if (this.view === 'campaign') {
+      const done = loadCampaignProgress();
+      CAMPAIGN_TRIALS.forEach((t, i) => {
+        const mark = done.has(t.id) ? '✓ ' : '';
+        this.makeButton(`trial:${t.id}`, `${mark}${t.title}`, 0, 1.62 - i * 0.17, -1.25, i === 0);
+      });
+      this.makeButton('nav:home', 'Back', 0, 0.72, -1.25);
       return;
     }
     if (this.view === 'maps') {

@@ -1149,8 +1149,8 @@ input, textarea {
 
 .fps-badge {
   position: fixed;
-  left: 10px;
-  bottom: 10px;
+  right: 12px;
+  bottom: 58px;
   z-index: 95;
   pointer-events: none;
   padding: 4px 8px;
@@ -1166,9 +1166,125 @@ input, textarea {
 
 @media (max-width: 720px) {
   .fps-badge {
-    left: 8px;
-    bottom: 8px;
+    right: 8px;
+    bottom: 52px;
     font-size: 10px;
     padding: 3px 6px;
   }
+}
+
+#dive-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, rgba(16, 22, 32, 0) 20%, rgba(12, 16, 24, 0.92) 78%, rgba(8, 10, 16, 1) 100%);
+}
+
+#dive-veil.active {
+  animation: diveIris 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes diveIris {
+  0% { opacity: 0; transform: scale(1.22); }
+  40% { opacity: 0.95; transform: scale(0.96); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+.trial-panel {
+  position: fixed;
+  top: 112px;
+  left: 12px;
+  z-index: 40;
+  max-width: 260px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(14, 18, 24, 0.84);
+  border: 1px solid rgba(227, 155, 58, 0.48);
+  color: #f4efe4;
+  font: 12px/1.35 system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.menu-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.menu-head h2 {
+  margin: 0;
+}
+
+.menu-card.wide {
+  max-width: 680px;
+  width: min(94vw, 680px);
+}
+
+.trial-panel h4 {
+  margin: 0 0 5px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #f0c27a;
+}
+
+.trial-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.trial-panel li.done {
+  color: #7dff9b;
+}
+
+.trial-panel li.todo {
+  color: #b8c2cd;
+}
+
+.campaign-list {
+  display: grid;
+  gap: 8px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.campaign-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(20, 25, 34, 0.88);
+  border: 1px solid rgba(227, 155, 58, 0.35);
+}
+
+.campaign-card.cleared {
+  border-color: rgba(125, 255, 155, 0.55);
+}
+
+.campaign-card h4 {
+  margin: 0 0 3px;
+  font-size: 14px;
+  color: #f4efe4;
+}
+
+.campaign-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #b8c2cd;
+}
+
+.campaign-meta {
+  font-size: 11px;
+  color: #7ef0e4;
+  margin-top: 3px;
 }
