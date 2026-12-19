@@ -27,7 +27,7 @@ import { BOOST_COOLDOWN, effectLine, magnitudeForScore, nextBoost, TRAINING_SECO
 import { findPathCells, flowField, separate, updateFog } from '../src/sim/kernels.ts';
 import { unitGeometry } from '../src/assets/placeholders.ts';
 import { crackHeight, woundTint } from '../src/render/materials.ts';
-import { Opponent } from '../src/sim/ai.ts';
+import { AI_DIFFICULTY_APM, Opponent } from '../src/sim/ai.ts';
 import { Simulation } from '../src/sim/sim.ts';
 import { buildContextCommands } from '../src/ui/context-commands.ts';
 import { buildingRoleCard, obeliskRoleCard, unitRoleCard, wristActionHint } from '../src/ui/role-hints.ts';
@@ -1532,6 +1532,84 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   ], 0.4, 20);
   check(twoHand.score === 30, `alternating left hand earns two-hand rhythm + streak bonus (got ${twoHand.score})`);
   twoHand.dispose();
+}
+
+// --- Strict UI-equivalent APM caps (4 / 9 / 15 APM) ---
+{
+  const runApmTrial = (difficulty: 'casual' | 'standard' | 'commander') => {
+    const apmSim = new Simulation(1979);
+    const ai = new Opponent('balanced', difficulty);
+    apmSim.players[1].shard = 4000;
+    apmSim.players[1].flux = 2000;
+    apmSim.players[1].cinder = 1500;
+    let pushed = false;
+    for (let i = 0; i < 3000; i++) {
+      apmSim.update(0.1);
+      ai.update(apmSim, 0.1);
+      if (apmSim.events.some((ev) => ev.type === 'aiPush')) pushed = true;
+    }
+    const maxActions = 1 + AI_DIFFICULTY_APM[difficulty] * 5;
+    check(ai.actionsTaken <= maxActions, `${difficulty} AI obeys ${AI_DIFFICULTY_APM[difficulty]} APM cap (${ai.actionsTaken} <= ${maxActions})`);
+    check(ai.actionsTaken >= 10, `${difficulty} AI stays active over 5m (${ai.actionsTaken} actions)`);
+    check(apmSim.hasStructure(1, 'armory', true), `${difficulty} AI builds an Armory`);
+    check(apmSim.kilnOf(1) !== null, `${difficulty} AI lights a Kiln fire`);
+    check(apmSim.units.some((u) => u.owner === 1 && u.kind !== 'courier'), `${difficulty} AI trains combat units`);
+    check(pushed, `${difficulty} AI launches at least one aiPush wave`);
+    return ai.actionsTaken;
+  };
+  const casualActions = runApmTrial('casual');
+  const standardActions = runApmTrial('standard');
+  const commanderActions = runApmTrial('commander');
+  check(
+    casualActions < standardActions && standardActions < commanderActions,
+    `APM action counts scale monotonically (${casualActions} < ${standardActions} < ${commanderActions})`,
+  );
+}
+
+// --- Waystation passive building repair pauses under fire & Foundry falls to sustained attack ---
+{
+  const siegeSim = new Simulation(1979);
+  siegeSim.players[0].shard = 800;
+  siegeSim.players[0].flux = 400;
+  siegeSim.players[0].cinder = 400;
+  const f = siegeSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')!;
+  const wsSpot = siegeSim.findBuildSite(0, 'waystation', f.cx + 3, f.cz)!;
+  const ws = siegeSim.buildingById(siegeSim.place(0, 'waystation', wsSpot.x, wsSpot.z).id!)!;
+  ws.buildLeft = 0;
+
+  // Hit the Foundry so it enters the 4s combat window; passive Waystation aura must pause.
+  siegeSim.debugDamage(f.id, 300);
+  const hpAfterHit = f.hp;
+  for (let i = 0; i < 40; i++) siegeSim.update(0.05); // 2.0s elapsed
+  check(Math.abs(f.hp - hpAfterHit) < 0.01, `Waystation building aura pauses while Foundry is under fire (${f.hp} vs ${hpAfterHit})`);
+  // Advance past the 4s window and verify passive healing resumes.
+  for (let i = 0; i < 80; i++) siegeSim.update(0.05); // +4.0s elapsed (6.0s total)
+  check(f.hp > hpAfterHit + 10, `Waystation building aura resumes out of combat (${f.hp} > ${hpAfterHit})`);
+
+  // Place 4 Umbra Darts right beside the undefended Foundry and verify it falls cleanly.
+  const attackerSim = new Simulation(1979);
+  const targetFoundry = attackerSim.buildings.find((b) => b.owner === 0 && b.kind === 'foundry')!;
+  attackerSim.players[1].shard = 500;
+  attackerSim.players[1].flux = 500;
+  attackerSim.players[1].cinder = 500;
+  const armSpot = attackerSim.findBuildSite(1, 'armory', 30, 30)!;
+  const uArm = attackerSim.buildingById(attackerSim.place(1, 'armory', armSpot.x, armSpot.z).id!)!;
+  uArm.buildLeft = 0;
+  const attackers: number[] = [];
+  for (let k = 0; k < 4; k++) {
+    attackerSim.train(1, 'dart', uArm.id);
+    uArm.queue[0].left = 0.01;
+    attackerSim.update(0.05);
+    const newest = attackerSim.units.filter((u) => u.owner === 1 && u.kind === 'dart').pop()!;
+    newest.x = targetFoundry.cx + 3.5 + (k % 2) * 0.9;
+    newest.z = targetFoundry.cz + 1.0 + Math.floor(k / 2) * 0.9;
+    attackers.push(newest.id);
+  }
+  attackerSim.command(1, attackers, { type: 'attack', targetId: targetFoundry.id });
+  for (let i = 0; i < 1200 && attackerSim.winner === null; i++) {
+    attackerSim.update(0.05);
+  }
+  check(attackerSim.winner === 1, `4 Darts destroy an undefended 2400 HP Foundry within 60s (winner=${attackerSim.winner}, hp=${Math.ceil(targetFoundry.hp)})`);
 }
 
 if (failed) {

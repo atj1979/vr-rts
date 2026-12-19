@@ -11,7 +11,7 @@ import {
   type GameSettings,
   type MapPreset,
 } from './settings.ts';
-import { AI_DIFFICULTY_LABEL, AI_TEMPERAMENT_LABEL, type AiDifficulty, type AiTemperament } from '../sim/ai.ts';
+import { AI_DIFFICULTY_APM, AI_DIFFICULTY_LABEL, AI_TEMPERAMENT_LABEL, type AiDifficulty, type AiTemperament } from '../sim/ai.ts';
 import {
   BOARD_TWIST_HINT,
   BOARD_TWIST_IDS,
@@ -33,9 +33,9 @@ const AI_TEMPERAMENTS: { value: AiTemperament; label: string; hint: string }[] =
 ];
 
 const AI_DIFFICULTIES: { value: AiDifficulty; label: string; hint: string }[] = [
-  { value: 'casual', label: 'Casual', hint: 'Relaxed pace & gentler waves' },
-  { value: 'standard', label: 'Standard', hint: 'Balanced 8-minute skirmish' },
-  { value: 'commander', label: 'Commander', hint: 'Sharp AI, Prism Spires & Overcharge' },
+  { value: 'casual', label: 'Casual', hint: `${AI_DIFFICULTY_APM.casual} APM · Relaxed pace & gentler waves` },
+  { value: 'standard', label: 'Standard', hint: `${AI_DIFFICULTY_APM.standard} APM · Balanced skirmish pacing` },
+  { value: 'commander', label: 'Commander', hint: `${AI_DIFFICULTY_APM.commander} APM · Sharp macro, Spires & Overcharge` },
 ];
 
 const CAM_SPEEDS: { value: number; label: string }[] = [
@@ -504,13 +504,13 @@ export class FrontMenu {
       });
       if (sandbox) {
         this.makeButton(`map:${sandbox.id}`, 'Sandbox (No Enemies)', -0.46, 1.11, -1.25);
-        this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, 0, 1.11, -1.25);
+        this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]} (${AI_DIFFICULTY_APM[this.settings.aiDifficulty]} APM)`, 0, 1.11, -1.25);
         this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0.46, 1.11, -1.25);
         this.makeButton('set:twist', `Rules: ${BOARD_TWIST_LABEL[this.settings.boardTwist]}`, -0.46, 0.91, -1.25);
         this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', 0, 0.91, -1.25);
         this.makeButton('nav:home', 'Back', 0.46, 0.91, -1.25);
       } else {
-        this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, -0.46, 1.02, -1.25);
+        this.makeButton('set:diff', `Challenge: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]} (${AI_DIFFICULTY_APM[this.settings.aiDifficulty]} APM)`, -0.46, 1.02, -1.25);
         this.makeButton('set:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 0, 1.02, -1.25);
         this.makeButton('set:twist', `Rules: ${BOARD_TWIST_LABEL[this.settings.boardTwist]}`, 0.46, 1.02, -1.25);
         this.makeButton('set:seed', this.seedOverride ? `Seed #${this.seedOverride}` : 'New Seed', -0.26, 0.82, -1.25);

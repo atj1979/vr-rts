@@ -132,6 +132,8 @@ export interface Building {
   rallyZ: number;
   rallyNodeId?: number;
   flash: number;
+  /** Sim timestamp when this hall last took damage (pauses passive Waystation aura repair briefly). */
+  lastHitAt: number;
   /** 0 when the hall has no live shift bonus. */
   boostMag: number;
   boostLeft: number;
@@ -1218,6 +1220,7 @@ export class Simulation {
         for (const other of this.buildings) {
           const os = BUILDING_STATS[other.kind];
           if (!other.alive || other.owner !== building.owner || other.buildLeft > 0 || other.hp >= os.hp) continue;
+          if (this.time - other.lastHitAt < 4) continue;
           const dx = other.cx + os.w / 2 - wx;
           const dz = other.cz + os.h / 2 - wz;
           if (dx * dx + dz * dz <= r2) {
@@ -1837,6 +1840,7 @@ export class Simulation {
     }
     target.hp -= finalAmount;
     target.flash = 0.14;
+    if (!this.isUnit(target)) target.lastHitAt = this.time;
     const hitByOwner = attacker?.owner ?? attackerOwner;
     if (target.owner === 0 && hitByOwner === 1) {
       const hit = this.aimPoint(target);
@@ -2006,6 +2010,7 @@ export class Simulation {
       rallyX: center.x,
       rallyZ,
       flash: 0,
+      lastHitAt: -99,
       boostMag: 0,
       boostLeft: 0,
       boostStacks: 0,

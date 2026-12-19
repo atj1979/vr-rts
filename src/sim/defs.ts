@@ -613,7 +613,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   foundry: {
     label: 'Foundry',
     blurb: 'Heart of a claim. Trains Couriers and takes deliveries. Lose it and the mesa is lost.',
-    hp: 6000,
+    hp: 2400,
     sight: 12,
     w: 3,
     h: 3,
@@ -628,7 +628,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   armory: {
     label: 'Armory',
     blurb: 'Kiln-hall that forges combat units and Tier-2 relic frames. Expands crew allotment.',
-    hp: 1800,
+    hp: 1100,
     sight: 8,
     w: 3,
     h: 3,
@@ -656,7 +656,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
     placeable: true,
     repairRange: 4.8,
     repairUnitRate: 8,
-    repairBuildingRate: 22,
+    repairBuildingRate: 12,
   },
   spire: {
     label: 'Prism Spire',
