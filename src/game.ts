@@ -920,6 +920,7 @@ class Match {
     dispatchPulses(actionFrame.holding);
     dispatchPulses(actionFrame.pulses);
     this.hud.marquee(null);
+    this.hud.setCoach(null);
     this.marquee.visible = false;
     if (!this.training) return;
     this.training.update(dt, actionFrame, snapshot);
@@ -2533,7 +2534,7 @@ class Match {
       return;
     }
     if (scenesForBuilding(building.kind).length === 0) {
-      this.note(`${BUILDING_STATS[building.kind].label} is automated — drill a Foundry, Armory, or Waystation.`);
+      this.note(`${BUILDING_STATS[building.kind].label} is automated — drill a Foundry, Armory, Waystation, or Spire.`);
       return;
     }
     if (building.boostCooldown > 0) {
@@ -2828,7 +2829,8 @@ class Match {
   }
 
   private syncCoach(): void {
-    const text = this.coach.active ? this.coach.text : null;
+    const show = !this.training?.active && this.coach.active;
+    const text = show ? this.coach.text : null;
     this.hud.setCoach(text);
     this.view.setCoach(text);
   }

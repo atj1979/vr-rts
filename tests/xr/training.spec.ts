@@ -9,21 +9,56 @@ import { aim, enterVr, frames, holdButton, openGame, state, tap } from './suppor
 
 const QUERY = 'match&harness=1&trainingSeconds=12&clockOnVr=1&instantBuild=1';
 
-test('foundry pour molds', async ({ page }) => {
-  await runScene(page, { kind: 'foundry', sceneId: 'foundry-pour', persist: true });
+test('foundry shape cylinders', async ({ page }) => {
+  await runScene(page, { kind: 'foundry', sceneId: 'foundry-cylinder', persist: true, holdFrames: 18 });
 });
 
-test('armory fit lances', async ({ page }) => {
-  await runScene(page, { kind: 'armory', sceneId: 'armory-lance', place: true });
+test('armory assemble lance', async ({ page }) => {
+  await runScene(page, { kind: 'armory', sceneId: 'armory-assemble', place: true });
 });
 
-test('waystation shelve crates', async ({ page }) => {
-  await runScene(page, { kind: 'waystation', sceneId: 'waystation-crates', place: true });
+test('waystation sort cargo', async ({ page }) => {
+  await runScene(page, { kind: 'waystation', sceneId: 'waystation-sort', place: true });
+});
+
+test('spire focus lenses (vr sandbox)', async ({ page }) => {
+  await page.goto('/vr-rts/?train=spire-align&harness=1&trainingSeconds=12&clockOnVr=1&iwer=1', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'sandbox');
+  await frames(page, 4);
+  await enterVr(page);
+  await expect.poll(async () => (await state(page)).training?.anchor, { timeout: 15_000 }).toBe('vr');
+  await frames(page, 10);
+  await assertIntroFrozen(page, true);
+  await pokeControl(page, 'start');
+  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 5_000 }).toBe('training');
+  const marker = [0.22, 1.4, -0.1];
+  await page.evaluate((pos) => {
+    const ctrl = window.__iwer?.controllers.right;
+    if (!ctrl) throw new Error('missing right iwer controller');
+    ctrl.quaternion.set(0, 0, 0, 1);
+    ctrl.position.set(pos[0], pos[1], pos[2]);
+  }, marker);
+  await frames(page, 3);
+  const hands = (await state(page)).hands ?? [];
+  const right = hands.find((hand) => hand.hand === 'right') ?? hands[hands.length - 1];
+  const delta = [right.x - marker[0], right.y - marker[1], right.z - marker[2]];
+  const toTracking = (world: number[]) => [world[0] - delta[0], world[1] - delta[1], world[2] - delta[2]];
+  for (let i = 0; i < 4; i++) {
+    const snap = await state(page);
+    if ((snap.training?.score ?? 0) >= 30) break;
+    const props = snap.training?.props ?? [];
+    const piece = props.find((prop) => prop.role === 'grabbable' && prop.primary && !prop.held);
+    const socket = props.find((prop) => prop.role === 'socket' && prop.primary);
+    if (!piece || !socket) break;
+    await dragGrip(page, toTracking([piece.x, piece.y, piece.z]), toTracking([socket.x, socket.y, socket.z]));
+    await frames(page, 2);
+  }
+  await expect.poll(async () => (await state(page)).training?.score ?? 0, { timeout: 10_000 }).toBeGreaterThanOrEqual(30);
 });
 
 async function runScene(
   page: Page,
-  job: { kind: 'foundry' | 'armory' | 'waystation'; sceneId: string; place?: boolean; persist?: boolean },
+  job: { kind: 'foundry' | 'armory' | 'waystation'; sceneId: string; place?: boolean; persist?: boolean; holdFrames?: number },
 ): Promise<void> {
   await openGame(page, true, QUERY);
   await page.evaluate(() => localStorage.removeItem('glassreach.showExample'));
@@ -31,24 +66,24 @@ async function runScene(
   if (job.place) await placeHall(page, job.kind);
   await openScene(page, job.kind, job.sceneId);
   await frames(page, 4);
-  await assertIntroFrozen(page, true);
+  await assertIntroFrozen(page, true, false);
   if (job.persist) {
     await page.locator('#example-toggle').click();
-    await assertIntroFrozen(page, false);
+    await assertIntroFrozen(page, false, false);
     const stored = await page.evaluate(() => localStorage.getItem('glassreach.showExample'));
     expect(stored).toBe('0');
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await state(page)).trainingPhase).toBe('table');
     expect((await state(page)).context).toBe('battlefield');
     await openScene(page, job.kind, job.sceneId);
-    await assertIntroFrozen(page, false);
+    await assertIntroFrozen(page, false, false);
     await page.locator('#example-toggle').click();
-    await assertIntroFrozen(page, true);
+    await assertIntroFrozen(page, true, false);
   }
   await enterVr(page);
   await expect.poll(async () => (await state(page)).training?.anchor, { timeout: 15_000 }).toBe('vr');
   await frames(page, 10);
-  await assertIntroFrozen(page, true);
+  await assertIntroFrozen(page, true, true);
   await pokeControl(page, 'toggle');
   await assertIntroFrozen(page, false);
   await pokeControl(page, 'start');
@@ -77,11 +112,21 @@ async function runScene(
     if ((snap.training?.score ?? 0) >= 30) break;
     if ((snap.training?.remaining ?? 0) < 0.6) break;
     const props = snap.training?.props ?? [];
-    const piece = props.find((prop) => prop.role === 'grabbable' && prop.primary && !prop.held);
+    const piece = props.find((prop) => prop.role === 'grabbable' && prop.primary);
     const socket = props.find((prop) => prop.role === 'socket' && prop.primary);
     expect(piece && socket, `props missing on pass ${i}: ${JSON.stringify(props)}`).toBeTruthy();
     if (!piece || !socket) return;
-    await dragGrip(page, toTracking([piece.x, piece.y, piece.z]), toTracking([socket.x, socket.y, socket.z]));
+    if (job.holdFrames) {
+      // Multi-stage kiln drill: grab -> hold in mold until primary socket flips to anneal-rack -> drag to rack
+      await dragGrip(page, toTracking([piece.x, piece.y, piece.z]), toTracking([socket.x, socket.y, socket.z]), job.holdFrames, true);
+      const midSnap = await state(page);
+      const rack = (midSnap.training?.props ?? []).find((prop) => prop.role === 'socket' && prop.primary);
+      if (rack) {
+        await dragGrip(page, toTracking([socket.x, socket.y, socket.z]), toTracking([rack.x, rack.y, rack.z]), 0, false);
+      }
+    } else {
+      await dragGrip(page, toTracking([piece.x, piece.y, piece.z]), toTracking([socket.x, socket.y, socket.z]));
+    }
     await frames(page, 2);
   }
 
@@ -102,7 +147,7 @@ async function openScene(page: Page, kind: string, sceneId: string): Promise<voi
   expect((await state(page)).context).toBe('scene');
 }
 
-async function assertIntroFrozen(page: Page, example: boolean): Promise<void> {
+async function assertIntroFrozen(page: Page, example: boolean, expectVrButtons = true): Promise<void> {
   const snap = await state(page);
   expect(snap.trainingPhase).toBe('intro');
   expect(snap.context).toBe('scene');
@@ -110,8 +155,10 @@ async function assertIntroFrozen(page: Page, example: boolean): Promise<void> {
   expect(snap.training?.exampleVisible).toBe(example);
   expect(snap.training?.showExample).toBe(example);
   expect(snap.training?.remaining).toBe(snap.training?.duration);
-  expect(snap.training?.buttons.some((button) => button.id === 'start')).toBe(true);
-  expect(snap.training?.buttons.some((button) => button.id === 'toggle')).toBe(true);
+  if (expectVrButtons) {
+    expect(snap.training?.buttons.some((button) => button.id === 'start')).toBe(true);
+    expect(snap.training?.buttons.some((button) => button.id === 'toggle')).toBe(true);
+  }
 }
 
 async function pokeControl(page: Page, id: 'start' | 'toggle'): Promise<void> {
@@ -122,7 +169,13 @@ async function pokeControl(page: Page, id: 'start' | 'toggle'): Promise<void> {
   await tap(page, 'right', 'trigger');
 }
 
-async function dragGrip(page: Page, from: number[], to: number[]): Promise<void> {
+async function dragGrip(
+  page: Page,
+  from: number[],
+  to: number[],
+  holdAtEndFrames = 0,
+  keepHeld = false,
+): Promise<void> {
   await page.evaluate((pos) => {
     const ctrl = window.__iwer?.controllers.right;
     if (!ctrl) throw new Error('missing right iwer controller');
@@ -140,8 +193,11 @@ async function dragGrip(page: Page, from: number[], to: number[]): Promise<void>
     );
     await frames(page, 1);
   }
-  await holdButton(page, 'right', 'squeeze', 0);
-  await frames(page, 2);
+  if (holdAtEndFrames > 0) await frames(page, holdAtEndFrames);
+  if (!keepHeld) {
+    await holdButton(page, 'right', 'squeeze', 0);
+    await frames(page, 2);
+  }
 }
 
 async function placeHall(page: Page, kind: 'armory' | 'waystation'): Promise<void> {

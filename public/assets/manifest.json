@@ -222,6 +222,84 @@
       "category": "props",
       "glb": "assets/props/oil-bath/oil-bath.glb",
       "sidecar": "assets/props/oil-bath/oil-bath.json"
+    },
+    {
+      "id": "molten-gather",
+      "category": "props",
+      "glb": "assets/props/molten-gather/molten-gather.glb",
+      "sidecar": "assets/props/molten-gather/molten-gather.json"
+    },
+    {
+      "id": "cylinder-mold",
+      "category": "props",
+      "glb": "assets/props/cylinder-mold/cylinder-mold.glb",
+      "sidecar": "assets/props/cylinder-mold/cylinder-mold.json"
+    },
+    {
+      "id": "anneal-rack",
+      "category": "props",
+      "glb": "assets/props/anneal-rack/anneal-rack.glb",
+      "sidecar": "assets/props/anneal-rack/anneal-rack.json"
+    },
+    {
+      "id": "cooling-rail",
+      "category": "props",
+      "glb": "assets/props/cooling-rail/cooling-rail.glb",
+      "sidecar": "assets/props/cooling-rail/cooling-rail.json"
+    },
+    {
+      "id": "lance-jig",
+      "category": "props",
+      "glb": "assets/props/lance-jig/lance-jig.glb",
+      "sidecar": "assets/props/lance-jig/lance-jig.json"
+    },
+    {
+      "id": "lance-shaft",
+      "category": "props",
+      "glb": "assets/props/lance-shaft/lance-shaft.glb",
+      "sidecar": "assets/props/lance-shaft/lance-shaft.json"
+    },
+    {
+      "id": "lance-collar",
+      "category": "props",
+      "glb": "assets/props/lance-collar/lance-collar.glb",
+      "sidecar": "assets/props/lance-collar/lance-collar.json"
+    },
+    {
+      "id": "lance-tip",
+      "category": "props",
+      "glb": "assets/props/lance-tip/lance-tip.glb",
+      "sidecar": "assets/props/lance-tip/lance-tip.json"
+    },
+    {
+      "id": "horned-anvil",
+      "category": "props",
+      "glb": "assets/props/horned-anvil/horned-anvil.glb",
+      "sidecar": "assets/props/horned-anvil/horned-anvil.json"
+    },
+    {
+      "id": "prism-lens",
+      "category": "props",
+      "glb": "assets/props/prism-lens/prism-lens.glb",
+      "sidecar": "assets/props/prism-lens/prism-lens.json"
+    },
+    {
+      "id": "lens-mount",
+      "category": "props",
+      "glb": "assets/props/lens-mount/lens-mount.glb",
+      "sidecar": "assets/props/lens-mount/lens-mount.json"
+    },
+    {
+      "id": "condenser-cell",
+      "category": "props",
+      "glb": "assets/props/condenser-cell/condenser-cell.glb",
+      "sidecar": "assets/props/condenser-cell/condenser-cell.json"
+    },
+    {
+      "id": "condenser-cradle",
+      "category": "props",
+      "glb": "assets/props/condenser-cradle/condenser-cradle.glb",
+      "sidecar": "assets/props/condenser-cradle/condenser-cradle.json"
     }
   ]
 }

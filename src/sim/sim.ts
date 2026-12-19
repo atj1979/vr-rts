@@ -1175,9 +1175,11 @@ export class Simulation {
         if (building.attackT <= 0) {
           const sx = building.cx + bStat.w / 2;
           const sz = building.cz + bStat.h / 2;
+          const boost = building.boostLeft > 0 ? building.boostMag : 0;
+          const range = bStat.attackRange * (1 + boost * 0.5);
           let target: Unit | null = null;
-          let bestD = bStat.attackRange;
-          this.forEachEnemyUnitNear(building.owner, sx, sz, bStat.attackRange, (foe, d) => {
+          let bestD = range;
+          this.forEachEnemyUnitNear(building.owner, sx, sz, range, (foe, d) => {
             if (d < bestD) {
               bestD = d;
               target = foe;
@@ -1185,7 +1187,7 @@ export class Simulation {
           });
           if (target) {
             const hitUnit = target as Unit;
-            building.attackT = bStat.attackCooldown;
+            building.attackT = bStat.attackCooldown / (1 + boost);
             this.damage(hitUnit, bStat.attackDamage, null, building.owner);
             this.events.push({
               type: 'attack',

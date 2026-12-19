@@ -6,6 +6,7 @@ import { magnitudeForScore, tierName, TRAINING_SECONDS } from './boosts.ts';
 import type { HandSample, PropView } from './carry.ts';
 import { ExampleDemo } from './demo.ts';
 import { createScene, pickSceneId, type TrainingScene } from './scenes.ts';
+import { buildWorkshopRoom, type WorkshopRoom } from './rooms.ts';
 import { disposeTree } from './props.ts';
 
 type ControlPoint = 'start' | 'toggle' | 'return' | 'none';
@@ -76,6 +77,8 @@ export class TrainingSession {
   });
 
   private root: THREE.Group | null = null;
+  private workshop: WorkshopRoom | null = null;
+  private roomTime = 0;
   private scene: TrainingScene | null = null;
   private buildingId = 0;
   private buildingKind: BuildingKind = 'foundry';
@@ -90,6 +93,8 @@ export class TrainingSession {
   private readonly raycaster = new THREE.Raycaster();
   private readonly handsOut: HandSample[] = [];
   private pokeTargets: THREE.Object3D[] = [];
+  private panelMesh: THREE.Mesh | null = null;
+  private toggleButton: THREE.Mesh | null = null;
   private returnButton: THREE.Mesh | null = null;
   private startButton: THREE.Mesh | null = null;
   private toggleCanvas: HTMLCanvasElement | null = null;
@@ -140,6 +145,7 @@ export class TrainingSession {
     this.buildingKind = kind;
     this.freeplay = !!opts?.freeplay;
     this.elapsed = 0;
+    this.roomTime = 0;
     this.resultsT = 0;
     this.granted = false;
     this.effect = '';
@@ -150,7 +156,7 @@ export class TrainingSession {
     this.panelSignature = '';
     this.showExample = readShowExample();
     this.phase = 'intro';
-    this.root = this.buildRoom();
+    this.root = this.buildRoom(kind);
     this.scene = createScene(pickSceneId(kind, requested), { baked: this.baked });
     this.duration = this.harness.enabled
       ? this.harness.trainingSeconds
@@ -159,8 +165,16 @@ export class TrainingSession {
     this.newBest = false;
     this.root.add(this.scene.root);
     const anchors = this.scene.demoAnchors();
-    this.demo = new ExampleDemo(this.scene.meta.propId, this.baked(this.scene.meta.propId), this.scene.meta.mode);
-    this.demo.setPath(anchors.from, anchors.to, anchors.toAlt);
+    const parts = this.scene.meta.parts?.map((p) => ({ prop: p.prop, baked: this.baked(p.prop) }));
+    this.demo = new ExampleDemo(
+      this.scene.meta.propId,
+      this.baked(this.scene.meta.propId),
+      this.scene.meta.mode,
+      this.scene.meta.extraPropId,
+      this.scene.meta.extraPropId ? this.baked(this.scene.meta.extraPropId) : null,
+      parts,
+    );
+    this.demo.setAnchors(anchors);
     this.demo.setVisible(this.showExample);
     this.root.add(this.demo.root);
     this.world.add(this.root);
@@ -173,6 +187,8 @@ export class TrainingSession {
   update(dt: number, frame: ActionFrame, snapshot: DeviceSnapshot): void {
     if (!this.active || !this.scene || !this.root) return;
     this.place();
+    this.roomTime += Math.min(0.05, Math.max(0, dt));
+    this.workshop?.update(this.roomTime);
     const hands = this.sampleHands(frame, snapshot);
     this.handsOut.splice(0, this.handsOut.length, ...hands);
     if (this.phase === 'intro') this.demo?.update(dt);
@@ -331,6 +347,11 @@ export class TrainingSession {
       this.scene.dispose();
       this.scene = null;
     }
+    if (this.workshop) {
+      this.root?.remove(this.workshop.group);
+      this.workshop.dispose();
+      this.workshop = null;
+    }
     if (this.root) {
       this.root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -350,6 +371,8 @@ export class TrainingSession {
     this.toggleTex?.dispose();
     this.toggleTex = null;
     this.panelCanvas = null;
+    this.panelMesh = null;
+    this.toggleButton = null;
     this.returnButton = null;
     this.startButton = null;
     this.toggleCanvas = null;
@@ -359,43 +382,13 @@ export class TrainingSession {
     this.anchor = 'pending';
   }
 
-  private buildRoom(): THREE.Group {
+  private buildRoom(kind: BuildingKind): THREE.Group {
     const root = new THREE.Group();
     root.name = 'training-room';
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(2.4, 32),
-      new THREE.MeshStandardMaterial({ color: '#171b22', roughness: 0.95, metalness: 0 }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    root.add(floor);
-    const bench = new THREE.Mesh(
-      new THREE.BoxGeometry(1.35, 0.08, 0.62),
-      new THREE.MeshStandardMaterial({ color: '#2a241c', roughness: 0.55, metalness: 0.25 }),
-    );
-    bench.position.set(0, 1.2, -0.56);
-    root.add(bench);
-    const lip = new THREE.Mesh(
-      new THREE.BoxGeometry(1.2, 0.02, 0.02),
-      new THREE.MeshStandardMaterial({ color: '#e39b3a', emissive: '#e39b3a', emissiveIntensity: 0.4, roughness: 0.3, metalness: 0.4 }),
-    );
-    lip.position.set(0, 1.25, -0.26);
-    root.add(lip);
-    for (let i = 0; i < 5; i++) {
-      const brick = new THREE.Mesh(
-        new THREE.BoxGeometry(0.28, 0.42, 0.06),
-        new THREE.MeshStandardMaterial({
-          color: i % 2 ? '#7ef0e4' : '#e39b3a',
-          emissive: i % 2 ? '#1c4a46' : '#5a3a16',
-          emissiveIntensity: 0.35,
-          roughness: 0.22,
-          metalness: 0.15,
-          transparent: true,
-          opacity: 0.55,
-        }),
-      );
-      brick.position.set(-0.7 + i * 0.35, 1.45, -1.2);
-      root.add(brick);
-    }
+    const workshop = buildWorkshopRoom(kind);
+    this.workshop = workshop;
+    root.add(workshop.group);
+
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
     canvas.height = 256;
@@ -404,12 +397,14 @@ export class TrainingSession {
     tex.colorSpace = THREE.SRGBColorSpace;
     this.panelTex = tex;
     const panel = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.86, 0.215),
+      new THREE.PlaneGeometry(0.96, 0.24),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true }),
     );
-    panel.position.set(0, 1.55, -0.95);
+    panel.position.set(0, 1.94, -1.12);
     panel.name = 'drill-panel';
+    panel.visible = false;
     root.add(panel);
+    this.panelMesh = panel;
     const label = document.createElement('canvas');
     label.width = 512;
     label.height = 96;
@@ -428,7 +423,7 @@ export class TrainingSession {
       new THREE.BoxGeometry(0.42, 0.09, 0.012),
       new THREE.MeshBasicMaterial({ map: labelTex }),
     );
-    button.position.set(0, 1.28, -0.62);
+    button.position.set(0, 1.32, -0.58);
     button.name = 'drill-return';
     button.userData.control = 'return';
     button.visible = false;
@@ -449,12 +444,14 @@ export class TrainingSession {
     const startTex = new THREE.CanvasTexture(startCanvas);
     startTex.colorSpace = THREE.SRGBColorSpace;
     const start = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 0.2, 0.02),
+      new THREE.BoxGeometry(0.38, 0.12, 0.02),
       new THREE.MeshBasicMaterial({ map: startTex }),
     );
-    start.position.set(0, 1.18, -0.42);
+    start.position.set(0, 1.13, -0.28);
+    start.rotation.x = -0.35;
     start.name = 'drill-start';
     start.userData.control = 'start';
+    start.visible = false;
     root.add(start);
     this.startButton = start;
     const toggleCanvas = document.createElement('canvas');
@@ -465,17 +462,17 @@ export class TrainingSession {
     toggleTex.colorSpace = THREE.SRGBColorSpace;
     this.toggleTex = toggleTex;
     const toggle = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.1, 0.016),
+      new THREE.BoxGeometry(0.34, 0.085, 0.016),
       new THREE.MeshBasicMaterial({ map: toggleTex }),
     );
-    toggle.position.set(-0.46, 1.52, -0.72);
+    toggle.position.set(-0.62, 1.76, -0.96);
     toggle.name = 'drill-example';
     toggle.userData.control = 'toggle';
+    toggle.visible = false;
     root.add(toggle);
+    this.toggleButton = toggle;
     this.pokeTargets = [button, start, toggle];
     this.paintToggle();
-    const fill = new THREE.HemisphereLight('#ffe6c2', '#1a1e28', 0.85);
-    root.add(fill);
     return root;
   }
 
@@ -496,14 +493,21 @@ export class TrainingSession {
       this.root.lookAt(_head.x - _forward.x, _head.y - 1.6, _head.z - _forward.z);
       this.root.updateMatrixWorld(true);
       this.anchor = 'vr';
+      if (this.panelMesh) this.panelMesh.visible = true;
+      if (this.toggleButton) this.toggleButton.visible = true;
+      if (this.startButton && this.phase === 'intro') this.startButton.visible = true;
       return;
     }
     if (this.anchor === 'desktop') return;
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
     this.root.updateMatrixWorld(true);
-    this.camera.position.set(0, 1.6, 0.1);
-    this.camera.lookAt(0, 1.42, -0.6);
+    this.camera.position.set(0, 1.62, 0.28);
+    this.camera.lookAt(0, 1.40, -0.58);
+    // Hide duplicate 3D signage on desktop (crisp DOM HUD handles desktop cleanly)
+    if (this.panelMesh) this.panelMesh.visible = false;
+    if (this.toggleButton) this.toggleButton.visible = false;
+    if (this.startButton) this.startButton.visible = false;
     this.anchor = 'desktop';
   }
 
@@ -564,9 +568,18 @@ export class TrainingSession {
     this.camera.updateMatrixWorld();
     this.ndc.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.ndc, this.camera);
-    _benchPoint.set(0, 1.36, -0.5);
+    const planeMode = this.scene?.meta.dragPlane ?? 'bench';
+    if (planeMode === 'vertical') {
+      _benchPoint.set(0, 1.38, -0.46);
+      _benchNormal.set(0, 0, 1);
+    } else if (planeMode === 'tilted') {
+      _benchPoint.set(0, 1.32, -0.50);
+      _benchNormal.set(0, 0.74, 0.67).normalize();
+    } else {
+      _benchPoint.set(0, 1.30, -0.50);
+      _benchNormal.set(0, 1, 0);
+    }
     this.root?.localToWorld(_benchPoint);
-    _benchNormal.set(0, 1, 0);
     if (this.root) _benchNormal.transformDirection(this.root.matrixWorld);
     this.benchPlane.setFromNormalAndCoplanarPoint(_benchNormal, _benchPoint);
     const position = new THREE.Vector3();

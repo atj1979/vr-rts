@@ -73,12 +73,12 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'dev');
   await expect(page.getByTestId('dev-menu')).toBeVisible();
 
-  // Hop directly into Armory Temper Blades drill without building placement
-  await page.getByTestId('dev-train-armory-temper').click();
+  // Hop directly into Armory Assemble Lance drill without building placement
+  await page.getByTestId('dev-train-armory-assemble').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'sandbox');
   snap = await state(page);
   expect(snap.trainingPhase).toBe('intro');
-  expect(snap.training?.sceneId).toBe('armory-temper');
+  expect(snap.training?.sceneId).toBe('armory-assemble');
   await expect(page.locator('#stocks')).toBeHidden();
   await expect(page.locator('#scene-start')).toBeVisible();
 
@@ -111,10 +111,10 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await expect(page.getByTestId('dev-menu')).toBeVisible();
 
   // URL deep-link straight into freeplay + skipIntro training sandbox
-  await page.goto('/vr-rts/?train=foundry-pour&freeplay=1&skipIntro=1&iwer=1', { waitUntil: 'networkidle' });
+  await page.goto('/vr-rts/?train=foundry-cylinder&freeplay=1&skipIntro=1&iwer=1', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'sandbox');
   snap = await state(page);
-  expect(snap.training?.sceneId).toBe('foundry-pour');
+  expect(snap.training?.sceneId).toBe('foundry-cylinder');
   expect(snap.trainingPhase).toBe('training');
   await enterVr(page);
   await expect.poll(async () => (await state(page)).training?.anchor, { timeout: 15_000 }).toBe('vr');

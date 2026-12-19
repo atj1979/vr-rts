@@ -113,6 +113,7 @@ export class DevToolsMenu {
             ${hallGroup('foundry', 'Foundry')}
             ${hallGroup('armory', 'Armory')}
             ${hallGroup('waystation', 'Waystation')}
+            ${hallGroup('spire', 'Prism Spire')}
           </div>
         </section>
 
@@ -204,9 +205,10 @@ export class DevToolsMenu {
 
   private buildVrBoard(): void {
     const halls: { kind: BuildingKind; title: string; x: number }[] = [
-      { kind: 'foundry', title: 'Foundry', x: -0.66 },
-      { kind: 'armory', title: 'Armory', x: -0.22 },
-      { kind: 'waystation', title: 'Waystation', x: 0.22 },
+      { kind: 'foundry', title: 'Foundry', x: -0.80 },
+      { kind: 'armory', title: 'Armory', x: -0.38 },
+      { kind: 'waystation', title: 'Waystation', x: 0.04 },
+      { kind: 'spire', title: 'Spire', x: 0.46 },
     ];
     for (const hall of halls) {
       const scenes = scenesForBuilding(hall.kind);
@@ -221,7 +223,7 @@ export class DevToolsMenu {
       { id: 'menu', label: 'Main menu', color: '#e39b3a' },
     ];
     actions.forEach((act, i) => {
-      this.addVrButton(act.id, act.label, 0.68, 1.56 - i * 0.13, -1.25, 0.38, 0.1, act.color);
+      this.addVrButton(act.id, act.label, 0.88, 1.56 - i * 0.13, -1.25, 0.38, 0.1, act.color);
     });
   }
 

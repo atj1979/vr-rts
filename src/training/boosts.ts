@@ -76,6 +76,7 @@ export function effectLine(kind: BuildingKind, magnitude: number, stacks: number
   }
   if (kind === 'armory') return `+${pct}% hp and damage on units trained here${stack}`;
   if (kind === 'waystation') return `+${pct}% haul speed, wider drop-off${stack}`;
+  if (kind === 'spire') return `+${pct}% prism fire rate & range${stack}`;
   return 'No drill boost';
 }
 

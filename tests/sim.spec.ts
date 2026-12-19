@@ -156,9 +156,10 @@ check(Math.hypot(jsDup[0], jsDup[1]) > 0.1 && Math.hypot(wasmDup[0], wasmDup[1])
 check(Math.abs(jsDup[0] - wasmDup[0]) < 1e-4 && Math.abs(jsDup[1] - wasmDup[1]) < 1e-4, 'zero-distance separation matches in wasm');
 useJsBackend();
 
-for (const kind of ['foundry', 'armory', 'waystation'] as const) {
-  check(scenesForBuilding(kind).length >= 3, `${kind} has at least three training scenes`);
+for (const kind of ['foundry', 'armory', 'waystation', 'spire'] as const) {
+  check(scenesForBuilding(kind).length === 2, `${kind} has exactly two training scenes`);
 }
+check(SCENE_CATALOG.length === 8, 'total training catalog has 8 bespoke drills (2 per building)');
 const manifest = JSON.parse(readFileSync('public/assets/manifest.json', 'utf8')) as { assets: { id: string; category: string }[] };
 const manifestIds = new Set(manifest.assets.map((asset) => asset.id));
 for (const id of catalogPropIds()) {
@@ -170,8 +171,15 @@ check(TRAINING_SECONDS >= 15 && TRAINING_SECONDS <= 20, 'training drills cap at 
 check(SCENE_CATALOG.every((s) => s.duration >= 15 && s.duration <= 20), 'every drill duration sits in 15-20s');
 const drillModes = new Set(SCENE_CATALOG.map((s) => s.mode));
 check(
-  drillModes.has('sequence') && drillModes.has('sort') && drillModes.has('strike') && drillModes.has('quench'),
-  'all 4 tactile VR drill mechanics are represented',
+  drillModes.has('kiln') &&
+    drillModes.has('quench') &&
+    drillModes.has('assemble') &&
+    drillModes.has('strike') &&
+    drillModes.has('sort') &&
+    drillModes.has('pump') &&
+    drillModes.has('align') &&
+    drillModes.has('sequence'),
+  'all 8 distinct tactile VR drill mechanics are represented',
 );
 check(magnitudeForScore(0) === 0 && magnitudeForScore(20) === 0.08 && magnitudeForScore(100) === 0.26, 'score tiers');
 const stacked = nextBoost({ magnitude: 0.08, stacks: 1, remaining: 40 }, 20);
@@ -179,11 +187,12 @@ check(stacked.stacks === 2 && stacked.magnitude === 0.12 && stacked.remaining ==
 const missed = nextBoost({ magnitude: 0.14, stacks: 1, remaining: 20 }, 0);
 check(missed.magnitude === 0.14 && missed.remaining === 20 && missed.cooldown === BOOST_COOLDOWN, 'a light shift keeps the live boost');
 check(effectLine('foundry', 0.08, 1).includes('courier training'), 'foundry effect names training');
+check(effectLine('spire', 0.14, 1).includes('prism fire rate'), 'spire effect names fire rate and range');
 
 const boosted = new Simulation(1979);
 const hall = boosted.buildings.find((b) => b.owner === 0 && b.kind === 'foundry');
 if (hall) {
-  const grant = boosted.applyTrainingBoost(hall.id, 20, 'foundry-pour');
+  const grant = boosted.applyTrainingBoost(hall.id, 20, 'foundry-cylinder');
   check(grant.ok && grant.magnitude === 0.08, 'foundry drill grants a glint');
   boosted.players[0].shard = 500;
   boosted.train(0, 'courier', hall.id);
@@ -202,12 +211,51 @@ if (temperedPad) {
   const armory = tempered.buildingById(placed.id ?? -1);
   if (armory) {
     armory.buildLeft = 0;
-    tempered.applyTrainingBoost(armory.id, 80, 'armory-lance');
+    tempered.applyTrainingBoost(armory.id, 80, 'armory-assemble');
     tempered.chooseKiln(0, 'lance');
     tempered.train(0, 'dart', armory.id);
   for (let i = 0; i < 200; i++) tempered.update(0.05);
     const dart = tempered.units.find((u) => u.owner === 0 && u.kind === 'dart' && u.alive);
     check(!!dart && dart.temperLive && dart.hp > UNIT_STATS.dart.hp, 'armory boost tempers the dart it trains');
+  }
+}
+
+// Boosted Prism Spire fires faster and at extended range
+const spireBoostSim = new Simulation(1979);
+spireBoostSim.players[0].shard = 800;
+spireBoostSim.players[0].flux = 400;
+spireBoostSim.players[0].cinder = 400;
+const spirePad = spireBoostSim.findBuildSite(0, 'spire', 12, 12);
+if (spirePad) {
+  const placed = spireBoostSim.place(0, 'spire', spirePad.x, spirePad.z);
+  const spire = spireBoostSim.buildingById(placed.id ?? -1);
+  if (spire) {
+    spire.buildLeft = 0;
+    const foe = spireBoostSim.units.find((u) => u.owner === 1 && u.alive);
+    if (foe) {
+      const sx = spire.cx + BUILDING_STATS.spire.w / 2;
+      const sz = spire.cz + BUILDING_STATS.spire.h / 2;
+      // Place foe just beyond base range (6.8) but inside boosted range (6.8 * (1 + 0.26*0.5) = 7.68)
+      foe.x = sx + 7.2;
+      foe.z = sz;
+      spire.attackT = 0;
+      spireBoostSim.events.length = 0;
+      spireBoostSim.update(0.05);
+      const firedUnboosted = spireBoostSim.events.some((e) => e.type === 'attack' && e.owner === 0);
+      check(!firedUnboosted, 'unboosted spire cannot reach foe beyond base range');
+      const spGrant = spireBoostSim.applyTrainingBoost(spire.id, 100, 'spire-align');
+      check(spGrant.ok && spGrant.magnitude === 0.26, 'spire drill grants beacon boost');
+      foe.x = sx + 7.2;
+      foe.z = sz;
+      spire.attackT = 0;
+      spireBoostSim.events.length = 0;
+      spireBoostSim.update(0.05);
+      check(
+        spireBoostSim.events.some((e) => e.type === 'attack' && e.owner === 0) &&
+          spire.attackT < (BUILDING_STATS.spire.attackCooldown ?? 1.25),
+        'boosted spire hits farther and cools down faster',
+      );
+    }
   }
 }
 
@@ -375,9 +423,10 @@ check(
   'node amounts stay within +/-20% bounds',
 );
 
-// Armory has 4 training scenes including armory-temper
-check(scenesForBuilding('armory').length === 4, 'armory has four training scenes');
-check(scenesForBuilding('armory').some((s) => s.id === 'armory-temper'), 'armory includes armory-temper scene');
+// Every building has exactly 2 revamped drills matching its workshop
+check(scenesForBuilding('armory').some((s) => s.id === 'armory-assemble'), 'armory includes armory-assemble scene');
+check(scenesForBuilding('foundry').some((s) => s.id === 'foundry-cylinder'), 'foundry includes foundry-cylinder scene');
+check(scenesForBuilding('spire').some((s) => s.id === 'spire-align'), 'spire includes spire-align scene');
 
 const revealSim = new Simulation(1979);
 check(!revealSim.cellVisible(0, 20, 20), 'middle starts unrevealed before revealAll');
@@ -976,38 +1025,98 @@ const casualArmy = casualSim.units.filter((u) => u.alive && u.owner === 1).lengt
 const cmdArmy = cmdSim.units.filter((u) => u.alive && u.owner === 1).length;
 check(cmdArmy >= casualArmy, 'Commander AI fields at least as large a force as Casual AI');
 
-// --- 4 tactile <=20s VR drill mechanics: events, quench ready, sort miss, strike swing ---
+// --- 8 bespoke <=20s VR drill mechanics across all 4 buildings ---
 const stubMake = () => new THREE.Group();
+
+// 1. kiln (foundry-cylinder): gather -> hold in mold -> rack flips primary -> seat on rack
+const kilnScene = new CarryScene(sceneMeta('foundry-cylinder')!, stubMake);
+const kAnchors = kilnScene.demoAnchors();
+check(!!kAnchors.mid, 'kiln drill exposes mold midpoint anchor');
+kilnScene.update(0.05, [{ id: 'h1', hand: 'right', position: kAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 20);
+for (let i = 0; i < 14; i++) {
+  kilnScene.update(0.05, [{ id: 'h1', hand: 'right', position: kAnchors.mid!.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2 + i * 0.05, 20);
+}
+check(kilnScene.drainEvents().filter((e) => e.kind === 'quenchReady').length === 1, 'kiln drill signals when cylinder is formed');
+const rackSock = kilnScene.snapshot().find((p) => p.role === 'socket' && p.primary);
+check(rackSock?.id === 'anneal-rack', 'kiln drill flips primary socket to anneal-rack once blown');
+kilnScene.update(0.05, [{ id: 'h1', hand: 'right', position: kAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 1.2, 20);
+check(kilnScene.drainEvents().some((e) => e.kind === 'score' && e.mode === 'kiln') && kilnScene.score >= 15, 'kiln drill scores on racking formed cylinder');
+kilnScene.dispose();
+
+// 2. quench (foundry-quench): dip ingot -> cool -> lift to rail
+const quenchScene = new CarryScene(sceneMeta('foundry-quench')!, stubMake);
+const qAnchors = quenchScene.demoAnchors();
+check(!!qAnchors.mid, 'quench drill exposes trough midpoint anchor');
+quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 20);
+for (let i = 0; i < 12; i++) {
+  quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.mid!.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2 + i * 0.05, 20);
+}
+check(quenchScene.drainEvents().filter((e) => e.kind === 'quenchReady').length === 1, 'quench drill emits quenchReady once when cooled');
+quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 1.0, 20);
+check(quenchScene.drainEvents().some((e) => e.kind === 'score' && e.mode === 'quench'), 'quench drill scores when placed onto cooling rail after cooling');
+quenchScene.dispose();
+
+// 3. assemble (armory-assemble): snap shaft -> collar -> tip (+25 completion bonus)
+const asmScene = new CarryScene(sceneMeta('armory-assemble')!, stubMake);
+const aAnchors = asmScene.demoAnchors();
+check((aAnchors.parts?.length ?? 0) === 3, 'assemble drill exposes all 3 ordered part paths');
+for (let step = 0; step < 3; step++) {
+  const part = aAnchors.parts![step];
+  asmScene.update(0.05, [{ id: 'h1', hand: 'right', position: part.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1 + step * 0.5, 20);
+  asmScene.update(0.05, [{ id: 'h1', hand: 'right', position: part.to.clone(), grabDown: false, grabHeld: false, releaseDown: true }], 0.2 + step * 0.5, 20);
+}
+check(asmScene.score >= 45, `assemble drill scores every part plus completion bonus (got ${asmScene.score})`);
+asmScene.dispose();
+
+// 4. strike (armory-hammer): grip once & strike alternating hot plates
 const strikeScene = new CarryScene(sceneMeta('armory-hammer')!, stubMake);
 const strikeAnchors = strikeScene.demoAnchors();
 check(!!strikeAnchors.toAlt, 'strike drill exposes secondary demo anchor for swing ghost');
-strikeScene.update(0.05, [{ id: 'h1', hand: 'right', position: strikeAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 15);
-strikeScene.update(0.05, [{ id: 'h1', hand: 'right', position: strikeAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2, 15);
-const strikeEvs = strikeScene.drainEvents();
-check(strikeEvs.some((e) => e.kind === 'score' && e.mode === 'strike') && strikeScene.score > 0, 'strike drill scores on touch without releasing');
+strikeScene.update(0.05, [{ id: 'h1', hand: 'right', position: strikeAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 20);
+strikeScene.update(0.05, [{ id: 'h1', hand: 'right', position: strikeAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2, 20);
+check(strikeScene.drainEvents().some((e) => e.kind === 'score' && e.mode === 'strike') && strikeScene.score > 0, 'strike drill scores on touch without releasing');
 strikeScene.dispose();
 
-const quenchScene = new CarryScene(sceneMeta('foundry-quench')!, stubMake);
-const qAnchors = quenchScene.demoAnchors();
-quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 18);
-for (let i = 0; i < 12; i++) {
-  quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: qAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2 + i * 0.05, 18);
-}
-const qReadyEvs = quenchScene.drainEvents();
-check(qReadyEvs.filter((e) => e.kind === 'quenchReady').length === 1, 'quench drill emits quenchReady once when cooled');
-const lifted = qAnchors.to.clone();
-lifted.y += 0.3;
-quenchScene.update(0.05, [{ id: 'h1', hand: 'right', position: lifted, grabDown: false, grabHeld: true, releaseDown: false }], 1.0, 18);
-check(quenchScene.drainEvents().some((e) => e.kind === 'score' && e.mode === 'quench'), 'quench drill scores when lifted out after cooling');
-quenchScene.dispose();
-
+// 5. sort (waystation-sort): wrong bin misses, matching bin scores
 const sortScene = new CarryScene(sceneMeta('waystation-sort')!, stubMake);
 const sAnchors = sortScene.demoAnchors();
 check(!!sAnchors.toAlt, 'sort drill exposes both bin anchors');
-sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 18);
-sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.toAlt!.clone(), grabDown: false, grabHeld: false, releaseDown: true }], 0.2, 18);
+sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 20);
+sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.toAlt!.clone(), grabDown: false, grabHeld: false, releaseDown: true }], 0.2, 20);
 check(sortScene.drainEvents().some((e) => e.kind === 'miss') && sortScene.score === 0, 'sort drill emits miss event on wrong bin');
+sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.4, 20);
+sortScene.update(0.05, [{ id: 'h1', hand: 'right', position: sAnchors.to.clone(), grabDown: false, grabHeld: false, releaseDown: true }], 0.5, 20);
+check(sortScene.score >= 15, 'sort drill scores on matching cyan shard bin');
 sortScene.dispose();
+
+// 6. pump (waystation-valve): vertical high/low pump strokes score
+const pumpScene = new CarryScene(sceneMeta('waystation-valve')!, stubMake);
+const pAnchors = pumpScene.demoAnchors();
+pumpScene.update(0.05, [{ id: 'h1', hand: 'right', position: pAnchors.from.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 20);
+pumpScene.update(0.05, [{ id: 'h1', hand: 'right', position: pAnchors.toAlt!.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.2, 20);
+for (let i = 0; i < 6; i++) {
+  pumpScene.update(0.05, [{ id: 'h1', hand: 'right', position: pAnchors.to.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 0.25 + i * 0.05, 20);
+}
+check(pumpScene.score >= 20, `pump drill scores on low-to-high strokes (got ${pumpScene.score})`);
+pumpScene.dispose();
+
+// 7. align (spire-align): seat prism lens into lit mount to lock laser beam
+const alignScene = new CarryScene(sceneMeta('spire-align')!, stubMake);
+const alPiece = alignScene.snapshot().find((p) => p.role === 'grabbable' && p.primary)!;
+const alSock = alignScene.snapshot().find((p) => p.role === 'socket' && p.primary)!;
+alignScene.update(0.05, [{ id: 'h1', hand: 'right', position: new THREE.Vector3(alPiece.x, alPiece.y, alPiece.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 20);
+alignScene.update(0.05, [{ id: 'h1', hand: 'right', position: new THREE.Vector3(alSock.x, alSock.y, alSock.z), grabDown: false, grabHeld: false, releaseDown: true }], 0.2, 20);
+check(alignScene.drainEvents().some((e) => e.kind === 'score' && e.mode === 'align'), 'align drill scores on seating prism lens');
+alignScene.dispose();
+
+// 8. sequence (spire-charge): load condenser cell into lit cradle
+const seqScene = new CarryScene(sceneMeta('spire-charge')!, stubMake);
+const sqPiece = seqScene.snapshot().find((p) => p.role === 'grabbable' && p.primary)!;
+const sqSock = seqScene.snapshot().find((p) => p.role === 'socket' && p.primary)!;
+seqScene.update(0.05, [{ id: 'h1', hand: 'right', position: new THREE.Vector3(sqPiece.x, sqPiece.y, sqPiece.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 20);
+seqScene.update(0.05, [{ id: 'h1', hand: 'right', position: new THREE.Vector3(sqSock.x, sqSock.y, sqSock.z), grabDown: false, grabHeld: false, releaseDown: true }], 0.2, 20);
+check(seqScene.drainEvents().some((e) => e.kind === 'score' && e.mode === 'sequence'), 'sequence drill scores on loading condenser cell');
+seqScene.dispose();
 
 // --- Roster Cohesion: Waystation Repair Aura, Courier Repair, and Immediate Kiln Passives ---
 const repairSim = new Simulation(1979);
@@ -1123,7 +1232,7 @@ retalSim.stop(0, [probeCourier.id]);
 eSpire.attackT = 0;
 retalSim.update(0.05);
 check(retalSim.events.some((e) => e.type === 'contact' && e.owner === 0), 'enemy Prism Spire hit raises contact flare');
-check(scenesForBuilding('spire').length === 0 && effectLine('spire', 0.14, 1) === 'No drill boost', 'Prism Spire is guarded from bogus hall drills');
+check(scenesForBuilding('spire').length === 2 && effectLine('spire', 0.14, 1).includes('prism fire rate'), 'Prism Spire exposes 2 drills and boosts fire rate & range');
 
 // --- Sprint 2: Queue cancel refund, pickable Obelisk + decay, direct visible enemy building pick ---
 const qSim = new Simulation(1979);
