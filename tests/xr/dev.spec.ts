@@ -63,6 +63,8 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   // Settings adjusts audio/camera speed and leads into Developer Tools
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
+  await expect(page.getByTestId('fps-badge')).toBeVisible();
+  await expect(page.getByTestId('fps-badge')).toHaveText(/\d+\s*FPS/, { timeout: 5_000 });
   await page.getByTestId('menu-settings').click();
   await expect(page.getByTestId('settings-mute')).toBeVisible();
   await expect(page.getByTestId('livery-jade')).toBeVisible();
@@ -72,10 +74,12 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.getByTestId('settings-dev').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'dev');
   await expect(page.getByTestId('dev-menu')).toBeVisible();
+  await expect(page.getByTestId('fps-badge')).toBeVisible();
 
   // Hop directly into Armory Assemble Lance drill without building placement
   await page.getByTestId('dev-train-armory-assemble').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'sandbox');
+  await expect(page.getByTestId('fps-badge')).toBeVisible();
   snap = await state(page);
   expect(snap.trainingPhase).toBe('intro');
   expect(snap.training?.sceneId).toBe('armory-assemble');
@@ -91,6 +95,7 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   // Gallery reachable from Dev Tools and returns to Dev Tools cleanly
   await page.getByTestId('dev-gallery').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'gallery');
+  await expect(page.getByTestId('fps-badge')).toBeVisible();
   await page.getByTestId('gallery-dev').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'dev');
 
@@ -98,6 +103,7 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.getByTestId('dev-seed').fill('2026');
   await page.getByTestId('dev-launch-match').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
+  await expect(page.getByTestId('fps-badge')).toBeVisible();
   snap = await state(page);
   expect(snap.buildings.length).toBeGreaterThanOrEqual(2);
 

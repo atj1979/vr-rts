@@ -27,6 +27,7 @@ import { Sfx } from './audio/sfx.ts';
 import { Haptics, type HapticReason } from './audio/haptics.ts';
 import { DesktopControls } from './input/desktop.ts';
 import { pickMap, rayToMap, type PickHit } from './input/pick.ts';
+import { LEAN_DRAFTING, LEAN_FLAT } from './input/lean.ts';
 import { XrRig } from './input/xr.ts';
 import {
   activeProfile,
@@ -58,6 +59,7 @@ import { ControlsMenu } from './ui/controls-menu.ts';
 import type { DevToolsMenu, DevMatchOptions, DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
+import { FpsIndicator } from './ui/fps.ts';
 import {
   circuitProgress,
   dailyMesaPreset,
@@ -467,6 +469,9 @@ export async function boot(root: HTMLElement): Promise<void> {
   hud.onSceneStart = () => {
     if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_START);
   };
+  hud.onSceneExit = () => {
+    if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_EXIT);
+  };
   hud.onCoachSkip = () => session.dismissCoach();
   hud.onCopySeedLink = () => session.copySeedLink();
   hud.onToggleExample = () => {
@@ -516,6 +521,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
     if (params.has('strike')) session.armStrike();
     if (params.has('nick')) session.armNick();
+    if (params.has('paused')) session.holdMatch();
     if (mode === 'gallery') await ensureGallery();
     if (mode === 'dev') await ensureDevMenu();
     applyMode(mode);
@@ -656,25 +662,32 @@ export async function boot(root: HTMLElement): Promise<void> {
     hud.toast('Graphics restored');
   });
 
+  const fps = new FpsIndicator(root, scene);
+
   window.__glassreach = {
     getState: () => {
       if (mode === 'gallery') {
-        return gallery ? gallery.getState(renderer.xr.isPresenting) : { mode: 'loading', presenting: renderer.xr.isPresenting };
+        return gallery
+          ? { fps: fps.currentFps, ...gallery.getState(renderer.xr.isPresenting) }
+          : { mode: 'loading', fps: fps.currentFps, presenting: renderer.xr.isPresenting };
       }
       if (mode === 'dev') {
         return devMenu
-          ? { mode: 'dev', presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() }
-          : { mode: 'loading', presenting: renderer.xr.isPresenting };
+          ? { mode: 'dev', fps: fps.currentFps, presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() }
+          : { mode: 'loading', fps: fps.currentFps, presenting: renderer.xr.isPresenting };
       }
       if (mode === 'sandbox') {
         return training
-          ? { mode: 'sandbox', ...(session.state() as Record<string, unknown>) }
-          : { mode: 'loading', presenting: renderer.xr.isPresenting };
+          ? { mode: 'sandbox', fps: fps.currentFps, ...(session.state() as Record<string, unknown>) }
+          : { mode: 'loading', fps: fps.currentFps, presenting: renderer.xr.isPresenting };
       }
-      if (mode !== 'match') return { mode, frontView: front.view, mapName: session.mapName, seed: session.seed, presenting: renderer.xr.isPresenting };
-      return { mode: 'match', mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
+      if (mode !== 'match') {
+        return { mode, fps: fps.currentFps, frontView: front.view, mapName: session.mapName, seed: session.seed, presenting: renderer.xr.isPresenting };
+      }
+      return { mode: 'match', fps: fps.currentFps, mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
     },
     project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
+    projectWorld: (x: number, y: number, z: number) => session.projectWorld(x, y, z),
     advance: (seconds: number) => session.advance(seconds),
   };
 
@@ -715,6 +728,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         devMenu?.poke(xr.pointers);
       } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
+    fps.tick(time, renderer);
     renderer.render(scene, camera);
   });
 }
@@ -873,7 +887,17 @@ class Match {
   setDraftingTilt(on: boolean): void {
     const changed = this.draftingTilt !== on;
     this.draftingTilt = on;
-    if (changed) this.view.setLean(on ? -0.22 : 0);
+    if (changed) this.view.setLean(this.restingLean());
+  }
+
+  /** Freeze the match before the first tick. Orders still apply; the sim does not step. */
+  holdMatch(): void {
+    this.userPaused = true;
+    this.hud.setMatchPaused(true);
+  }
+
+  private restingLean(): number {
+    return this.draftingTilt ? LEAN_DRAFTING[0] : 0;
   }
 
   setBoardTwist(next: BoardTwist): void {
@@ -1221,7 +1245,11 @@ class Match {
       })),
       winner: this.sim.winner,
       wristButtons: this.renderer.xr.isPresenting && !this.training?.active
-        ? this.xr.wristCenters(this.hud.wristButtons.map((button) => ({ ...button })), this.hud.vrCanvas.width, this.hud.vrCanvas.height)
+        ? this.xr.wristCenters(
+            [...this.hud.wristButtons, ...this.hud.trainButtons].map((button) => ({ ...button })),
+            this.hud.vrCanvas.width,
+            this.hud.vrCanvas.height,
+          )
         : [],
       wristPanelDepthTest: (this.xr.panel.material as THREE.MeshBasicMaterial).depthTest,
       wristPanelRenderOrder: this.xr.panel.renderOrder,
@@ -1914,7 +1942,7 @@ class Match {
 
   private stepLean(): void {
     if (this.context() === 'menu' || this.context() === 'scene') return;
-    const stops = this.draftingTilt ? [-0.22, -0.44, -0.6] : [0, -0.22, -0.44];
+    const stops = this.draftingTilt ? LEAN_DRAFTING : LEAN_FLAT;
     let index = 0;
     let best = Infinity;
     stops.forEach((stop, i) => {
@@ -1945,7 +1973,7 @@ class Match {
     const yaw = Math.atan2(-_earForward.x, -_earForward.z);
     this.view.table.quaternion.setFromAxisAngle(_up, yaw);
     this.view.table.scale.setScalar(0.04);
-    this.view.setLean(this.draftingTilt ? -0.22 : 0);
+    this.view.setLean(this.restingLean());
     this.note('Table recentered to your gaze');
     this.sfx.select();
     this.feel('detent');
@@ -2565,19 +2593,24 @@ class Match {
   private padViews() {
     const foundry = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
     if (!foundry) return [];
-    const kinds = ['armory', 'waystation'] as const;
+    const kinds = ['armory', 'waystation', 'spire'] as const;
     const pads = [];
     for (const kind of kinds) {
-      const spot = this.sim.findBuildSite(0, kind, foundry.cx + 1, foundry.cz + 1);
+      const preferX = kind === 'spire' ? foundry.cx + 4 : foundry.cx + 1;
+      const preferZ = kind === 'spire' ? foundry.cz + 4 : foundry.cz + 1;
+      const spot = this.sim.findBuildSite(0, kind, preferX, preferZ);
       if (!spot) continue;
       const stat = BUILDING_STATS[kind];
-      const world = this.view.worldPoint(spot.x + stat.w / 2, 0.5, spot.z + stat.h / 2);
+      const tx = spot.x + Math.floor(stat.w / 2) + 0.5;
+      const tz = spot.z + Math.floor(stat.h / 2) + 0.5;
+      const ty = this.sim.sampleHeight(tx, tz);
+      const world = this.view.worldPoint(tx, ty, tz);
       pads.push({
         kind,
         cx: spot.x,
         cz: spot.z,
         world: { x: world.x, y: world.y, z: world.z },
-        screen: this.screenOf(spot.x + stat.w / 2, 0.5, spot.z + stat.h / 2),
+        screen: this.screenOf(tx, ty, tz),
       });
     }
     return pads;
@@ -2800,7 +2833,7 @@ class Match {
     this.view.table.rotation.set(0, 0, 0);
     this.view.table.quaternion.identity();
     this.view.table.scale.setScalar(0.04);
-    this.view.setLean(this.draftingTilt ? -0.22 : 0);
+    this.view.setLean(this.restingLean());
     this.desktop.yaw = 0.72;
     this.desktop.pitch = 0.96;
     this.desktop.dist = 1.7;
@@ -2809,6 +2842,19 @@ class Match {
 
   screenPoint(x: number, y: number, z: number): { x: number; y: number } | null {
     return this.screenOf(x, y, z);
+  }
+
+  /** Screen point of a world-space position. Training props are already in world space. */
+  projectWorld(x: number, y: number, z: number): { x: number; y: number } | null {
+    if (this.renderer.xr.isPresenting) return null;
+    this.camera.updateMatrixWorld();
+    _proj.set(x, y, z);
+    _proj.project(this.camera);
+    if (_proj.z > 1) return null;
+    return {
+      x: (_proj.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-_proj.y * 0.5 + 0.5) * window.innerHeight,
+    };
   }
 
   private screenOf(x: number, y: number, z: number): { x: number; y: number } | null {
@@ -2862,11 +2908,13 @@ function readHarness(): HarnessOptions {
   const params = new URLSearchParams(location.search);
   const enabled = params.has('harness');
   const raw = Number(params.get('trainingSeconds'));
+  const scaleRaw = Number(params.get('trainingScale'));
   return {
     enabled,
     trainingSeconds: enabled && Number.isFinite(raw) ? Math.min(60, Math.max(3, raw)) : 60,
     clockOnVr: enabled && params.has('clockOnVr'),
     instantBuild: enabled && params.has('instantBuild'),
+    timeScale: enabled && Number.isFinite(scaleRaw) && scaleRaw > 0 ? Math.min(6, scaleRaw) : 1,
   };
 }
 

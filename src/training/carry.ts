@@ -843,7 +843,13 @@ export class CarryScene {
     let bestD = PLACE_RADIUS * 1.15;
     for (const slot of this.slots) {
       if (!slot.object.visible || !slot.active) continue;
-      const dist = slot.basePos.distanceTo(this.local);
+      // The prop is where it was last held, including the magnetic preview.
+      // A hand-tracking release jumps to the fingertip, and a flat pointer
+      // can sit a few centimeters off a raised socket, so either the prop
+      // or the hand being inside the ring counts.
+      const alongProp = piece.object.position.distanceTo(slot.basePos);
+      const alongHand = this.local.distanceTo(slot.basePos);
+      const dist = Math.min(alongProp, alongHand);
       if (dist < bestD) {
         bestD = dist;
         best = slot;

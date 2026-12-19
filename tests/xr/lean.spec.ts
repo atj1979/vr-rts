@@ -6,10 +6,10 @@ test('desktop G, brackets, the Lean button, and V', async ({ page }) => {
   expect((await state(page)).table.lean).toBeCloseTo(0, 2);
   await page.keyboard.press('g');
   await frames(page, 2);
-  expect((await state(page)).table.lean).toBeCloseTo(-0.34, 2);
+  expect((await state(page)).table.lean).toBeCloseTo(-0.22, 2);
   await page.keyboard.press('g');
   await frames(page, 2);
-  expect((await state(page)).table.lean).toBeCloseTo(-0.58, 2);
+  expect((await state(page)).table.lean).toBeCloseTo(-0.44, 2);
   await page.keyboard.press('v');
   await frames(page, 2);
   expect((await state(page)).table.lean).toBeCloseTo(0, 2);
@@ -37,7 +37,7 @@ test('desktop G, brackets, the Lean button, and V', async ({ page }) => {
 
   await page.getByTestId('lean-step').click();
   await frames(page, 2);
-  expect((await state(page)).table.lean).toBeCloseTo(-0.34, 2);
+  expect((await state(page)).table.lean).toBeCloseTo(-0.22, 2);
   await page.waitForTimeout(3200);
 });
 
@@ -57,7 +57,7 @@ test('vr wrist Lean cycles and a one-hand grab pitches the mesa', async ({ page 
   await tap(page, 'right', 'trigger');
   await frames(page, 3);
   snap = await state(page);
-  expect(snap.table.lean).toBeCloseTo(-0.34, 2);
+  expect(snap.table.lean).toBeCloseTo(-0.22, 2);
   await page.keyboard.press('v');
   await frames(page, 2);
   expect((await state(page)).table.lean).toBeCloseTo(0, 2);

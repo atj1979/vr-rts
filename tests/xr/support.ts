@@ -15,6 +15,7 @@ export interface GlassState {
   seed?: number;
   trainingPhase?: 'table' | 'intro' | 'training' | 'results';
   pauseMatch?: boolean;
+  simTime?: number;
   selection: number[];
   orders: { id: number; kind: string; owner: number; x: number; z: number; hold: boolean; hp?: number; hpMax?: number; order: { type: string; x?: number; z?: number } | null; screen: { x: number; y: number } | null }[];
   buildings: { id: number; kind: string; owner: number; cx: number; cz: number; finished?: boolean; queue: string[]; queueLeft?: number[]; screen: { x: number; y: number } | null; world?: { x: number; y: number; z: number } }[];

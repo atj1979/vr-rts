@@ -68,6 +68,7 @@ export type SelectionContext =
   | 'foundry'
   | 'armory'
   | 'waystation'
+  | 'spire'
   | 'building'
   | 'none';
 
@@ -297,11 +298,12 @@ export function buildContextCommands(
     }
     if (hall.kind === 'spire') {
       return {
-        kind: 'building',
+        kind: 'spire',
         title: 'Prism Spire',
-        help: '<b>Prism Spire</b> · Automatically fires crystal beams at foes within 6.8m · <b>B</b> Build',
+        help: '<b>Prism Spire</b> · <b>1</b> Drill boost · <b>B</b> Build · Fires crystal beams at foes within 6.8m',
         slots: [
-          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way / Spire', key: '1', enabled: true },
+          { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost rate/range', key: '1', enabled: cd <= 0 },
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way / Spire', key: '2', enabled: true },
         ],
       };
     }

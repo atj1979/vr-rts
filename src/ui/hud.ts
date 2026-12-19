@@ -51,6 +51,7 @@ export class Hud {
   onTrain: (sceneId: string) => void = () => {};
   onTogglePause: () => void = () => {};
   onSceneStart: () => void = () => {};
+  onSceneExit: () => void = () => {};
   onToggleExample: () => void = () => {};
   onCoachSkip: () => void = () => {};
   onCopySeedLink: () => void = () => {};
@@ -159,6 +160,7 @@ export class Hud {
       <div id="marquee" class="marquee"></div>
       <div id="drill" class="drill hidden"></div>
       <div id="scene-chrome" class="scene-chrome hidden">
+        <button type="button" id="scene-exit" data-testid="scene-exit">Exit</button>
         <button type="button" id="example-toggle">Skip example</button>
         <button type="button" id="scene-start">Start</button>
       </div>
@@ -209,6 +211,11 @@ export class Hud {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
       this.onSceneStart();
+    });
+    this.root.querySelector('#scene-exit')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (ev.currentTarget as HTMLButtonElement).blur();
+      this.onSceneExit();
     });
     this.root.querySelector('#pause-match')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -275,6 +282,7 @@ export class Hud {
   }
 
   setSceneChrome(chrome: { phase: string; showExample: boolean } | null): void {
+    this.root.classList.toggle('drilling', !!chrome);
     const root = this.root.querySelector('#scene-chrome');
     const toggle = this.root.querySelector('#example-toggle');
     const start = this.root.querySelector('#scene-start');
@@ -495,6 +503,11 @@ export class Hud {
 
   get wristButtons(): readonly ButtonBox[] {
     return this.vrButtons;
+  }
+
+  /** Hall-drill chips painted under the wrist slots. Ids are scene ids, or `any`. */
+  get trainButtons(): readonly { id: string; x: number; y: number; w: number; h: number }[] {
+    return this.trainBoxes;
   }
 
   get isInspecting(): boolean {
@@ -872,9 +885,13 @@ export class Hud {
     const h = this.vrCanvas.height;
     const hoverAction = hover ? this.hitVr(hover.u, hover.v) : null;
     const hoverTrain = hover ? this.hitTrain(hover.u, hover.v) : null;
-    const hall = ctxView.menu.kind === 'foundry' || ctxView.menu.kind === 'armory' || ctxView.menu.kind === 'waystation'
-      ? soleHall(sim, selected)
-      : null;
+    const hall =
+      ctxView.menu.kind === 'foundry' ||
+      ctxView.menu.kind === 'armory' ||
+      ctxView.menu.kind === 'waystation' ||
+      ctxView.menu.kind === 'spire'
+        ? soleHall(sim, selected)
+        : null;
     const unfinished = !hall ? unfinishedHall(sim, selected) : null;
     const liveBoosts = sim.buildings
       .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
@@ -1138,38 +1155,43 @@ export class Hud {
     if (wantDrills && hall && slotsEnd <= 332) {
       const scenes = scenesForBuilding(hall.kind);
       const choices = [{ id: 'any', label: 'Drill' }, ...scenes.map((scene) => ({ id: scene.id, label: scene.title }))];
-      const maxShown = slotsEnd > 290 ? 4 : choices.length;
-      const shown = choices.slice(0, maxShown);
+      // Foundry and Waystation list Drill plus three scenes, which fit two columns.
+      // Armory lists four scenes. After a fire the five slot buttons end at y=322,
+      // and a two-column list would drop Temper blades under the queue bar. Five
+      // chips use three columns so every drill stays on the panel.
+      const columns = choices.length > 4 ? 3 : 2;
+      const rowH = columns === 3 ? 26 : 27;
+      const btnH = columns === 3 ? 22 : 23;
+      const btnW = columns === 3 ? 146 : 220;
+      const colStep = columns === 3 ? 155 : 236;
       ctx.fillStyle = '#9aa3ad';
       ctx.font = '12px system-ui, sans-serif';
       ctx.fillText('Hall drill', 28, slotsEnd + 11);
-      const rowH = 27;
-      const btnH = 23;
       const drillRecs = loadDrillRecords();
-      shown.forEach((choice, index) => {
-        const col = index % 2;
-        const row = Math.floor(index / 2);
-        const x = 28 + col * 236;
+      choices.forEach((choice, index) => {
+        const col = index % columns;
+        const row = Math.floor(index / columns);
+        const x = 28 + col * colStep;
         const y = slotsEnd + 16 + row * rowH;
         const hot = hoverTrain === choice.id;
         const rec = drillRecs[choice.id];
         const mColor = rec ? medalColor(rec.medal) : '';
-        this.trainBoxes.push({ id: choice.id, x, y, w: 220, h: btnH });
+        this.trainBoxes.push({ id: choice.id, x, y, w: btnW, h: btnH });
         ctx.fillStyle = hot ? '#1f3f3c' : '#24292b';
-        roundRect(ctx, x, y, 220, btnH, 6);
+        roundRect(ctx, x, y, btnW, btnH, 6);
         ctx.fill();
         ctx.lineWidth = hot ? 3 : 1.5;
         ctx.strokeStyle = hot ? '#ffffff' : mColor || '#7ef0e4';
         ctx.stroke();
         ctx.fillStyle = '#f4efe4';
-        ctx.font = '12px system-ui, sans-serif';
-        ctx.fillText(choice.label.slice(0, 22), x + 8, y + 15);
+        ctx.font = columns === 3 ? '11px system-ui, sans-serif' : '12px system-ui, sans-serif';
+        ctx.fillText(choice.label.slice(0, columns === 3 ? 16 : 22), x + 8, y + 15);
         if (mColor) {
           ctx.fillStyle = mColor;
-          ctx.fillText('★', x + 202, y + 15);
+          ctx.fillText('★', x + btnW - 16, y + 15);
         }
       });
-      slotsEnd += 16 + Math.ceil(shown.length / 2) * rowH;
+      slotsEnd += 16 + Math.ceil(choices.length / columns) * rowH;
     } else if (hall && hall.boostCooldown > 0) {
       ctx.fillStyle = '#d5d0c6';
       ctx.font = '15px system-ui, sans-serif';

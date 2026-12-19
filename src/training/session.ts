@@ -9,7 +9,7 @@ import { createScene, pickSceneId, type TrainingScene } from './scenes.ts';
 import { buildWorkshopRoom, type WorkshopRoom } from './rooms.ts';
 import { disposeTree } from './props.ts';
 
-type ControlPoint = 'start' | 'toggle' | 'return' | 'none';
+type ControlPoint = 'start' | 'toggle' | 'return' | 'exit' | 'none';
 
 export interface DrillSfx {
   grab(): void;
@@ -31,6 +31,8 @@ export interface HarnessOptions {
   /** When set, the drill clock waits until the headset is on. */
   clockOnVr: boolean;
   instantBuild: boolean;
+  /** Harness-only multiplier on the drill clock. Production stays at 1. */
+  timeScale: number;
 }
 
 export interface TrainingView {
@@ -95,6 +97,7 @@ export class TrainingSession {
   private pokeTargets: THREE.Object3D[] = [];
   private panelMesh: THREE.Mesh | null = null;
   private toggleButton: THREE.Mesh | null = null;
+  private exitButton: THREE.Mesh | null = null;
   private returnButton: THREE.Mesh | null = null;
   private startButton: THREE.Mesh | null = null;
   private toggleCanvas: HTMLCanvasElement | null = null;
@@ -194,7 +197,11 @@ export class TrainingSession {
     if (this.phase === 'intro') this.demo?.update(dt);
     if (this.phase === 'play') {
       const hold = this.harness.clockOnVr && this.anchor !== 'vr';
-      if (!hold) this.elapsed += Math.min(0.05, Math.max(0, dt));
+      if (!hold) {
+        const step = Math.min(0.05, Math.max(0, dt));
+        const scale = this.harness.enabled ? this.harness.timeScale : 1;
+        this.elapsed += step * scale;
+      }
       const before = this.scene.score;
       const heldBefore = this.held;
       this.scene.update(dt, hands, this.elapsed, this.duration);
@@ -259,6 +266,7 @@ export class TrainingSession {
     if (control === 'start') this.begin();
     else if (control === 'toggle') this.toggleExample();
     else if (control === 'return') this.requestReturn();
+    else if (control === 'exit') this.requestEnd();
   }
 
   begin(): void {
@@ -373,6 +381,7 @@ export class TrainingSession {
     this.panelCanvas = null;
     this.panelMesh = null;
     this.toggleButton = null;
+    this.exitButton = null;
     this.returnButton = null;
     this.startButton = null;
     this.toggleCanvas = null;
@@ -423,7 +432,7 @@ export class TrainingSession {
       new THREE.BoxGeometry(0.42, 0.09, 0.012),
       new THREE.MeshBasicMaterial({ map: labelTex }),
     );
-    button.position.set(0, 1.32, -0.58);
+    button.position.set(0, 1.74, -0.96);
     button.name = 'drill-return';
     button.userData.control = 'return';
     button.visible = false;
@@ -471,7 +480,34 @@ export class TrainingSession {
     toggle.visible = false;
     root.add(toggle);
     this.toggleButton = toggle;
-    this.pokeTargets = [button, start, toggle];
+    const exitCanvas = document.createElement('canvas');
+    exitCanvas.width = 512;
+    exitCanvas.height = 128;
+    const exitCtx = exitCanvas.getContext('2d');
+    if (exitCtx) {
+      exitCtx.fillStyle = '#1c1612';
+      exitCtx.fillRect(0, 0, 512, 128);
+      exitCtx.strokeStyle = '#e39b3a';
+      exitCtx.lineWidth = 10;
+      exitCtx.strokeRect(8, 8, 496, 112);
+      exitCtx.fillStyle = '#f4efe4';
+      exitCtx.font = '700 64px system-ui, sans-serif';
+      exitCtx.textAlign = 'center';
+      exitCtx.fillText('EXIT', 256, 84);
+    }
+    const exitTex = new THREE.CanvasTexture(exitCanvas);
+    exitTex.colorSpace = THREE.SRGBColorSpace;
+    const exit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.11, 0.02),
+      new THREE.MeshBasicMaterial({ map: exitTex }),
+    );
+    exit.position.set(0.58, 1.76, -0.96);
+    exit.name = 'drill-exit';
+    exit.userData.control = 'exit';
+    exit.visible = false;
+    root.add(exit);
+    this.exitButton = exit;
+    this.pokeTargets = [button, start, toggle, exit];
     this.paintToggle();
     return root;
   }
@@ -495,6 +531,7 @@ export class TrainingSession {
       this.anchor = 'vr';
       if (this.panelMesh) this.panelMesh.visible = true;
       if (this.toggleButton) this.toggleButton.visible = true;
+      if (this.exitButton) this.exitButton.visible = true;
       if (this.startButton && this.phase === 'intro') this.startButton.visible = true;
       return;
     }
@@ -507,6 +544,7 @@ export class TrainingSession {
     // Hide duplicate 3D signage on desktop (crisp DOM HUD handles desktop cleanly)
     if (this.panelMesh) this.panelMesh.visible = false;
     if (this.toggleButton) this.toggleButton.visible = false;
+    if (this.exitButton) this.exitButton.visible = false;
     if (this.startButton) this.startButton.visible = false;
     this.anchor = 'desktop';
   }
@@ -573,17 +611,25 @@ export class TrainingSession {
       _benchPoint.set(0, 1.38, -0.46);
       _benchNormal.set(0, 0, 1);
     } else if (planeMode === 'tilted') {
-      _benchPoint.set(0, 1.32, -0.50);
-      _benchNormal.set(0, 0.74, 0.67).normalize();
+      _benchPoint.set(0, 1.34, -0.50);
+      _benchNormal.set(0, 0.65, 0.76).normalize();
     } else {
-      _benchPoint.set(0, 1.30, -0.50);
+      _benchPoint.set(0, 1.28, -0.50);
       _benchNormal.set(0, 1, 0);
     }
     this.root?.localToWorld(_benchPoint);
     if (this.root) _benchNormal.transformDirection(this.root.matrixWorld);
+    _benchNormal.normalize();
     this.benchPlane.setFromNormalAndCoplanarPoint(_benchNormal, _benchPoint);
     const position = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.benchPlane, position)) position.copy(_benchPoint);
+    if (this.root) {
+      this.root.worldToLocal(position);
+      position.x = THREE.MathUtils.clamp(position.x, -0.85, 0.85);
+      position.y = THREE.MathUtils.clamp(position.y, 1.12, 1.78);
+      position.z = THREE.MathUtils.clamp(position.z, -0.8, -0.28);
+      this.root.localToWorld(position);
+    }
     return [{ id, hand: 'right', position, grabDown, grabHeld, releaseDown }];
   }
 
@@ -591,7 +637,7 @@ export class TrainingSession {
     const pointer = pulse.pointer;
     if (!pointer) return 'none';
     if (pointer.surface === 'scene') {
-      return pointer.target === 'start' || pointer.target === 'toggle' || pointer.target === 'return'
+      return pointer.target === 'start' || pointer.target === 'toggle' || pointer.target === 'return' || pointer.target === 'exit'
         ? pointer.target
         : 'none';
     }
@@ -623,7 +669,7 @@ export class TrainingSession {
       const id = controlId(obj);
       views.push({
         id,
-        label: id === 'toggle' ? (this.showExample ? 'Skip example' : 'Show example') : id === 'start' ? 'Start' : 'Return',
+        label: id === 'toggle' ? (this.showExample ? 'Skip example' : 'Show example') : id === 'start' ? 'Start' : id === 'exit' ? 'Exit' : 'Return',
         x: _pos.x,
         y: _pos.y,
         z: _pos.z,
@@ -729,7 +775,7 @@ export class TrainingSession {
     if (this.phase === 'results') {
       ctx.font = '26px system-ui, sans-serif';
       ctx.fillStyle = '#d5d0c6';
-      ctx.fillText('Poke the amber bar or press Enter', 36, 234);
+      ctx.fillText('Poke Return or Exit, or press Enter', 36, 234);
     }
     if (this.panelTex) this.panelTex.needsUpdate = true;
   }
@@ -774,6 +820,6 @@ function writeShowExample(on: boolean): void {
 
 function controlId(obj: THREE.Object3D): ControlPoint {
   const id = obj.userData.control;
-  if (id === 'start' || id === 'toggle' || id === 'return') return id;
+  if (id === 'start' || id === 'toggle' || id === 'return' || id === 'exit') return id;
   return 'none';
 }

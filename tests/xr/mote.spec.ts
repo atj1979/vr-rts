@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { aim, enterVr, frames, openGame, state, tap } from './support.ts';
 
 test('desktop Stop raises a mote over each idle Courier', async ({ page }) => {
-  await openGame(page, false, 'match&pauseAi=1');
+  await openGame(page, false, 'match&pauseAi=1&paused=1');
   expect((await state(page)).motes).toBe(0);
   await page.getByRole('button', { name: /^Couriers/ }).click();
   await frames(page, 2);
@@ -25,7 +25,11 @@ test('desktop Stop raises a mote over each idle Courier', async ({ page }) => {
 });
 
 test('vr Stop raises the motes on the mesa', async ({ page }) => {
-  await openGame(page, true, 'match&harness=1&pauseAi=1');
+  // Opening Couriers are already walking to a vein. A load takes about two seconds,
+  // and entering VR is slower than that once the halls are heavy. Stop leaves cargo
+  // in hand, so a hauling Courier correctly has no mote. Freeze before the first tick.
+  await openGame(page, true, 'match&harness=1&pauseAi=1&paused=1');
+  expect((await state(page)).simTime).toBe(0);
   await enterVr(page);
   expect((await state(page)).motes).toBe(0);
   await poke(page, 'select.idle');
