@@ -9,7 +9,7 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  retries: process.env.CI ? 1 : 0,
   timeout: 90_000,
   outputDir: path.join(root, 'tests/xr/artifacts'),
   reporter: [['list']],

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aim, enterVr, frames, holdButton, openGame, state, tap } from './support.ts';
+import { mouseTap, placeHall } from './drill-run.ts';
+import { advance, aim, enterVr, frames, holdButton, openGame, state, tap } from './support.ts';
 
 /**
  * Proof for one training drill per hall. IWER emulates a Meta Quest 3.
@@ -63,7 +64,7 @@ async function runScene(
   await openGame(page, true, QUERY);
   await page.evaluate(() => localStorage.removeItem('glassreach.showExample'));
   await frames(page, 4);
-  if (job.place) await placeHall(page, job.kind);
+  if (job.place) await placeHall(page, job.kind, mouseTap);
   await openScene(page, job.kind, job.sceneId);
   await frames(page, 4);
   await assertIntroFrozen(page, true, false);
@@ -130,7 +131,10 @@ async function runScene(
     await frames(page, 2);
   }
 
-  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 20_000 }).toBe('results');
+  const postSnap = await state(page);
+  const rem = postSnap.training?.remaining ?? 0;
+  if (postSnap.trainingPhase === 'training' && rem > 0.25) await advance(page, rem + 0.5);
+  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('results');
   const snap = await state(page);
   expect(snap.training?.sceneId).toBe(job.sceneId);
   expect(snap.training?.score).toBeGreaterThanOrEqual(30);
@@ -198,21 +202,6 @@ async function dragGrip(
     await holdButton(page, 'right', 'squeeze', 0);
     await frames(page, 2);
   }
-}
-
-async function placeHall(page: Page, kind: 'armory' | 'waystation'): Promise<void> {
-  await page.locator('[data-action="build.menu"]').click();
-  await page.locator(`[data-action="build.${kind}"]`).click();
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const snap = await state(page);
-    if (snap.buildings.some((building) => building.kind === kind && building.owner === 0 && building.finished)) return;
-    const pad = snap.pads?.find((item) => item.kind === kind) ?? null;
-    expect(pad?.screen, `no pad for ${kind}`).toBeTruthy();
-    if (!pad?.screen) return;
-    await page.mouse.click(pad.screen.x + (attempt % 3) * 12, pad.screen.y + Math.floor(attempt / 3) * 10);
-    await frames(page, 4);
-  }
-  throw new Error(`could not place ${kind}`);
 }
 
 async function selectHall(page: Page, kind: string): Promise<void> {

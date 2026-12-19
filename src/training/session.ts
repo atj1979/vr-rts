@@ -261,6 +261,12 @@ export class TrainingSession {
     if (this.phase === 'results') this.exit();
   }
 
+  /** Harness helper: fast-forward remaining drill countdown after scoring is proven. */
+  advanceClock(seconds: number): void {
+    if (!this.harness.enabled || !this.active || this.phase !== 'play') return;
+    this.elapsed += Math.max(0, seconds);
+  }
+
   /** Start on scene.start while introducing, or dismiss the results card when finished. */
   confirm(): void {
     if (this.phase === 'intro') this.begin();

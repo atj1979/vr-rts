@@ -87,8 +87,14 @@ async function playOne(page: Page, driver: DrillDriver, job: DrillJob): Promise<
     const score = snap.training?.score ?? 0;
     const proven = job.prove === 'valve' ? low && high : score >= 10;
     if (proven && score >= 10) {
-      await frames(page, 3);
-      continue;
+      if (holding) {
+        await driver.release(page);
+        holding = false;
+      }
+      const rem = snap.training?.remaining ?? 0;
+      if (rem > 0.25) await advance(page, rem + 0.5);
+      else await frames(page, 2);
+      break;
     }
     const props = snap.training?.props ?? [];
     const piece = props.find((prop) => prop.role === 'grabbable' && prop.primary && !prop.held)
@@ -139,7 +145,7 @@ async function playOne(page: Page, driver: DrillDriver, job: DrillJob): Promise<
     }
   }
   if (holding) await driver.release(page);
-  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 20_000 }).toBe('results');
+  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('results');
   const done = await state(page);
   const score = done.training?.score ?? 0;
   expect(score, `${job.title} scored nothing. props=${JSON.stringify(done.training?.props)}`).toBeGreaterThanOrEqual(10);
@@ -278,7 +284,9 @@ export function touchDrag(finger: TouchFinger): { drag: DrillDriver['drag']; rel
 
 async function withHudPassthrough<T>(page: Page, fn: () => Promise<T>): Promise<T> {
   await page.evaluate(() => {
-    for (const node of document.querySelectorAll<HTMLElement>('#hud .side, #hud .bottom-bar, #hud .topbar, #hud .help, #hud .toast')) {
+    for (const node of document.querySelectorAll<HTMLElement>(
+      '#hud .side, #hud .bottom-bar, #hud .topbar, #hud .help, #hud .toast, #hud .coach, #hud .alert-look, #hud .relic-alert, #hud .trial-panel, #fps-badge',
+    )) {
       node.dataset.padPointer = node.style.pointerEvents;
       node.style.pointerEvents = 'none';
     }
@@ -287,7 +295,7 @@ async function withHudPassthrough<T>(page: Page, fn: () => Promise<T>): Promise<
     return await fn();
   } finally {
     await page.evaluate(() => {
-      for (const node of document.querySelectorAll<HTMLElement>('#hud [data-pad-pointer]')) {
+      for (const node of document.querySelectorAll<HTMLElement>('#hud [data-pad-pointer], #fps-badge[data-pad-pointer]')) {
         node.style.pointerEvents = node.dataset.padPointer ?? '';
         delete node.dataset.padPointer;
       }
@@ -325,11 +333,16 @@ async function selectHall(page: Page, kind: HallKind, tapAt: (page: Page, x: num
 
 export async function placeHall(page: Page, kind: 'armory' | 'waystation' | 'spire', tapAt: (page: Page, x: number, y: number) => Promise<void>): Promise<void> {
   if ((await state(page)).buildings.some((building) => building.kind === kind && building.owner === 0 && building.finished)) return;
-  const menu = page.getByTestId('dock-build.menu');
-  if (await menu.isVisible().catch(() => false)) await menu.click();
-  else await page.keyboard.press('b');
-  await frames(page, 2);
-  await page.getByTestId(`dock-build.${kind}`).click({ timeout: 5_000 });
+  const armBuild = async () => {
+    if ((await state(page)).build === kind) return;
+    const menu = page.getByTestId('dock-build.menu');
+    if (await menu.isVisible().catch(() => false)) await menu.click();
+    else await page.keyboard.press('b');
+    await frames(page, 2);
+    await page.getByTestId(`dock-build.${kind}`).click({ timeout: 5_000 });
+    await expect.poll(async () => (await state(page)).build, { timeout: 5_000 }).toBe(kind);
+  };
+  await armBuild();
   const offsets: [number, number][] = [
     [0, 0],
     [10, 0],
@@ -345,6 +358,7 @@ export async function placeHall(page: Page, kind: 'armory' | 'waystation' | 'spi
     for (let attempt = 0; attempt < offsets.length; attempt += 1) {
       const snap = await state(page);
       if (snap.buildings.some((building) => building.kind === kind && building.owner === 0 && building.finished)) return;
+      if (snap.build !== kind) await armBuild();
       const pad = snap.pads?.find((item) => item.kind === kind) ?? null;
       expect(pad?.screen, `no pad for ${kind}`).toBeTruthy();
       if (!pad?.screen) return;

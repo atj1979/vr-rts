@@ -767,7 +767,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         devMenu?.poke(xr.pointers);
       } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
-    view.setChamberVisible(mode === 'match' && !training?.active && !arSession);
+    view.setChamberVisible(mode === 'match' && renderer.xr.isPresenting && !training?.active && !arSession);
     fps.tick(time, renderer);
     renderer.render(scene, camera);
   });
@@ -3018,6 +3018,10 @@ class Match {
   /** Harness clock. Skips the wait in a proof without changing match rules. */
   advance(seconds: number): void {
     if (!this.harness.enabled) return;
+    if (this.training?.active && this.training.phase === 'play') {
+      this.training.advanceClock(seconds);
+      return;
+    }
     const steps = Math.max(0, Math.min(2400, Math.round(seconds / 0.05)));
     for (let i = 0; i < steps; i++) this.sim.update(0.05);
   }

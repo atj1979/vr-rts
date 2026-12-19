@@ -2613,7 +2613,7 @@ export class Battlefield {
       color: '#1e324a',
       transparent: true,
       opacity: 0.34,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       depthWrite: false,
     });
     this.chamberGlassMat = glassMat;
@@ -2628,31 +2628,35 @@ export class Battlefield {
     compassRing.position.set(0, 0.008, -0.45);
     group.add(compassRing);
 
-    // 8 architectural arched basalt ribs + twilight stained-glass bays (peripheral VR grounding)
-    const ribGeo = new THREE.BoxGeometry(0.24, 3.6, 0.28);
-    const capGeo = new THREE.BoxGeometry(0.34, 0.1, 0.36);
-    const paneGeo = new THREE.PlaneGeometry(2.4, 2.7);
+    // 8 architectural arched basalt ribs + twilight stained-glass bays (3 instanced meshes = 21 fewer draw calls)
+    const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 3.6, 0.28), stone, 8);
+    const caps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.1, 0.36), brass, 8);
+    const panes = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.4, 2.7), glassMat, 8);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3(1, 1, 1);
+    const up = new THREE.Vector3(0, 1, 0);
     const r = 4.6;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const x = Math.sin(a) * r;
       const z = -Math.cos(a) * r - 0.45;
-      const rib = new THREE.Mesh(ribGeo, stone);
-      rib.position.set(x, 1.8, z);
-      rib.rotation.y = -a;
-      group.add(rib);
-
-      const cap = new THREE.Mesh(capGeo, brass);
-      cap.position.set(x, 2.55, z);
-      cap.rotation.y = -a;
-      group.add(cap);
+      q.setFromAxisAngle(up, -a);
+      m.compose(p.set(x, 1.8, z), q, s);
+      ribs.setMatrixAt(i, m);
+      m.compose(p.set(x, 2.55, z), q, s);
+      caps.setMatrixAt(i, m);
 
       const pa = a + Math.PI / 8;
-      const pane = new THREE.Mesh(paneGeo, glassMat);
-      pane.position.set(Math.sin(pa) * (r + 0.05), 1.9, -Math.cos(pa) * (r + 0.05) - 0.45);
-      pane.rotation.y = -pa;
-      group.add(pane);
+      q.setFromAxisAngle(up, -pa);
+      m.compose(p.set(Math.sin(pa) * (r + 0.05), 1.9, -Math.cos(pa) * (r + 0.05) - 0.45), q, s);
+      panes.setMatrixAt(i, m);
     }
+    ribs.instanceMatrix.needsUpdate = true;
+    caps.instanceMatrix.needsUpdate = true;
+    panes.instanceMatrix.needsUpdate = true;
+    group.add(ribs, caps, panes);
 
     // Overhead brass oculus ring framing sky light softly
     const oculus = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.06, 8, 24), brass);
