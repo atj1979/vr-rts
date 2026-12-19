@@ -1508,7 +1508,30 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   const armId = tSim.place(0, 'armory', spot.x, spot.z).id!;
   tSim.buildingById(armId)!.buildLeft = 0;
   eval1 = evaluateTrial(t1, tSim, latched);
+  check(tSim.findBuildSite(0, 'armory', foundry.cx + 2, foundry.cz + 2) !== null, 'armory placement pad exists for Trial I');
   check(eval1.find((o) => o.id === 'build-armory')?.done === true, 'Trial I ticks off Construct Armory objective');
+
+  // Pillar 4: Two-handed VR assembly allows off-hand pre-grab + alternating-hand rhythm bonus
+  const twoHand = new CarryScene(sceneMeta('armory-assemble')!, () => new THREE.Group());
+  const parts = twoHand.demoAnchors().parts!;
+  // Right grabs shaft (part 0) while left simultaneously pre-grabs collar (part 1)
+  twoHand.update(0.05, [
+    { id: 'r', hand: 'right', position: parts[0].from.clone(), grabDown: true, grabHeld: true, releaseDown: false },
+    { id: 'l', hand: 'left', position: parts[1].from.clone(), grabDown: true, grabHeld: true, releaseDown: false },
+  ], 0.1, 20);
+  // Right releases shaft onto slot 0 while left keeps holding collar
+  twoHand.update(0.05, [
+    { id: 'r', hand: 'right', position: parts[0].to.clone(), grabDown: false, grabHeld: false, releaseDown: true },
+    { id: 'l', hand: 'left', position: parts[1].from.clone(), grabDown: false, grabHeld: true, releaseDown: false },
+  ], 0.25, 20);
+  const afterShaft = twoHand.score;
+  check(afterShaft === 10, `two-hand shaft seats for 10 pts (got ${afterShaft})`);
+  // Left immediately seats pre-held collar onto slot 1 -> earns streak (+5) AND two-hand rhythm (+5) = +20!
+  twoHand.update(0.05, [
+    { id: 'l', hand: 'left', position: parts[1].to.clone(), grabDown: false, grabHeld: false, releaseDown: true },
+  ], 0.4, 20);
+  check(twoHand.score === 30, `alternating left hand earns two-hand rhythm + streak bonus (got ${twoHand.score})`);
+  twoHand.dispose();
 }
 
 if (failed) {

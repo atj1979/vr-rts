@@ -64,7 +64,10 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
   await expect(page.getByTestId('fps-badge')).toBeVisible();
-  await expect(page.getByTestId('fps-badge')).toHaveText(/\d+\s*FPS/, { timeout: 5_000 });
+  await expect(page.getByTestId('fps-badge')).toHaveText(/\d+\s*FPS.*\d+dc/, { timeout: 5_000 });
+  const perfSnap = await page.evaluate(() => (window.__glassreach?.getState?.() as { perf?: { calls: number; triangles: number } })?.perf);
+  expect(perfSnap?.calls ?? 0).toBeGreaterThan(0);
+  expect(perfSnap?.calls ?? 999).toBeLessThan(200);
   // Campaign menu & Trial I objective checklist
   await page.getByTestId('menu-campaign').click();
   await expect(page.getByTestId('campaign-trial-1')).toBeVisible();

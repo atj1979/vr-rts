@@ -11,6 +11,8 @@ export class FpsIndicator {
   readonly vrMesh: THREE.Mesh;
   currentFps = 0;
   currentMs = 0;
+  currentCalls = 0;
+  currentTriangles = 0;
 
   private readonly vrCanvas: HTMLCanvasElement;
   private readonly vrCtx: CanvasRenderingContext2D | null;
@@ -23,6 +25,15 @@ export class FpsIndicator {
   private accumMs = 0;
   private frames = 0;
   private lastSignature = '';
+
+  get summary(): { fps: number; ms: number; calls: number; triangles: number } {
+    return {
+      fps: this.currentFps,
+      ms: Math.round(this.currentMs * 10) / 10,
+      calls: this.currentCalls,
+      triangles: this.currentTriangles,
+    };
+  }
 
   constructor(mount: HTMLElement, world: THREE.Scene) {
     this.el = document.createElement('div');
@@ -67,6 +78,8 @@ export class FpsIndicator {
     if (this.accumMs >= 380 && this.frames > 0) {
       this.currentMs = this.accumMs / this.frames;
       this.currentFps = Math.max(1, Math.round((this.frames * 1000) / this.accumMs));
+      this.currentCalls = renderer.info.render.calls;
+      this.currentTriangles = renderer.info.render.triangles;
       this.accumMs = 0;
       this.frames = 0;
       this.syncReadout(presenting);
@@ -92,12 +105,13 @@ export class FpsIndicator {
     const color = fps >= good ? '#7dff9b' : fps >= warn ? '#ffe066' : '#ff6b6b';
     const label = `${fps} FPS`;
     const msText = `${this.currentMs.toFixed(1)}ms`;
-    const sig = `${label}|${msText}|${color}|${presenting ? 1 : 0}`;
+    const dcText = `${this.currentCalls}dc`;
+    const sig = `${label}|${msText}|${dcText}|${color}|${presenting ? 1 : 0}`;
     if (sig === this.lastSignature) return;
     this.lastSignature = sig;
-    this.el.textContent = `${label} · ${msText}`;
+    this.el.textContent = `${label} · ${msText} · ${dcText}`;
     this.el.style.color = color;
-    this.paintVr(label, color);
+    this.paintVr(`${label} · ${dcText}`, color);
   }
 
   private paintVr(label: string, color: string): void {

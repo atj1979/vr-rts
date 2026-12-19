@@ -508,6 +508,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   hud.onCoachSkip = () => session.dismissCoach();
   hud.onCopySeedLink = () => session.copySeedLink();
+  hud.onNextTrial = () => {
+    const nxt = session.activeTrial ? nextTrial(session.activeTrial.id) : null;
+    if (nxt) session.startTrial(nxt);
+  };
   hud.onToggleExample = () => {
     if ((mode === 'match' && session.drilling) || mode === 'sandbox') emitAction(SCENE_TOGGLE_EXAMPLE);
   };
@@ -697,28 +701,29 @@ export async function boot(root: HTMLElement): Promise<void> {
   });
 
   const fps = new FpsIndicator(root, scene);
+  view.warmShaders(renderer, camera);
 
   window.__glassreach = {
     getState: () => {
       if (mode === 'gallery') {
         return gallery
-          ? { fps: fps.currentFps, ...gallery.getState(renderer.xr.isPresenting) }
-          : { mode: 'loading', fps: fps.currentFps, presenting: renderer.xr.isPresenting };
+          ? { fps: fps.currentFps, perf: fps.summary, ...gallery.getState(renderer.xr.isPresenting) }
+          : { mode: 'loading', fps: fps.currentFps, perf: fps.summary, presenting: renderer.xr.isPresenting };
       }
       if (mode === 'dev') {
         return devMenu
-          ? { mode: 'dev', fps: fps.currentFps, presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() }
-          : { mode: 'loading', fps: fps.currentFps, presenting: renderer.xr.isPresenting };
+          ? { mode: 'dev', fps: fps.currentFps, perf: fps.summary, presenting: renderer.xr.isPresenting, buttons: devMenu.buttons() }
+          : { mode: 'loading', fps: fps.currentFps, perf: fps.summary, presenting: renderer.xr.isPresenting };
       }
       if (mode === 'sandbox') {
         return training
-          ? { mode: 'sandbox', fps: fps.currentFps, ...(session.state() as Record<string, unknown>) }
-          : { mode: 'loading', fps: fps.currentFps, presenting: renderer.xr.isPresenting };
+          ? { mode: 'sandbox', fps: fps.currentFps, perf: fps.summary, ...(session.state() as Record<string, unknown>) }
+          : { mode: 'loading', fps: fps.currentFps, perf: fps.summary, presenting: renderer.xr.isPresenting };
       }
       if (mode !== 'match') {
-        return { mode, fps: fps.currentFps, frontView: front.view, mapName: session.mapName, seed: session.seed, presenting: renderer.xr.isPresenting };
+        return { mode, fps: fps.currentFps, perf: fps.summary, frontView: front.view, mapName: session.mapName, seed: session.seed, presenting: renderer.xr.isPresenting };
       }
-      return { mode: 'match', fps: fps.currentFps, mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
+      return { mode: 'match', fps: fps.currentFps, perf: fps.summary, mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
     },
     project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
     projectWorld: (x: number, y: number, z: number) => session.projectWorld(x, y, z),
@@ -988,7 +993,10 @@ class Match {
     this.pauseAi = opts.pauseAi;
     this.revealMap = opts.revealMap;
     this.restart(opts.seed, this.mapId);
-    if (!this.activeTrial) this.hud.setTrial(null);
+    if (!this.activeTrial) {
+      this.hud.setTrial(null);
+      this.hud.setNextTrial(null);
+    }
   }
 
   startTrial(trial: CampaignTrial): void {
@@ -997,6 +1005,7 @@ class Match {
     this.trialLatched.clear();
     this.ai.setDifficulty(trial.aiDifficulty);
     this.ai.setTemperament(trial.aiTemperament);
+    this.hud.setNextTrial(nextTrial(trial.id)?.title ?? null);
     this.startMatchWith(
       {
         seed: trial.seed,
@@ -2499,9 +2508,11 @@ class Match {
             event.kind === 'spire';
           const r = isHall ? 2.1 : 0.85;
           const liv = this.liveries[event.owner];
-          this.view.addWave(event.x, event.z, r, liv.bolt, 0.4);
+          const shardHex = event.owner === 1 ? '#b48cff' : liv.color;
+          const waveHex = event.owner === 1 ? '#d97aff' : liv.bolt;
+          this.view.addWave(event.x, event.z, r, waveHex, 0.42);
           this.view.addScar(event.x, event.z, isHall ? 2.2 : 0.7, isHall ? '#18141a' : '#262024', isHall ? 180 : 95);
-          this.view.addBurst(event.x, event.z, isHall ? 24 : 10, liv.color, isHall ? 3.8 : 2.5, isHall ? 1.2 : 0.85);
+          this.view.addBurst(event.x, event.z, isHall ? 24 : 10, shardHex, isHall ? 3.8 : 2.5, isHall ? 1.2 : 0.85);
           if (isHall) {
             this.view.addBurst(event.x, event.z, 12, event.owner === 0 ? liv.lumenHull : liv.umbraHull, 3.2, 1.1);
           }
@@ -2539,15 +2550,17 @@ class Match {
       } else if (event.type === 'aiPush') {
         this.view.addContact(event.x, event.z);
         this.view.addPing(event.x, event.z);
+        this.view.addWave(event.x, event.z, 4.6, '#b48cff', 0.85);
+        this.view.addBurst(event.x, event.z, 12, '#b48cff', 2.4, 0.9);
         const waveTag =
           event.temperament === 'scout'
             ? `UMBRA RAID ${event.wave}!`
             : event.temperament === 'siege'
               ? `UMBRA SIEGE ${event.wave}!`
               : `UMBRA WAVE ${event.wave}!`;
-        this.view.addCallout(event.x, event.z, waveTag, '#ff7a6b');
+        this.view.addCallout(event.x, event.z, waveTag, '#d97aff');
         this.note(`Umbra (${AI_TEMPERAMENT_LABEL[event.temperament]}) launching wave ${event.wave}!`);
-        this.sfx.alarm(this.cueAt(event.x, event.z));
+        this.sfx.umbraHorn(this.cueAt(event.x, event.z));
         this.feel('alarm');
       } else if (event.type === 'obeliskClaimed') {
         const mine = event.owner === 0;

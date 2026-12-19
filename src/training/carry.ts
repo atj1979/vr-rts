@@ -134,6 +134,7 @@ export class CarryScene {
   private escalated = false;
   private activeSlotIdx = 0;
   private lastScoreAt = -10;
+  private lastScoreHand: 'left' | 'right' | 'none' = 'none';
   private strikeCd = 0;
   private processT = 0;
   private processReady = false;
@@ -501,7 +502,7 @@ export class CarryScene {
         }
       }
       if (!hand || !hand.grabHeld) {
-        if (hand?.releaseDown) this.release(piece, hand.position, elapsed);
+        if (hand?.releaseDown) this.release(piece, hand.position, elapsed, hand.hand);
         else {
           piece.holder = null;
           if (this.meta.mode === 'kiln' || this.meta.mode === 'quench') {
@@ -825,7 +826,7 @@ export class CarryScene {
     let bestD = GRAB_RADIUS;
     for (const piece of this.pieces) {
       if (!piece.object.visible || piece.locked || piece.holder !== null) continue;
-      if (this.meta.mode === 'assemble' && !piece.primary) continue;
+      // Allow two-handed assembly: off-hand can pre-grab future parts while main hand places the primary piece!
       piece.object.getWorldPosition(this.world);
       const dist = this.world.distanceTo(position);
       if (dist < bestD) {
@@ -836,7 +837,7 @@ export class CarryScene {
     if (best) best.holder = handId;
   }
 
-  private release(piece: Piece, position: THREE.Vector3, elapsed: number): void {
+  private release(piece: Piece, position: THREE.Vector3, elapsed: number, handSide: 'left' | 'right' | 'none' = 'none'): void {
     piece.holder = null;
     this.root.worldToLocal(this.local.copy(position));
     let best: Slot | null = null;
@@ -909,7 +910,11 @@ export class CarryScene {
     }
 
     if (this.meta.mode === 'assemble') {
-      if (best.kind !== piece.kind) return;
+      if (best.kind !== piece.kind || !piece.primary) {
+        // Released a pre-held future part before its step — return cleanly to tray
+        piece.object.position.copy(piece.home);
+        return;
+      }
       piece.locked = true;
       piece.primary = false;
       piece.object.position.copy(best.basePos);
@@ -919,7 +924,7 @@ export class CarryScene {
       best.active = false;
       best.primary = false;
       const isFinal = this.assembleStep === this.pieces.length - 1;
-      this.award(best, elapsed, isFinal ? PLACE_POINTS + 15 : PLACE_POINTS);
+      this.award(best, elapsed, isFinal ? PLACE_POINTS + 15 : PLACE_POINTS, handSide);
       if (isFinal) {
         this.spawnPopup(best.basePos, 'LANCE COMPLETE +25!', '#7dff9b');
         this.assembleResetT = 0.65;
@@ -1059,15 +1064,22 @@ export class CarryScene {
     return { id, kind, object, basePos: at.clone(), primary, active, stage, flash: 0, missFlash: 0 };
   }
 
-  private award(slot: Slot, elapsed: number, basePoints: number): void {
+  private award(slot: Slot, elapsed: number, basePoints: number, handSide: 'left' | 'right' | 'none' = 'none'): void {
     const streak = elapsed - this.lastScoreAt <= 2.4;
-    const points = basePoints + (streak ? 5 : 0);
+    const twoHand =
+      handSide !== 'none' &&
+      this.lastScoreHand !== 'none' &&
+      handSide !== this.lastScoreHand &&
+      elapsed - this.lastScoreAt <= 3.2;
+    const points = basePoints + (streak ? 5 : 0) + (twoHand ? 5 : 0);
     this.lastScoreAt = elapsed;
+    if (handSide !== 'none') this.lastScoreHand = handSide;
     this.score += points;
     slot.flash = 0.35;
-    this.events.push({ kind: 'score', points, streak, mode: this.meta.mode });
-    this.spawnRing(slot.basePos, streak ? '#7dff9b' : '#7ef0e4');
-    this.spawnPopup(slot.basePos, streak ? `+${points} FAST!` : `+${points}`, streak ? '#7dff9b' : '#ffe066');
+    this.events.push({ kind: 'score', points, streak: streak || twoHand, mode: this.meta.mode });
+    this.spawnRing(slot.basePos, twoHand ? '#64f2ff' : streak ? '#7dff9b' : '#7ef0e4');
+    const tag = twoHand ? `2-HAND +${points}!` : streak ? `+${points} FAST!` : `+${points}`;
+    this.spawnPopup(slot.basePos, tag, twoHand ? '#64f2ff' : streak ? '#7dff9b' : '#ffe066');
   }
 
   private paintSlots(): void {

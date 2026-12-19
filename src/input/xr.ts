@@ -68,6 +68,8 @@ export class XrRig {
   private readonly pinchWas = [false, false];
   private readonly fistWas = [false, false];
   private readonly pokeWas = [false, false];
+  private lastWristPokeAt = -1000;
+  private wristGuardUntil = -1000;
   private readonly smoothOrigin = [new THREE.Vector3(), new THREE.Vector3()];
   private readonly smoothDir = [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -1)];
   private readonly smoothInit = [false, false];
@@ -456,6 +458,17 @@ export class XrRig {
     const pinchEdge = edge(pinch, this.pinchWas, i);
     const fistEdge = edge(fist, this.fistWas, i);
     const pokeEdge = edge(!!poke, this.pokeWas, i);
+    const nowMs = performance.now();
+    let safePokeDown = pokeEdge.down;
+    if (poke?.surface === 'wrist' && safePokeDown) {
+      if (nowMs - this.lastWristPokeAt < 180) {
+        safePokeDown = false;
+      } else {
+        this.lastWristPokeAt = nowMs;
+        this.wristGuardUntil = nowMs + 140;
+      }
+    }
+    const guardingTable = nowMs < this.wristGuardUntil && !uiRay && poke?.surface !== 'wrist';
     this.curr[i].copy(origin);
     this.forward.set(0, 0, -1).applyQuaternion(controller.quaternion);
     this.currYaw[i] = Math.atan2(this.forward.x, this.forward.z);
@@ -467,7 +480,7 @@ export class XrRig {
       usingHand,
       rayOrigin: [origin.x, origin.y, origin.z],
       rayDir: [dir.x, dir.y, dir.z],
-      hoveringUi: !!uiRay,
+      hoveringUi: !!uiRay || guardingTable,
       position: [this.grabPos.x, this.grabPos.y, this.grabPos.z],
       quaternion: [controller.quaternion.x, controller.quaternion.y, controller.quaternion.z, controller.quaternion.w],
       trigger,
@@ -491,7 +504,7 @@ export class XrRig {
       fistDown: fistEdge.down,
       fistUp: fistEdge.up,
       poke: !!poke,
-      pokeDown: pokeEdge.down,
+      pokeDown: safePokeDown,
       pokeUp: pokeEdge.up,
       pokeSurface: poke?.surface ?? null,
       pokeU: poke?.u ?? 0,

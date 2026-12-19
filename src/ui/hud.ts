@@ -55,6 +55,8 @@ export class Hud {
   onToggleExample: () => void = () => {};
   onCoachSkip: () => void = () => {};
   onCopySeedLink: () => void = () => {};
+  onNextTrial: () => void = () => {};
+  private nextTrialTitle: string | null = null;
   coachLive = false;
   hints: Partial<Record<HudAction, string>> = {};
   toastText = '';
@@ -324,6 +326,10 @@ export class Hud {
     if (kbd) kbd.textContent = hint;
   }
 
+  setNextTrial(title: string | null): void {
+    this.nextTrialTitle = title;
+  }
+
   setTrial(view: { title: string; objectives: { id: string; label: string; done: boolean }[] } | null): void {
     if (!view) {
       if (this.lastTrialKey !== '') {
@@ -484,7 +490,10 @@ export class Hud {
     const renderBanner = () => {
       if (this.bannerInspect) {
         this.banner.classList.add('inspecting');
-        this.banner.innerHTML = `<button type="button" class="inspect-return" data-testid="show-summary" style="position:fixed;right:20px;bottom:20px;pointer-events:auto;padding:10px 16px;border-radius:10px;border:1px solid #e39b3a;background:rgba(16,18,24,0.92);color:#f4efe4;font:600 13px system-ui,sans-serif;cursor:pointer;">Show Match Summary</button>`;
+        this.banner.innerHTML = `<div style="position:fixed;right:20px;bottom:20px;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:10px;border:1px solid rgba(227,155,58,0.65);background:rgba(14,17,22,0.92);color:#f4efe4;font:600 12px system-ui,sans-serif;pointer-events:auto;">
+          <span>${won ? 'Victory' : 'Defeat'} · ${mins}:${String(secs).padStart(2, '0')} · ${sim.stats.drillsCompleted} drills</span>
+          <button type="button" class="inspect-return" data-testid="show-summary" style="padding:6px 12px;border-radius:7px;border:1px solid #e39b3a;background:#2a2218;color:#f0c27a;font:700 12px system-ui,sans-serif;cursor:pointer;">Show Match Summary</button>
+        </div>`;
         this.banner.querySelector('[data-testid="show-summary"]')?.addEventListener('click', () => {
           this.bannerInspect = false;
           renderBanner();
@@ -492,10 +501,23 @@ export class Hud {
         return;
       }
       this.banner.classList.remove('inspecting');
+      const battleTitle = won
+        ? sim.stats.drillsCompleted >= 3
+          ? 'Master Glasswright'
+          : sim.stats.relicsClaimed[0] >= 2
+            ? 'Relic Commander'
+            : sim.time < 240
+              ? 'Swift Victory'
+              : 'Mesa Claimed'
+        : 'Hard-Fought Stand';
+      const nextTrialBtn =
+        won && this.nextTrialTitle
+          ? `<button type="button" class="primary" data-testid="next-trial">Next Trial →</button>`
+          : '';
       this.banner.innerHTML = `
       <div class="banner-card">
         <h2>${won ? 'The mesa is yours' : 'Foundry shattered'}</h2>
-        <p>${won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.'}</p>
+        <p>${battleTitle} · ${won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.'}</p>
         <div class="banner-stats">
           <span>Time <b>${mins}:${String(secs).padStart(2, '0')}</b></span>
           <span>Trained <b>${sim.stats.unitsTrained[0]}</b></span>
@@ -503,15 +525,18 @@ export class Hud {
           <span>Relics <b>${sim.stats.relicsClaimed[0]}</b></span>
           <span>Obelisk <b>${sim.stats.obeliskSurges[0]}</b></span>
           <span>Drills <b>${sim.stats.drillsCompleted}</b></span>
+          <span>Features <b>${sim.stats.featuresClaimed[0]}</b></span>
         </div>
         ${buildSparklineSvg(sim.timeline, this.liveryColors[0], this.liveryColors[1], sim.milestones)}
         <div class="banner-actions">
+          ${nextTrialBtn}
           <button type="button" data-testid="restart" data-action="match.restart">Rematch</button>
           <button type="button" data-testid="next-map" data-action="match.nextMap">Next Map</button>
           <button type="button" data-testid="inspect-board">Inspect Board</button>
           <button type="button" data-testid="copy-seed-link">Copy Link</button>
         </div>
       </div>`;
+      this.banner.querySelector('[data-testid="next-trial"]')?.addEventListener('click', () => this.onNextTrial(), { once: true });
       this.banner.querySelector('[data-action="match.restart"]')?.addEventListener('click', () => this.onAction('match.restart'), { once: true });
       this.banner.querySelector('[data-action="match.nextMap"]')?.addEventListener('click', () => this.onAction('match.nextMap'), { once: true });
       this.banner.querySelector('[data-testid="inspect-board"]')?.addEventListener('click', () => {

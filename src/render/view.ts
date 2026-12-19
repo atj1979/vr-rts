@@ -269,11 +269,14 @@ export class Battlefield {
   private obeliskCrystal: THREE.Mesh | null = null;
   private obeliskRing: THREE.Mesh | null = null;
 
+  private readonly rootScene: THREE.Scene;
+
   constructor(
     scene: THREE.Scene,
     sim: Simulation,
     private readonly assets: Map<string, GameAsset>,
   ) {
+    this.rootScene = scene;
     this.sim = sim;
     this.table.name = 'table';
     this.table.position.set(0, 0.92, -0.45);
@@ -538,6 +541,15 @@ export class Battlefield {
       this.mapRoot.remove(this.ghost);
       disposeObject(this.ghost);
       this.ghost = null;
+    }
+  }
+
+  /** Pre-compile shaders for all unit batches & chamber materials to eliminate first-spawn hitching on Quest 3. */
+  warmShaders(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    try {
+      renderer.compile(this.rootScene, camera);
+    } catch {
+      /* ignore headless mock failures */
     }
   }
 

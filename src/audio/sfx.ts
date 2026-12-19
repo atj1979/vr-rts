@@ -228,6 +228,22 @@ export class Sfx {
     this.tone(480, 0.18, 'triangle', 0.04, undefined, 0, bus);
   }
 
+  /** Deep spatialized obsidian-brass war horn signaling an incoming Umbra wave. */
+  umbraHorn(place?: CuePlace): void {
+    const bus = this.bus(place, 'alarm');
+    if (!this.ctx || !this.master) return;
+    const dest = bus ?? this.master;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 520;
+    filter.connect(dest);
+    this.tone(110, 0.42, 'sawtooth', 0.07, 104, 0, filter);
+    this.tone(165, 0.42, 'triangle', 0.04, 156, 0, filter);
+    this.tone(82.4, 0.56, 'sawtooth', 0.08, 74, 0.34, filter);
+    this.tone(123.6, 0.56, 'triangle', 0.045, 112, 0.34, filter);
+    this.noise(0.28, 300, 0.035, filter);
+  }
+
   win(): void {
     [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.22, 'sine', 0.08, undefined, i * 0.08));
   }

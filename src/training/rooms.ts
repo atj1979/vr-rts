@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { BuildingKind } from '../sim/defs.ts';
-import { disposeTree } from './props.ts';
 
 export interface WorkshopRoom {
   readonly group: THREE.Group;
@@ -21,6 +20,27 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
   const group = new THREE.Group();
   group.name = `workshop-${kind}`;
   const animators: ((t: number) => void)[] = [];
+  const geoCache = new Map<string, THREE.BufferGeometry>();
+
+  const getBoxGeo = (w: number, h: number, d: number) => {
+    const key = `b|${w}|${h}|${d}`;
+    let g = geoCache.get(key);
+    if (!g) {
+      g = new THREE.BoxGeometry(w, h, d);
+      geoCache.set(key, g);
+    }
+    return g;
+  };
+
+  const getCylGeo = (rt: number, rb: number, h: number, seg: number) => {
+    const key = `c|${rt}|${rb}|${h}|${seg}`;
+    let g = geoCache.get(key);
+    if (!g) {
+      g = new THREE.CylinderGeometry(rt, rb, h, seg);
+      geoCache.set(key, g);
+    }
+    return g;
+  };
 
   const addBox = (
     parent: THREE.Object3D,
@@ -35,7 +55,7 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
     ry = 0,
     rz = 0,
   ) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const m = new THREE.Mesh(getBoxGeo(w, h, d), mat);
     m.position.set(x, y, z);
     m.rotation.set(rx, ry, rz);
     parent.add(m);
@@ -56,7 +76,7 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
     ry = 0,
     rz = 0,
   ) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+    const m = new THREE.Mesh(getCylGeo(rt, rb, h, seg), mat);
     m.position.set(x, y, z);
     m.rotation.set(rx, ry, rz);
     parent.add(m);
@@ -477,7 +497,24 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
       for (const fn of animators) fn(elapsed);
     },
     dispose() {
-      disposeTree(group);
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+          disposedGeos.add(mesh.geometry);
+          mesh.geometry.dispose();
+        }
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (m && !m.userData?.shared && !disposedMats.has(m)) {
+            disposedMats.add(m);
+            m.dispose();
+          }
+        }
+      });
+      geoCache.clear();
     },
   };
 }
