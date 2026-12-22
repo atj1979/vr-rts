@@ -24,6 +24,9 @@ export interface PointerSample {
   secondaryUp: boolean;
   stickX: number;
   stickY: number;
+  stickClick: boolean;
+  stickClickDown: boolean;
+  stickClickUp: boolean;
   pinch: boolean;
   pinchDown: boolean;
   pinchUp: boolean;

@@ -68,6 +68,7 @@ export class XrRig {
   private readonly pinchWas = [false, false];
   private readonly fistWas = [false, false];
   private readonly pokeWas = [false, false];
+  private readonly stickClickWas = [false, false];
   private lastWristPokeAt = -1000;
   private wristGuardUntil = -1000;
   private readonly smoothOrigin = [new THREE.Vector3(), new THREE.Vector3()];
@@ -438,6 +439,7 @@ export class XrRig {
     const primary = !usingHand && !!pad?.buttons[4]?.pressed;
     const secondary = !usingHand && !!pad?.buttons[5]?.pressed;
     const stick = readStick(pad);
+    const stickClick = !usingHand && !!pad?.buttons[3]?.pressed;
     const poke = usingHand && !fist && !pinch ? this.pokeContact(tip) : null;
     if (poke?.surface === 'wrist' && handed !== this.wrist) {
       this.hoverWrist = { u: poke.u, v: poke.v };
@@ -458,6 +460,7 @@ export class XrRig {
     const pinchEdge = edge(pinch, this.pinchWas, i);
     const fistEdge = edge(fist, this.fistWas, i);
     const pokeEdge = edge(!!poke, this.pokeWas, i);
+    const stickClickEdge = edge(stickClick, this.stickClickWas, i);
     const nowMs = performance.now();
     let safePokeDown = pokeEdge.down;
     if (poke?.surface === 'wrist' && safePokeDown) {
@@ -497,6 +500,9 @@ export class XrRig {
       secondaryUp: secondaryEdge.up,
       stickX: stick.x,
       stickY: stick.y,
+      stickClick,
+      stickClickDown: stickClickEdge.down,
+      stickClickUp: stickClickEdge.up,
       pinch,
       pinchDown: pinchEdge.down,
       pinchUp: pinchEdge.up,

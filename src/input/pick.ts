@@ -31,9 +31,12 @@ export function rayToMap(ray: THREE.Ray, mapRoot: THREE.Object3D, target: THREE.
 export interface PickOptions {
   /** When set, skips friendly units of this owner and widens node hitboxes for easier command targeting. */
   commandOwner?: Owner;
+  /** Placement aims at the mesa itself so a unit standing nearby cannot steal the pad. */
+  groundOnly?: boolean;
 }
 
 export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = {}): PickHit | null {
+  if (options.groundOnly) return marchGround(sim, ray);
   let best: PickHit | null = null;
   const consider = (hit: PickHit) => {
     if (hit.t > 0 && (!best || hit.t < best.t)) best = hit;

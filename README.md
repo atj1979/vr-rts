@@ -37,6 +37,10 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | B | Open the Build menu (**1** Armory, **2** Forward Outpost, **3** Auto-Turret). Left click confirms, right click or Esc cancels. |
 | 1–5 | Context slots (train units, lock **Breach** / **Bulwark** doctrine, cast **Scan Flare** / **Overcharge**, or issue orders). Click a queued pill to cancel & refund. |
 | T | Run a Corps workshop job on a selected Command Rig, Armory, Forward Outpost, or Auto-Turret (15–20s) |
+| O | Arm a drop-pod beacon, then click the mesa to toss it |
+| Y | Dive to trench-level on the selected squad, or pop back to commander view |
+| U | Arm attack-arc draw, then drag a curve and release. Alt + right-drag also sketches an arc |
+| K | Throw the Armory doctrine lever |
 | F | Focus volley on hovered or nearest visible enemy |
 | Z / X / C (Ctrl+1–3 to overwrite) | Smart control groups (recall if saved, save if empty) |
 | WASD / Arrow keys | Pan |
@@ -68,6 +72,7 @@ iPhone Safari has no immersive WebXR, so on a phone Shattered Frontier runs as t
 | Pinch | Zoom |
 | Twist two fingers | Orbit |
 | Minimap tap | Move the camera |
+| Beacon / Trench / Arc / Lever | Same Phase 2 actions as the desktop keys. Arc: tap **Arc**, drag the curve, lift to send. |
 
 The HUD shrinks on landscape and portrait phones. Landscape is the better way to play. iOS silent mode mutes WebAudio, so flip the ring switch if there is no sound. `npm run test:xr` includes `tests/xr/touch.spec.ts`, which drives these gestures with an iPhone viewport and no `navigator.xr`, and records a WebM.
 
@@ -85,6 +90,8 @@ Enter VR with the on-page button. The session asks for `local-floor` and optiona
 | A / B or X / Y | Add the unit you are pointing at. While placing, either face button cancels. |
 | Left stick | Pan the table |
 | Right stick | Orbit and zoom the table |
+| Thumbstick click | Dive to trench-level, or pop back to commander view |
+| Wrist Beacon / Trench / Arc / Lever | Same Phase 2 actions as the side-rail buttons |
 | Wrist panel & rim minimap | Resources, crew, groups, build/train/powers, queue cancel, lean, menu, and **Look**. A brass-framed inlaid minimap plaque on the near rim lets you poke or click to slide the table to any sector. Optional **Shoulder ray** aiming lives in Settings. |
 | M, Esc, or the wrist Menu button | Controls. In the headset the remap panel floats in front of the table. |
 

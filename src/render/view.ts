@@ -33,6 +33,8 @@ import type { RoleCard } from '../ui/role-hints.ts';
 import type { FactionSkin, RivalId } from '../theme/frontier.ts';
 import { factionMarkGeometry, factionMarkMaterial } from '../theme/silhouettes.ts';
 import { skinForOwner } from '../theme/frontier.ts';
+import { Phase2Fx } from './phase2fx.ts';
+import type { MapPoint } from '../sim/phase2.ts';
 
 const MAX = 180;
 const TEAM = [new THREE.Color(GUILD_LIVERIES.sunburst.color), new THREE.Color(GUILD_LIVERIES.amethyst.color)];
@@ -275,6 +277,7 @@ export class Battlefield {
   private obeliskBeam: THREE.Mesh | null = null;
   private obeliskCrystal: THREE.Mesh | null = null;
   private obeliskRing: THREE.Mesh | null = null;
+  readonly phase2: Phase2Fx;
 
   private readonly rootScene: THREE.Scene;
 
@@ -306,6 +309,7 @@ export class Battlefield {
     this.coachMesh.visible = false;
     this.leanPivot.add(this.coachMesh);
     this.dressTable();
+    this.phase2 = new Phase2Fx(this.mapRoot);
     this.chamberGroup = this.buildCommandChamber();
     scene.add(this.chamberGroup);
     this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 20), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
@@ -528,6 +532,8 @@ export class Battlefield {
     this.cursorRing.visible = false;
     this.sweepBubble.visible = false;
     this.dropArc.visible = false;
+    this.phase2.showToss({ x: 0, z: 0 }, null);
+    this.phase2.clearAttackArc();
     this.rallyFlag.visible = false;
     this.hoverEntityId = null;
     for (const batch of this.batches.values()) {
@@ -1191,6 +1197,45 @@ export class Battlefield {
     this.syncOrderLines(selected);
     this.syncFx(dt);
     this.tickFlares(dt);
+    this.syncDoctrineLever();
+    this.phase2.update(dt);
+  }
+
+  showBeaconToss(from: MapPoint, to: MapPoint | null, heldAt?: MapPoint | null): void {
+    this.phase2.showToss(from, to, heldAt);
+  }
+
+  plantDropBeacon(x: number, z: number): void {
+    this.phase2.plantBeacon(x, z);
+    this.phase2.launchPod(x, z);
+    this.addWave(x, z, 2.4, '#ffb14a', 0.7);
+    this.addBurst(x, z, 14, '#ff8a3a', 3.4, 1.15);
+    this.addScar(x, z, 1.4, '#2a1810', 40);
+  }
+
+  showAttackArc(points: readonly MapPoint[], fade = false): void {
+    this.phase2.showAttackArc(points, fade);
+  }
+
+  throwDoctrineLever(fire: KilnFire | null): void {
+    this.phase2.throwLever(fire);
+    const point = this.phase2.leverPoint();
+    if (point) this.addBurst(point.x, point.z, 8, fire === 'plate' ? '#e6b15a' : '#ff5a4a', 2.2, 0.8);
+  }
+
+  leverHit(x: number, z: number): boolean {
+    const point = this.phase2.leverPoint();
+    if (!point) return false;
+    return Math.hypot(point.x - x, point.z - z) < 0.95;
+  }
+
+  private syncDoctrineLever(): void {
+    const armory = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'armory' && b.buildLeft <= 0);
+    if (!armory) {
+      this.phase2.placeLever(0, 0, null, false);
+      return;
+    }
+    this.phase2.placeLever(armory.cx + 1.5, armory.cz + 3.15, this.sim.kilnOf(0), true);
   }
 
   private makeFlare(): THREE.Group {

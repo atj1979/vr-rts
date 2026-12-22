@@ -30,7 +30,8 @@ canvas.view {
 #hud.vr .side,
 #hud.vr .dock,
 #hud.vr .toast,
-#hud.vr .queue-strip {
+#hud.vr .queue-strip,
+#hud.vr .phase2-rail {
   display: none;
 }
 
@@ -166,7 +167,8 @@ canvas.view {
   gap: 8px;
 }
 
-#lean-step {
+#lean-step,
+.phase2-rail button {
   padding: 6px 8px;
   font-size: 13px;
   font-weight: 650;
@@ -175,13 +177,30 @@ canvas.view {
   border: 1px solid rgba(227, 155, 58, 0.7);
   cursor: pointer;
 }
+.phase2-rail {
+  position: absolute;
+  top: 58px;
+  left: 16px;
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+.phase2-rail button {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.phase2-rail button.armed {
+  background: #3a2a14;
+  border-color: #ffb14a;
+  color: #ffe0b0;
+}
 #lean-step kbd {
   margin-left: 6px;
   color: #e39b3a;
 }
 @media (pointer: coarse) and (max-height: 520px) {
-  #lean-step { padding: 3px 6px; font-size: 11px; }
-  #lean-step kbd { display: none; }
+  #lean-step, .phase2-rail button { padding: 3px 6px; font-size: 11px; }
+  #lean-step kbd, .phase2-rail kbd { display: none; }
 }
 
 #minimap {
@@ -517,6 +536,7 @@ body > button {
 #hud.drilling .side *,
 #hud.drilling .bottom-bar,
 #hud.drilling .bottom-bar *,
+#hud.drilling .phase2-rail,
 #hud.drilling .toast {
   pointer-events: none !important;
 }

@@ -228,12 +228,16 @@ export class DesktopControls {
 
   orbit(dyaw: number, dpitch: number): void {
     this.yaw += dyaw;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + dpitch, 0.35, 1.25);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dpitch, this.trench ? 0.18 : 0.35, 1.25);
   }
 
   zoom(factor: number): void {
-    this.dist = THREE.MathUtils.clamp(this.dist * factor, 0.7, 4.4);
+    const min = this.trench ? 0.34 : 0.7;
+    this.dist = THREE.MathUtils.clamp(this.dist * factor, min, 4.4);
   }
+
+  /** Trench-level lets the orbit camera sit closer to the mesa. */
+  trench = false;
 
   slide(dx: number, dy: number): void {
     const { forward, right } = this.basis();
@@ -245,6 +249,10 @@ export class DesktopControls {
     this.raycaster.setFromCamera(this.pointer, this.camera);
     target.copy(this.raycaster.ray);
     return target;
+  }
+
+  heldButtons(): { left: boolean; right: boolean; middle: boolean } {
+    return { left: this.buttons.left, right: this.buttons.right, middle: this.buttons.middle };
   }
 
   private onPointerDown(ev: PointerEvent): void {

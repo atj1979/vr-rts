@@ -46,6 +46,7 @@ import {
 } from './defs.ts';
 import type { RivalId } from '../theme/frontier.ts';
 import { DOCTRINE_LABEL, factionShort, rivalProfile } from '../theme/frontier.ts';
+import { DROP_COOLDOWN, DROP_COST, DROP_DELAY, dropSquadFor, simplifyArc, type MapPoint } from './phase2.ts';
 import {
   generateMap,
   sampleHeight,
@@ -117,6 +118,8 @@ export interface Unit {
   manualWait?: boolean;
   /** Remaining Overcharge buff duration (s). */
   overchargeLeft?: number;
+  /** Remaining drawn-arc waypoints after the current move order. */
+  arcWaypoints?: { x: number; z: number }[];
 }
 
 export interface Building {
@@ -207,7 +210,9 @@ export type SimEvent =
   | { type: 'obeliskClaimed'; owner: Owner; x: number; z: number }
   | { type: 'obeliskSurge'; owner: Owner; x: number; z: number }
   | { type: 'scanFlare'; owner: Owner; x: number; z: number }
-  | { type: 'overcharge'; owner: Owner; x: number; z: number; count: number };
+  | { type: 'overcharge'; owner: Owner; x: number; z: number; count: number }
+  | { type: 'dropBeacon'; owner: Owner; x: number; z: number }
+  | { type: 'dropImpact'; owner: Owner; x: number; z: number; count: number };
 
 export interface ObeliskState {
   x: number;
@@ -306,6 +311,8 @@ export class Simulation {
   scanFlares: { owner: Owner; x: number; z: number; left: number }[] = [];
   scanCooldown: [number, number] = [0, 0];
   overchargeCooldown: [number, number] = [0, 0];
+  dropCooldown: [number, number] = [0, 0];
+  pendingDrops: { owner: Owner; x: number; z: number; left: number; fire: KilnFire }[] = [];
   readonly stats = {
     unitsTrained: [0, 0] as [number, number],
     relicsClaimed: [0, 0] as [number, number],
@@ -443,6 +450,14 @@ export class Simulation {
     for (const owner of [0, 1] as const) {
       if (this.scanCooldown[owner] > 0) this.scanCooldown[owner] = Math.max(0, this.scanCooldown[owner] - dt);
       if (this.overchargeCooldown[owner] > 0) this.overchargeCooldown[owner] = Math.max(0, this.overchargeCooldown[owner] - dt);
+      if (this.dropCooldown[owner] > 0) this.dropCooldown[owner] = Math.max(0, this.dropCooldown[owner] - dt);
+    }
+    for (let i = this.pendingDrops.length - 1; i >= 0; i--) {
+      const drop = this.pendingDrops[i]!;
+      drop.left -= dt;
+      if (drop.left > 0) continue;
+      this.pendingDrops.splice(i, 1);
+      this.landDrop(drop.owner, drop.x, drop.z, drop.fire);
     }
     for (let i = this.scanFlares.length - 1; i >= 0; i--) {
       this.scanFlares[i].left -= dt;
@@ -494,6 +509,91 @@ export class Simulation {
     this.players[owner].cinder -= cost;
     this.overchargeCooldown[owner] = 35;
     this.events.push({ type: 'overcharge', owner, x, z, count });
+    return { ok: true };
+  }
+
+  dropBlock(owner: Owner): string | null {
+    if (this.dropCooldown[owner] > 0) return `Drop-pod cooling (${Math.ceil(this.dropCooldown[owner])}s).`;
+    if (!this.buildings.some((b) => b.alive && b.owner === owner && b.kind === 'armory' && b.buildLeft <= 0)) {
+      return 'Needs a finished Armory.';
+    }
+    const fire = this.kilnFire[owner];
+    if (!fire) return 'Choose a doctrine first.';
+    const squad = dropSquadFor(fire);
+    if (this.crewUsed(owner) + squad.crew > this.crewMax(owner)) {
+      return 'Crew limit — an Armory or Forward Outpost raises it.';
+    }
+    const stock = this.players[owner];
+    if (stock.shard < DROP_COST.shard) return `Need ${DROP_COST.shard} ${RESOURCE_LABEL.shard}.`;
+    if (stock.flux < DROP_COST.flux) return `Need ${DROP_COST.flux} ${RESOURCE_LABEL.flux}.`;
+    return null;
+  }
+
+  /** Plant a drop-pod beacon. Reinforcements land after the orbital streak. */
+  castDropPod(owner: Owner, x: number, z: number): { ok: boolean; reason?: string } {
+    const blocked = this.dropBlock(owner);
+    if (blocked) return { ok: false, reason: blocked };
+    const fire = this.kilnFire[owner]!;
+    this.players[owner].shard -= DROP_COST.shard;
+    this.players[owner].flux -= DROP_COST.flux;
+    this.dropCooldown[owner] = DROP_COOLDOWN;
+    const tx = Math.max(1.2, Math.min(MAP_W - 1.2, x));
+    const tz = Math.max(1.2, Math.min(MAP_H - 1.2, z));
+    this.pendingDrops.push({ owner, x: tx, z: tz, left: DROP_DELAY, fire });
+    this.events.push({ type: 'dropBeacon', owner, x: tx, z: tz });
+    return { ok: true };
+  }
+
+  private landDrop(owner: Owner, x: number, z: number, fire: KilnFire): void {
+    const squad = dropSquadFor(fire);
+    let spawned = 0;
+    for (let i = 0; i < squad.count; i++) {
+      if (this.crewUsed(owner) + UNIT_STATS[squad.kind].crew > this.crewMax(owner)) break;
+      const ang = (i / squad.count) * Math.PI * 2;
+      const spot = this.openDropSpot(x + Math.cos(ang) * 0.7, z + Math.sin(ang) * 0.7);
+      const unit = this.addUnit(owner, squad.kind, spot.x, spot.z);
+      unit.order = { type: 'move', x: spot.x, z: spot.z, attackMove: squad.kind !== 'courier' };
+      spawned++;
+    }
+    this.events.push({ type: 'dropImpact', owner, x, z, count: spawned });
+  }
+
+  private openDropSpot(x: number, z: number): { x: number; z: number } {
+    const tryAt = (sx: number, sz: number) => {
+      const cx = Math.max(0.6, Math.min(MAP_W - 0.6, sx));
+      const cz = Math.max(0.6, Math.min(MAP_H - 0.6, sz));
+      const gx = Math.floor(cx);
+      const gz = Math.floor(cz);
+      if (this.blocked[gz * MAP_W + gx] === 0) return { x: cx, z: cz };
+      return null;
+    };
+    return tryAt(x, z) ?? tryAt(x + 1, z) ?? tryAt(x - 1, z) ?? tryAt(x, z + 1) ?? { x, z };
+  }
+
+  /** Attack-move the selection along a drawn flank curve. */
+  commandArc(owner: Owner, unitIds: number[], points: readonly MapPoint[]): { ok: boolean; reason?: string } {
+    const path = simplifyArc(points);
+    if (path.length < 2) return { ok: false, reason: 'Draw a longer arc.' };
+    const valid: Unit[] = [];
+    for (const id of unitIds) {
+      const unit = this.unitById(id);
+      if (unit && unit.alive && unit.owner === owner) valid.push(unit);
+    }
+    if (!valid.length) return { ok: false, reason: 'Select a squad first.' };
+    for (const unit of valid) {
+      unit.hold = false;
+      unit.manualGather = false;
+      unit.manualWait = false;
+      const [first, ...rest] = path;
+      unit.arcWaypoints = rest;
+      unit.order = {
+        type: 'move',
+        x: first!.x,
+        z: first!.z,
+        attackMove: unit.kind !== 'courier',
+      };
+      this.clearPath(unit);
+    }
     return { ok: true };
   }
 
@@ -827,6 +927,7 @@ export class Simulation {
       unit.hold = false;
       unit.manualGather = false;
       unit.manualWait = false;
+      unit.arcWaypoints = undefined;
       if (intent.type === 'attack') {
         unit.order = { type: 'attack', targetId: intent.targetId, resume: null };
       } else if (intent.type === 'gather') {
@@ -1328,6 +1429,13 @@ export class Simulation {
         }
         this.seek(unit, order.x, order.z);
         if (Math.hypot(order.x - unit.x, order.z - unit.z) < 0.3) {
+          const next = unit.arcWaypoints?.shift();
+          if (next) {
+            unit.order = { type: 'move', x: next.x, z: next.z, attackMove: order.attackMove };
+            this.clearPath(unit);
+            return;
+          }
+          unit.arcWaypoints = undefined;
           unit.order = null;
           unit.path = [];
           unit.anim = 'idle';
