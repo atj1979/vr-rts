@@ -187,8 +187,8 @@ const stacked = nextBoost({ magnitude: 0.08, stacks: 1, remaining: 40 }, 20);
 check(stacked.stacks === 2 && stacked.magnitude === 0.12 && stacked.remaining === 90, 'retraining stacks and refreshes');
 const missed = nextBoost({ magnitude: 0.14, stacks: 1, remaining: 20 }, 0);
 check(missed.magnitude === 0.14 && missed.remaining === 20 && missed.cooldown === BOOST_COOLDOWN, 'a light shift keeps the live boost');
-check(effectLine('foundry', 0.08, 1).includes('courier training'), 'foundry effect names training');
-check(effectLine('spire', 0.14, 1).includes('prism fire rate'), 'spire effect names fire rate and range');
+check(effectLine('foundry', 0.08, 1).includes('rigger training'), 'command rig effect names training');
+check(effectLine('spire', 0.14, 1).includes('turret fire rate'), 'auto-turret effect names fire rate and range');
 
 const boosted = new Simulation(1979);
 const hall = boosted.buildings.find((b) => b.owner === 0 && b.kind === 'foundry');
@@ -285,7 +285,7 @@ const broke = new Simulation(1979);
 broke.players[0].shard = 10;
 broke.players[0].flux = 0;
 const brokeTrain = broke.train(0, 'courier');
-check(!brokeTrain.ok && brokeTrain.reason === 'Need 30 Shardglass.', 'training names the missing Shardglass');
+check(!brokeTrain.ok && brokeTrain.reason === 'Need 30 Crystal.', 'training names the missing Crystal');
 const noDart = broke.train(0, 'dart');
 check(noDart.reason === 'Needs a finished Armory.', 'dart training names the missing Armory');
 
@@ -302,7 +302,7 @@ if (forgeSite) {
   check(rising.ok === true, 'a finished armory can queue a dart');
   forge.players[0].flux = 0;
   const fluxDenied = forge.train(0, 'dart');
-  check(fluxDenied.reason === 'Need 25 Fluxwell.', 'dart training names the missing Fluxwell');
+  check(fluxDenied.reason === 'Need 25 Fuel.', 'rifle training names the missing Fuel');
 }
 
 const card = new Simulation(1979);
@@ -310,12 +310,12 @@ const cardHall = card.buildings.find((b) => b.owner === 0 && b.kind === 'foundry
 check(!!cardHall, 'foundry card has a hall');
 if (cardHall) {
   const offer = buildContextCommands(card, new Set([cardHall.id]), false, null).slots.find((s) => s.id === 'train.courier');
-  check(!!offer && offer.sub.includes('Shardglass') && offer.sub.includes('crew') && !offer.warn, 'the courier button shows Shardglass and crew when it can be queued');
+  check(!!offer && offer.sub.includes('Crystal') && offer.sub.includes('crew') && !offer.warn, 'the rigger button shows Crystal and crew when it can be queued');
   card.players[0].shard = 0;
   const blocked = buildContextCommands(card, new Set([cardHall.id]), false, null).slots.find((s) => s.id === 'train.courier');
-  check(!!blocked?.why?.includes('Shardglass') && blocked.warn === true, 'the courier button states the Shardglass shortage');
+  check(!!blocked?.why?.includes('Crystal') && blocked.warn === true, 'the rigger button states the Crystal shortage');
   const idle = buildContextCommands(card, new Set(), false, null);
-  check(idle.slots.some((s) => s.id === 'select.foundry' && s.sub.includes('Courier')), 'the closed dock points at the Foundry');
+  check(idle.slots.some((s) => s.id === 'select.foundry' && s.sub.includes('Rigger')), 'the closed dock points at the Command Rig');
   check(idle.slots.some((s) => s.id === 'select.armory' && (s.why ?? '').includes('Armory')), 'a missing Armory says to build one');
 }
 
@@ -508,13 +508,13 @@ const armPlaced = tierSim.place(0, 'armory', armSpot.x, armSpot.z);
 const armoryB = tierSim.buildingById(armPlaced.id ?? -1)!;
 armoryB.buildLeft = 0;
 const unlit = tierSim.train(0, 'prism', armoryB.id);
-check(!unlit.ok && (unlit.reason ?? '').includes('kiln'), 'an unlit Armory asks for a fire before a Prism');
+check(!unlit.ok && (unlit.reason ?? '').includes('doctrine'), 'an unlit Armory asks for a doctrine before a Railgun Marksman');
 check(tierSim.chooseKiln(0, 'lance').ok === true, 'lance fire lights once');
 check(tierSim.chooseKiln(0, 'plate').ok === false, 'the kiln does not take a second fire');
 const noHeart = tierSim.train(0, 'prism', armoryB.id);
-check(!noHeart.ok && (noHeart.reason ?? '').includes('Prism Heart'), 'prism requires Prism Heart catalyst');
+check(!noHeart.ok && (noHeart.reason ?? '').includes('Rail Core'), 'railgun requires a Rail Core');
 const closedPlate = tierSim.train(0, 'bastion', armoryB.id);
-check(!closedPlate.ok && (closedPlate.reason ?? '').includes('Lance'), 'lance fire closes Bastion');
+check(!closedPlate.ok && (closedPlate.reason ?? '').includes('Breach'), 'breach doctrine closes the Siege Mech');
 
 // Harvest & deliver a 1-off Prism Heart relic, then train and command a Prism unit
 const prismRelic = tierSim.spawnRelicNow('prism', 12, 12)!;
@@ -1233,7 +1233,7 @@ retalSim.stop(0, [probeCourier.id]);
 eSpire.attackT = 0;
 retalSim.update(0.05);
 check(retalSim.events.some((e) => e.type === 'contact' && e.owner === 0), 'enemy Prism Spire hit raises contact flare');
-check(scenesForBuilding('spire').length === 2 && effectLine('spire', 0.14, 1).includes('prism fire rate'), 'Prism Spire exposes 2 drills and boosts fire rate & range');
+check(scenesForBuilding('spire').length === 2 && effectLine('spire', 0.14, 1).includes('turret fire rate'), 'Auto-Turret exposes 2 workshop jobs and boosts fire rate and range');
 
 // --- Sprint 2: Queue cancel refund, pickable Obelisk + decay, direct visible enemy building pick ---
 const qSim = new Simulation(1979);
@@ -1248,7 +1248,7 @@ const obRay = new THREE.Ray(obOrigin, new THREE.Vector3(0, -1, 0));
 const obHit = pickMap(qSim, obRay);
 check(obHit?.kind === 'obelisk', 'Sun Obelisk is pickable via pickMap');
 const obCard = obeliskRoleCard(qSim.obelisk);
-check(obCard.title === 'Sun Obelisk' && obCard.perk.includes('+10%'), 'obeliskRoleCard explains damage & surge bonus');
+check(obCard.title === 'Fusion Core' && obCard.perk.includes('+10%'), 'obeliskRoleCard explains damage and surge bonus');
 qSim.obelisk.owner = 0;
 qSim.obelisk.charge = 100;
 for (let i = 0; i < 60; i++) qSim.update(0.05);
@@ -1350,9 +1350,9 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
 
 // --- Variety Sprint 4: Biome-adapted features & optional Board Twists (Relic Rush / Open Board) ---
 {
-  check(biomeFeatureStyle('frost-rift', 'bloom').label === 'Frostbloom Cluster', 'Frost Rift adapts Bloom feature name');
-  check(biomeFeatureStyle('sun-basin', 'beetle').label === 'Cinderback Pack', 'Sun Basin adapts Beetle feature name');
-  check(biomeFeatureStyle('mirror-atoll', 'bloom').label === 'Tidebloom Cluster', 'Mirror Atoll adapts Bloom feature name');
+  check(biomeFeatureStyle('frost-rift', 'bloom').label === 'Rime Bloom', 'Rime Shard adapts bloom feature name');
+  check(biomeFeatureStyle('sun-basin', 'beetle').label === 'Cinder Pack', 'Caldera Shard adapts fauna feature name');
+  check(biomeFeatureStyle('mirror-atoll', 'bloom').label === 'Tide Bloom', 'Mirror Shard adapts bloom feature name');
 
   const openSim = new Simulation(1979, 'shattered-mesa', 'open-table');
   check(openSim.cellVisible(0, 20, 20) && openSim.cellVisible(0, 35, 35), 'Open Board twist reveals full tabletop at start');
@@ -1473,7 +1473,7 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   const armId = msSim.place(0, 'armory', spot.x, spot.z).id!;
   msSim.buildingById(armId)!.buildLeft = 0;
   msSim.chooseKiln(0, 'lance');
-  check(msSim.milestones.some((m) => m.label === 'Lance Kiln'), 'lighting Armory kiln pins a timeline milestone');
+  check(msSim.milestones.some((m) => m.label === 'Breach Doctrine'), 'locking Breach Doctrine pins a timeline milestone');
 }
 
 // --- Pillar 3: 5-Mission Glasswright Trial Campaign ---

@@ -5,9 +5,9 @@ test('desktop coach walks select, send, Armory, and Look', async ({ page }) => {
   await openGame(page, false, 'match&pauseAi=1&strike=1');
   let snap = await state(page);
   expect(snap.coach?.active).toBe(true);
-  expect(snap.coach?.text).toContain('Select a Courier');
+  expect(snap.coach?.text).toContain('Select a Rigger');
   await expect(page.getByTestId('coach')).toBeVisible();
-  await page.getByRole('button', { name: /^Couriers/ }).click();
+  await page.getByRole('button', { name: /^Riggers/ }).click();
   await frames(page, 3);
   snap = await state(page);
   expect(snap.coach?.step).toBe('command');
@@ -75,7 +75,7 @@ test('skip tip is remembered, and a harness match stays quiet', async ({ page })
 test('vr wrist walks select, send, Armory, and Look', async ({ page }) => {
   await openGame(page, true, 'match&harness=1&coach=1&pauseAi=1&strike=1');
   await enterVr(page);
-  expect((await state(page)).coach?.text).toContain('Select a Courier');
+  expect((await state(page)).coach?.text).toContain('Select a Rigger');
   await pokeWrist(page, 'select.idle');
   expect((await state(page)).coach?.step).toBe('command');
 
@@ -156,7 +156,7 @@ test('vr skip tip clears the plaque', async ({ page }) => {
   await enterVr(page);
   let snap = await state(page);
   expect(snap.coach?.active).toBe(true);
-  expect(snap.coach?.text).toContain('Select a Courier');
+  expect(snap.coach?.text).toContain('Select a Rigger');
   const button = snap.wristButtons.find((item) => item.id === 'coach.skip');
   expect(button, 'wrist Skip tip').toBeTruthy();
   const eye = {

@@ -23,13 +23,14 @@ import {
   type LiveryId,
 } from '../sim/defs.ts';
 import { CAMPAIGN_TRIALS, loadCampaignProgress, type CampaignTrial } from '../sim/campaign.ts';
+import { RIVALS, type RivalId } from '../theme/frontier.ts';
 
 export type FrontMenuView = 'home' | 'maps' | 'campaign' | 'settings';
 
 const AI_TEMPERAMENTS: { value: AiTemperament; label: string; hint: string }[] = [
   { value: 'scout', label: 'Scout', hint: 'Fast early pressure & raids' },
   { value: 'balanced', label: 'Balanced', hint: 'Adaptive skirmish & relics' },
-  { value: 'siege', label: 'Siege', hint: 'Heavy Rampart, Spire & Bastion waves' },
+  { value: 'siege', label: 'Siege', hint: 'Heavy Bulwark, turret, and Siege Mech waves' },
 ];
 
 const AI_DIFFICULTIES: { value: AiDifficulty; label: string; hint: string }[] = [
@@ -209,6 +210,8 @@ export class FrontMenu {
       if (Number.isFinite(num)) this.updateSettings({ cameraSpeed: num });
     } else if (action === 'ai-temp' && (value === 'scout' || value === 'balanced' || value === 'siege')) {
       this.updateSettings({ aiTemperament: value });
+    } else if (action === 'rival' && (value === 'varn' || value === 'aegis')) {
+      this.updateSettings({ rival: value as RivalId });
     } else if (action === 'ai-diff' && (value === 'casual' || value === 'standard' || value === 'commander')) {
       this.updateSettings({ aiDifficulty: value });
     } else if (action === 'livery' && value && LIVERY_IDS.includes(value as LiveryId)) {
@@ -290,11 +293,11 @@ export class FrontMenu {
       this.root.innerHTML = `
         <div class="menu-card">
           <div class="crest" aria-hidden="true"></div>
-          <h1>Glassreach</h1>
-          <p>Lumen Foundry and Umbra Compact contest a crystalline mesa for Shardglass and Fluxwell.</p>
+          <h1>Shattered Frontier</h1>
+          <p>The Redline Corps mines fusion crystal from a shattered orbital megastructure. The Varn Brood is waking. The Aegis Wardens treat both as breaches.</p>
           <div class="menu-stack">
             <button type="button" class="primary" data-action="quickstart" data-testid="menu-quickstart">Quick Start</button>
-            <button type="button" data-action="campaign" data-testid="menu-campaign">Campaign · Glasswright Trial <small style="display:block;font-size:11px;opacity:0.85;">${campaignDone}/${CAMPAIGN_TRIALS.length} trials cleared</small></button>
+            <button type="button" data-action="campaign" data-testid="menu-campaign">Campaign · Frontier Trials <small style="display:block;font-size:11px;opacity:0.85;">${campaignDone}/${CAMPAIGN_TRIALS.length} trials cleared</small></button>
             <button type="button" data-action="daily" data-testid="menu-daily">Today's Mesa <small style="display:block;font-size:11px;opacity:0.85;">${dailyNote}</small></button>
             <button type="button" data-action="maps" data-testid="menu-maps">Select Map</button>
             <button type="button" data-action="settings" data-testid="menu-settings">Settings</button>
@@ -321,7 +324,7 @@ export class FrontMenu {
       this.root.innerHTML = `
         <div class="menu-card wide">
           <div class="menu-head">
-            <h2>Glasswright Trial (${done.size}/${CAMPAIGN_TRIALS.length})</h2>
+            <h2>Frontier Trials (${done.size}/${CAMPAIGN_TRIALS.length})</h2>
             <button type="button" data-action="back" data-testid="menu-back">Back</button>
           </div>
           <div class="campaign-list">${cards}</div>
@@ -351,7 +354,7 @@ export class FrontMenu {
         return `<span title="${preset?.name ?? id}${won ? ' (Cleared)' : ''}" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 6px;border-radius:10px;border:1px solid ${won ? '#ffe066' : 'rgba(255,255,255,0.16)'};color:${won ? '#ffe066' : '#9aa3ad'};background:${won ? 'rgba(255,224,102,0.12)' : 'transparent'};">${won ? '◆' : '◇'} ${(preset?.name ?? id).split(' ')[0]}</span>`;
       }).join('');
       const circuitBanner = `<div class="setting-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
-        <span>Mesa Circuit · <b>${circuit.cleared}/${circuit.total}</b>${circuit.mastered ? ' · <span style="color:#ffe066;">★ Grand Glasswright Gilded Trim Unlocked</span>' : ''}</span>
+        <span>Shard Circuit · <b>${circuit.cleared}/${circuit.total}</b>${circuit.mastered ? ' · <span style="color:#ffe066;">★ Frontier Marshal gilded trim unlocked</span>' : ''}</span>
         <div style="display:flex;flex-wrap:wrap;gap:5px;">${circuitNodes}</div>
       </div>`;
       const cards = MAP_PRESETS.map(
@@ -379,8 +382,16 @@ export class FrontMenu {
             <div class="setting-ctrl seg-group">${diffButtons}</div>
           </div>
           <div class="setting-row">
-            <span>Umbra AI Style</span>
+            <span>Rival temperament</span>
             <div class="setting-ctrl seg-group">${aiButtons}</div>
+          </div>
+          <div class="setting-row">
+            <span>Rival faction</span>
+            <div class="setting-ctrl seg-group">${(['varn', 'aegis'] as const).map((id) => {
+              const profile = RIVALS[id];
+              const active = (this.settings.rival ?? 'varn') === id;
+              return `<button type="button" class="seg-btn${active ? ' active' : ''}" data-action="rival" data-value="${id}" data-testid="rival-${id}" title="${profile.blurb}"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${profile.color};margin-right:5px;vertical-align:middle;"></span>${profile.short}</button>`;
+            }).join('')}</div>
           </div>
           <div class="setting-row">
             <span>Board Rules</span>
@@ -429,7 +440,7 @@ export class FrontMenu {
             <div class="setting-ctrl seg-group">${camButtons}</div>
           </div>
           <div class="setting-row">
-            <span>Guild Livery</span>
+            <span>Corps Livery</span>
             <div class="setting-ctrl seg-group">${liveryButtons}</div>
           </div>
           <div class="setting-row">

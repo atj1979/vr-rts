@@ -24,7 +24,7 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   let snap = await state(page);
   expect(snap.selection).toContain(foundry!.id);
   const courier = snap.slots?.find((slot) => slot.id === 'train.courier');
-  expect(courier?.sub).toContain('Shardglass');
+  expect(courier?.sub).toContain('Crystal');
   expect(courier?.sub).toContain('crew');
   expect(courier?.why ?? '').not.toContain('Crew');
   await lookAt(page, 'train.courier');
@@ -71,14 +71,14 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   await frames(page, 4);
   await poke(page, 'kiln.lance');
   const priced = await state(page);
-  expect(priced.slots?.find((slot) => slot.id === 'train.dart')?.sub).toContain('Fluxwell');
-  expect(priced.slots?.find((slot) => slot.id === 'train.rampart')?.sub).toContain('Sunstone');
-  expect(priced.slots?.find((slot) => slot.id === 'train.prism')?.why ?? '').toContain('Prism Heart');
+  expect(priced.slots?.find((slot) => slot.id === 'train.dart')?.sub).toContain('Fuel');
+  expect(priced.slots?.find((slot) => slot.id === 'train.rampart')?.sub).toContain('Alloy');
+  expect(priced.slots?.find((slot) => slot.id === 'train.prism')?.why ?? '').toContain('Rail Core');
   await lookAt(page, 'train.rampart');
   await page.waitForTimeout(500);
   for (let n = 0; n < 14; n++) {
     const why = (await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
-    if (/Shardglass|Fluxwell/.test(why)) break;
+    if (/Crystal|Fuel/.test(why)) break;
     if (why.includes('Queue')) {
       await advance(page, 4);
       continue;
@@ -87,7 +87,7 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   }
   await lookAt(page, 'train.dart');
   const blocked = (await state(page)).slots?.find((slot) => slot.id === 'train.dart');
-  expect(blocked?.why ?? '').toMatch(/Shardglass|Fluxwell/);
+  expect(blocked?.why ?? '').toMatch(/Crystal|Fuel/);
   expect((await state(page)).buildings.find((b) => b.id === armory!.id)?.queue.join(' ')).toContain('dart');
   await page.waitForTimeout(800);
 });
@@ -96,7 +96,7 @@ async function fillCrew(page: Page): Promise<void> {
   for (let step = 0; step < 24; step++) {
     const why = (await state(page)).slots?.find((slot) => slot.id === 'train.courier')?.why ?? '';
     if (why.includes('Crew')) return;
-    if (why.includes('Queue') || why.includes('Shardglass')) {
+    if (why.includes('Queue') || why.includes('Crystal')) {
       await advance(page, 6.5);
       continue;
     }

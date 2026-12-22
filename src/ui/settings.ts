@@ -1,4 +1,5 @@
 import { BOARD_TWIST_IDS, LIVERY_IDS, type BoardTwist, type LiveryId, type MapId } from '../sim/defs.ts';
+import { RIVAL_IDS, type RivalId } from '../theme/frontier.ts';
 import type { AiDifficulty, AiTemperament } from '../sim/ai.ts';
 
 export interface MapPreset {
@@ -13,45 +14,45 @@ export interface MapPreset {
 export const MAP_PRESETS: readonly MapPreset[] = [
   {
     id: 'shattered-mesa',
-    name: 'Shattered Mesa',
+    name: 'Fracture Shard',
     seed: 1979,
-    description: 'Central sandstone rift · Twist: Crystal Veins (+15% Shardglass gather).',
+    description: 'Central rift of the megastructure · Twist: Crystal Veins (+15% Crystal gather).',
   },
   {
     id: 'twin-spires',
-    name: 'Twin Spires',
+    name: 'Twin Pylon Shard',
     seed: 2401,
-    description: 'Obsidian massif & twin lanes · Twist: Eagle Perches (+0.5m high-ground range).',
+    description: 'Twin ancient pylons and lanes · Twist: Eagle Perches (+0.5m high-ground range).',
   },
   {
     id: 'sun-basin',
-    name: 'Sun Basin',
+    name: 'Caldera Shard',
     seed: 3188,
-    description: 'Volcanic caldera · Twist: Caldera Heat (+20% faster Foundry & Armory training).',
+    description: 'Volcanic caldera shard · Twist: Caldera Heat (+20% faster Command Rig & Armory training).',
   },
   {
     id: 'frost-rift',
-    name: 'Frost Rift',
+    name: 'Rime Shard',
     seed: 4815,
-    description: 'Glacial chasm & 3 ice bridges · Twist: Glacial Glide (+15% speed on low ice).',
+    description: 'Glacial chasm and 3 ice bridges · Twist: Glacial Glide (+15% speed on low ice).',
   },
   {
     id: 'mirror-atoll',
-    name: 'Mirror Atoll',
+    name: 'Mirror Shard',
     seed: 5624,
-    description: 'Shallow glass lagoon & stone causeways · Twist: Atoll Causeways (+12% dry stride).',
+    description: 'Shallow lagoon and stone causeways · Twist: Atoll Causeways (+12% dry stride).',
   },
   {
     id: 'stepped-quarry',
-    name: 'Stepped Quarry',
+    name: 'Terrace Shard',
     seed: 6731,
     description: '3-tier amphitheater terraces · Twist: Quarry Vantage (+15% high-ground damage).',
   },
   {
     id: 'sandbox-mesa',
-    name: 'Peaceful Sandbox',
+    name: 'Proving Shard',
     seed: 1001,
-    description: 'No enemies · Extra crystal veins, relics & features to practice builds, patrols & drills.',
+    description: 'No enemies · Extra crystal veins, relics, and features to practice builds, patrols, and workshop jobs.',
     sandbox: true,
   },
 ];
@@ -80,8 +81,10 @@ export interface GameSettings {
   shoulderRay: boolean;
   /** Gentle 12-degree drafting-table tilt toward the player for neck comfort in VR. */
   draftingTilt: boolean;
-  /** Selected Glassworks guild livery palette for the player's Lumen forces. */
+  /** Selected corps livery for Redline forces. */
   playerLivery: LiveryId;
+  /** Who the Redline Corps faces. Temperament stays Scout / Balanced / Siege. */
+  rival: RivalId;
   /** Optional match rule preset (Classic, Relic Rush, Open Board). */
   boardTwist: BoardTwist;
 }
@@ -102,6 +105,7 @@ export function defaultSettings(): GameSettings {
     draftingTilt: false,
     playerLivery: 'sunburst',
     boardTwist: 'classic',
+    rival: 'varn',
   };
 }
 
@@ -141,6 +145,9 @@ export function loadSettings(): GameSettings {
         typeof parsed.boardTwist === 'string' && BOARD_TWIST_IDS.includes(parsed.boardTwist as BoardTwist)
           ? (parsed.boardTwist as BoardTwist)
           : fallback.boardTwist,
+      rival: typeof parsed.rival === 'string' && RIVAL_IDS.includes(parsed.rival as RivalId)
+        ? (parsed.rival as RivalId)
+        : fallback.rival,
     };
   } catch {
     return fallback;

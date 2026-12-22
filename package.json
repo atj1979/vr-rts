@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Glassreach — an original tabletop VR real-time strategy game.",
+  "description": "Shattered Frontier — an original tabletop VR real-time strategy game.",
   "scripts": {
     "build:wasm": "asc --config asconfig.json --target release",
     "dev": "npm run build:wasm && vite",

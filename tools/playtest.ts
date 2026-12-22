@@ -12,7 +12,7 @@ interface PlaytestCase {
 
 interface PlaytestReport {
   label: string;
-  winner: 'Lumen' | 'Umbra' | 'Draw';
+  winner: 'Redline' | 'Varn' | 'Draw';
   seconds: number;
   relicsClaimed: number;
   featuresClaimed: number;
@@ -238,7 +238,7 @@ function runCase(spec: PlaytestCase): PlaytestReport {
 
   return {
     label: `${spec.mapId} (${spec.temperament}/${spec.difficulty} vs ${spec.playerKiln})`,
-    winner: sim.winner === 0 ? 'Lumen' : sim.winner === 1 ? 'Umbra' : 'Draw',
+    winner: sim.winner === 0 ? 'Redline' : sim.winner === 1 ? 'Varn' : 'Draw',
     seconds: Math.round(sim.time),
     relicsClaimed,
     featuresClaimed,
@@ -256,7 +256,7 @@ function fmt(sec: number): string {
 }
 
 const reports = CASES.map(runCase);
-console.log('\n=== Glassreach Automated Match Playtest Scorecard ===');
+console.log('\n=== Shattered Frontier Automated Match Playtest Scorecard ===');
 for (const r of reports) {
   console.log(
     `${r.label.padEnd(42)} | ${r.winner.padEnd(5)} | ${fmt(r.seconds)} | relics:${r.relicsClaimed} feat:${r.featuresClaimed} warden:${r.wardensAwoken} T2:${r.tier2Trained} waves:${r.aiWaves} focus:${r.focusMarks} deaths:${r.deaths}`,

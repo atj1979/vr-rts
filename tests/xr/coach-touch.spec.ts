@@ -15,8 +15,8 @@ test('iPhone coach walks select, send, Armory, and Look', async ({ page }) => {
   });
   const cdp = await page.context().newCDPSession(page);
   await openGame(page, false, 'match&pauseAi=1&strike=1');
-  expect((await state(page)).coach?.text).toContain('Select a Courier');
-  await page.getByRole('button', { name: /^Couriers/ }).tap();
+  expect((await state(page)).coach?.text).toContain('Select a Rigger');
+  await page.getByRole('button', { name: /^Riggers/ }).tap();
   await frames(page, 3);
   expect((await state(page)).coach?.step).toBe('command');
 
@@ -83,7 +83,7 @@ test('iPhone skip tip hides the coach and is remembered', async ({ page }) => {
   });
   const cdp = await page.context().newCDPSession(page);
   await openGame(page);
-  expect((await state(page)).coach?.text).toContain('Select a Courier');
+  expect((await state(page)).coach?.text).toContain('Select a Rigger');
   await page.waitForTimeout(1200);
   const box = await page.getByTestId('coach-skip').boundingBox();
   expect(box).toBeTruthy();

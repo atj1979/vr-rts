@@ -110,7 +110,7 @@ export class DevToolsMenu {
             </div>
           </div>
           <div class="dev-halls">
-            ${hallGroup('foundry', 'Foundry')}
+            ${hallGroup('foundry', 'Command Rig')}
             ${hallGroup('armory', 'Armory')}
             ${hallGroup('waystation', 'Waystation')}
             ${hallGroup('spire', 'Prism Spire')}
@@ -205,10 +205,10 @@ export class DevToolsMenu {
 
   private buildVrBoard(): void {
     const halls: { kind: BuildingKind; title: string; x: number }[] = [
-      { kind: 'foundry', title: 'Foundry', x: -0.80 },
+      { kind: 'foundry', title: 'Command Rig', x: -0.80 },
       { kind: 'armory', title: 'Armory', x: -0.38 },
-      { kind: 'waystation', title: 'Waystation', x: 0.04 },
-      { kind: 'spire', title: 'Spire', x: 0.46 },
+      { kind: 'waystation', title: 'Outpost', x: 0.04 },
+      { kind: 'spire', title: 'Turret', x: 0.46 },
     ];
     for (const hall of halls) {
       const scenes = scenesForBuilding(hall.kind);

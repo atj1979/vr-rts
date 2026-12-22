@@ -1,18 +1,18 @@
-# The kiln
+# The Armory doctrine
 
-A finished Armory has one fire for the match. You choose it on the dock, the wrist, or with 1 and 2 while the Armory is selected. The other line closes. A second Armory does not open it again.
+A finished Armory locks one doctrine for the match. You choose it on the dock, the wrist, or with 1 and 2 while the Armory is selected. The other line stays closed. A second Armory shares the same reactor lock.
 
-The choice is the whole tree. Couriers still come from the Foundry either way.
+The choice is the whole combat tree. Riggers still come from the Command Rig either way.
 
-| Fire | You forge | You give up | The relic |
+| Doctrine | You field | You give up | The relic |
 | --- | --- | --- | --- |
-| Lance | Darts, then a Prism | Ramparts and Bastions | Prism Heart |
-| Plate | Ramparts, then a Bastion | Darts and Prisms | Void Geode |
+| Breach | Rifle Troopers, then a Railgun Marksman | Bulwarks and Siege Mechs | Rail Core |
+| Bulwark | Bulwarks, then a Siege Mech | Rifle Troopers and Railgun Marksmen | Siege Core |
 
-Lance is the open field. Darts are quick and thin. A Prism stands behind them: two beams drop a Dart, the shot reaches past a Dart's lance, and half of that beam arcs to a second foe standing close. It costs about what two Darts cost, plus the Heart.
+Breach is the open field. Rifle Troopers are quick and thin. A Railgun Marksman stands behind them: two shots drop a Rifle Trooper, the shot reaches past a rifle, and half of that shot arcs to a second foe standing close. It costs about what two Rifle Troopers cost, plus the Rail Core.
 
-Plate is the door. Ramparts walk up and stay. A Bastion is tougher than one Rampart and smaller than a hall. Its slam is short, and the hit on a building is a little heavier than the hit on a figure. Two Ramparts still win a straight brawl. The Bastion is how a plate kiln cracks a Foundry.
+Bulwark is the door. Bulwarks walk up and stay. A Siege Mech is tougher than one Bulwark and smaller than a structure. Its slam is short, and the hit on a structure is a little heavier than the hit on a figure. Two Bulwarks still win a straight brawl. The Siege Mech is how a Bulwark lock cracks a Command Rig.
 
-Both buttons say the trade before you press them. Afterward the closed units stay on the card, coral, with the fire's name. The toast repeats it.
+Both buttons say the trade before you press them. Afterward the closed units stay on the card, coral, with the doctrine's name. The toast repeats it.
 
-Umbra also commits its Armory to a readable fire (Scout → Lance, Siege → Plate, Balanced → seeded) with a matching forge glow when scouted or revealed by Scan Flare, while remaining ungated in isolated simulation tests that skip `Opponent`.
+The rival also commits its Armory to a readable doctrine (Scout → Breach, Siege → Bulwark, Balanced → seeded) with a matching forge glow when scouted or revealed by Scan Flare. Isolated simulation tests that skip `Opponent` still leave the rival ungated.

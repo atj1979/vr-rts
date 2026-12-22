@@ -22,7 +22,7 @@ test('desktop shows a glass crack on a wounded hall and courier', async ({ page 
   await page.getByTestId('alert-look').click();
   await frames(page, 4);
   await page.waitForTimeout(1400);
-  await page.getByRole('button', { name: /^Foundry/ }).click();
+  await page.getByRole('button', { name: /^Command Rig/ }).click();
   await frames(page, 3);
   snap = await state(page);
   expect(snap.selection).toContain(foundry!.id);

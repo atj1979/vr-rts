@@ -72,11 +72,11 @@ export function effectLine(kind: BuildingKind, magnitude: number, stacks: number
   const stack = stacks > 1 ? ` · stack ${stacks}` : '';
   if (kind === 'foundry') {
     const gather = Math.round(magnitude * 50);
-    return `+${pct}% courier training, +${gather}% gather${stack}`;
+    return `+${pct}% rigger training, +${gather}% gather${stack}`;
   }
   if (kind === 'armory') return `+${pct}% hp and damage on units trained here${stack}`;
   if (kind === 'waystation') return `+${pct}% haul speed, wider drop-off${stack}`;
-  if (kind === 'spire') return `+${pct}% prism fire rate & range${stack}`;
+  if (kind === 'spire') return `+${pct}% turret fire rate & range${stack}`;
   return 'No drill boost';
 }
 

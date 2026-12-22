@@ -51,7 +51,7 @@ test('quest vr playtest: full unit creation flow, lean, and 20s foundry drill', 
   snap = await state(page);
   const foundryAfterTrain = snap.buildings.find((b) => b.owner === 0 && b.kind === 'foundry');
   expect(foundryAfterTrain?.queue).toContain('courier');
-  expect(snap.toasts.some((t) => /Training Courier/i.test(t))).toBe(true);
+  expect(snap.toasts.some((t) => /Training Rigger/i.test(t))).toBe(true);
 
   // 2. Clear selection by tapping empty ground, then poke Armory on overview -> enters Armory placement directly!
   const clearPad = snap.pads?.find((p) => p.kind === 'armory');
@@ -83,7 +83,7 @@ test('quest vr playtest: full unit creation flow, lean, and 20s foundry drill', 
   const armoryAfterTrain = snap.buildings.find((b) => b.id === armory!.id);
   expect(armoryAfterTrain?.queue).toContain('dart');
 
-  // 4. Select a Courier with the right Quest controller ray and order it to gather
+  // 4. Select a Rigger with the right Quest controller ray and order it to gather
   const courier = playerUnits(snap).find((u) => u.kind === 'courier');
   expect(courier).toBeTruthy();
   await tapUnit(page, courier!.id, 'trigger');

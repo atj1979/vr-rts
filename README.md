@@ -1,6 +1,6 @@
-# Glassreach
+# Shattered Frontier
 
-A tabletop VR real-time strategy skirmish. Two foundries — **Lumen** and **Umbra** — contest four crystalline mesa biomes (**Shattered Mesa**, **Twin Spires**, **Sun Basin**, **Frost Rift**) for **Shardglass**, **Fluxwell**, **Sunstone**, contested **Relics**, and the central **Sun Obelisk**. The battlefield is a diorama you can pick up, turn, and lean over.
+A tabletop VR real-time strategy skirmish. The **Redline Corps** and a rival — the **Varn Brood** or the **Aegis Wardens** — contest six flat shard maps for **Crystal**, **Fuel**, and **Alloy**, contested relics, and the central **Fusion Core**. The battlefield is a diorama you can pick up, turn, and lean over.
 
 Everything you see and hear is generated in the repo: three.js geometry, canvas textures, and WebAudio tones. No third-party models, textures, sounds, or font files. Hits, the contact alarm, and a finished hall play from that cell, so a turned head still points at them.
 
@@ -33,10 +33,10 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Left click | Select a unit or building. Click empty ground to clear. |
 | Shift + click | Add or remove from the selection |
 | Drag left | Box-select your units and buildings |
-| Right click | Move, attack-move, gather, repair, or assist a construction. Combat units attack-move and escort. Couriers gather veins, claim relics, build, and repair. |
-| B | Open the Build menu (**1** Armory, **2** Waystation, **3** Prism Spire). Left click confirms, right click or Esc cancels. |
-| 1–5 | Context slots (train units, pick Lance/Plate kiln fire, cast **Scan Flare** / **Overcharge**, or issue orders). Click a queued pill to cancel & refund. |
-| T | Train a selected Foundry, Armory, or Waystation in a 15–20s tactile VR drill |
+| Right click | Move, attack-move, gather, repair, or assist a construction. Combat units attack-move and escort. Riggers gather veins, claim relics, build, and repair. |
+| B | Open the Build menu (**1** Armory, **2** Forward Outpost, **3** Auto-Turret). Left click confirms, right click or Esc cancels. |
+| 1–5 | Context slots (train units, lock **Breach** / **Bulwark** doctrine, cast **Scan Flare** / **Overcharge**, or issue orders). Click a queued pill to cancel & refund. |
+| T | Run a Corps workshop job on a selected Command Rig, Armory, Forward Outpost, or Auto-Turret (15–20s) |
 | F | Focus volley on hovered or nearest visible enemy |
 | Z / X / C (Ctrl+1–3 to overwrite) | Smart control groups (recall if saved, save if empty) |
 | WASD / Arrow keys | Pan |
@@ -44,7 +44,7 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Mouse wheel | Zoom |
 | Middle drag | Turn the camera |
 | Shift + right drag | Pan |
-| Space | Look at your Foundry |
+| Space | Look at your Command Rig |
 | L | Look at the latest contact flare |
 | G | Cycle the table lean (flat, a little, a lot) |
 | [ / ] | Tip the table toward you, or back |
@@ -52,11 +52,11 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | M, or Esc when not placing | Open the controls menu |
 | Minimap click | Move the camera |
 
-The bottom dock has the same build and train orders. Select a Foundry or Armory and the dock names each unit with its Shardglass, Fluxwell, Sunstone, and crew. If training is blocked, the button says why. **Controls** remaps every action. Profiles are Default, Left-handed, Hand-tracking, and any Custom copies you save in the browser. The full binding list is [docs/CONTROLS.md](docs/CONTROLS.md).
+The bottom dock has the same build and train orders. Select a Command Rig or Armory and the dock names each unit with its Crystal, Fuel, Alloy, and crew. If training is blocked, the button says why. **Controls** remaps every action. Profiles are Default, Left-handed, Hand-tracking, and any Custom copies you save in the browser. The full binding list is [docs/CONTROLS.md](docs/CONTROLS.md).
 
 ## Phone and touch controls
 
-iPhone Safari has no immersive WebXR, so on a phone Glassreach runs as the flat-screen game and the **Enter VR** badge is hidden. Everything is playable by finger:
+iPhone Safari has no immersive WebXR, so on a phone Shattered Frontier runs as the flat-screen game and the **Enter VR** badge is hidden. Everything is playable by finger:
 
 | Gesture | Action |
 | --- | --- |
@@ -92,43 +92,44 @@ Left-handed swaps the sticks and wears the panel on the right wrist. Hand-tracki
 
 The table sits about waist height. Scale is clamped so the mesa stays a tabletop, not a room.
 
-## Training a hall
+## Corps workshop jobs
 
-Select one finished hall of your own. The side panel and, in VR, the wrist panel offer **Train** (a random scene) and the named scenes for that hall. **T** starts a random scene. Esc ends the shift early. Enter, or a poke on the amber bar, leaves the results.
+Select one finished structure of your own. The side panel and, in VR, the wrist panel offer **Workshop** (a random job) and the named jobs for that structure. **T** starts a random job. Esc ends the shift early. Enter, or a poke on the amber bar, leaves the results.
 
-The drill is a snappy **15–20 second** first-person tactile job across four physical modes (**sequence**, **sort**, **strike**, **quench**). Before the clock starts, a ghost of two hands loops the action under a one-line instruction. **Skip example** hides that demo; **Show example** brings it back and replays it. The choice is remembered in this browser. A large **Start** button begins the shift. Until you poke Start (or press Enter), nothing is scored and the clock stays put. Partway through the shift, a second cradle or second kind of piece appears. The example toggle stays on the bench through the shift and the results.
+Each job is a snappy **15–20 second** first-person tactile shift. Before the clock starts, a ghost of two hands loops the action under a one-line instruction. **Skip example** hides that demo; **Show example** brings it back and replays it. The choice is remembered in this browser. A large **Start** button begins the shift. Until you poke Start (or press Enter), nothing is scored and the clock stays put. Partway through the shift, a second cradle or second kind of piece appears. The example toggle stays on the bench through the shift and the results. Desktop, iPhone, controllers, and hands all run the same eight jobs.
 
-| Hall | Scenes |
+| Structure | Jobs |
 | --- | --- |
-| Foundry | Pour molds (`sequence`), charge the furnace (`sequence`), quench blanks (`quench`) |
-| Armory | Fit lances (`sequence`), strike plates (`strike`), rack shields (`sequence`), temper blades (`quench`) |
-| Waystation | Shelve crates (`sequence`), sort bins (`sort`), pump the flux valve (`strike`) |
+| Command Rig | Shape billets, quench billets |
+| Armory | Assemble rifle, strike plate |
+| Forward Outpost | Sort crystal, prime fuel line |
+| Auto-Turret | Seat barrels, charge cells |
 
 Grip (controller), pinch, or a fist grabs. Releasing on the cradle scores. The trigger, or an extended fingertip, pokes Start, the example toggle, and Return. On the desktop, hold the left mouse button to drag a piece, and click the same buttons (or press Enter to start). Those are the named actions `scene.grab`, `scene.release`, `scene.poke`, `scene.start`, `scene.toggleExample`, and `scene.exit`. The wrist panel steps aside for the drill; the timer, score, and instruction sit on the bench.
 
-**The match pauses while you drill.** The top-bar control switches that to “match runs” if you want Umbra to keep playing in real time. The choice is remembered on this browser. Boost timers use match time, so they freeze while the match is paused.
+**The match pauses while you work a workshop job.** The top-bar control switches that to “match runs” if you want the rival to keep playing in real time. The choice is remembered on this browser. Boost timers use match time, so they freeze while the match is paused.
 
 Score is 10 points per placement. A light shift (under 20) grants nothing. From there the tiers are glint +8% (20), glow +14% (40), flare +20% (70), and beacon +26% (100). The boost lasts 90 match-seconds. Drilling the same hall again while it is still up adds a stack and 4 points of strength, capped at 3 stacks and +38%. Either way the crew rests 45 match-seconds before that hall can be drilled again.
 
-| Hall | While the boost lasts |
+| Structure | While the boost lasts |
 | --- | --- |
-| Foundry | Couriers train faster, and gather a bit faster when this foundry is the drop-off |
-| Armory | Darts and Ramparts trained here keep extra hit points and damage until the boost ends |
-| Waystation | Couriers hauling here move faster while carrying, and can drop off from a little farther away |
+| Command Rig | Riggers train faster, and gather a bit faster when this rig is the drop-off |
+| Armory | Rifle Troopers and Bulwarks trained here keep extra hit points and damage until the boost ends |
+| Forward Outpost | Riggers hauling here move faster while carrying, and can drop off from a little farther away |
 
 A live boost glows on the building and shows as an icon on the stock line, the selection card, and the wrist panel.
 
 ## What this slice plays
 
-- 40×40 rotationally symmetric mesa across four biomes (**Shattered Mesa**, **Twin Spires**, **Sun Basin**, **Frost Rift**), each with a distinct gameplay twist, cliffs, interactive flora/fauna/dormant Relic Wardens, and a contested central **Sun Obelisk** (+10% squad damage & periodic Sun Surges)
-- **Shardglass**, **Fluxwell**, and **Sunstone** veins plus 1-off contested Relics (**Prism Heart**, **Void Geode**, **Sun Core**)
-- Foundry trains Couriers and casts aimable **Scan Flare**. Waystations provide forward drop-off and a **4.8m repair aura**. **Prism Spires** auto-fire crystal beams. A finished Armory takes one permanent fire for the match: **Lance** (Darts +15% range/RoF and Prism chain-beam sniper) or **Plate** (Ramparts +20% HP/15% armor and Bastion siege breaker)
-- Placement checks slope, occupancy, explored fog, and cost. Buildings finish on their own; Couriers assist construction and repair damaged units or halls
+- 40×40 rotationally symmetric flat shards (**Fracture**, **Twin Pylon**, **Caldera**, **Rime**, **Mirror**, **Terrace**), each with a distinct gameplay twist, cliffs, flora, fauna, dormant **Aegis Wardens**, and a contested central **Fusion Core** (+10% squad damage and periodic surges)
+- **Crystal**, **Fuel**, and **Alloy** veins plus 1-off contested relics (**Rail Core**, **Siege Core**, **Ember Core**)
+- The Command Rig trains Riggers and casts aimable **Scan Flare**. Forward Outposts drop off cargo and keep a **4.8m repair aura**. **Auto-Turrets** fire on their own. A finished Armory takes one permanent doctrine for the match, shared by a second Armory: **Breach** (Rifle Trooper +15% range/rate of fire and the Railgun Marksman) or **Bulwark** (Bulwark +20% HP/15% armor and the Siege Mech)
+- Placement checks slope, occupancy, explored fog, and cost. Buildings finish on their own; Riggers assist construction and repair damaged units or structures
 - Crew cap from finished buildings; queued units can be cancelled for a full refund
 - Fog of war: unexplored, explored, visible. Enemy units hide outside vision. Buildings you have seen leave a ghost until you look again
 - Zero-copy Wasm grid A*, Dijkstra flow fields, pairwise separation, and slide-along-walls movement
-- Umbra AI with three temperaments (**Scout**, **Balanced**, **Siege**) and three challenge levels (**Casual**, **Standard**, **Commander**), committing its Armory to a visible Lance or Plate kiln fire, staging at its Waystation, and telegraphing assault waves
-- Spatial HRTF audio, per-hand haptics with tactile table detents, 3D hover role cards, wound cracks, and an inspectable post-match diorama with momentum sparkline
+- Rival AI with three temperaments (**Scout**, **Balanced**, **Siege**) and three challenge levels (**Casual**, **Standard**, **Commander**). The rival is either the **Varn Brood** or the **Aegis Wardens**, locks a visible Breach or Bulwark doctrine, stages at its Forward Outpost, and telegraphs assault waves
+- Procedural faction audio and combat VFX, per-hand haptics, 3D hover role cards, wound cracks, and an inspectable post-match diorama with a momentum sparkline
 
 ## What runs in Wasm
 

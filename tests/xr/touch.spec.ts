@@ -205,7 +205,7 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   // The HUD dock answers a finger too.
   await finger.tap([700, 360]);
   await frames(page, 3);
-  await page.locator('.cmd', { hasText: 'Couriers' }).tap();
+  await page.locator('.cmd', { hasText: 'Riggers' }).tap();
   await frames(page, 3);
   expect((await state(page)).selection.length).toBeGreaterThan(0);
 

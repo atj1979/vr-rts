@@ -56,7 +56,7 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
   {
     id: 'foundry-cylinder',
     building: 'foundry',
-    title: 'Shape cylinders',
+    title: 'Shape billets',
     mode: 'kiln',
     duration: 20,
     dragPlane: 'bench',
@@ -84,12 +84,12 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
   {
     id: 'armory-assemble',
     building: 'armory',
-    title: 'Assemble lance',
+    title: 'Assemble rifle',
     mode: 'assemble',
     duration: 20,
     dragPlane: 'bench',
-    instruction: 'Snap shaft, collar, and crystal tip onto the lance jig.',
-    escalation: 'Fresh jig ready — assemble complete lances for +15!',
+    instruction: 'Snap shaft, collar, and tip onto the rifle jig.',
+    escalation: 'Fresh jig ready — assemble complete rifles for +15!',
     propId: 'lance-shaft',
     socketId: 'lance-jig',
     parts: [
@@ -120,7 +120,7 @@ export const SCENE_CATALOG: readonly SceneMeta[] = [
     mode: 'sort',
     duration: 20,
     dragPlane: 'bench',
-    instruction: 'Sort cyan Shard crates left and pink Flux crates right.',
+    instruction: 'Sort cyan Crystal crates left and pink Fuel crates right.',
     escalation: 'Rush delivery — keep sorting streaks alive!',
     propId: 'shard-crate',
     socketId: 'sort-bin',

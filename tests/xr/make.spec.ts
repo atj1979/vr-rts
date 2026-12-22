@@ -9,13 +9,13 @@ const QUERY = 'match&harness=1&pauseAi=1&instantBuild=1';
 
 test('desktop: costs, queue, crew cap, and the missing resources', async ({ page }) => {
   await openGame(page, true, QUERY);
-  await expect(page.getByTestId('queue-strip')).toContainText('Select the Foundry');
+  await expect(page.getByTestId('queue-strip')).toContainText('Select the Command Rig');
   await expect(page.getByTestId('dock-select.armory')).toContainText('Build an Armory first');
 
   await page.getByTestId('dock-select.foundry').click();
   await frames(page, 3);
   const courier = page.getByTestId('dock-train.courier');
-  await expect(courier).toContainText('Shardglass');
+  await expect(courier).toContainText('Crystal');
   await expect(courier).toContainText('crew');
   await expect(page.getByTestId('queue-strip')).toContainText('need an Armory');
   await expect(page.locator('#drillbar')).toContainText('Drill');
@@ -23,7 +23,7 @@ test('desktop: costs, queue, crew cap, and the missing resources', async ({ page
 
   await courier.click();
   await frames(page, 3);
-  await expect(page.getByTestId('queue-strip')).toContainText('Courier');
+  await expect(page.getByTestId('queue-strip')).toContainText('Rigger');
   const started = queueLeft(await state(page), 'foundry');
   expect(started).toBeGreaterThan(4);
   await page.waitForTimeout(1400);
@@ -55,13 +55,13 @@ test('desktop: costs, queue, crew cap, and the missing resources', async ({ page
   await page.getByTestId('dock-kiln.lance').click();
   await frames(page, 3);
   const dart = page.getByTestId('dock-train.dart');
-  await expect(dart).toContainText('Shardglass');
-  await expect(dart).toContainText('Fluxwell');
-  await expect(page.getByTestId('dock-train.rampart')).toContainText('Lance');
-  await expect(page.getByTestId('dock-train.prism')).toContainText('Prism Heart');
+  await expect(dart).toContainText('Crystal');
+  await expect(dart).toContainText('Fuel');
+  await expect(page.getByTestId('dock-train.rampart')).toContainText('Breach');
+  await expect(page.getByTestId('dock-train.prism')).toContainText('Rail Core');
   await dart.click();
   await frames(page, 3);
-  await expect(page.getByTestId('queue-strip')).toContainText('Dart');
+  await expect(page.getByTestId('queue-strip')).toContainText('Rifle Trooper');
   await page.waitForTimeout(600);
 });
 
@@ -69,7 +69,7 @@ async function fillCrew(page: Page): Promise<void> {
   for (let step = 0; step < 24; step++) {
     const why = (await state(page)).slots?.find((slot) => slot.id === 'train.courier')?.why ?? '';
     if (why.includes('Crew')) return;
-    if (why.includes('Queue') || why.includes('Shardglass')) {
+    if (why.includes('Queue') || why.includes('Crystal')) {
       await advance(page, 6.5);
       continue;
     }

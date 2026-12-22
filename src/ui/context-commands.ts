@@ -158,11 +158,11 @@ export function buildContextCommands(
     return {
       kind: 'buildMenu',
       title: 'Build structure',
-      help: '<b>Build Subtree</b> · <b>1</b> Armory · <b>2</b> Waystation · <b>3</b> Prism Spire · <b>4 / B / Esc</b> Back',
+      help: '<b>Build</b> · <b>1</b> Armory · <b>2</b> Forward Outpost · <b>3</b> Auto-Turret · <b>4 / B / Esc</b> Back',
       slots: [
-        { id: 'build.armory', label: 'Armory', sub: costLabel(BUILDING_STATS.armory), key: '1', enabled: true },
-        { id: 'build.waystation', label: 'Waystation', sub: costLabel(BUILDING_STATS.waystation), key: '2', enabled: true },
-        { id: 'build.spire', label: 'Prism Spire', sub: costLabel(BUILDING_STATS.spire), key: '3', enabled: true },
+        { id: 'build.armory', label: BUILDING_STATS.armory.label, sub: costLabel(BUILDING_STATS.armory), key: '1', enabled: true },
+        { id: 'build.waystation', label: BUILDING_STATS.waystation.label, sub: costLabel(BUILDING_STATS.waystation), key: '2', enabled: true },
+        { id: 'build.spire', label: BUILDING_STATS.spire.label, sub: costLabel(BUILDING_STATS.spire), key: '3', enabled: true },
         { id: 'build.menu', label: 'Back', sub: 'close build', key: '4', enabled: true },
       ],
     };
@@ -181,8 +181,8 @@ export function buildContextCommands(
       const carrying = couriers.filter((u) => !!u.carry).length;
       return {
         kind: 'courier',
-        title: couriers.length === 1 ? 'Courier' : `${couriers.length} Couriers`,
-        help: '<b>Courier</b> · Right-click node to gather, ground to move · <b>1–5</b> actions · <b>B</b> build · <b>Z/X/C</b> groups · WASD/QE view',
+        title: couriers.length === 1 ? UNIT_STATS.courier.label : `${couriers.length} Riggers`,
+        help: '<b>Rigger</b> · Right-click node to gather, ground to move · <b>1–5</b> actions · <b>B</b> build · <b>Z/X/C</b> groups · WASD/QE view',
         slots: [
           { id: 'order.gather', label: 'Gather', sub: 'nearest vein', key: '1', enabled: sim.nodes.some((n) => n.amount > 0) },
           { id: 'order.return', label: 'Return', sub: carrying > 0 ? `${carrying} hauling` : 'empty', key: '2', enabled: carrying > 0 },
@@ -199,13 +199,13 @@ export function buildContextCommands(
       return {
         kind: 'combat',
         title: combat.length === 1 ? UNIT_STATS[combat[0].kind].label : `${combat.length} Combat`,
-        help: '<b>Squad</b> · Right-click enemy to focus · <b>1–5</b> orders · <b>F</b> Focus volley · <b>5</b> Overcharge (45 Sunstone)',
+        help: `<b>Squad</b> · Right-click enemy to focus · <b>1–5</b> orders · <b>F</b> Focus volley · <b>5</b> Overcharge (45 ${RESOURCE_LABEL.cinder})`,
         slots: [
           { id: 'order.engage', label: 'Engage', sub: 'seek foes', key: '1', enabled: true },
           { id: 'order.focus', label: 'Focus', sub: combat.length >= 2 ? 'volley +RoF' : 'mark foe', key: '2', enabled: true },
-          { id: 'order.retreat', label: 'Retreat', sub: 'to Foundry', key: '3', enabled: true },
+          { id: 'order.retreat', label: 'Retreat', sub: 'to Command Rig', key: '3', enabled: true },
           { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '4', enabled: true },
-          { id: 'power.overcharge', label: 'Overcharge', sub: ocCd > 0 ? `${ocCd}s rest` : '45 Sunstone · +30%', key: '5', enabled: ocReady, warn: !ocReady },
+          { id: 'power.overcharge', label: 'Overcharge', sub: ocCd > 0 ? `${ocCd}s rest` : `45 ${RESOURCE_LABEL.cinder} · +30%`, key: '5', enabled: ocReady, warn: !ocReady },
           { id: 'order.patrol', label: 'Patrol', sub: 'guard & loop', key: 'P', enabled: true },
         ],
       };
@@ -213,9 +213,9 @@ export function buildContextCommands(
     return {
       kind: 'mixed',
       title: `${units.length} Mixed`,
-      help: '<b>Mixed squad</b> · <b>1</b> Couriers · <b>2</b> Combat · <b>B</b> Build · <b>4</b> Stop · <b>5</b> Hold · WASD/QE view',
+      help: '<b>Mixed squad</b> · <b>1</b> Riggers · <b>2</b> Combat · <b>B</b> Build · <b>4</b> Stop · <b>5</b> Hold · WASD/QE view',
       slots: [
-        { id: 'select.couriers', label: 'Couriers', sub: `${couriers.length} selected`, key: '1', enabled: true },
+        { id: 'select.couriers', label: 'Riggers', sub: `${couriers.length} selected`, key: '1', enabled: true },
         { id: 'select.combat', label: 'Combat', sub: `${combat.length} selected`, key: '2', enabled: true },
         { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
         { id: 'order.stop', label: 'Stop', sub: 'clear orders', key: '4', enabled: true },
@@ -231,9 +231,9 @@ export function buildContextCommands(
       return {
         kind: 'building',
         title: `${buildings.length} Halls`,
-        help: '<b>Multiple halls</b> · Right-click ground/node sets all rally points · <b>1</b> Foundry · <b>2</b> Armory · <b>B</b> Build',
+        help: '<b>Multiple structures</b> · Right-click ground/node sets all rally points · <b>1</b> Command Rig · <b>2</b> Armory · <b>B</b> Build',
         slots: [
-          { id: 'select.foundry', label: 'Foundry', sub: 'focus hall', key: '1', enabled: buildings.some((b) => b.kind === 'foundry') || sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
+          { id: 'select.foundry', label: BUILDING_STATS.foundry.label, sub: 'focus hall', key: '1', enabled: buildings.some((b) => b.kind === 'foundry') || sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
           { id: 'select.armory', label: 'Armory', sub: hasArmory ? 'focus hall' : 'not built', key: '2', enabled: hasArmory },
           { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
         ],
@@ -245,7 +245,7 @@ export function buildContextCommands(
         title: BUILDING_STATS[hall.kind].label,
         help: '<b>Under construction</b> · Right-click ground/node sets rally · <b>1</b> Send builder · <b>B</b> Build · WASD/QE view',
         slots: [
-          { id: 'order.assistSelected', label: 'Builder', sub: 'send courier', key: '1', enabled: totalCouriers > 0 },
+          { id: 'order.assistSelected', label: 'Builder', sub: 'send rigger', key: '1', enabled: totalCouriers > 0 },
           { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '2', enabled: true },
         ],
       };
@@ -256,14 +256,14 @@ export function buildContextCommands(
       const scanReady = scanCd <= 0 && sim.players[0].cinder >= 35;
       return {
         kind: 'foundry',
-        title: 'Foundry',
-        help: '<b>Foundry</b> · <b>1</b> queues a Courier · <b>2</b> Drill · <b>5</b> Scan Flare (35 Sunstone) · Right-click sets rally',
+        title: BUILDING_STATS.foundry.label,
+        help: `<b>Command Rig</b> · <b>1</b> queues a Rigger · <b>2</b> Workshop · <b>5</b> Scan Flare (35 ${RESOURCE_LABEL.cinder}) · Right-click sets rally`,
         slots: [
           trainOffer(sim, 'courier', '1'),
-          { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost gather', key: '2', enabled: cd <= 0 },
+          { id: 'train.drill', label: 'Workshop', sub: cd > 0 ? `${cd}s rest` : 'boost gather', key: '2', enabled: cd <= 0 },
           { id: 'select.idle', label: 'Workers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} busy`, key: '3', enabled: totalCouriers > 0 },
           { id: 'build.menu', label: 'Build…', sub: 'Armory / Way / Spire', key: '4', enabled: true },
-          { id: 'power.scan', label: 'Scan Flare', sub: scanCd > 0 ? `${scanCd}s rest` : '35 Sunstone · reveal', key: '5', enabled: scanReady, warn: !scanReady },
+          { id: 'power.scan', label: 'Scan Flare', sub: scanCd > 0 ? `${scanCd}s rest` : `35 ${RESOURCE_LABEL.cinder} · reveal`, key: '5', enabled: scanReady, warn: !scanReady },
         ],
       };
     }
@@ -273,46 +273,46 @@ export function buildContextCommands(
         return {
           kind: 'armory',
           title: 'Armory',
-          help: '<b>Kiln</b> · permanent for the match · <b>1</b> Lance (Darts +15% range/RoF + Prism) · <b>2</b> Plate (Ramparts +20% HP/armor + Bastion)',
+          help: '<b>Doctrine</b> · one lock for the match · <b>1</b> Breach (Rifle Trooper +15% range/RoF + Railgun Marksman) · <b>2</b> Bulwark (Bulwark +20% HP/armor + Siege Mech)',
           slots: [
-            { id: 'kiln.lance', label: 'Lance fire', sub: 'Darts +15% · Prism · closes plates', key: '1', enabled: true, badge: { kind: 'prism', color: '#7dff9b' } },
-            { id: 'kiln.plate', label: 'Plate fire', sub: 'Ramparts +20% · Bastion · closes lances', key: '2', enabled: true, badge: { kind: 'geode', color: '#b48cff' } },
-            { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '3', enabled: cd <= 0 },
+            { id: 'kiln.lance', label: 'Breach', sub: 'Rifle +15% · Railgun · locks Bulwark', key: '1', enabled: true, badge: { kind: 'prism', color: '#ff5a4a' } },
+            { id: 'kiln.plate', label: 'Bulwark', sub: 'Line +20% · Siege Mech · locks Breach', key: '2', enabled: true, badge: { kind: 'geode', color: '#e6b15a' } },
+            { id: 'train.drill', label: 'Workshop', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '3', enabled: cd <= 0 },
           ],
         };
       }
       return {
         kind: 'armory',
-        title: kiln === 'lance' ? 'Lance fire' : 'Plate fire',
+        title: kiln === 'lance' ? 'Breach Doctrine' : 'Bulwark Doctrine',
         help: kiln === 'lance'
-          ? '<b>Lance fire</b> · Darts and a Prism · plates stay closed · costs sit on the button'
-          : '<b>Plate fire</b> · Ramparts and a Bastion · lances stay closed · costs sit on the button',
+          ? '<b>Breach Doctrine</b> · Rifle Trooper and Railgun Marksman · Bulwark stays locked'
+          : '<b>Bulwark Doctrine</b> · Bulwark and Siege Mech · Breach stays locked',
         slots: [
           trainOffer(sim, 'dart', '1'),
           trainOffer(sim, 'rampart', '2'),
           trainOffer(sim, 'prism', '3'),
           trainOffer(sim, 'bastion', '4'),
-          { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '5', enabled: cd <= 0 },
+          { id: 'train.drill', label: 'Workshop', sub: cd > 0 ? `${cd}s rest` : 'boost armor', key: '5', enabled: cd <= 0 },
         ],
       };
     }
     if (hall.kind === 'spire') {
       return {
         kind: 'spire',
-        title: 'Prism Spire',
-        help: '<b>Prism Spire</b> · <b>1</b> Drill boost · <b>B</b> Build · Fires crystal beams at foes within 6.8m',
+        title: BUILDING_STATS.spire.label,
+        help: '<b>Auto-Turret</b> · <b>1</b> Workshop boost · <b>B</b> Build · Fires at foes within 6.8m',
         slots: [
-          { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost rate/range', key: '1', enabled: cd <= 0 },
+          { id: 'train.drill', label: 'Workshop', sub: cd > 0 ? `${cd}s rest` : 'boost rate/range', key: '1', enabled: cd <= 0 },
           { id: 'build.menu', label: 'Build…', sub: 'Armory / Way / Spire', key: '2', enabled: true },
         ],
       };
     }
     return {
       kind: 'waystation',
-      title: 'Waystation',
-      help: '<b>Waystation</b> · <b>1</b> Drill boost · <b>2</b> Call idle workers · <b>B</b> Build · WASD/QE view',
+      title: BUILDING_STATS.waystation.label,
+      help: '<b>Forward Outpost</b> · <b>1</b> Workshop boost · <b>2</b> Call idle riggers · <b>B</b> Build · WASD/QE view',
       slots: [
-        { id: 'train.drill', label: 'Drill', sub: cd > 0 ? `${cd}s rest` : 'boost haul', key: '1', enabled: cd <= 0 },
+        { id: 'train.drill', label: 'Workshop', sub: cd > 0 ? `${cd}s rest` : 'boost haul', key: '1', enabled: cd <= 0 },
         { id: 'order.callIdle', label: 'Call Idle', sub: idleCouriers > 0 ? `${idleCouriers} idle` : 'no idle', key: '2', enabled: idleCouriers > 0 },
         { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
       ],
@@ -322,15 +322,15 @@ export function buildContextCommands(
   return {
     kind: 'none',
     title: 'Command overview',
-    help: '<b>Select the Foundry</b> to make Couriers. An Armory takes one fire, lances or plates. <b>1</b> Foundry · <b>B</b> Build · WASD pan · Q/E rotate',
+    help: '<b>Select the Command Rig</b> to make Riggers. An Armory takes one doctrine, Breach or Bulwark. <b>1</b> Command Rig · <b>B</b> Build · WASD pan · Q/E rotate',
     slots: [
-      { id: 'select.foundry', label: 'Foundry', sub: 'make a Courier', key: '1', enabled: sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
-      { id: 'select.idle', label: 'Couriers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} workers`, key: '2', enabled: totalCouriers > 0 },
+      { id: 'select.foundry', label: 'Command Rig', sub: 'make a Rigger', key: '1', enabled: sim.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry') },
+      { id: 'select.idle', label: 'Riggers', sub: idleCouriers > 0 ? `${idleCouriers} idle` : `${totalCouriers} workers`, key: '2', enabled: totalCouriers > 0 },
       { id: 'select.combat', label: 'Squad', sub: combatCount > 0 ? `${combatCount} ready` : 'none trained', key: '3', enabled: combatCount > 0 },
       {
         id: 'select.armory',
         label: 'Armory',
-        sub: !hasArmory ? 'Darts and Ramparts' : sim.kilnOf(0) === 'lance' ? 'Lance fire' : sim.kilnOf(0) === 'plate' ? 'Plate fire' : 'choose a fire',
+        sub: !hasArmory ? 'Breach or Bulwark' : sim.kilnOf(0) === 'lance' ? 'Breach Doctrine' : sim.kilnOf(0) === 'plate' ? 'Bulwark Doctrine' : 'choose a doctrine',
         why: hasArmory ? '' : 'Build an Armory first',
         key: '4',
         enabled: true,
@@ -377,7 +377,7 @@ export function resolveHoverIntent(
     if (hit.kind === 'obelisk') {
     const hasCombat = units.some((u) => u.kind !== 'courier');
     return {
-      label: hasCombat ? 'Capture Sun Obelisk (+10% DMG)' : 'Sun Obelisk · Send combat units',
+      label: hasCombat ? 'Capture Fusion Core (+10% DMG)' : 'Fusion Core · Send combat units',
       tone: hasCombat ? 'attack' : 'select',
     };
   }
@@ -428,7 +428,7 @@ export function resolveHoverIntent(
   if (hit.kind === 'obelisk') {
     const hasCombat = units.some((u) => u.kind !== 'courier');
     return {
-      label: hasCombat ? 'Capture Sun Obelisk (+10% DMG)' : 'Sun Obelisk · Send combat units',
+      label: hasCombat ? 'Capture Fusion Core (+10% DMG)' : 'Fusion Core · Send combat units',
       tone: hasCombat ? 'attack' : 'select',
     };
   }
@@ -464,8 +464,8 @@ function unitCostLine(cost: CostFields & { crew?: number }): string {
   if (cost.shard) parts.push(`${cost.shard} ${RESOURCE_LABEL.shard}`);
   if (cost.flux) parts.push(`${cost.flux} ${RESOURCE_LABEL.flux}`);
   if (cost.cinder) parts.push(`${cost.cinder} ${RESOURCE_LABEL.cinder}`);
-  if (cost.prism) parts.push('1 Prism Heart');
-  if (cost.geode) parts.push('1 Void Geode');
+  if (cost.prism) parts.push(`1 ${RESOURCE_LABEL.prism}`);
+  if (cost.geode) parts.push(`1 ${RESOURCE_LABEL.geode}`);
   if (cost.crew) parts.push(`${cost.crew} crew`);
   return parts.join(' · ');
 }

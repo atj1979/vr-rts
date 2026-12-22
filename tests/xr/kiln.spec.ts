@@ -21,25 +21,25 @@ test('desktop: one kiln fire closes the other line', async ({ page }) => {
   await page.mouse.click(arm!.screen!.x, arm!.screen!.y);
   await frames(page, 4);
 
-  await expect(page.locator('#selection')).toContainText('Kiln unlit');
-  await expect(page.getByTestId('dock-kiln.lance')).toContainText('closes plates');
-  await expect(page.getByTestId('dock-kiln.plate')).toContainText('closes lances');
+  await expect(page.locator('#selection')).toContainText('Choose a doctrine');
+  await expect(page.getByTestId('dock-kiln.lance')).toContainText('locks Bulwark');
+  await expect(page.getByTestId('dock-kiln.plate')).toContainText('locks Breach');
   await page.waitForTimeout(700);
 
   await page.getByTestId('dock-kiln.lance').click();
   await frames(page, 4);
   expect((await state(page)).kiln).toBe('lance');
-  await expect(page.locator('#selection')).toContainText('Lance fire');
-  await expect(page.getByTestId('dock-train.dart')).toContainText('Shardglass');
-  await expect(page.getByTestId('dock-train.prism')).toContainText('Prism Heart');
-  await expect(page.getByTestId('dock-train.rampart')).toContainText('Lance');
-  await expect(page.getByTestId('dock-train.bastion')).toContainText('Lance');
+  await expect(page.locator('#selection')).toContainText('Breach Doctrine');
+  await expect(page.getByTestId('dock-train.dart')).toContainText('Crystal');
+  await expect(page.getByTestId('dock-train.prism')).toContainText('Rail Core');
+  await expect(page.getByTestId('dock-train.rampart')).toContainText('Breach');
+  await expect(page.getByTestId('dock-train.bastion')).toContainText('Breach');
   await page.waitForTimeout(600);
 
   await page.getByTestId('dock-train.rampart').click();
   await frames(page, 3);
   expect((await state(page)).kiln).toBe('lance');
   expect((await state(page)).buildings.find((b) => b.id === arm!.id)?.queue ?? []).not.toContain('rampart');
-  expect((await state(page)).toasts.some((toast) => /Lance fire/i.test(toast))).toBe(true);
+  expect((await state(page)).toasts.some((toast) => /Breach Doctrine/i.test(toast))).toBe(true);
   await page.waitForTimeout(700);
 });

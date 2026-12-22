@@ -23,8 +23,8 @@ test('VR: the wrist kiln is one permanent fire', async ({ page }) => {
   await frames(page, 4);
 
   const open = await state(page);
-  expect(open.slots?.find((slot) => slot.id === 'kiln.lance')?.sub).toContain('closes plates');
-  expect(open.slots?.find((slot) => slot.id === 'kiln.plate')?.sub).toContain('closes lances');
+  expect(open.slots?.find((slot) => slot.id === 'kiln.lance')?.sub).toContain('locks Bulwark');
+  expect(open.slots?.find((slot) => slot.id === 'kiln.plate')?.sub).toContain('locks Breach');
   await lookAt(page, 'kiln.lance');
   await page.waitForTimeout(600);
   await lookAt(page, 'kiln.plate');
@@ -33,11 +33,11 @@ test('VR: the wrist kiln is one permanent fire', async ({ page }) => {
   expect((await state(page)).kiln).toBe('lance');
   await lookAt(page, 'train.rampart');
   const closed = (await state(page)).slots?.find((slot) => slot.id === 'train.rampart');
-  expect(closed?.why ?? '').toContain('Lance');
-  expect((await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.sub ?? '').toContain('Shardglass');
+  expect(closed?.why ?? '').toContain('Breach');
+  expect((await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.sub ?? '').toContain('Crystal');
   await poke(page, 'train.bastion');
   expect((await state(page)).kiln).toBe('lance');
-  expect((await state(page)).toasts.some((toast) => /Lance fire/i.test(toast))).toBe(true);
+  expect((await state(page)).toasts.some((toast) => /Breach Doctrine/i.test(toast))).toBe(true);
   await page.waitForTimeout(700);
 });
 

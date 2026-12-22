@@ -1,7 +1,6 @@
 import {
   biomeFeatureStyle,
   BUILDING_STATS,
-  FACTIONS,
   GUILD_LIVERIES,
   isRelicKind,
   MAP_FEATURE_STATS,
@@ -19,6 +18,7 @@ import { scenesForBuilding } from '../training/catalog.ts';
 import { boostGlyph, effectLine } from '../training/boosts.ts';
 import { loadDrillRecords, medalColor } from './settings.ts';
 import { wristActionHint } from './role-hints.ts';
+import { factionShort } from '../theme/frontier.ts';
 
 import {
   buildContextCommands,
@@ -121,7 +121,7 @@ export class Hud {
     this.root.style.setProperty('--lumen', lumen.color);
     this.root.style.setProperty('--umbra', umbra.color);
     const sub = this.root.querySelector('.subtitle');
-    if (sub) sub.textContent = `Lumen · ${lumen.name}`;
+    if (sub) sub.textContent = `Redline Corps · ${lumen.name}`;
   }
 
   constructor(parent: HTMLElement) {
@@ -131,8 +131,8 @@ export class Hud {
       <header class="topbar">
         <div class="crest" aria-hidden="true"></div>
         <div>
-          <div class="title">Glassreach</div>
-          <div class="subtitle">Lumen Foundry</div>
+          <div class="title">Shattered Frontier</div>
+          <div class="subtitle">Redline Corps</div>
         </div>
         <div class="stocks" id="stocks"></div>
         <button type="button" id="coach-skip" data-testid="coach-skip" class="hidden">Skip tip</button>
@@ -142,13 +142,13 @@ export class Hud {
         <button type="button" id="pause-match" class="pause">Training pauses match</button>
       </header>
       <div id="toast" class="toast"></div>
-      <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — Umbra pressing <kbd>L</kbd></button>
+      <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — claim under fire <kbd>L</kbd></button>
       <div id="banner" class="banner hidden"></div>
       <aside class="side">
         <canvas id="minimap" width="168" height="168"></canvas>
         <button type="button" id="lean-step" data-testid="lean-step">Lean <kbd>G</kbd></button>
         <button type="button" id="relic-alert" data-testid="relic-alert" class="relic-alert hidden"></button>
-        <div id="selection" class="selection">Select the Foundry to make a Courier.</div>
+        <div id="selection" class="selection">Select the Command Rig to make a Rigger.</div>
         <div id="trainbar" class="trainbar">
           <div id="drillbar"></div>
         </div>
@@ -503,7 +503,7 @@ export class Hud {
       this.banner.classList.remove('inspecting');
       const battleTitle = won
         ? sim.stats.drillsCompleted >= 3
-          ? 'Master Glasswright'
+          ? 'Frontier Marshal'
           : sim.stats.relicsClaimed[0] >= 2
             ? 'Relic Commander'
             : sim.time < 240
@@ -516,8 +516,8 @@ export class Hud {
           : '';
       this.banner.innerHTML = `
       <div class="banner-card">
-        <h2>${won ? 'The mesa is yours' : 'Foundry shattered'}</h2>
-        <p>${battleTitle} · ${won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.'}</p>
+        <h2>${won ? 'The shard is yours' : 'Command Rig shattered'}</h2>
+        <p>${battleTitle} · ${won ? 'The rival claim is broken.' : 'Redline Corps lost the Command Rig.'}</p>
         <div class="banner-stats">
           <span>Time <b>${mins}:${String(secs).padStart(2, '0')}</b></span>
           <span>Trained <b>${sim.stats.unitsTrained[0]}</b></span>
@@ -527,7 +527,7 @@ export class Hud {
           <span>Drills <b>${sim.stats.drillsCompleted}</b></span>
           <span>Features <b>${sim.stats.featuresClaimed[0]}</b></span>
         </div>
-        ${buildSparklineSvg(sim.timeline, this.liveryColors[0], this.liveryColors[1], sim.milestones)}
+        ${buildSparklineSvg(sim.timeline, this.liveryColors[0], this.liveryColors[1], sim.milestones, factionShort(0, sim.rival), factionShort(1, sim.rival))}
         <div class="banner-actions">
           ${nextTrialBtn}
           <button type="button" data-testid="restart" data-action="match.restart">Rematch</button>
@@ -655,7 +655,7 @@ export class Hud {
     }
     this.queueEl.classList.remove('hidden');
     const parts: string[] = [];
-    if (empty) parts.push('<span class="qempty">Select the Foundry to make Couriers</span>');
+    if (empty) parts.push('<span class="qempty">Select the Command Rig to make Riggers</span>');
     if (producing) {
       if (!producing.queue.length) parts.push('<span class="qempty">Queue empty</span>');
       for (const item of producing.queue) {
@@ -1015,10 +1015,10 @@ export class Hud {
       const standing = sim.units.filter((u) => u.alive && u.owner === 0).length;
       ctx.fillStyle = won ? '#e39b3a' : '#ff8f8f';
       ctx.font = '700 30px system-ui, sans-serif';
-      ctx.fillText(won ? 'The mesa is yours' : 'Foundry shattered', 32, 168);
+      ctx.fillText(won ? 'The shard is yours' : 'Command Rig shattered', 32, 168);
       ctx.fillStyle = '#c9d0d6';
       ctx.font = '18px system-ui, sans-serif';
-      ctx.fillText(won ? 'Umbra Compact has lost its claim.' : 'Lumen Foundry fell.', 32, 200);
+      ctx.fillText(won ? 'The rival claim is broken.' : 'Redline Corps lost the Command Rig.', 32, 200);
       // Crisp 2-row VR match scorecard
       ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
       roundRect(ctx, 28, 218, 456, 86, 10);
@@ -1298,7 +1298,7 @@ export class Hud {
       ctx.fill();
       ctx.fillStyle = '#1a1208';
       ctx.font = '700 16px system-ui, sans-serif';
-      ctx.fillText('Look — Umbra pressing', 44, 458);
+      ctx.fillText('Look — claim under fire', 44, 458);
     } else if (activeRelics > 0 && sim.winner === null) {
       const hot = hoverAction === 'relic.look';
       this.vrButtons.push({ id: 'relic.look', x: 348, y: 398, w: 136, h: 28 });
@@ -1344,7 +1344,7 @@ function unitOrderLabel(sim: Simulation, unit: Unit): string {
 }
 
 function describeSelection(sim: Simulation, selected: ReadonlySet<number>): string {
-  if (!selected.size) return 'Select the Foundry to make Couriers.';
+  if (!selected.size) return 'Select the Command Rig to make Riggers.';
   const units: Unit[] = [];
   const buildings: Building[] = [];
   for (const id of selected) {
@@ -1367,7 +1367,7 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     if (node && node.amount > 0 && selected.size === 1) {
       const workers = sim.units.filter((u) => u.alive && u.owner === 0 && u.order?.type === 'gather' && u.order.nodeId === node.id).length;
       const relic = isRelicKind(node.kind);
-      return `<b>${RESOURCE_LABEL[node.kind]}</b> · ${relic ? '1-Off Relic' : `${Math.ceil(node.amount)} left`}<br>${relic ? 'Send a Courier to claim' : `${workers}/2 Couriers gathering`}`;
+      return `<b>${RESOURCE_LABEL[node.kind]}</b> · ${relic ? '1-Off Relic' : `${Math.ceil(node.amount)} left`}<br>${relic ? 'Send a Rigger to claim' : `${workers}/2 Riggers gathering`}`;
     }
   }
   if (units.length === 1 && !buildings.length) {
@@ -1375,7 +1375,7 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     const stat = UNIT_STATS[unit.kind];
     const status = unitOrderLabel(sim, unit);
     const elevated = unit.kind !== 'courier' && sim.sampleHeight(unit.x, unit.z) >= 0.7 ? ' · High ground' : '';
-    return `<b>${stat.label}</b> · ${FACTIONS[unit.owner].short} · ${status}${elevated}<br>${Math.ceil(unit.hp)} / ${Math.ceil(unit.hpMax)} · ${stat.blurb}`;
+    return `<b>${stat.label}</b> · ${factionShort(unit.owner, sim.rival)} · ${status}${elevated}<br>${Math.ceil(unit.hp)} / ${Math.ceil(unit.hpMax)} · ${stat.blurb}`;
   }
   if (buildings.length === 1 && !units.length) {
     const building = buildings[0];
@@ -1390,15 +1390,15 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
         : '';
     const needsArmory =
       building.kind === 'foundry' && building.buildLeft <= 0 && !sim.hasStructure(0, 'armory', false)
-        ? '<br>Darts and Ramparts need an Armory.'
+        ? '<br>Rifle Troopers and Bulwarks need an Armory.'
         : '';
     const kilnLine =
       building.kind === 'armory' && building.owner === 0 && building.buildLeft <= 0
         ? sim.kilnOf(0) === 'lance'
-          ? '<br>Lance fire. Darts and Prisms.'
+          ? '<br>Breach Doctrine. Rifle Troopers and Railgun Marksmen.'
           : sim.kilnOf(0) === 'plate'
-            ? '<br>Plate fire. Ramparts and Bastions.'
-            : '<br>Kiln unlit. One fire for the match.'
+            ? '<br>Bulwark Doctrine. Bulwarks and Siege Mechs.'
+            : '<br>Choose a doctrine. One lock for the match.'
         : '';
     const queueLine = building.buildLeft <= 0 && (building.kind === 'foundry' || building.kind === 'armory')
       ? `<br>${queue ? `Queue: ${queue}` : 'Queue empty'}`
@@ -1411,7 +1411,7 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
         : building.boostCooldown > 0
           ? `<br>Crew resting ${Math.ceil(building.boostCooldown)}s`
           : '';
-    return `<b>${stat.label}</b> · ${FACTIONS[building.owner].short}<br>${Math.ceil(building.hp)} / ${stat.hp}${queueLine}${needsArmory}${kilnLine}${progress}${boost}`;
+    return `<b>${stat.label}</b> · ${factionShort(building.owner, sim.rival)}<br>${Math.ceil(building.hp)} / ${stat.hp}${queueLine}${needsArmory}${kilnLine}${progress}${boost}`;
   }
   const counts = new Map<string, number>();
   for (const unit of units) counts.set(UNIT_STATS[unit.kind].label, (counts.get(UNIT_STATS[unit.kind].label) ?? 0) + 1);
@@ -1449,8 +1449,8 @@ function unfinishedHall(sim: Simulation, selected: ReadonlySet<number>): Buildin
 function wristQueueLine(sim: Simulation, hall: Building): string {
   const queue = hall.queue.map((item) => `${UNIT_STATS[item.kind].label} ${Math.ceil(item.left)}s`).join(', ');
   if (queue) return `Queue: ${queue}`;
-  if (hall.kind === 'foundry' && !sim.hasStructure(0, 'armory', false)) return 'Darts and Ramparts need an Armory';
-  if (hall.kind === 'armory' && !sim.kilnOf(0)) return 'One fire for the match — lances or plates';
+  if (hall.kind === 'foundry' && !sim.hasStructure(0, 'armory', false)) return 'Rifle Troopers and Bulwarks need an Armory';
+  if (hall.kind === 'armory' && !sim.kilnOf(0)) return 'One doctrine for the match — Breach or Bulwark';
   return 'Queue empty';
 }
 
@@ -1487,6 +1487,8 @@ function buildSparklineSvg(
   lumenColor = '#e39b3a',
   umbraColor = '#7d6bff',
   milestones: readonly { t: number; label: string; color: string }[] = [],
+  playerName = 'Redline',
+  rivalName = 'Varn',
 ): string {
   if (samples.length < 2) return '';
   const w = 320;
@@ -1517,7 +1519,7 @@ function buildSparklineSvg(
       <polyline fill="none" stroke="${lumenColor}" stroke-width="2.5" points="${pts((s) => s.lumen)}" />
     </svg>
     <div style="display:flex;justify-content:space-between;font-size:11px;color:#9aa3ad;">
-      <span style="color:${lumenColor}">■ Lumen</span><span>Momentum</span><span style="color:${umbraColor}">■ Umbra</span>
+      <span style="color:${lumenColor}">■ ${playerName}</span><span>Momentum</span><span style="color:${umbraColor}">■ ${rivalName}</span>
     </div>${legendPins}
   </div>`;
 }

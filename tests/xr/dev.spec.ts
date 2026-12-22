@@ -47,7 +47,7 @@ test('main game menu, select map, quick start, settings, and dedicated dev route
   await page.getByTestId('map-twin-spires').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   snap = await state(page);
-  expect(snap.mapName).toBe('Twin Spires');
+  expect(snap.mapName).toBe('Twin Pylon Shard');
   expect(snap.mapId).toBe('twin-spires');
   expect(snap.seed).toBe(2401);
 

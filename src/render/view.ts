@@ -30,6 +30,9 @@ import {
   woundTint,
 } from './materials.ts';
 import type { RoleCard } from '../ui/role-hints.ts';
+import type { FactionSkin, RivalId } from '../theme/frontier.ts';
+import { factionMarkGeometry, factionMarkMaterial } from '../theme/silhouettes.ts';
+import { skinForOwner } from '../theme/frontier.ts';
 
 const MAX = 180;
 const TEAM = [new THREE.Color(GUILD_LIVERIES.sunburst.color), new THREE.Color(GUILD_LIVERIES.amethyst.color)];
@@ -80,6 +83,7 @@ interface Bolt {
   color: number;
   focused: boolean;
   kiln: KilnFire | null;
+  skin: FactionSkin;
 }
 
 interface Beam {
@@ -91,6 +95,7 @@ interface Beam {
   maxLife: number;
   owner: number;
   secondary: boolean;
+  skin: FactionSkin;
 }
 
 interface Wave {
@@ -189,6 +194,8 @@ export class Battlefield {
   private umbraRings: THREE.InstancedMesh;
   private bars: THREE.InstancedMesh;
   private liveries: [GuildLivery, GuildLivery] = [GUILD_LIVERIES.sunburst, GUILD_LIVERIES.amethyst];
+  private rivalSkin: FactionSkin = 'varn';
+  private factionMarks = new Map<string, THREE.InstancedMesh>();
   private liverySerial = 0;
   private cornerLamps: THREE.Mesh[] = [];
   private plinthMat: THREE.MeshStandardMaterial | null = null;
@@ -344,7 +351,7 @@ export class Battlefield {
     this.mapRoot.add(this.rangeRing);
     this.buildObelisk();
     this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 80);
-    this.boltsMesh = this.makeInstances(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
+    this.boltsMesh = this.makeInstances(new THREE.CylinderGeometry(0.04, 0.015, 1, 5), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
     this.beamsMesh = this.makeInstances(
       new THREE.CylinderGeometry(0.055, 0.055, 1, 6),
       new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }),
@@ -487,6 +494,7 @@ export class Battlefield {
     this.focusRing.visible = false;
     this.mapRoot.add(this.focusRing);
     for (const kind of UNIT_KINDS) this.batches.set(kind, this.makeBatch(kind));
+    this.ensureFactionMarks();
     this.rebuildMap();
   }
 
@@ -642,19 +650,24 @@ export class Battlefield {
     return this.mapRoot.localToWorld(target.set(x, y, z));
   }
 
-  /** Update Lumen (0) & Umbra (1) guild liveries (team glass, contrasting hulls, VFX & table lamps). */
+  /** Rival silhouette. Redline is always the player. Call before or after bind(). */
+  setRivalSkin(skin: FactionSkin): void {
+    this.rivalSkin = skin === 'aegis' ? 'aegis' : 'varn';
+    this.ensureFactionMarks();
+  }
+
+  /** Update guild liveries (team glass, contrasting hulls, VFX, and table lamps). */
   setLiveries(lumen: GuildLivery, umbra: GuildLivery): void {
     this.liveries = [lumen, umbra];
     TEAM[0].set(lumen.color);
     TEAM[1].set(umbra.color);
-    HULL[0].set(lumen.lumenHull);
-    HULL[1].set(umbra.umbraHull);
+    HULL[0].set(lumen.lumenHull).lerp(new THREE.Color('#7a828c'), 0.55);
+    HULL[1].set(umbra.umbraHull).lerp(new THREE.Color(this.rivalSkin === 'aegis' ? '#3c342c' : '#241816'), this.rivalSkin === 'aegis' ? 0.45 : 0.62);
     this.liverySerial++;
     for (const batch of this.batches.values()) {
-      if (batch.hullMats) {
-        batch.hullMats[0].color.copy(HULL[0]);
-        batch.hullMats[1].color.copy(HULL[1]);
-      }
+      if (!batch.hullMats) continue;
+      styleSharedHull(batch.hullMats[0], HULL[0], 'redline');
+      styleSharedHull(batch.hullMats[1], HULL[1], this.rivalSkin);
     }
     const lampHex = [lumen.color, umbra.color, '#7ecfc4', lumen.color];
     this.cornerLamps.forEach((lamp, i) => {
@@ -697,14 +710,28 @@ export class Battlefield {
     owner: number,
     focused = false,
     kiln: KilnFire | null = null,
+    skin: FactionSkin = skinForOwner(owner, this.rivalSkin === 'aegis' ? 'aegis' : 'varn'),
   ): void {
-    this.bolts.push({ x, z, tx, tz, life: 0.22, color: owner, focused, kiln });
+    this.bolts.push({ x, z, tx, tz, life: 0.22, color: owner, focused, kiln, skin });
     if (this.bolts.length > 48) this.bolts.shift();
   }
 
-  addBeam(x: number, z: number, tx: number, tz: number, owner: number, secondary = false): void {
+  /** Bright point flash at a muzzle. Reuses the shockwave batch so it stays one draw call. */
+  addMuzzle(x: number, z: number, color: string): void {
+    this.addWave(x, z, 0.28, color, 0.1);
+  }
+
+  addBeam(
+    x: number,
+    z: number,
+    tx: number,
+    tz: number,
+    owner: number,
+    secondary = false,
+    skin: FactionSkin = skinForOwner(owner, this.rivalSkin === 'aegis' ? 'aegis' : 'varn'),
+  ): void {
     const dur = secondary ? 0.22 : 0.28;
-    this.beams.push({ x, z, tx, tz, life: dur, maxLife: dur, owner, secondary });
+    this.beams.push({ x, z, tx, tz, life: dur, maxLife: dur, owner, secondary, skin });
     if (this.beams.length > 40) this.beams.shift();
   }
 
@@ -1330,6 +1357,16 @@ export class Battlefield {
     const group = built.root;
     const style = biomeFeatureStyle(this.sim.map.mapId, feat.kind);
     paintTeam(group, new THREE.Color(style.color), false);
+    if (feat.kind === 'warden') {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.42, 0.03, 6, 16),
+        new THREE.MeshBasicMaterial({ color: '#f0c56a', transparent: true, opacity: 0.85 }),
+      );
+      halo.name = 'aegis-halo';
+      halo.rotation.x = Math.PI / 2.4;
+      halo.position.y = 1.15;
+      group.add(halo);
+    }
     this.applyLod(group);
     const bx = feat.cx + 0.5;
     const bz = feat.cz + 0.5;
@@ -1656,6 +1693,60 @@ export class Battlefield {
     this.prevUmbraRingCount = umbraRing;
     this.prevBarCount = bar;
     this.prevCarryCount = carry;
+    this.syncFactionMarks();
+  }
+
+  /** One instanced mesh per unit kind and skin. Counts stay at 0 until a unit of that skin is visible. */
+  private ensureFactionMarks(): void {
+    const skins: FactionSkin[] = ['redline', 'varn', 'aegis'];
+    for (const kind of UNIT_KINDS) {
+      for (const skin of skins) {
+        const key = `${kind}:${skin}`;
+        if (this.factionMarks.has(key)) continue;
+        const mesh = new THREE.InstancedMesh(factionMarkGeometry(kind, skin), factionMarkMaterial(skin), MAX);
+        mesh.count = 0;
+        mesh.frustumCulled = false;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.name = `faction-mark-${key}`;
+        this.mapRoot.add(mesh);
+        this.factionMarks.set(key, mesh);
+      }
+    }
+  }
+
+  private syncFactionMarks(): void {
+    const cursors = new Map<string, number>();
+    for (const [key, mesh] of this.factionMarks) {
+      mesh.count = 0;
+      cursors.set(key, 0);
+    }
+    const rival: RivalId = this.rivalSkin === 'aegis' ? 'aegis' : 'varn';
+    for (const kind of UNIT_KINDS) {
+      for (const unit of this.unitBuckets[kind]) {
+        if (!unit.alive) continue;
+        const skin: FactionSkin = unit.kind === 'warden' ? 'aegis' : skinForOwner(unit.owner, rival);
+        const key = `${kind}:${skin}`;
+        const mesh = this.factionMarks.get(key);
+        if (!mesh) continue;
+        const index = cursors.get(key) ?? 0;
+        if (index >= MAX) continue;
+        const y = this.sim.sampleHeight(unit.x, unit.z);
+        const pose = this.unitPoses.get(unit.id);
+        _pos.set(unit.x, y, unit.z);
+        _euler.set(0, pose ? pose.yaw : unit.yaw, 0);
+        _quat.setFromEuler(_euler);
+        _scale.setScalar(unitScaleFor(unit.kind));
+        _matrix.compose(_pos, _quat, _scale);
+        mesh.setMatrixAt(index, _matrix);
+        cursors.set(key, index + 1);
+      }
+    }
+    for (const [key, mesh] of this.factionMarks) {
+      const count = cursors.get(key) ?? 0;
+      mesh.count = count;
+      mesh.visible = count > 0;
+      if (count > 0) mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private syncSkinned(batch: UnitBatch, list: Unit[], count: number, dt: number, selected: ReadonlySet<number>): void {
@@ -1796,9 +1887,10 @@ export class Battlefield {
       if (!group) {
         const asset = this.assets.get(kind);
         group = asset ? asset.structure(TEAM[owner] ?? TEAM[0]) : new THREE.Group();
-        const heraldry = buildStructureHeraldry(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0]);
+        const skin = owner === 0 ? 'redline' : this.rivalSkin;
+        const heraldry = buildStructureHeraldry(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0], skin);
         if (heraldry) group.add(heraldry);
-        const paver = buildFactionPaver(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0]);
+        const paver = buildFactionPaver(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0], skin);
         if (paver) group.add(paver);
         this.applyLod(group);
         this.mapRoot.add(group);
@@ -1847,7 +1939,7 @@ export class Battlefield {
       ) {
         woundTint(TEAM[owner] ?? TEAM[0], frac, 0, _color);
         paintTeam(group, _color, ghost);
-        paintHullFinish(group, HULL[owner] ?? HULL[0], owner, ghost);
+        paintHullFinish(group, HULL[owner] ?? HULL[0], owner, ghost, owner === 0 ? 'redline' : this.rivalSkin);
         group.userData.lastOwner = owner;
         group.userData.lastGhost = ghost;
         group.userData.lastWound = woundStep;
@@ -2003,14 +2095,18 @@ export class Battlefield {
       const z = bolt.z + (bolt.tz - bolt.z) * u;
       const y = this.sim.sampleHeight(x, z) + 0.45;
       _pos.set(x, y, z);
-      _quat.identity();
-      const lanceScale = bolt.kiln === 'lance' ? 1.32 : 1;
-      _scale.setScalar((bolt.focused ? 1.45 : 1) * lanceScale);
+      _dir.set(bolt.tx - bolt.x, 0.15, bolt.tz - bolt.z);
+      if (_dir.lengthSq() < 1e-6) _quat.identity();
+      else _quat.setFromUnitVectors(_up, _dir.normalize());
+      const blob = bolt.skin === 'varn';
+      const reach = bolt.skin === 'aegis' || bolt.kiln === 'lance' ? 1.7 : 1.15;
+      const thickness = blob ? 1.35 : 0.38;
+      _scale.set(thickness, (blob ? 0.7 : Math.max(0.55, Math.hypot(bolt.tx - bolt.x, bolt.tz - bolt.z) * 0.28)) * reach * (bolt.focused ? 1.2 : 1), thickness);
       _matrix.compose(_pos, _quat, _scale);
       this.boltsMesh.setMatrixAt(boltCount, _matrix);
-      const liv = this.liveries[bolt.color === 0 ? 0 : 1];
-      _color.set(bolt.focused ? '#ffe066' : liv.bolt);
-      if (bolt.kiln === 'lance') _color.lerp(LANCE_GLOW, 0.45);
+      if (bolt.skin === 'varn') _color.set(bolt.focused ? '#eaff9a' : '#7dff9a');
+      else if (bolt.skin === 'aegis') _color.set(bolt.focused ? '#fff1c2' : '#f0c56a');
+      else _color.set(bolt.focused ? '#ffe066' : bolt.kiln === 'lance' ? '#9ef5ff' : '#ff5a3c');
       this.boltsMesh.setColorAt(boltCount, _color);
       boltCount++;
     }
@@ -2040,8 +2136,11 @@ export class Battlefield {
       _scale.set(thick, len, thick);
       _matrix.compose(_pos, _quat, _scale);
       this.beamsMesh.setMatrixAt(beamCount, _matrix);
-      const liv = this.liveries[beam.owner === 0 ? 0 : 1];
-      const hex = beam.secondary ? liv.beamAlt : liv.beam;
+      const hex = beam.skin === 'varn'
+        ? (beam.secondary ? '#c6ff4a' : '#7dff9a')
+        : beam.skin === 'aegis'
+          ? (beam.secondary ? '#ffe2a8' : '#f0c56a')
+          : (beam.secondary ? '#d7fbff' : '#9ef5ff');
       this.beamsMesh.setColorAt(beamCount, _color.set(hex));
       beamCount++;
     }
@@ -2376,7 +2475,7 @@ export class Battlefield {
 
   private buildObelisk(): void {
     const group = new THREE.Group();
-    group.name = 'sun-obelisk';
+    group.name = 'fusion-core';
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#2b303c', roughness: 0.65, metalness: 0.35 });
     const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.88, 0.26, 6), stoneMat);
     plinth.position.y = 0.13;
@@ -2398,7 +2497,13 @@ export class Battlefield {
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.08;
-    group.add(plinth, spire, crystal, beam, ring);
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.46, 0.035, 6, 18),
+      new THREE.MeshBasicMaterial({ color: '#f0c56a', transparent: true, opacity: 0.8 }),
+    );
+    halo.rotation.x = Math.PI / 2.6;
+    halo.position.y = 1.7;
+    group.add(plinth, spire, crystal, beam, ring, halo);
     this.mapRoot.add(group);
     this.obeliskGroup = group;
     this.obeliskBeam = beam;
@@ -3192,6 +3297,7 @@ function buildStructureHeraldry(
   owner: number,
   teamColor: THREE.Color,
   hullColor: THREE.Color,
+  skin: FactionSkin = owner === 0 ? 'redline' : 'varn',
 ): THREE.Group | null {
   const heightByKind: Record<string, number> = {
     foundry: 2.35,
@@ -3217,41 +3323,50 @@ function buildStructureHeraldry(
     roughness: 0.35,
     metalness: 0.25,
   });
-  if (owner === 0) {
-    // Lumen: Sun-disc brass halo finial + crisp triangular pennant banner
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(kind === 'spire' ? 0.24 : 0.34, 0.045, 6, 16), hullMat);
-    halo.position.set(0, baseY + 0.14, 0);
-    const sunCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), teamMat);
-    sunCore.position.set(0, baseY + 0.14, 0);
-    group.add(halo, sunCore);
-    if (kind === 'foundry' || kind === 'waystation') {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.72, 6), hullMat);
-      pole.position.set(0.55, baseY - 0.35, 0.55);
-      const flag = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 3), teamMat);
-      flag.rotation.z = -Math.PI / 2;
-      flag.position.set(0.75, baseY - 0.08, 0.55);
-      group.add(pole, flag);
+  if (skin === 'redline') {
+    // Drop-bay gantry and a hazard chevron. The Command Rig reads as a bay, the turret as a barrel.
+    if (kind === 'foundry') {
+      const postL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 0.08), hullMat);
+      const postR = postL.clone();
+      postL.position.set(-0.42, baseY - 0.2, 0.35);
+      postR.position.set(0.42, baseY - 0.2, 0.35);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.08, 0.1), teamMat);
+      beam.position.set(0, baseY + 0.12, 0.35);
+      group.add(postL, postR, beam);
     }
+    if (kind === 'spire') {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.72, 6), hullMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, baseY - 0.15, 0.28);
+      group.add(barrel);
+    }
+    const chevron = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.08), teamMat);
+    chevron.position.set(0, baseY + 0.22, 0);
+    chevron.rotation.z = 0.5;
+    const chevronB = chevron.clone();
+    chevronB.rotation.z = -0.5;
+    group.add(chevron, chevronB);
+  } else if (skin === 'aegis') {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(kind === 'spire' ? 0.28 : 0.36, 0.035, 6, 16), teamMat);
+    ring.rotation.x = Math.PI / 2.5;
+    ring.position.set(0, baseY + 0.2, 0);
+    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.7, 5), hullMat);
+    pylon.position.set(0, baseY - 0.15, 0);
+    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), teamMat);
+    cap.position.set(0, baseY + 0.28, 0);
+    group.add(ring, pylon, cap);
   } else {
-    // Umbra: Twin angled obsidian chevron horns + swallowtail crystal standard
-    const hornGeo = new THREE.ConeGeometry(0.085, 0.46, 4);
+    // Varn Brood: chitin horns and a glowing sac.
+    const hornGeo = new THREE.ConeGeometry(0.09, 0.5, 5);
     const leftHorn = new THREE.Mesh(hornGeo, hullMat);
-    leftHorn.position.set(-0.22, baseY + 0.16, 0);
-    leftHorn.rotation.z = 0.36;
+    leftHorn.position.set(-0.24, baseY + 0.12, 0);
+    leftHorn.rotation.z = 0.5;
     const rightHorn = new THREE.Mesh(hornGeo, hullMat);
-    rightHorn.position.set(0.22, baseY + 0.16, 0);
-    rightHorn.rotation.z = -0.36;
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), teamMat);
-    gem.scale.set(0.85, 1.45, 0.85);
-    gem.position.set(0, baseY + 0.18, 0);
-    group.add(leftHorn, rightHorn, gem);
-    if (kind === 'foundry' || kind === 'waystation') {
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.78, 4), hullMat);
-      mast.position.set(-0.55, baseY - 0.34, -0.55);
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.035), teamMat);
-      blade.position.set(-0.73, baseY - 0.06, -0.55);
-      group.add(mast, blade);
-    }
+    rightHorn.position.set(0.24, baseY + 0.12, 0);
+    rightHorn.rotation.z = -0.5;
+    const sac = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), teamMat);
+    sac.position.set(0, baseY + 0.05, 0.08);
+    group.add(leftHorn, rightHorn, sac);
   }
   return group;
 }
@@ -3262,6 +3377,7 @@ function buildFactionPaver(
   owner: number,
   teamColor: THREE.Color,
   hullColor: THREE.Color,
+  skin: FactionSkin = owner === 0 ? 'redline' : 'varn',
 ): THREE.Group | null {
   const stat = BUILDING_STATS[kind as keyof typeof BUILDING_STATS];
   if (!stat) return null;
@@ -3283,25 +3399,57 @@ function buildFactionPaver(
     roughness: 0.4,
     metalness: 0.25,
   });
-  if (owner === 0) {
-    // Lumen: Warm stepped rectangular porcelain-stone courtyard apron + brass trim ring
+  if (skin === 'varn') {
+    // Resin ground tint around hive structures.
+    const r = Math.max(padW, padH) * 0.62;
+    const resin = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 8),
+      new THREE.MeshBasicMaterial({ color: '#2f8f4a', transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    resin.rotation.x = -Math.PI / 2;
+    resin.position.y = 0.02;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.92, 0.04, 4, 10), trimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.03;
+    group.add(resin, rim);
+  } else if (skin === 'aegis') {
+    const r = Math.max(padW, padH) * 0.56;
+    const slab = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r, 0.06, 6), hullMat);
+    slab.position.y = 0.03;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(r + 0.06, 0.035, 5, 16), trimMat);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.05;
+    group.add(slab, halo);
+  } else {
     const base = new THREE.Mesh(new THREE.BoxGeometry(padW, 0.06, padH), hullMat);
     base.position.y = 0.03;
-    const border = new THREE.Mesh(new THREE.BoxGeometry(padW + 0.14, 0.025, padH + 0.14), trimMat);
-    border.position.y = 0.015;
-    group.add(border, base);
-  } else {
-    // Umbra: Dark chamfered octagonal obsidian foundation pad + recessed glowing rune rim
-    const r = Math.max(padW, padH) * 0.58;
-    const slab = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.94, r, 0.065, 8), hullMat);
-    slab.rotation.y = Math.PI / 8;
-    slab.position.y = 0.032;
-    const rune = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.07, r + 0.07, 0.024, 8), trimMat);
-    rune.rotation.y = Math.PI / 8;
-    rune.position.y = 0.014;
-    group.add(rune, slab);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(padW * 0.72, 0.02, 0.12), trimMat);
+    stripe.position.set(0, 0.055, 0);
+    const stripeB = stripe.clone();
+    stripeB.position.z = 0.22;
+    group.add(base, stripe, stripeB);
   }
   return group;
+}
+
+function styleSharedHull(mat: THREE.MeshStandardMaterial, color: THREE.Color, skin: FactionSkin): void {
+  mat.color.copy(color);
+  if (skin === 'redline') {
+    mat.roughness = 0.38;
+    mat.metalness = 0.84;
+    mat.emissive.set('#000000');
+    mat.emissiveIntensity = 0;
+  } else if (skin === 'aegis') {
+    mat.roughness = 0.22;
+    mat.metalness = 0.72;
+    mat.emissive.set('#6a4a22');
+    mat.emissiveIntensity = 0.08;
+  } else {
+    mat.roughness = 0.78;
+    mat.metalness = 0.1;
+    mat.emissive.set('#16331c');
+    mat.emissiveIntensity = 0.12;
+  }
 }
 
 /** Subtle glowing crest mounted on Darts (Lance kiln) or Ramparts (Plate kiln) once tempered. */

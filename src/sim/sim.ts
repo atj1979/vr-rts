@@ -44,6 +44,8 @@ import {
   type ResourceKind,
   type UnitKind,
 } from './defs.ts';
+import type { RivalId } from '../theme/frontier.ts';
+import { DOCTRINE_LABEL, factionShort, rivalProfile } from '../theme/frontier.ts';
 import {
   generateMap,
   sampleHeight,
@@ -235,8 +237,8 @@ export function resourceNeed(stock: PlayerStock, cost: CostFields): string | nul
   if (stock.shard < cost.shard) missing.push(`${Math.ceil(cost.shard - stock.shard)} ${RESOURCE_LABEL.shard}`);
   if (stock.flux < cost.flux) missing.push(`${Math.ceil(cost.flux - stock.flux)} ${RESOURCE_LABEL.flux}`);
   if (stock.cinder < cost.cinder) missing.push(`${Math.ceil(cost.cinder - stock.cinder)} ${RESOURCE_LABEL.cinder}`);
-  if ((cost.prism ?? 0) > stock.prism) missing.push('a Prism Heart');
-  if ((cost.geode ?? 0) > stock.geode) missing.push('a Void Geode');
+  if ((cost.prism ?? 0) > stock.prism) missing.push(`a ${RESOURCE_LABEL.prism}`);
+  if ((cost.geode ?? 0) > stock.geode) missing.push(`a ${RESOURCE_LABEL.geode}`);
   if (!missing.length) return null;
   if (missing.length === 1) return `Need ${missing[0]}.`;
   const last = missing[missing.length - 1];
@@ -317,6 +319,8 @@ export class Simulation {
   readonly milestones: { t: number; label: string; owner: Owner | null; color: string }[] = [];
   private nextSampleAt = 0;
   winner: Owner | null = null;
+  /** Rival faced this match. Scout / Balanced / Siege stay on the AI, not here. */
+  rival: RivalId = 'varn';
   time = 0;
   fogSerial = 0;
 
@@ -459,7 +463,7 @@ export class Simulation {
   castScan(owner: Owner, x: number, z: number): { ok: boolean; reason?: string } {
     if (this.scanCooldown[owner] > 0) return { ok: false, reason: `Scan cooling (${Math.ceil(this.scanCooldown[owner])}s).` };
     const cost = 35;
-    if (this.players[owner].cinder < cost) return { ok: false, reason: `Need ${cost} Sunstone.` };
+    if (this.players[owner].cinder < cost) return { ok: false, reason: `Need ${cost} ${RESOURCE_LABEL.cinder}.` };
     this.players[owner].cinder -= cost;
     this.scanCooldown[owner] = 30;
     const tx = Math.max(2, Math.min(MAP_W - 2, x));
@@ -477,7 +481,7 @@ export class Simulation {
       return { ok: false, reason: `Overcharge cooling (${Math.ceil(this.overchargeCooldown[owner])}s).` };
     }
     const cost = 45;
-    if (this.players[owner].cinder < cost) return { ok: false, reason: `Need ${cost} Sunstone.` };
+    if (this.players[owner].cinder < cost) return { ok: false, reason: `Need ${cost} ${RESOURCE_LABEL.cinder}.` };
     let count = 0;
     for (const u of this.units) {
       if (!u.alive || u.owner !== owner) continue;
@@ -519,7 +523,7 @@ export class Simulation {
         if (ob.charge <= -100 && ob.owner !== 1) {
           ob.owner = 1;
           ob.surgeIn = 25;
-          this.pushMilestone('Umbra Obelisk', 1, '#b48cff');
+          this.pushMilestone(`${factionShort(1, this.rival)} Core`, 1, rivalProfile(this.rival).color);
           this.events.push({ type: 'obeliskClaimed', owner: 1, x: ob.x, z: ob.z });
         }
       } else if (ob.owner !== null) {
@@ -733,17 +737,17 @@ export class Simulation {
       const fire = kilnFireFor(kind);
       if (fire) {
         const chosen = this.kilnFire[0];
-        if (!chosen) return 'Choose a kiln fire first.';
+        if (!chosen) return 'Choose a doctrine first.';
         if (chosen !== fire) {
           return chosen === 'lance'
-            ? 'Lance fire — this kiln draws lances, not plates.'
-            : 'Plate fire — this kiln anneals plates, not lances.';
+            ? `${DOCTRINE_LABEL.lance} — rifle troops only. Bulwark units stay locked.`
+            : `${DOCTRINE_LABEL.plate} — the fortified line only. Breach units stay locked.`;
         }
       }
     }
     if (!ready.some((b) => b.queue.length < QUEUE_LIMIT)) return 'Queue is full.';
     if (this.crewUsed(owner) + stat.crew > this.crewMax(owner)) {
-      return 'Crew limit — an Armory or Waystation raises it.';
+      return `Crew limit — an Armory or ${BUILDING_STATS.waystation.label} raises it.`;
     }
     return resourceNeed(this.players[owner], stat);
   }
@@ -779,7 +783,7 @@ export class Simulation {
 
   /** Permanent for the match. A second call does not change the heat. */
   chooseKiln(owner: Owner, fire: KilnFire): { ok: boolean; reason?: string } {
-    if (this.kilnFire[owner]) return { ok: false, reason: 'The kiln is already fired.' };
+    if (this.kilnFire[owner]) return { ok: false, reason: 'The doctrine is already locked.' };
     const ready = this.buildings.some((b) => b.alive && b.owner === owner && b.kind === 'armory' && b.buildLeft <= 0);
     if (!ready) return { ok: false, reason: 'Needs a finished Armory.' };
     this.kilnFire[owner] = fire;
@@ -791,7 +795,7 @@ export class Simulation {
       x: armory ? armory.cx + 1.5 : owner === 0 ? 6.5 : MAP_W - 6.5,
       z: armory ? armory.cz + 1.5 : owner === 0 ? 6.5 : MAP_H - 6.5,
     });
-    if (owner === 0) this.pushMilestone(fire === 'lance' ? 'Lance Kiln' : 'Plate Kiln', 0, '#7ef0e4');
+    if (owner === 0) this.pushMilestone(DOCTRINE_LABEL[fire], 0, fire === 'lance' ? '#ff5a4a' : '#e6b15a');
     // Plate fire immediately reinforces living Ramparts (+20% max HP).
     if (fire === 'plate') {
       for (const u of this.units) {
