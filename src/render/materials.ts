@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FactionSkin } from '../theme/frontier.ts';
 
 interface CompiledShader {
   mat: WeakRef<THREE.Material>;
@@ -195,15 +196,24 @@ export function paintTeam(root: THREE.Object3D, color: THREE.Color, ghost: boole
   });
 }
 
-/** Paint a structure or model's `hull` finish to distinguish porcelain-brass Lumen vs smoked-obsidian Umbra. */
+/** Gunmetal Redline, chitinous Varn, or obsidian-bronze Aegis hull finish. */
 export function paintHullFinish(
   root: THREE.Object3D,
   hullColor: THREE.Color,
   owner: number,
   ghost: boolean,
+  skin: FactionSkin = owner === 0 ? 'redline' : 'varn',
 ): void {
   const tint = hullColor.clone();
+  if (skin === 'redline') tint.lerp(new THREE.Color('#7a828c'), 0.58);
+  else if (skin === 'aegis') tint.lerp(new THREE.Color('#3c342c'), 0.48);
+  else tint.lerp(new THREE.Color('#241816'), 0.66);
   if (ghost) tint.lerp(new THREE.Color('#4a5266'), 0.65);
+  const finish = skin === 'redline'
+    ? { roughness: 0.38, metalness: 0.84 }
+    : skin === 'aegis'
+      ? { roughness: 0.22, metalness: 0.72 }
+      : { roughness: 0.78, metalness: 0.1 };
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -212,8 +222,16 @@ export function paintHullFinish(
       const std = mat as THREE.MeshStandardMaterial;
       if (std.name !== 'hull' || !std.color || std.userData.shared) continue;
       std.color.copy(tint);
-      std.roughness = owner === 0 ? 0.36 : 0.48;
-      std.metalness = owner === 0 ? 0.46 : 0.78;
+      std.roughness = finish.roughness;
+      std.metalness = finish.metalness;
+      if (skin === 'varn' && std.emissive && !ghost) {
+        std.emissive.set('#16331c');
+        std.emissiveIntensity = Math.max(std.emissiveIntensity, 0.12);
+      }
+      if (skin === 'aegis' && std.emissive && !ghost) {
+        std.emissive.set('#6a4a22');
+        std.emissiveIntensity = Math.max(std.emissiveIntensity, 0.08);
+      }
     }
   });
 }

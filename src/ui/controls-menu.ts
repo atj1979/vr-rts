@@ -337,7 +337,7 @@ export class ControlsMenu {
     for (const widget of this.widgets) this.paintWidget(widget);
     ctx.fillStyle = '#9aa3ad';
     ctx.font = '14px system-ui, sans-serif';
-    ctx.fillText('Relics -> Prism/Bastion  ·  Sun Obelisk -> +10% dmg & Surges  ·  20s Drills -> Boosts', 28, 502);
+    ctx.fillText('Relics -> Railgun/Siege Mech  ·  Fusion Core -> +10% dmg  ·  Workshop jobs -> Boosts', 28, 502);
     ctx.fillStyle = '#f4efe4';
     ctx.font = '15px system-ui, sans-serif';
     wrap(ctx, this.message, 28, 524, 710);
@@ -387,7 +387,7 @@ export class ControlsMenu {
           <button type="button" data-menu="match-mute" data-testid="menu-mute">${this.muted ? 'Unmute' : 'Mute'}</button>
           <button type="button" data-menu="match-main" data-testid="menu-main">Main Menu</button>
         </div>
-        <p class="menu-message" style="color:#9aa3ad;margin:0;font-size:12px;">Relics → Prism/Bastion · Sun Obelisk → +10% dmg &amp; Surges · 20s Drills → Hall Boosts</p>`
+        <p class="menu-message" style="color:#9aa3ad;margin:0;font-size:12px;">Relics → Railgun/Siege Mech · Fusion Core → +10% dmg · Workshop jobs → boosts</p>`
       : '';
     this.root.innerHTML = `
       <header><h2>${this.inMatch ? 'Match Menu' : 'Controls'}</h2><button type="button" data-menu="close" data-testid="menu-close">${this.inMatch ? 'Resume' : 'Close'}</button></header>

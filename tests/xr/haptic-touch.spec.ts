@@ -29,7 +29,7 @@ test('iPhone select vibrates and flashes the rim', async ({ page }) => {
   expect((await state(page)).haptics?.last?.reason).toBe('alarm');
   await page.waitForTimeout(1000);
   const before = (await state(page)).haptics?.count ?? 0;
-  const button = page.getByRole('button', { name: /^Couriers/ });
+  const button = page.getByRole('button', { name: /^Riggers/ });
   const box = await button.boundingBox();
   expect(box).toBeTruthy();
   await cdp.send('Input.dispatchTouchEvent', {

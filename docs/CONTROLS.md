@@ -1,4 +1,4 @@
-# Glassreach controls
+# Shattered Frontier controls
 
 Every game function is a named **action**. Devices never drive the match directly: a keyboard key, mouse gesture, controller button, stick axis, or hand gesture is a **binding**, and the active **profile** plus the active **context** decides which action that input runs.
 
@@ -7,7 +7,7 @@ The contexts are:
 | Context | When it is active |
 | --- | --- |
 | `battlefield` | Playing, nothing is being placed, the menu is closed |
-| `placement` | An Armory or Waystation ghost is up |
+| `placement` | An Armory, Forward Outpost, or Auto-Turret ghost is up |
 | `menu` | The controls menu is open, or the match is over |
 
 Switching profile or context replaces the whole binding set. Layers do not fall through.
@@ -25,7 +25,7 @@ Switching profile or context replaces the whole binding set. Layers do not fall 
 | B / N | Start or leave Armory / Waystation placement. | Worked. | Actions `build.armory`, `build.waystation`. | Pass — desktop spec |
 | Left click while placing | Confirm the pad. | Worked on desktop. | Placement layer binds left click to `build.confirm`. | Pass — desktop spec |
 | Right click or Esc while placing | Cancel the ghost. | Worked on desktop. Esc on the battlefield also cleared the selection, which the table did not ask for. | Placement layer: right click and Esc are `build.cancel`. Battlefield Esc opens the menu. | Pass — desktop spec |
-| C / D / F and the dock | Train Courier, Dart, Rampart. Failures must be visible. | Keys and dock called `train` and toasted on desktop. | Actions `train.courier`, `train.dart`, `train.rampart`. The dock and the wrist show the cost and the reason. The side card shows the queue. Letter keys C/D/F were already taken, so the live keys are slots 1–5. | Pass — `tests/xr/make.spec.ts` |
+| C / D / F and the dock | Train Rigger, Rifle Trooper, Bulwark. Failures must be visible. | Keys and dock called `train` and toasted on desktop. | Actions `train.courier`, `train.dart`, `train.rampart`. The dock and the wrist show the cost and the reason. The side card shows the queue. Letter keys C/D/F were already taken, so the live keys are slots 1–5. | Pass — `tests/xr/make.spec.ts` |
 | S / H | Stop, or hold. | Worked, including while a future menu would have wanted them ignored. | Actions `order.stop`, `order.hold`. The menu layer does not bind them. | Pass — desktop spec |
 | 1–3 / Ctrl+1–3 | Recall or save a control group. | Worked for groups 1–3. | Actions `group.recall.N` and `group.save.N`. | Pass — desktop spec |
 | Arrow keys | Pan. | Worked. Left and right did not call `preventDefault`. | Hold actions `camera.pan.*`. All four arrows are prevented. | Pass — desktop spec |
@@ -33,7 +33,7 @@ Switching profile or context replaces the whole binding set. Layers do not fall 
 | Mouse wheel | Zoom. | Worked. | `camera.zoom.in` / `out`. | Pass — desktop spec |
 | Middle drag | Turn the camera. | Worked. Shift+Alt+left drag also turned the camera and stole a box-select. | That chord is gone. Middle drag is `camera.orbit.pointer`. | Pass — desktop spec |
 | Shift + right drag | Pan. | Worked. | `camera.pan.pointer`. | Pass — desktop spec |
-| Space | Look at your Foundry. | Worked. | `camera.home`. | Pass — desktop spec |
+| Space | Look at your Command Rig. | Worked. | `camera.home`. | Pass — desktop spec |
 | V | Reset the table and the desktop camera. | Worked. | `camera.reset`. | Pass — desktop spec |
 | Minimap click | Move the desktop camera. | Worked, and would also work with a menu open. | `camera.focus`. Ignored while the menu context is active. | Pass — desktop spec |
 | Bottom dock | Same build, train, stop, and hold orders. | Worked. | Buttons emit the same actions as the keys. Hints follow the active profile. | Pass — desktop spec |
@@ -50,7 +50,7 @@ Switching profile or context replaces the whole binding set. Layers do not fall 
 | VR placement cancel | A distinct cancel. | None. | B/Y and A/X click, the wrist Cancel button, and Esc. | Pass — controllers spec (B) and wrist spec (Cancel) |
 | Control groups | Save and recall. | Desktop only, and not remappable. | Named actions. Default bindings stay on 1–3. They can be moved onto a controller in the menu. | Pass — desktop spec |
 | Not enough resources | A visible reason. | Toasted on desktop. Hidden in VR. | The sim still returns `Not enough resources.` The HUD and the wrist panel both show `note()`. | Pass — `tests/sim.spec.ts` for the reason string; desktop spec for a placement toast on the HUD |
-| Crew cap | A visible reason. | Same toast hole in VR. The message existed (`Crew limit — an Armory or Waystation raises it.`). | Same `note()` path. Filling the cap is covered without waiting out train times. | Pass — `tests/sim.spec.ts` |
+| Crew cap | A visible reason. | Same toast hole in VR. The message existed (`Crew limit — an Armory or Forward Outpost raises it.`). | Same `note()` path. Filling the cap is covered without waiting out train times. | Pass — `tests/sim.spec.ts` |
 | Input while a menu is open | Battlefield actions wait. | There was no menu. The end-of-match banner did not block the world. | Menu context. Esc / M / the Controls button / the wrist Menu button open it. Stop, select, and the rest do not run. The end-of-match banner uses the same context. | Pass — desktop spec and wrist spec |
 | Left-handed use | Panel on the other wrist, sticks swapped. | The panel was always on the left controller. | Profile `left-handed` sets `wrist: "right"` and mirrors stick hands. | Pass — `tests/bindings.spec.ts` and `tests/xr/remap.spec.ts` |
 | Sticks | Pan, orbit, and zoom from the thumbsticks. | Unbound. In the headset those actions move the table, because the view is your head. | Default: left stick pans, right stick orbits and zooms. | Pass — controllers spec (left stick pans the table) |
@@ -74,30 +74,33 @@ In a training scene (`context === 'scene'`) one finger is the left mouse button,
 
 ## Making units
 
-Select the hall, then press the unit on the dock (desktop and phone) or the wrist (headset). The hall drill is the separate **Drill** button on the side card. It does not queue a unit.
+Select the structure, then press the unit on the dock (desktop and phone) or the wrist (headset). The Corps workshop job is the separate **Workshop** button on the side card. It does not queue a unit. **T** still starts a random job for the selected structure.
 
-| Hall | Makes | How you open it |
+| Structure | Makes | How you open it |
 | --- | --- | --- |
-| Foundry | Courier | Click, tap, or point at the Foundry, or press the **Foundry** button (1 when nothing is selected) |
-| Armory | Dart, Rampart, and the relic frames | Same, once an Armory is finished. Until then the Armory button says to build one, and the Foundry card says Darts and Ramparts need an Armory |
+| Command Rig | Rigger | Click, tap, or point at the Command Rig, or press the **Command Rig** button (1 when nothing is selected) |
+| Armory | Rifle Trooper, Bulwark, Railgun Marksman, Siege Mech | Same, once an Armory is finished. Until then the Armory button says to build one |
 
-Each unit button shows the price in Shardglass, Fluxwell, and Sunstone, plus the crew it takes. If it cannot be queued, the button turns coral and says why, in the same words as the toast:
+Each unit button shows the price in Crystal, Fuel, and Alloy, plus the crew it takes. If it cannot be queued, the button turns coral and says why, in the same words as the toast:
 
-- `Need 30 Shardglass.` (and Fluxwell or Sunstone, when those are the shortage)
-- `Crew limit — an Armory or Waystation raises it.`
+- `Need 30 Crystal.` (and Fuel or Alloy, when those are the shortage)
+- `Crew limit — an Armory or Forward Outpost raises it.`
 - `Needs a finished Armory.` or `Armory is still rising.`
 - `Queue is full.`
-- `Need a Prism Heart.` or `Need a Void Geode.`
+- `Need a Rail Core.` or `Need a Siege Core.`
+- `Choose a doctrine first.`
+- `Breach Doctrine — rifle troops only. Bulwark units stay locked.`
+- `Bulwark Doctrine — the fortified line only. Breach units stay locked.`
 
 The strip above the dock, the selection card, and the bottom line of the wrist show the queue with seconds left and a filling bar. Keys 1–5 fire whatever button is in that slot. C, D, and F do not train: C is group 3, D pans, and F focuses.
 
-A finished Armory does not offer every unit at once. Until you choose, slot 1 is **Lance fire** and slot 2 is **Plate fire**. The button says what that fire keeps and what it closes. The choice is permanent. After it, the closed line stays on the dock in coral with the reason. See [TECH_TREE.md](TECH_TREE.md).
+A finished Armory does not offer every unit at once. Until you choose, slot 1 is **Breach** and slot 2 is **Bulwark**. The button says what that doctrine fields and what it locks. The choice is permanent for the match, and a second Armory shares it. After it, the closed line stays on the dock in coral with the reason. See [TECH_TREE.md](TECH_TREE.md).
 
 `?harness=1` exposes `window.__glassreach.advance(seconds)` so a proof can finish a queue without waiting out the train time. It does nothing in a normal match. `?trainingSeconds=` and `?trainingScale=` shorten or speed the drill clock for those proofs; a normal match stays at twenty seconds and scale 1. `?paused=1` starts the match already paused, so a proof can Stop the opening crew before anyone picks up a load. The wrist Pause button still resumes it.
 
 ## First command
 
-The first match, until you finish it or skip it, shows four lines: select a Courier, send them, raise an Armory, then answer the contact with **Look**. Doing the action clears that line. **Skip tip** dismisses the rest. The choice is remembered in this browser (`glassreach.coach.v1`).
+The first match, until you finish it or skip it, shows four lines: select a Rigger, send them, raise an Armory, then answer the contact with **Look**. Doing the action clears that line. **Skip tip** dismisses the rest. The choice is remembered in this browser (`glassreach.coach.v1`).
 
 The line sits on the flat HUD. The same words are on a plaque along the near edge of the mesa, which is what a headset reads. The flat copy does not take pointer events. The headset hides it and shows **Skip tip** on the wrist panel instead.
 

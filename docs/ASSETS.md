@@ -1,4 +1,6 @@
-# Glassreach asset pipeline
+# Shattered Frontier asset pipeline
+
+Display names live in `src/sim/defs.ts` and `src/theme/frontier.ts`. Folder ids (`courier`, `foundry`, `shardglass`, and the rest) stay stable so manifests and drills do not move.
 
 Real models drop in later without code changes. Until a file exists, the game builds a procedural stand-in with the same id, footprint, and attachment names.
 

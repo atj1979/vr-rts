@@ -7,9 +7,9 @@ test('desktop mouse, keyboard, dock, and minimap', async ({ page }) => {
   expect(start.resources.cinder).toBeGreaterThan(0);
   expect(start.resources.prism).toBe(0);
   expect(start.resources.geode).toBe(0);
-  await expect(page.locator('#stocks')).toContainText('Sunstone');
-  await expect(page.locator('#stocks')).toContainText('Prism Heart');
-  await expect(page.locator('#stocks')).toContainText('Void Geode');
+  await expect(page.locator('#stocks')).toContainText('Alloy');
+  await expect(page.locator('#stocks')).toContainText('Rail Core');
+  await expect(page.locator('#stocks')).toContainText('Siege Core');
   const units = playerUnits(start);
   expect(units.length).toBeGreaterThan(1);
   const first = units[0];

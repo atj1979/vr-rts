@@ -35,7 +35,7 @@ export class Coach {
   }
 
   get text(): string {
-    if (this.step === 'select') return 'Select a Courier. Tap, click, or point.';
+    if (this.step === 'select') return 'Select a Rigger. Tap, click, or point.';
     if (this.step === 'command') return 'Send them. Hold and release, right-click, or point again.';
     if (this.step === 'armory') return 'Raise an Armory. Open Build, then place it.';
     if (this.step === 'contact') return 'Answer the contact. Tap Look, or press L.';

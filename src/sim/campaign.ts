@@ -25,17 +25,17 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-1',
     index: 1,
-    title: 'Trial I · First Kiln',
+    title: 'Trial I · First Doctrine',
     mapId: 'shattered-mesa',
     seed: 1979,
     aiDifficulty: 'casual',
     aiTemperament: 'scout',
-    blurb: 'Fire up your glassworks, boost the Foundry, raise an Armory, and break the scout camp.',
+    blurb: 'Spin up the Command Rig, run a workshop job, raise an Armory, and break the scout camp.',
     startShard: 420,
     objectives: [
       {
         id: 'foundry-drill',
-        label: 'Complete 1 Foundry drill',
+        label: 'Complete 1 Command Rig workshop job',
         check: (sim) =>
           sim.buildings.some((b) => b.owner === 0 && b.kind === 'foundry' && (b.boostScene.startsWith('foundry-') || b.boostStacks > 0)),
       },
@@ -46,7 +46,7 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
       },
       {
         id: 'win',
-        label: 'Defeat Umbra Compact',
+        label: 'Defeat the Varn Brood',
         check: (sim) => sim.winner === 0,
       },
     ],
@@ -54,27 +54,27 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-2',
     index: 2,
-    title: 'Trial II · Edge of the Armory',
+    title: 'Trial II · Armory Doctrine',
     mapId: 'twin-spires',
     seed: 2042,
     aiDifficulty: 'casual',
     aiTemperament: 'balanced',
-    blurb: 'Choose Lance or Plate fire, hone your forge craft, and claim the twin overlooks.',
+    blurb: 'Lock Breach or Bulwark, run an Armory workshop job, and claim the twin pylons.',
     objectives: [
       {
         id: 'pick-fire',
-        label: 'Choose Lance or Plate fire',
+        label: 'Lock Breach or Bulwark',
         check: (sim) => sim.kilnOf(0) !== null,
       },
       {
         id: 'armory-drill',
-        label: 'Complete 1 Armory drill',
+        label: 'Complete 1 Armory workshop job',
         check: (sim) =>
           sim.buildings.some((b) => b.owner === 0 && b.kind === 'armory' && b.boostScene.startsWith('armory-')),
       },
       {
         id: 'win',
-        label: 'Defeat Umbra Compact',
+        label: 'Defeat the Varn Brood',
         check: (sim) => sim.winner === 0,
       },
     ],
@@ -87,16 +87,16 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
     seed: 3107,
     aiDifficulty: 'standard',
     aiTemperament: 'balanced',
-    blurb: 'Anchor the mirror atoll with a Waystation and Prism Spire, then push with tempered forces.',
+    blurb: 'Anchor the mirror shard with a Forward Outpost and Auto-Turret, then push.',
     objectives: [
       {
         id: 'forward-posts',
-        label: 'Build Waystation & Prism Spire',
+        label: 'Build Forward Outpost & Auto-Turret',
         check: (sim) => sim.hasStructure(0, 'waystation', false) && sim.hasStructure(0, 'spire', false),
       },
       {
         id: 'relay-drill',
-        label: 'Drill a Waystation or Spire',
+        label: 'Workshop an Outpost or Turret',
         check: (sim) =>
           sim.buildings.some(
             (b) => b.owner === 0 && (b.kind === 'waystation' || b.kind === 'spire') && b.boostScene.length > 0,
@@ -104,7 +104,7 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
       },
       {
         id: 'win',
-        label: 'Defeat Umbra Compact',
+        label: 'Defeat the Varn Brood',
         check: (sim) => sim.winner === 0,
       },
     ],
@@ -112,27 +112,27 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-4',
     index: 4,
-    title: 'Trial IV · Frost Rift Bastion',
+    title: 'Trial IV · Rime Siege',
     mapId: 'frost-rift',
     seed: 4418,
     aiDifficulty: 'standard',
     aiTemperament: 'siege',
-    blurb: 'Weather Umbra siege waves across the frozen rift and unleash a Relic frame.',
+    blurb: 'Weather Brood siege waves across the rime shard and field a relic frame.',
     objectives: [
       {
         id: 'relic-unit',
-        label: 'Field a Prism, Bastion, or Warden',
+        label: 'Field a Railgun Marksman, Siege Mech, or Aegis Warden',
         check: (sim) =>
           sim.units.some((u) => u.owner === 0 && u.alive && (u.kind === 'prism' || u.kind === 'bastion' || u.kind === 'warden')),
       },
       {
         id: 'two-drills',
-        label: 'Complete 2 hall drills',
+        label: 'Complete 2 workshop jobs',
         check: (sim) => sim.stats.drillsCompleted >= 2,
       },
       {
         id: 'win',
-        label: 'Defeat Umbra Compact',
+        label: 'Defeat the Varn Brood',
         check: (sim) => sim.winner === 0,
       },
     ],
@@ -140,12 +140,12 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-5',
     index: 5,
-    title: 'Trial V · Sun Basin Finale',
+    title: 'Trial V · Caldera Finale',
     mapId: 'sun-basin',
     seed: 5509,
     aiDifficulty: 'commander',
     aiTemperament: 'balanced',
-    blurb: 'Out-craft and out-command the Umbra Commander across the sunlit caldera.',
+    blurb: 'Out-craft and out-command the Brood commander across the caldera shard.',
     objectives: [
       {
         id: 'dual-boost',
@@ -159,7 +159,7 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
       },
       {
         id: 'win',
-        label: 'Defeat the Umbra Commander',
+        label: 'Defeat the Brood commander',
         check: (sim) => sim.winner === 0,
       },
     ],

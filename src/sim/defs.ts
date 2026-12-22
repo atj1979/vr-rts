@@ -1,4 +1,4 @@
-/** Glassreach rules data. Original setting — not derived from any existing RTS. */
+/** Shattered Frontier rules data. Original setting — not derived from any existing RTS. */
 
 export const MAP_W = 40;
 export const MAP_H = 40;
@@ -51,8 +51,8 @@ export interface MapFeatureStat {
 
 export const MAP_FEATURE_STATS: Record<MapFeatureKind, MapFeatureStat> = {
   bloom: {
-    label: 'Glassbloom Cluster',
-    blurb: 'Bioluminescent flora. Couriers extract Fluxwell & Sunstone; attacking crushes it for scrap. Regrows.',
+    label: 'Resin Bloom',
+    blurb: 'Bioluminescent shard flora. Riggers extract Fuel and Alloy; attacking crushes it for scrap. Regrows.',
     category: 'flora',
     hp: 45,
     harvestTime: 2.0,
@@ -62,8 +62,8 @@ export const MAP_FEATURE_STATS: Record<MapFeatureKind, MapFeatureStat> = {
     attackReward: { flux: 15 },
   },
   beetle: {
-    label: 'Glassback Pack',
-    blurb: 'Wild silica-shelled mesa fauna. Hunt for Sunstone & Shardglass, or harvest shed crystal plates. Respawns.',
+    label: 'Carapace Pack',
+    blurb: 'Wild chitin-shelled shard fauna. Hunt for Alloy and Crystal, or harvest shed plates. Respawns.',
     category: 'fauna',
     hp: 85,
     harvestTime: 2.2,
@@ -73,8 +73,8 @@ export const MAP_FEATURE_STATS: Record<MapFeatureKind, MapFeatureStat> = {
     attackReward: { shard: 20, cinder: 35 },
   },
   warden: {
-    label: 'Dormant Relic Warden',
-    blurb: 'Ancient unpowered construct. Courier repair claims a unique Relic Warden unit; attacking salvages scrap.',
+    label: 'Dormant Aegis Warden',
+    blurb: 'Ancient unpowered quarantine machine. Rigger repair wakes a unique Aegis Warden; attacking salvages scrap.',
     category: 'ruin',
     hp: 160,
     harvestTime: 2.8,
@@ -87,39 +87,39 @@ export const MAP_FEATURE_STATS: Record<MapFeatureKind, MapFeatureStat> = {
 
 const BIOME_FEATURE_OVERRIDES: Record<MapId, Record<MapFeatureKind, { label: string; color: string }>> = {
   'shattered-mesa': {
-    bloom: { label: 'Glassbloom Cluster', color: '#ff7ad9' },
-    beetle: { label: 'Glassback Pack', color: '#ffb84d' },
-    warden: { label: 'Dormant Relic Warden', color: '#7dff9b' },
+    bloom: { label: 'Resin Bloom', color: '#ff7ad9' },
+    beetle: { label: 'Carapace Pack', color: '#ffb84d' },
+    warden: { label: 'Dormant Aegis Warden', color: '#e6b15a' },
   },
   'twin-spires': {
-    bloom: { label: 'Voidbloom Cluster', color: '#c084fc' },
-    beetle: { label: 'Quartzback Pack', color: '#a5b4fc' },
-    warden: { label: 'Dormant Spire Warden', color: '#7dff9b' },
+    bloom: { label: 'Void Bloom', color: '#c084fc' },
+    beetle: { label: 'Quartz Pack', color: '#a5b4fc' },
+    warden: { label: 'Dormant Aegis Pylon', color: '#e6b15a' },
   },
   'sun-basin': {
-    bloom: { label: 'Emberbloom Cluster', color: '#ff7849' },
-    beetle: { label: 'Cinderback Pack', color: '#ffcf56' },
-    warden: { label: 'Dormant Forge Warden', color: '#ffe066' },
+    bloom: { label: 'Ember Bloom', color: '#ff7849' },
+    beetle: { label: 'Cinder Pack', color: '#ffcf56' },
+    warden: { label: 'Dormant Aegis Forge', color: '#ffe066' },
   },
   'frost-rift': {
-    bloom: { label: 'Frostbloom Cluster', color: '#67e8f9' },
-    beetle: { label: 'Iceback Pack', color: '#bae6fd' },
-    warden: { label: 'Dormant Glacier Warden', color: '#7ef0e4' },
+    bloom: { label: 'Rime Bloom', color: '#67e8f9' },
+    beetle: { label: 'Ice Pack', color: '#bae6fd' },
+    warden: { label: 'Dormant Aegis Glacier', color: '#7ef0e4' },
   },
   'mirror-atoll': {
-    bloom: { label: 'Tidebloom Cluster', color: '#5eead4' },
-    beetle: { label: 'Reefback Pack', color: '#fde047' },
-    warden: { label: 'Dormant Reef Warden', color: '#7dff9b' },
+    bloom: { label: 'Tide Bloom', color: '#5eead4' },
+    beetle: { label: 'Reef Pack', color: '#fde047' },
+    warden: { label: 'Dormant Aegis Reef', color: '#e6b15a' },
   },
   'stepped-quarry': {
-    bloom: { label: 'Chiselbloom Cluster', color: '#f9a8d4' },
-    beetle: { label: 'Shaleback Pack', color: '#fbbf24' },
-    warden: { label: 'Dormant Quarry Warden', color: '#a3e635' },
+    bloom: { label: 'Chisel Bloom', color: '#f9a8d4' },
+    beetle: { label: 'Shale Pack', color: '#fbbf24' },
+    warden: { label: 'Dormant Aegis Quarry', color: '#a3e635' },
   },
   'sandbox-mesa': {
-    bloom: { label: 'Studio Glassbloom', color: '#ff7ad9' },
-    beetle: { label: 'Glassback Pack', color: '#ffb84d' },
-    warden: { label: 'Dormant Relic Warden', color: '#7dff9b' },
+    bloom: { label: 'Studio Bloom', color: '#ff7ad9' },
+    beetle: { label: 'Carapace Pack', color: '#ffb84d' },
+    warden: { label: 'Dormant Aegis Warden', color: '#e6b15a' },
   },
 };
 
@@ -164,7 +164,7 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propColor: '#8d7b62',
     propAccent: '#7ef0e4',
     modifierLabel: 'Crystal Veins',
-    modifierBlurb: '+15% Shardglass gather speed',
+    modifierBlurb: '+15% Crystal gather speed',
     groundStyle: 'sandstone',
     bgHex: '#14151b',
     hemiSky: '#dfebff',
@@ -204,7 +204,7 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     propColor: '#4c3228',
     propAccent: '#ffb84d',
     modifierLabel: 'Caldera Heat',
-    modifierBlurb: '+20% faster Foundry & Armory training',
+    modifierBlurb: '+20% faster Command Rig & Armory training',
     groundStyle: 'magma',
     bgHex: '#1a1210',
     hemiSky: '#ffe0c2',
@@ -310,8 +310,8 @@ export interface FactionInfo {
 }
 
 export const FACTIONS: readonly [FactionInfo, FactionInfo] = [
-  { id: 'lumen', name: 'Lumen Foundry', short: 'Lumen', color: '#e39b3a' },
-  { id: 'umbra', name: 'Umbra Compact', short: 'Umbra', color: '#7d6bff' },
+  { id: 'redline', name: 'Redline Corps', short: 'Redline', color: '#e23b3b' },
+  { id: 'varn', name: 'Varn Brood', short: 'Varn', color: '#3ddc7a' },
 ];
 
 export type LiveryId = 'sunburst' | 'jade' | 'cobalt' | 'crimson' | 'amethyst';
@@ -416,12 +416,12 @@ export function isRelicKind(kind: ResourceKind): kind is RelicResourceKind {
 }
 
 export const RESOURCE_LABEL: Record<ResourceKind, string> = {
-  shard: 'Shardglass',
-  flux: 'Fluxwell',
-  cinder: 'Sunstone',
-  prism: 'Prism Heart',
-  geode: 'Void Geode',
-  solar: 'Sun Core',
+  shard: 'Crystal',
+  flux: 'Fuel',
+  cinder: 'Alloy',
+  prism: 'Rail Core',
+  geode: 'Siege Core',
+  solar: 'Ember Core',
 };
 
 export const RESOURCE_ASSET_ID: Record<ResourceKind, string> = {
@@ -499,8 +499,8 @@ export interface BuildingStat extends CostFields {
 
 export const UNIT_STATS: Record<UnitKind, UnitStat> = {
   courier: {
-    label: 'Courier',
-    blurb: 'Hauls resources & relics, builds halls, and repairs damaged friendly units or buildings.',
+    label: 'Rigger',
+    blurb: 'Industrial hauler. Mines crystal, raises structures, and repairs damaged friendlies.',
     hp: 48,
     speed: 3.35,
     damage: 4,
@@ -516,8 +516,8 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     builtAt: 'foundry',
   },
   dart: {
-    label: 'Dart',
-    blurb: 'Light skirmisher. A long glass lance, thin armor, quick feet.',
+    label: 'Rifle Trooper',
+    blurb: 'Breach Doctrine marine. Visored, fast, and long-reaching with a ballistic rifle.',
     hp: 72,
     speed: 4.5,
     damage: 9,
@@ -533,8 +533,8 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     builtAt: 'armory',
   },
   rampart: {
-    label: 'Rampart',
-    blurb: 'Walking bulwark. Slow, thick-plated, brutal up close.',
+    label: 'Bulwark',
+    blurb: 'Bulwark Doctrine line trooper. Slow, thick-plated, brutal up close.',
     hp: 220,
     speed: 2.05,
     damage: 20,
@@ -550,8 +550,8 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     builtAt: 'armory',
   },
   prism: {
-    label: 'Prism',
-    blurb: 'Lance-kiln beam. Outranges Prism Spires and arcs to a second foe. Forged with a Prism Heart.',
+    label: 'Railgun Marksman',
+    blurb: 'Breach Doctrine railgun. Outranges Auto-Turrets and arcs to a second foe. Forged with a Rail Core.',
     hp: 140,
     speed: 2.9,
     damage: 40,
@@ -570,8 +570,8 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     builtAt: 'armory',
   },
   bastion: {
-    label: 'Bastion',
-    blurb: 'Plate-kiln siege frame. A short slam and a heavier hit on halls. Forged with a Void Geode.',
+    label: 'Siege Mech',
+    blurb: 'Bulwark Doctrine walker. A short slam and a heavier hit on structures. Forged with a Siege Core.',
     hp: 260,
     speed: 1.75,
     damage: 28,
@@ -590,8 +590,8 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     builtAt: 'armory',
   },
   warden: {
-    label: 'Relic Warden',
-    blurb: 'Ancient recovered sentinel. Twin prism-arc emitters, heavy armor, and zero crew cost.',
+    label: 'Aegis Warden',
+    blurb: 'Awakened quarantine machine. Twin crystalline lances, heavy armor, and zero crew cost.',
     hp: 260,
     speed: 2.6,
     damage: 24,
@@ -611,8 +611,8 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
 
 export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   foundry: {
-    label: 'Foundry',
-    blurb: 'Heart of a claim. Trains Couriers and takes deliveries. Lose it and the mesa is lost.',
+    label: 'Command Rig',
+    blurb: 'Redline drop-bay. Trains Riggers and takes deliveries. Lose it and the shard is lost.',
     hp: 2400,
     sight: 12,
     w: 3,
@@ -627,7 +627,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   },
   armory: {
     label: 'Armory',
-    blurb: 'Kiln-hall that forges combat units and Tier-2 relic frames. Expands crew allotment.',
+    blurb: 'Doctrine hall. One permanent Breach or Bulwark lock for the match. Expands crew.',
     hp: 1100,
     sight: 8,
     w: 3,
@@ -641,8 +641,8 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
     placeable: true,
   },
   waystation: {
-    label: 'Waystation',
-    blurb: 'Forward drop-off, lookout, and repair post. Gently mends nearby friendly units & halls.',
+    label: 'Forward Outpost',
+    blurb: 'Forward drop-off, lookout, and repair post. Gently mends nearby friendly units and structures.',
     hp: 540,
     sight: 10,
     w: 2,
@@ -659,8 +659,8 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
     repairBuildingRate: 12,
   },
   spire: {
-    label: 'Prism Spire',
-    blurb: 'Defensive crystal turret. Automatically fires prism beams at nearby foes.',
+    label: 'Auto-Turret',
+    blurb: 'Barrelled defensive turret. Automatically fires at nearby foes.',
     hp: 950,
     sight: 9,
     w: 2,

@@ -1,4 +1,6 @@
-# Glassreach design research
+# Shattered Frontier design research
+
+The setting on `main` is now the Shattered Frontier (Redline Corps, Varn Brood, Aegis Wardens). The notes below still describe the tabletop rules this theme sits on.
 
 > **Locked Product Targets**: **Quest VR is #1 priority** (Desktop and Touch are 1 step down). Target **~8-minute** skirmish match arcs and **15–25 second** (20s default) training drills.
 

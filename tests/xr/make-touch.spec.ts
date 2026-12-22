@@ -22,17 +22,17 @@ test('iPhone: tap a hall, read the price, and see why training stops', async ({ 
   await openGame(page, false, QUERY);
   expect(await page.evaluate(() => 'xr' in navigator)).toBe(false);
 
-  await expect(page.getByTestId('queue-strip')).toContainText('Select the Foundry');
+  await expect(page.getByTestId('queue-strip')).toContainText('Select the Command Rig');
   await page.getByTestId('dock-select.foundry').tap();
   await frames(page, 3);
   const courier = page.getByTestId('dock-train.courier');
-  await expect(courier).toContainText('Shardglass');
+  await expect(courier).toContainText('Crystal');
   await expect(courier).toContainText('crew');
   await expect(page.getByTestId('queue-strip')).toContainText('need an Armory');
 
   await courier.tap();
   await frames(page, 3);
-  await expect(page.getByTestId('queue-strip')).toContainText('Courier');
+  await expect(page.getByTestId('queue-strip')).toContainText('Rigger');
   const started = queueLeft(await state(page), 'foundry');
   await page.waitForTimeout(1400);
   expect(queueLeft(await state(page), 'foundry')).toBeLessThan(started);
@@ -61,11 +61,11 @@ test('iPhone: tap a hall, read the price, and see why training stops', async ({ 
   expect((await state(page)).selection).toContain(arm!.id);
   await page.getByTestId('dock-kiln.lance').tap();
   await frames(page, 3);
-  await expect(page.getByTestId('dock-train.dart')).toContainText('Fluxwell');
-  await expect(page.getByTestId('dock-train.rampart')).toContainText('Lance');
+  await expect(page.getByTestId('dock-train.dart')).toContainText('Fuel');
+  await expect(page.getByTestId('dock-train.rampart')).toContainText('Breach');
   await page.getByTestId('dock-train.dart').tap();
   await frames(page, 3);
-  await expect(page.getByTestId('queue-strip')).toContainText('Dart');
+  await expect(page.getByTestId('queue-strip')).toContainText('Rifle Trooper');
   await page.waitForTimeout(600);
 });
 
@@ -73,7 +73,7 @@ async function fillCrew(page: Page): Promise<void> {
   for (let step = 0; step < 24; step++) {
     const why = (await state(page)).slots?.find((slot) => slot.id === 'train.courier')?.why ?? '';
     if (why.includes('Crew')) return;
-    if (why.includes('Queue') || why.includes('Shardglass')) {
+    if (why.includes('Queue') || why.includes('Crystal')) {
       await advance(page, 6.5);
       continue;
     }

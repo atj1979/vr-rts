@@ -27,7 +27,7 @@ test('iPhone shows the wounded hall crack and its hit points', async ({ page }) 
   await touchTap(cdp, lookBox!.x + lookBox!.width / 2, lookBox!.y + lookBox!.height / 2);
   await frames(page, 4);
   await page.waitForTimeout(1200);
-  const button = page.getByRole('button', { name: /^Foundry/ });
+  const button = page.getByRole('button', { name: /^Command Rig/ });
   const box = await button.boundingBox();
   expect(box).toBeTruthy();
   await touchTap(cdp, box!.x + box!.width / 2, box!.y + box!.height / 2);

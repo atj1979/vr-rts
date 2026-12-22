@@ -32,15 +32,15 @@ test('iPhone: tap one kiln fire and the other stays closed', async ({ page }) =>
   await page.touchscreen.tap(arm!.screen!.x, arm!.screen!.y);
   await frames(page, 4);
 
-  await expect(page.getByTestId('dock-kiln.lance')).toContainText('closes plates');
-  await expect(page.getByTestId('dock-kiln.plate')).toContainText('closes lances');
+  await expect(page.getByTestId('dock-kiln.lance')).toContainText('locks Bulwark');
+  await expect(page.getByTestId('dock-kiln.plate')).toContainText('locks Breach');
   await page.waitForTimeout(700);
   await page.getByTestId('dock-kiln.plate').tap();
   await frames(page, 4);
   expect((await state(page)).kiln).toBe('plate');
-  await expect(page.getByTestId('dock-train.rampart')).toContainText('Sunstone');
-  await expect(page.getByTestId('dock-train.bastion')).toContainText('Void Geode');
-  await expect(page.getByTestId('dock-train.dart')).toContainText('Plate');
+  await expect(page.getByTestId('dock-train.rampart')).toContainText('Alloy');
+  await expect(page.getByTestId('dock-train.bastion')).toContainText('Siege Core');
+  await expect(page.getByTestId('dock-train.dart')).toContainText('Bulwark');
   await page.waitForTimeout(500);
   await page.getByTestId('dock-train.dart').tap();
   await frames(page, 3);

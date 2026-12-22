@@ -4,7 +4,7 @@ import { aim, enterVr, frames, openGame, state, tap } from './support.ts';
 test('desktop Stop raises a mote over each idle Courier', async ({ page }) => {
   await openGame(page, false, 'match&pauseAi=1&paused=1');
   expect((await state(page)).motes).toBe(0);
-  await page.getByRole('button', { name: /^Couriers/ }).click();
+  await page.getByRole('button', { name: /^Riggers/ }).click();
   await frames(page, 2);
   await page.getByTestId('dock-order.stop').click();
   await frames(page, 3);

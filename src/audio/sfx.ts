@@ -1,5 +1,6 @@
 import type { BuildingKind } from '../sim/defs.ts';
 import type { DrillMode } from '../training/catalog.ts';
+import type { FactionSkin, WeaponVoice } from '../theme/frontier.ts';
 
 /** Where a cue sits on the mesa, and where that point is in the room. */
 export interface CuePlace {
@@ -174,52 +175,85 @@ export class Sfx {
     this.tone(1400, 0.04, 'sine', 0.04, 1800);
   }
 
-  hit(place?: CuePlace, owner: 0 | 1 = 0): void {
+  /** Ballistic crack, rail snap, bio spit, crystal beam, siege thump, or a plate clang. */
+  shot(place: CuePlace | undefined, voice: WeaponVoice): void {
+    if (voice === 'rail' || voice === 'crystal') this.prismBeam(place, voice);
+    else if (voice === 'siege' || voice === 'melee') this.bastionImpact(place, voice);
+    else this.hit(place, voice);
+  }
+
+  hit(place?: CuePlace, voice: 0 | 1 | WeaponVoice = 'ballistic'): void {
     const now = performance.now();
     if (now - this.lastHit < 90) return;
     this.lastHit = now;
     const bus = this.bus(place, 'hit');
-    if (owner === 0) {
-      // Lumen: bright crisp glass-brass tap
-      this.noise(0.045, 1180, 0.048, bus);
-      this.tone(265, 0.055, 'triangle', 0.036, 185, 0, bus);
-    } else {
-      // Umbra: darker hollow obsidian crack
-      this.noise(0.055, 620, 0.042, bus);
-      this.tone(142, 0.068, 'sawtooth', 0.028, 92, 0, bus);
+    const v = coerceVoice(voice, 'ballistic');
+    if (v === 'bio') {
+      // Varn Brood: wet spit and a low chitter
+      this.noise(0.07, 480, 0.05, bus);
+      this.tone(186, 0.09, 'sine', 0.04, 90, 0, bus);
+      this.tone(640, 0.04, 'triangle', 0.02, 420, 0.03, bus);
+      return;
     }
+    if (v === 'crystal') {
+      this.tone(880, 0.08, 'sine', 0.04, 1320, 0, bus);
+      this.tone(1320, 0.1, 'triangle', 0.03, 1760, 0.02, bus);
+      return;
+    }
+    // Redline Corps: crisp ballistic crack and a short radio tick
+    this.noise(0.03, 2200, 0.055, bus);
+    this.tone(340, 0.045, 'square', 0.03, 140, 0, bus);
+    this.tone(1480, 0.03, 'sine', 0.02, undefined, 0.02, bus);
   }
 
-  prismBeam(place?: CuePlace, owner: 0 | 1 = 0): void {
+  prismBeam(place?: CuePlace, voice: 0 | 1 | WeaponVoice = 'rail'): void {
     const now = performance.now();
     if (now - this.lastBeam < 120) return;
     this.lastBeam = now;
     const bus = this.bus(place, 'hit');
-    if (owner === 0) {
-      // Lumen: bright glass-harp major fifth shimmer
-      this.tone(1140, 0.14, 'triangle', 0.055, 660, 0, bus);
-      this.tone(1710, 0.11, 'sine', 0.035, 990, 0, bus);
-    } else {
-      // Umbra: darker obsidian crystal resonance
-      this.tone(740, 0.15, 'sawtooth', 0.042, 415, 0, bus);
-      this.tone(1110, 0.12, 'triangle', 0.03, 590, 0, bus);
+    const v = coerceVoice(voice, 'rail');
+    if (v === 'bio') {
+      this.noise(0.09, 360, 0.05, bus);
+      this.tone(220, 0.12, 'sawtooth', 0.035, 110, 0, bus);
+      return;
     }
+    if (v === 'crystal') {
+      // Aegis Wardens: resonant harmonic lance
+      this.tone(523, 0.16, 'sine', 0.05, 784, 0, bus);
+      this.tone(1046, 0.14, 'triangle', 0.035, 1568, 0, bus);
+      return;
+    }
+    // Redline railgun: supersonic crack into a metallic ring
+    this.noise(0.025, 3200, 0.06, bus);
+    this.tone(2100, 0.06, 'square', 0.04, 420, 0, bus);
+    this.tone(880, 0.12, 'sine', 0.03, 220, 0.02, bus);
   }
 
-  bastionImpact(place?: CuePlace, owner: 0 | 1 = 0): void {
+  bastionImpact(place?: CuePlace, voice: 0 | 1 | WeaponVoice = 'siege'): void {
     const now = performance.now();
     if (now - this.lastSiege < 140) return;
     this.lastSiege = now;
     const bus = this.bus(place, 'hit');
-    if (owner === 0) {
-      // Lumen: heavy brass-anvil shock thump
-      this.tone(128, 0.21, 'triangle', 0.08, 56, 0, bus);
-      this.noise(0.13, 420, 0.058, bus);
-    } else {
-      // Umbra: deep seismic obsidian slam
-      this.tone(92, 0.24, 'sawtooth', 0.072, 38, 0, bus);
-      this.noise(0.15, 240, 0.058, bus);
+    const v = coerceVoice(voice, 'siege');
+    if (v === 'bio') {
+      // Brood burrow thump
+      this.tone(70, 0.2, 'sine', 0.07, 40, 0, bus);
+      this.noise(0.12, 180, 0.05, bus);
+      return;
     }
+    if (v === 'crystal') {
+      this.tone(196, 0.18, 'triangle', 0.06, 98, 0, bus);
+      this.tone(784, 0.12, 'sine', 0.03, 392, 0.04, bus);
+      return;
+    }
+    if (v === 'melee') {
+      this.tone(210, 0.08, 'square', 0.045, 90, 0, bus);
+      this.noise(0.05, 900, 0.04, bus);
+      return;
+    }
+    // Redline siege mech: industrial shock
+    this.tone(110, 0.2, 'triangle', 0.08, 48, 0, bus);
+    this.noise(0.12, 380, 0.06, bus);
   }
 
   alarm(place?: CuePlace): void {
@@ -228,20 +262,31 @@ export class Sfx {
     this.tone(480, 0.18, 'triangle', 0.04, undefined, 0, bus);
   }
 
-  /** Deep spatialized obsidian-brass war horn signaling an incoming Umbra wave. */
-  umbraHorn(place?: CuePlace): void {
+  /** Incoming rival wave. Varn chitters and thumps; Aegis rings a harmonic alarm. */
+  rivalHorn(place: CuePlace | undefined, skin: FactionSkin): void {
     const bus = this.bus(place, 'alarm');
     if (!this.ctx || !this.master) return;
     const dest = bus ?? this.master;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 520;
+    filter.frequency.value = skin === 'aegis' ? 1400 : 520;
     filter.connect(dest);
-    this.tone(110, 0.42, 'sawtooth', 0.07, 104, 0, filter);
-    this.tone(165, 0.42, 'triangle', 0.04, 156, 0, filter);
-    this.tone(82.4, 0.56, 'sawtooth', 0.08, 74, 0.34, filter);
-    this.tone(123.6, 0.56, 'triangle', 0.045, 112, 0.34, filter);
-    this.noise(0.28, 300, 0.035, filter);
+    if (skin === 'aegis') {
+      this.tone(220, 0.4, 'sine', 0.06, 330, 0, filter);
+      this.tone(440, 0.46, 'triangle', 0.04, 660, 0.12, filter);
+      this.tone(880, 0.3, 'sine', 0.03, 880, 0.24, filter);
+      return;
+    }
+    this.tone(92, 0.4, 'sine', 0.07, 70, 0, filter);
+    this.tone(180, 0.12, 'triangle', 0.03, 240, 0.08, filter);
+    this.tone(420, 0.06, 'square', 0.02, 610, 0.16, filter);
+    this.noise(0.22, 240, 0.04, filter);
+    this.tone(78, 0.5, 'sine', 0.06, 60, 0.28, filter);
+  }
+
+  /** @deprecated use rivalHorn. Kept so older call sites still sound the brood. */
+  umbraHorn(place?: CuePlace): void {
+    this.rivalHorn(place, 'varn');
   }
 
   win(): void {
@@ -627,4 +672,10 @@ export class Sfx {
     tOsc.start();
     this.tensionGain = tGain;
   }
+}
+
+function coerceVoice(value: 0 | 1 | WeaponVoice, whenPlayer: WeaponVoice): WeaponVoice {
+  if (value === 0) return whenPlayer;
+  if (value === 1) return 'bio';
+  return value;
 }

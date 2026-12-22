@@ -42,6 +42,7 @@ import {
   type ActionFrame,
   type DeviceSnapshot,
 } from './input/index.ts';
+import { factionName, factionShort, skinForOwner, weaponVoice, type RivalId } from './theme/frontier.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
 import { buildingRoleCard, featureRoleCard, nodeRoleCard, obeliskRoleCard, unitRoleCard } from './ui/role-hints.ts';
@@ -227,8 +228,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   const syncLiveries = (s: GameSettings) => {
     const [lumen, umbra] = resolveMatchLiveries(s.playerLivery, s.aiTemperament);
     view.setLiveries(lumen, umbra);
+    view.setRivalSkin(s.rival === 'aegis' ? 'aegis' : 'varn');
     hud.setLiveries(lumen, umbra);
     session.setLiveries(lumen, umbra);
+    session.setRival(s.rival === 'aegis' ? 'aegis' : 'varn');
   };
   const applySettings = (next: GameSettings) => {
     settings = { ...next };
@@ -554,7 +557,7 @@ export async function boot(root: HTMLElement): Promise<void> {
           revealMap: params.has('reveal'),
           pauseAi: params.has('pauseAi'),
         },
-        preset?.name ?? 'Shattered Mesa',
+        preset?.name ?? 'Fracture Shard',
       );
     }
     if (params.has('strike')) session.armStrike();
@@ -685,7 +688,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   ctxBanner.style.cssText =
     'position:fixed;inset:0;display:none;place-items:center;background:rgba(12,15,22,0.88);color:#f4efe4;font:600 15px system-ui,sans-serif;z-index:2000;text-align:center;padding:24px;';
   ctxBanner.innerHTML =
-    '<div style="padding:20px 26px;border:1px solid #e39b3a;background:#161922;max-width:360px;">Graphics context paused — restoring Glassreach mesa…</div>';
+    '<div style="padding:20px 26px;border:1px solid #e23b3b;background:#161922;max-width:360px;">Graphics context paused — restoring the Shattered Frontier shard…</div>';
   root.appendChild(ctxBanner);
   canvas.addEventListener('webglcontextlost', (ev) => {
     ev.preventDefault();
@@ -865,7 +868,7 @@ class Match {
   readonly haptics!: Haptics;
 
   pauseMatch = true;
-  mapName = 'Shattered Mesa';
+  mapName = 'Fracture Shard';
   mapId: MapId = 'shattered-mesa';
   seed = 1979;
   activeDailyDate: string | null = null;
@@ -946,6 +949,7 @@ class Match {
   }
 
   private aiTemperament: AiTemperament = 'balanced';
+  private rival: RivalId = 'varn';
   private aiDifficulty: AiDifficulty = 'casual';
   private boardTwist: BoardTwist = 'classic';
   private draftingTilt = false;
@@ -975,6 +979,12 @@ class Match {
     this.liveries = [lumen, umbra];
   }
 
+  setRival(next: RivalId): void {
+    this.rival = next;
+    this.sim.rival = next;
+    this.view.setRivalSkin(next === 'aegis' ? 'aegis' : 'varn');
+  }
+
   setAiTemperament(next: AiTemperament): void {
     this.aiTemperament = next;
     this.ai.setTemperament(next);
@@ -985,7 +995,7 @@ class Match {
     this.ai.setDifficulty(next);
   }
 
-  startMatchWith(opts: DevMatchOptions, mapName = 'Shattered Mesa'): void {
+  startMatchWith(opts: DevMatchOptions, mapName = 'Fracture Shard'): void {
     this.mapName = mapName;
     this.mapId = opts.mapId ?? 'shattered-mesa';
     this.seed = opts.seed;
@@ -1677,7 +1687,7 @@ class Match {
       return u?.kind === 'courier' && !!u.carry;
     });
     if (!hauling.length) {
-      this.note('No Courier is carrying cargo');
+      this.note('No Rigger is carrying cargo');
       return;
     }
     this.sim.command(0, hauling, { type: 'return' });
@@ -1800,7 +1810,7 @@ class Match {
     couriers.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
     const idleFirst = couriers.find((u) => !u.order && !u.carry) ?? couriers[0];
     if (!idleFirst) {
-      this.note('No Courier available');
+      this.note('No Rigger available');
       return;
     }
     this.sim.command(0, [idleFirst.id], { type: 'assist', buildingId: site.id, x: cx, z: cz });
@@ -1814,7 +1824,7 @@ class Match {
       .find((b) => b?.alive && b.owner === 0);
     const idle = this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier' && !u.order && !u.hold && !u.carry);
     if (!idle.length) {
-      this.note('No idle Couriers');
+      this.note('No idle Riggers');
       return;
     }
     const ax = hall ? hall.cx + 1 : idle[0].x;
@@ -1851,7 +1861,7 @@ class Match {
     const all = this.sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier').map((u) => u.id);
     const pick = preferIdle ? (idle.length ? idle : all) : (inSel.length ? inSel : all);
     if (!pick.length) {
-      this.note('No Couriers ready');
+      this.note('No Riggers ready');
       return;
     }
     this.selected = new Set(pick);
@@ -1897,7 +1907,7 @@ class Match {
       this.note(result.reason ?? 'The kiln stays');
       return;
     }
-    this.note(fire === 'lance' ? 'Lance fire. Darts and Prisms for the match.' : 'Plate fire. Ramparts and Bastions for the match.');
+    this.note(fire === 'lance' ? 'Breach Doctrine locked. Rifle Troopers and Railgun Marksmen for the match.' : 'Bulwark Doctrine locked. Bulwarks and Siege Mechs for the match.');
     this.sfx.command();
     this.feel('command');
   }
@@ -2109,6 +2119,8 @@ class Match {
     this.seed = seed;
     this.mapId = mapId;
     this.sim = new Simulation(seed, mapId, this.boardTwist);
+    this.sim.rival = this.rival;
+    this.view.setRivalSkin(this.rival === 'aegis' ? 'aegis' : 'varn');
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent(this.aiTemperament, this.aiDifficulty);
     this.view.bind(this.sim);
@@ -2217,7 +2229,7 @@ class Match {
       this.note(
         this.harness.instantBuild
           ? `${stat.label} ready`
-          : `${stat.label} placed — Courier building (${stat.build}s)`,
+          : `${stat.label} placed — Rigger building (${stat.build}s)`,
       );
       this.sfx.place(); this.feel('place');
       this.build = null;
@@ -2411,7 +2423,7 @@ class Match {
         return;
       }
     } else if (h.kind === 'obelisk') {
-      const card = obeliskRoleCard(this.sim.obelisk);
+      const card = obeliskRoleCard(this.sim.obelisk, this.sim.rival);
       this.view.setHoverCard(card, this.sim.obelisk.x, this.sim.obelisk.z, Math.abs(this.sim.obelisk.charge) / 100);
       this.view.showRangeRing(this.sim.obelisk.x, this.sim.obelisk.z, 4.5, card.accent);
       return;
@@ -2440,38 +2452,48 @@ class Match {
                     : '#ffe066';
             this.view.addCallout(event.tx, event.tz, event.tag, tagColor);
           }
+          const skin = event.kind === 'warden' ? 'aegis' : skinForOwner(event.owner, this.sim.rival);
+          const voice = weaponVoice(event.kind, skin);
+          const tracer = tracerColor(skin, voice);
           if (event.kind === 'prism') {
-            this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary);
-            const liv = this.liveries[event.owner];
-            this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, event.secondary ? liv.beamAlt : liv.beam, 0.26);
-            if (!event.secondary) this.sfx.prismBeam(this.cueAt(event.tx, event.tz), event.owner);
+            this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary, skin);
+            this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, tracer, 0.26);
+            this.view.addBurst(event.tx, event.tz, event.secondary ? 4 : 8, tracer, 2.2, 0.55);
+            if (!event.secondary) {
+              this.view.addMuzzle(event.x, event.z, tracer);
+              this.sfx.shot(this.cueAt(event.tx, event.tz), voice);
+            }
           } else if (event.kind === 'warden') {
-            // Twin Relic Warden prism-lances + bright impact ring
-            this.view.addBeam(event.x - 0.14, event.z, event.tx, event.tz, event.owner, false);
-            this.view.addBeam(event.x + 0.14, event.z, event.tx, event.tz, event.owner, true);
-            this.view.addWave(event.tx, event.tz, 0.78, this.liveries[event.owner].bolt, 0.28);
-            this.sfx.prismBeam(this.cueAt(event.tx, event.tz), event.owner);
+            this.view.addBeam(event.x - 0.14, event.z, event.tx, event.tz, event.owner, false, 'aegis');
+            this.view.addBeam(event.x + 0.14, event.z, event.tx, event.tz, event.owner, true, 'aegis');
+            this.view.addWave(event.tx, event.tz, 0.78, tracer, 0.28);
+            this.view.addBurst(event.tx, event.tz, 8, '#f0c56a', 2.4, 0.6);
+            this.view.addMuzzle(event.x, event.z, tracer);
+            this.sfx.shot(this.cueAt(event.tx, event.tz), 'crystal');
             if (event.owner === 0) this.feel('hit');
           } else if (event.kind === 'bastion') {
-            // Double concentric siege crater shockwave + lasting blast scar on diorama
-            const plate = this.sim.kilnOf(event.owner) === 'plate';
-            const slamColor = plate ? (event.owner === 0 ? '#ffb84d' : '#ff8c6b') : this.liveries[event.owner].beam;
-            this.view.addWave(event.tx, event.tz, 1.95, event.focused ? '#ffe066' : slamColor, 0.4);
+            const slamColor = event.focused ? '#ffe066' : tracer;
+            this.view.addWave(event.tx, event.tz, 1.95, slamColor, 0.4);
             this.view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
             this.view.addScar(event.tx, event.tz, 1.5, '#241a18', 130);
-            this.view.addBurst(event.tx, event.tz, 12, slamColor, 3.1, 0.95);
-            this.sfx.bastionImpact(this.cueAt(event.tx, event.tz), event.owner);
+            this.view.addBurst(event.tx, event.tz, 14, slamColor, 3.1, 0.95);
+            this.sfx.shot(this.cueAt(event.tx, event.tz), voice);
           } else if (event.kind === 'rampart') {
-            const plate = this.sim.kilnOf(event.owner) === 'plate';
-            const hitCol = event.focused ? '#ffe066' : plate ? (event.owner === 0 ? '#ffb84d' : '#ff8c6b') : this.liveries[event.owner].bolt;
-            this.view.addWave(event.tx, event.tz, plate ? 0.92 : 0.78, hitCol, 0.24);
-            this.sfx.hit(this.cueAt(event.tx, event.tz), event.owner);
+            this.view.addWave(event.tx, event.tz, 0.86, event.focused ? '#ffe066' : tracer, 0.24);
+            this.view.addBurst(event.tx, event.tz, 6, tracer, 2.1, 0.45);
+            this.sfx.shot(this.cueAt(event.tx, event.tz), voice);
             if (event.owner === 0) this.feel('hit');
           } else {
             const kiln = this.sim.kilnOf(event.owner);
-            if (event.ranged) this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused, kiln);
+            if (event.ranged) {
+              this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused, kiln, skin);
+              this.view.addMuzzle(event.x, event.z, tracer);
+              this.view.addBurst(event.tx, event.tz, 5, tracer, 2.4, 0.4);
+            } else {
+              this.view.addBurst(event.tx, event.tz, 4, tracer, 1.6, 0.35);
+            }
             if (event.focused) this.view.addWave(event.tx, event.tz, 0.44, '#ffe066', 0.18);
-            this.sfx.hit(this.cueAt(event.tx, event.tz), event.owner);
+            this.sfx.shot(this.cueAt(event.tx, event.tz), voice);
             if (event.owner === 0) this.feel('hit');
           }
         }
@@ -2486,14 +2508,14 @@ class Match {
         const callout =
           event.kind === 'warden'
             ? event.mode === 'harvest'
-              ? 'WARDEN AWOKEN!'
+              ? 'AEGIS AWAKENED!'
               : '+60 SHARD'
             : event.kind === 'bloom'
               ? '+25 FLUX'
               : '+35 SHARD';
         this.view.addCallout(event.x, event.z, callout, fStyle.color);
         this.sfx.ready();
-        const verb = event.mode === 'harvest' ? (event.kind === 'warden' ? 'restored — Relic Warden joined!' : 'harvested') : 'salvaged';
+        const verb = event.mode === 'harvest' ? (event.kind === 'warden' ? 'restored — Aegis Warden joined!' : 'harvested') : 'salvaged';
         this.note(`${fStyle.label} ${verb}`);
       } else if (event.type === 'featureReset') {
         if (this.sim.cellVisible(0, event.x, event.z)) {
@@ -2508,8 +2530,9 @@ class Match {
             event.kind === 'spire';
           const r = isHall ? 2.1 : 0.85;
           const liv = this.liveries[event.owner];
-          const shardHex = event.owner === 1 ? '#b48cff' : liv.color;
-          const waveHex = event.owner === 1 ? '#d97aff' : liv.bolt;
+          const deadSkin = skinForOwner(event.owner, this.sim.rival);
+          const shardHex = deadSkin === 'varn' ? '#3ddc7a' : deadSkin === 'aegis' ? '#f0c56a' : liv.color;
+          const waveHex = deadSkin === 'varn' ? '#7dff9a' : deadSkin === 'aegis' ? '#ffe2a8' : liv.bolt;
           this.view.addWave(event.x, event.z, r, waveHex, 0.42);
           this.view.addScar(event.x, event.z, isHall ? 2.2 : 0.7, isHall ? '#18141a' : '#262024', isHall ? 180 : 95);
           this.view.addBurst(event.x, event.z, isHall ? 24 : 10, shardHex, isHall ? 3.8 : 2.5, isHall ? 1.2 : 0.85);
@@ -2529,49 +2552,51 @@ class Match {
           this.view.addCallout(event.x, event.z, `+${event.amount} ${RESOURCE_LABEL[event.kind].slice(0, 6).toUpperCase()}`, color);
         }
       } else if (event.type === 'relicSpawn') {
-        this.note(`${RESOURCE_LABEL[event.kind]} appeared on the mesa!`);
+        this.note(`${RESOURCE_LABEL[event.kind]} appeared on the shard!`);
         this.sfx.relicSpawn(this.cueAt(event.x, event.z));
         this.view.addPing(event.x, event.z);
         this.view.addCallout(event.x, event.z, `${RESOURCE_LABEL[event.kind].toUpperCase()}!`, '#ffe066');
-      } else if (event.type === 'courierIdle' && event.owner === 0) this.note('Courier idle — assign a resource node');
+      } else if (event.type === 'courierIdle' && event.owner === 0) this.note('Rigger idle — assign a resource node');
       else if (event.type === 'contact' && event.owner === 0) this.view.addContact(event.x, event.z);
       else if (event.type === 'underAttack') {
         this.view.addContact(event.x, event.z);
-        this.note('Umbra is pressing the claim');
+        this.note(`${factionName(1, this.sim.rival)} is pressing the claim`);
         this.sfx.alarm(this.cueAt(event.x, event.z));
         this.feel('alarm');
       } else if (event.type === 'kilnLit' && event.owner === 1) {
+        const who = factionShort(1, this.sim.rival).toUpperCase();
         const line =
           event.fire === 'lance'
-            ? 'Umbra lit Lance Fire — watch for fast Darts & Prisms!'
-            : 'Umbra lit Plate Fire — brace for heavy Ramparts & Bastions!';
-        this.view.addCallout(event.x, event.z, event.fire === 'lance' ? 'UMBRA: LANCE FIRE' : 'UMBRA: PLATE FIRE', '#ff9d73');
+            ? `${factionName(1, this.sim.rival)} locked Breach — watch for rifle troops and railguns!`
+            : `${factionName(1, this.sim.rival)} locked Bulwark — brace for the heavy line!`;
+        this.view.addCallout(event.x, event.z, event.fire === 'lance' ? `${who}: BREACH` : `${who}: BULWARK`, '#ff9d73');
         this.note(line);
       } else if (event.type === 'aiPush') {
         this.view.addContact(event.x, event.z);
         this.view.addPing(event.x, event.z);
         this.view.addWave(event.x, event.z, 4.6, '#b48cff', 0.85);
         this.view.addBurst(event.x, event.z, 12, '#b48cff', 2.4, 0.9);
+        const who = factionShort(1, this.sim.rival).toUpperCase();
         const waveTag =
           event.temperament === 'scout'
-            ? `UMBRA RAID ${event.wave}!`
+            ? `${who} RAID ${event.wave}!`
             : event.temperament === 'siege'
-              ? `UMBRA SIEGE ${event.wave}!`
-              : `UMBRA WAVE ${event.wave}!`;
-        this.view.addCallout(event.x, event.z, waveTag, '#d97aff');
-        this.note(`Umbra (${AI_TEMPERAMENT_LABEL[event.temperament]}) launching wave ${event.wave}!`);
-        this.sfx.umbraHorn(this.cueAt(event.x, event.z));
+              ? `${who} SIEGE ${event.wave}!`
+              : `${who} WAVE ${event.wave}!`;
+        this.view.addCallout(event.x, event.z, waveTag, rivalHornColor(this.sim.rival));
+        this.note(`${factionName(1, this.sim.rival)} (${AI_TEMPERAMENT_LABEL[event.temperament]}) launching wave ${event.wave}!`);
+        this.sfx.rivalHorn(this.cueAt(event.x, event.z), skinForOwner(1, this.sim.rival));
         this.feel('alarm');
       } else if (event.type === 'obeliskClaimed') {
         const mine = event.owner === 0;
         this.view.addWave(event.x, event.z, 2.2, mine ? '#ffe066' : '#b48cff', 0.45);
-        this.view.addCallout(event.x, event.z, mine ? 'OBELISK CLAIMED!' : 'UMBRA OBELISK!', mine ? '#ffe066' : '#b48cff');
-        this.note(mine ? 'Sun Obelisk claimed — +10% squad damage & periodic Sun Surge!' : 'Umbra claimed the Sun Obelisk!');
+        this.view.addCallout(event.x, event.z, mine ? 'CORE CLAIMED!' : `${factionShort(1, this.sim.rival).toUpperCase()} CORE!`, mine ? '#ffe066' : rivalHornColor(this.sim.rival));
+        this.note(mine ? 'Fusion Core claimed — +10% squad damage and periodic surges!' : `${factionName(1, this.sim.rival)} claimed the Fusion Core!`);
         if (mine) this.sfx.ready(this.cueAt(event.x, event.z));
         else this.sfx.alarm(this.cueAt(event.x, event.z));
       } else if (event.type === 'obeliskSurge' && event.owner === 0) {
         this.view.addWave(event.x, event.z, 1.8, '#ffe066', 0.4);
-        this.view.addCallout(event.x, event.z, 'SUN SURGE +45S +25F!', '#ffe066');
+        this.view.addCallout(event.x, event.z, 'CORE SURGE +45C +25F!', '#ffe066');
         this.sfx.ready(this.cueAt(event.x, event.z));
       } else if (event.type === 'scanFlare' && event.owner === 0) {
         this.view.addWave(event.x, event.z, 3.2, '#ffe066', 0.55);
@@ -2587,7 +2612,7 @@ class Match {
         this.view.addCallout(
           event.x,
           event.z,
-          needsKiln ? 'PICK LANCE OR PLATE!' : `${label.toUpperCase()} READY!`,
+          needsKiln ? 'PICK BREACH OR BULWARK!' : `${label.toUpperCase()} READY!`,
           needsKiln ? '#ffe066' : '#7ef0e4',
         );
         if (needsKiln && this.selected.size === 0) {
@@ -2596,7 +2621,7 @@ class Match {
         }
         this.note(
           needsKiln
-            ? 'Armory ready — select to pick Lance or Plate fire!'
+            ? 'Armory ready — select to lock Breach or Bulwark!'
             : `${label} ready!`,
         );
         this.sfx.ready(this.cueAt(event.x, event.z));
@@ -2618,13 +2643,13 @@ class Match {
             this.note(
               nxt
                 ? `${this.activeTrial.title} cleared! Next unlocked: ${nxt.title}`
-                : 'Glasswright Trial Complete — all 5 trials mastered!',
+                : 'Frontier Trials complete — all 5 trials mastered!',
             );
           }
           const circuit = circuitProgress();
           this.view.setGrandGlasswright(circuit.mastered);
           if (circuit.mastered) {
-            this.note('Grand Glasswright — all 6 mesas mastered! Golden tabletop trim unlocked.');
+            this.note('Frontier Marshal — all 6 shards mastered! Golden tabletop trim unlocked.');
           }
           this.sfx.win();
         } else {
@@ -2681,7 +2706,7 @@ class Match {
       return;
     }
     if (scenesForBuilding(building.kind).length === 0) {
-      this.note(`${BUILDING_STATS[building.kind].label} is automated — drill a Foundry, Armory, Waystation, or Spire.`);
+      this.note(`${BUILDING_STATS[building.kind].label} is automated — workshop a Command Rig, Armory, Forward Outpost, or Auto-Turret.`);
       return;
     }
     if (building.boostCooldown > 0) {
@@ -2836,7 +2861,7 @@ class Match {
       return;
     }
     if (this.sim.players[0].cinder < 35) {
-      this.note('Need 35 Sunstone.');
+      this.note(`Need 35 ${RESOURCE_LABEL.cinder}.`);
       return;
     }
     if (this.targetPower === 'scan') {
@@ -2873,7 +2898,7 @@ class Match {
       return;
     }
     if (this.sim.players[0].cinder < 45) {
-      this.note('Need 45 Sunstone.');
+      this.note(`Need 45 ${RESOURCE_LABEL.cinder}.`);
       return;
     }
     if (this.targetPower === 'overcharge') {
@@ -3025,6 +3050,18 @@ class Match {
     const steps = Math.max(0, Math.min(2400, Math.round(seconds / 0.05)));
     for (let i = 0; i < steps; i++) this.sim.update(0.05);
   }
+}
+
+function tracerColor(skin: 'redline' | 'varn' | 'aegis', voice: string): string {
+  if (skin === 'varn') return voice === 'melee' ? '#c6ff4a' : '#7dff9a';
+  if (skin === 'aegis') return '#f0c56a';
+  if (voice === 'rail') return '#9ef5ff';
+  if (voice === 'siege') return '#ffb84d';
+  return '#ff5a3c';
+}
+
+function rivalHornColor(rival: RivalId): string {
+  return rival === 'aegis' ? '#f0c56a' : '#7dff9a';
 }
 
 function readHarness(): HarnessOptions {
