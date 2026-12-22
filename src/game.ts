@@ -3226,34 +3226,35 @@ class Match {
   private updateTrench(dt: number): void {
     if (!this.trenchGoal) return;
     this.trenchBlend = Math.min(1, this.trenchBlend + dt / 0.55);
-    const t = this.trenchBlend * this.trenchBlend * (3 - 2 * this.trenchBlend);
     if (!this.renderer.xr.isPresenting) {
-      this.desktop.yaw = this.trenchGoal.yaw;
-      this.desktop.pitch += (this.trenchGoal.pitch - this.desktop.pitch) * Math.min(1, dt * 6);
-      this.desktop.dist += (this.trenchGoal.dist - this.desktop.dist) * Math.min(1, dt * 6);
-      this.desktop.target.lerp(this.trenchGoal.target, Math.min(1, dt * 6));
-      if (this.trenchBlend >= 1 && !this.trenchOn && this.trenchSaved) {
-        this.desktop.yaw = this.trenchSaved.yaw;
-        this.desktop.pitch = this.trenchSaved.pitch;
-        this.desktop.dist = this.trenchSaved.dist;
-        this.desktop.target.copy(this.trenchSaved.target);
-        this.trenchGoal = null;
-        this.trenchSaved = null;
+      if (this.trenchBlend < 1) {
+        this.desktop.yaw = this.trenchGoal.yaw;
+        this.desktop.pitch += (this.trenchGoal.pitch - this.desktop.pitch) * Math.min(1, dt * 6);
+        this.desktop.dist += (this.trenchGoal.dist - this.desktop.dist) * Math.min(1, dt * 6);
+        this.desktop.target.lerp(this.trenchGoal.target, Math.min(1, dt * 6));
+        return;
       }
-    } else {
+      // Arrive, then leave the camera free so pan, orbit, and zoom still work at trench height.
+      this.desktop.yaw = this.trenchGoal.yaw;
+      this.desktop.pitch = this.trenchGoal.pitch;
+      this.desktop.dist = this.trenchGoal.dist;
+      this.desktop.target.copy(this.trenchGoal.target);
+      if (!this.trenchOn) this.trenchSaved = null;
+      this.trenchGoal = null;
+      return;
+    }
+    if (this.trenchBlend < 1) {
       this.view.table.position.lerp(this.trenchGoal.tablePos, Math.min(1, dt * 5));
       const scale = this.view.table.scale.x + (this.trenchGoal.tableScale - this.view.table.scale.x) * Math.min(1, dt * 5);
       this.view.table.scale.setScalar(scale);
       if (this.trenchSaved) this.view.table.quaternion.copy(this.trenchSaved.tableQuat);
-      if (this.trenchBlend >= 1 && !this.trenchOn && this.trenchSaved) {
-        this.view.table.position.copy(this.trenchSaved.tablePos);
-        this.view.table.quaternion.copy(this.trenchSaved.tableQuat);
-        this.view.table.scale.setScalar(this.trenchSaved.tableScale);
-        this.trenchGoal = null;
-        this.trenchSaved = null;
-      }
+      return;
     }
-    void t;
+    this.view.table.position.copy(this.trenchGoal.tablePos);
+    this.view.table.scale.setScalar(this.trenchGoal.tableScale);
+    if (this.trenchSaved) this.view.table.quaternion.copy(this.trenchSaved.tableQuat);
+    if (!this.trenchOn) this.trenchSaved = null;
+    this.trenchGoal = null;
   }
 
   private triggerScanPower(): void {

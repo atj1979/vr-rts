@@ -142,9 +142,9 @@ Dives from the commander tabletop to soldier eye-level on the selected squad (or
 
 | Path | How |
 | --- | --- |
-| Desktop | `Y` or **Trench**. Press again to return. |
+| Desktop | `Y` or **Trench**. Press again to return. After the dive, pan, orbit, and zoom still work. |
 | Touch | Tap **Trench**. Tap, hold, drag, pinch, and twist stay the same. |
-| Headset | Thumbstick click, both-hand pinch, **Trench** on the wrist, or `Y`. The table scales up and rises so the squad sits at eye height. The headset does not roll or tilt. |
+| Headset | Thumbstick click, both-hand pinch, **Trench** on the wrist, or `Y`. The table scales up and rises so the squad sits at eye height. The headset does not roll or tilt. After the dive, the table can still be moved. |
 
 Action: `camera.trench`.
 

@@ -86,12 +86,17 @@ test('iPhone phase 2: compact triggers keep tap, hold, and pan intact', async ({
   const panBefore = (await state(page)).camera.target.slice();
   const panX = Math.round(view.width * 0.48);
   const panY = Math.round(view.height * 0.52);
+  const panTag = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName ?? 'none', [panX, panY]);
+  expect(panTag).toBe('CANVAS');
+  // Move at once. Waiting on slow frames can cross the 420ms hold and turn the drag into a box select.
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: panX, y: panY, id: 0 }] });
-  await frames(page, 2);
-  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: panX + 36, y: panY + 18, id: 0 }] });
-  await frames(page, 2);
-  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: panX + 72, y: panY + 36, id: 0 }] });
-  await frames(page, 2);
+  for (let i = 1; i <= 6; i++) {
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: panX + i * 12, y: panY + i * 6, id: 0 }],
+    });
+    await page.waitForTimeout(25);
+  }
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await frames(page, 4);
   const panAfter = (await state(page)).camera.target;

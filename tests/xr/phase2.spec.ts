@@ -50,6 +50,11 @@ test('desktop phase 2: lever, beacon, trench, and attack arc', async ({ page }) 
   expect((await state(page)).trench).toBe(true);
   expect(dove.dist).toBeLessThan(cam.dist - 0.2);
   expect(Math.abs(dove.yaw - cam.yaw)).toBeLessThan(0.05);
+  await page.keyboard.down('ArrowRight');
+  await frames(page, 8);
+  await page.keyboard.up('ArrowRight');
+  const panned = (await state(page)).camera.target;
+  expect(Math.hypot(panned[0]! - dove.target[0]!, panned[2]! - dove.target[2]!)).toBeGreaterThan(0.05);
   await page.getByTestId('trench-toggle').click();
   await frames(page, 24);
   expect((await state(page)).trench).toBe(false);
