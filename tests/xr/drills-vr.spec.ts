@@ -12,7 +12,7 @@ import {
 } from './drill-run.ts';
 
 test('VR controllers complete all 8 drills, launch assemble lance, and can leave early', async ({ page }) => {
-  test.setTimeout(360_000);
+  test.setTimeout(600_000);
   await openGame(page, true, DRILL_QUERY);
   await placeHall(page, 'armory', mouseTap);
   await placeHall(page, 'waystation', mouseTap);

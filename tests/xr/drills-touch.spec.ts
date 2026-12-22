@@ -18,7 +18,7 @@ test.use({
 });
 
 test('iPhone touch completes every drill and can leave early', async ({ page }) => {
-  test.setTimeout(360_000);
+  test.setTimeout(600_000);
   await page.addInitScript(() => {
     delete (Navigator.prototype as unknown as { xr?: unknown }).xr;
   });

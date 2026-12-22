@@ -11,7 +11,7 @@ import {
 } from './drill-run.ts';
 
 test('desktop mouse completes every drill and can leave early', async ({ page }) => {
-  test.setTimeout(360_000);
+  test.setTimeout(600_000);
   await openGame(page, true, DRILL_QUERY);
   await placeHall(page, 'armory', mouseTap);
   await placeHall(page, 'waystation', mouseTap);

@@ -21,9 +21,8 @@ test('iPhone coach walks select, send, Armory, and Look', async ({ page }) => {
   expect((await state(page)).coach?.step).toBe('command');
 
   const ground = await project(page, 18, 0.4, 16);
-  await touchTap(cdp, ground.x, ground.y, 480);
-  await frames(page, 3);
-  expect((await state(page)).coach?.step).toBe('armory');
+  await touchTap(cdp, ground.x, ground.y, 800);
+  await expect.poll(async () => (await state(page)).coach?.step, { timeout: 8_000 }).toBe('armory');
   await page.getByTestId('dock-order.stop').tap();
   await frames(page, 2);
 

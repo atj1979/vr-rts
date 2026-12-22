@@ -117,11 +117,13 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   await finger.move([left[0] - 12, left[1] + 14], [right[0] + 12, right[1] + 14]);
   await pause(80);
   await finger.up();
-  await frames(page, 3);
+  await expect.poll(async () => {
+    const next = playerUnits(await state(page)).find((u) => u.id === picked)?.order ?? null;
+    return JSON.stringify(next);
+  }, { timeout: 8_000 }).not.toBe(JSON.stringify(holdOrder));
   snap = await state(page);
   const order = playerUnits(snap).find((u) => u.id === picked)?.order ?? null;
   expect(['move', 'gather', 'harvestFeature', 'attackFeature']).toContain(order?.type);
-  expect(JSON.stringify(order)).not.toBe(JSON.stringify(holdOrder));
   expect(Math.abs(snap.camera.dist - camTap.dist)).toBeLessThan(0.02);
   expect(Math.abs(snap.camera.yaw - camTap.yaw)).toBeLessThan(0.02);
   expect(Math.hypot(snap.camera.target[0] - camTap.target[0], snap.camera.target[2] - camTap.target[2])).toBeLessThan(0.05);

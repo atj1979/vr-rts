@@ -10,7 +10,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  timeout: 90_000,
+  timeout: process.env.CI ? 180_000 : 90_000,
   outputDir: path.join(root, 'tests/xr/artifacts'),
   reporter: [['list']],
   use: {

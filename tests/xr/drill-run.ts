@@ -77,7 +77,8 @@ async function playOne(page: Page, driver: DrillDriver, job: DrillJob): Promise<
   let high = false;
   let holding = false;
   const started = Date.now();
-  while (Date.now() - started < 25_000) {
+  // Slow SwiftShader frames clamp dt, so a kiln hold and the drill clock both take longer in wall time.
+  while (Date.now() - started < 70_000) {
     const snap = await state(page);
     if (snap.trainingPhase === 'results') break;
     if (snap.trainingPhase !== 'training') {
@@ -113,10 +114,7 @@ async function playOne(page: Page, driver: DrillDriver, job: DrillJob): Promise<
       holding = false;
       await driver.drag(page, piece, socket, false);
       holding = true;
-      await page.waitForTimeout(720);
-      await frames(page, 4);
-      const midSnap = await state(page);
-      const rack = (midSnap.training?.props ?? []).find((prop) => prop.role === 'socket' && prop.primary);
+      const rack = await waitForRack(page, socket);
       if (rack) {
         await driver.drag(page, socket, rack, true);
         holding = false;
@@ -145,7 +143,12 @@ async function playOne(page: Page, driver: DrillDriver, job: DrillJob): Promise<
     }
   }
   if (holding) await driver.release(page);
-  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('results');
+  const closing = await state(page);
+  if (closing.trainingPhase === 'training' && (closing.training?.score ?? 0) >= 10) {
+    const rem = closing.training?.remaining ?? 0;
+    if (rem > 0.05) await advance(page, rem + 0.5);
+  }
+  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 45_000 }).toBe('results');
   const done = await state(page);
   const score = done.training?.score ?? 0;
   expect(score, `${job.title} scored nothing. props=${JSON.stringify(done.training?.props)}`).toBeGreaterThanOrEqual(10);
@@ -154,6 +157,19 @@ async function playOne(page: Page, driver: DrillDriver, job: DrillJob): Promise<
     expect(high, `${job.title} missed the high stop`).toBe(true);
   }
   expect(done.training?.sceneId).toBe(job.id);
+}
+
+/** Hold in the mold until the kiln or quench flips the primary socket to the rack. */
+async function waitForRack(page: Page, mold: Vec3): Promise<Prop | null> {
+  const deadline = Date.now() + 12_000;
+  while (Date.now() < deadline) {
+    const snap = await state(page);
+    if (snap.trainingPhase !== 'training') return null;
+    const primary = (snap.training?.props ?? []).find((prop) => prop.role === 'socket' && prop.primary);
+    if (primary && Math.hypot(primary.x - mold.x, primary.y - mold.y, primary.z - mold.z) > 0.2) return primary;
+    await frames(page, 1);
+  }
+  return null;
 }
 
 function classify(props: Prop[], socket: Prop, prove: DrillJob['prove']): 'low' | 'high' | 'bench' {

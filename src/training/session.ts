@@ -265,6 +265,7 @@ export class TrainingSession {
   advanceClock(seconds: number): void {
     if (!this.harness.enabled || !this.active || this.phase !== 'play') return;
     this.elapsed += Math.max(0, seconds);
+    if (!this.freeplay && this.elapsed >= this.duration) this.finish();
   }
 
   /** Start on scene.start while introducing, or dismiss the results card when finished. */
