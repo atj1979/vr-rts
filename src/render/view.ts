@@ -1197,7 +1197,8 @@ export class Battlefield {
     this.syncOrderLines(selected);
     this.syncFx(dt);
     this.tickFlares(dt);
-    this.syncDoctrineLever();
+    if (this.table.visible) this.syncDoctrineLever();
+    else this.phase2.placeLever(0, 0, null, false);
     this.phase2.update(dt);
   }
 

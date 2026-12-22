@@ -382,7 +382,7 @@ export class Hud {
   flashRim(): void {
     this.rimEl.classList.add('on');
     window.clearTimeout(this.rimTimer);
-    this.rimTimer = window.setTimeout(() => this.rimEl.classList.remove('on'), 1600);
+    this.rimTimer = window.setTimeout(() => this.rimEl.classList.remove('on'), 4200);
   }
 
   toast(message: string): void {

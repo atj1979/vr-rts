@@ -81,11 +81,19 @@ test('iPhone phase 2: compact triggers keep tap, hold, and pan intact', async ({
   await frames(page, 6);
   expect(playerUnits(await state(page)).some((item) => item.kind !== 'courier' && item.order?.type === 'move')).toBe(true);
 
+  await expect.poll(async () => (await state(page)).arcArmed).toBe(false);
+  const view = page.viewportSize() ?? { width: 844, height: 390 };
   const panBefore = (await state(page)).camera.target.slice();
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 420, y: 200, id: 0 }] });
-  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 470, y: 220, id: 0 }] });
+  const panX = Math.round(view.width * 0.48);
+  const panY = Math.round(view.height * 0.52);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: panX, y: panY, id: 0 }] });
+  await frames(page, 2);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: panX + 36, y: panY + 18, id: 0 }] });
+  await frames(page, 2);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: panX + 72, y: panY + 36, id: 0 }] });
+  await frames(page, 2);
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await frames(page, 3);
+  await frames(page, 4);
   const panAfter = (await state(page)).camera.target;
   expect(Math.hypot(panAfter[0]! - panBefore[0]!, panAfter[2]! - panBefore[2]!)).toBeGreaterThan(0.01);
 });

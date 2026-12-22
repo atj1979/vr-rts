@@ -46,14 +46,14 @@ export class Phase2Fx {
 
     this.tossGhost = new THREE.Mesh(
       new THREE.CylinderGeometry(0.16, 0.22, 0.42, 8),
-      new THREE.MeshStandardMaterial({ color: '#ff8a3a', emissive: '#ff6a22', emissiveIntensity: 0.8, roughness: 0.35 }),
+      new THREE.MeshBasicMaterial({ color: '#ff8a3a' }),
     );
     this.tossGhost.visible = false;
     this.root.add(this.tossGhost);
 
     this.heldBeacon = new THREE.Mesh(
       new THREE.CylinderGeometry(0.12, 0.16, 0.38, 8),
-      new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#ff9a3a', emissiveIntensity: 1.1 }),
+      new THREE.MeshBasicMaterial({ color: '#ffd27a' }),
     );
     this.heldBeacon.visible = false;
     this.root.add(this.heldBeacon);
@@ -61,7 +61,7 @@ export class Phase2Fx {
     this.beacon = new THREE.Group();
     const shaft = new THREE.Mesh(
       new THREE.CylinderGeometry(0.08, 0.12, 1.4, 8),
-      new THREE.MeshStandardMaterial({ color: '#ff7a32', emissive: '#ff4a18', emissiveIntensity: 1.2, transparent: true, opacity: 0.85 }),
+      new THREE.MeshBasicMaterial({ color: '#ff7a32', transparent: true, opacity: 0.85 }),
     );
     shaft.position.y = 0.7;
     const ring = new THREE.Mesh(
@@ -77,7 +77,7 @@ export class Phase2Fx {
     this.pod = new THREE.Group();
     const hull = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.28, 0.7, 4, 8),
-      new THREE.MeshStandardMaterial({ color: '#c9d0d8', metalness: 0.55, roughness: 0.32, emissive: '#ff6a22', emissiveIntensity: 0.35 }),
+      new THREE.MeshBasicMaterial({ color: '#c9d0d8' }),
     );
     const flame = new THREE.Mesh(
       new THREE.ConeGeometry(0.18, 0.55, 7),
@@ -99,17 +99,17 @@ export class Phase2Fx {
     this.lever.name = 'doctrine-lever';
     const base = new THREE.Mesh(
       new THREE.BoxGeometry(0.72, 0.12, 0.28),
-      new THREE.MeshStandardMaterial({ color: '#3a3328', metalness: 0.4, roughness: 0.45 }),
+      new THREE.MeshBasicMaterial({ color: '#3a3328' }),
     );
     const arm = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.055, 0.72, 8),
-      new THREE.MeshStandardMaterial({ color: '#d8a658', metalness: 0.62, roughness: 0.28, emissive: '#6a4810', emissiveIntensity: 0.35 }),
+      new THREE.MeshBasicMaterial({ color: '#d8a658' }),
     );
     arm.name = 'lever-arm';
     arm.position.y = 0.38;
     const knob = new THREE.Mesh(
       new THREE.SphereGeometry(0.11, 10, 8),
-      new THREE.MeshStandardMaterial({ color: '#ffe08a', emissive: '#ffb14a', emissiveIntensity: 0.9 }),
+      new THREE.MeshBasicMaterial({ color: '#ffe08a' }),
     );
     knob.name = 'lever-knob';
     knob.position.y = 0.76;
@@ -216,8 +216,8 @@ export class Phase2Fx {
       knob.position.y = Math.cos(this.leverAngle) * 0.76;
     }
     const glow = this.lever.getObjectByName('lever-knob') as THREE.Mesh | undefined;
-    if (glow && glow.material instanceof THREE.MeshStandardMaterial) {
-      glow.material.emissiveIntensity = 0.7 + 0.35 * Math.sin(this.time * 4.2);
+    if (glow && glow.material instanceof THREE.MeshBasicMaterial) {
+      glow.material.color.setHSL(0.12, 0.85, 0.62 + 0.08 * Math.sin(this.time * 4.2));
     }
 
     if (this.beaconLife > 0) {
