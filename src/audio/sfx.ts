@@ -188,6 +188,23 @@ export class Sfx {
     this.tone(620, 0.1, 'triangle', 0.04, 420);
   }
 
+  tetherLock(place?: CuePlace): void {
+    const bus = this.bus(place, 'ready');
+    this.tone(420, 0.09, 'triangle', 0.08, 760, 0, bus);
+    this.tone(840, 0.14, 'sine', 0.07, 980, 0.05, bus);
+    this.noise(0.05, 1600, 0.04, bus);
+  }
+
+  deckShift(): void {
+    this.tone(260, 0.11, 'sine', 0.05, 390);
+  }
+
+  tunnelRumble(place?: CuePlace): void {
+    const bus = this.bus(place, 'alarm');
+    this.tone(68, 0.38, 'sawtooth', 0.06, 46, 0, bus);
+    this.noise(0.32, 160, 0.08, bus);
+  }
+
   relicSpawn(place?: CuePlace): void {
     const bus = this.bus(place, 'ready');
     [587, 740, 880, 1175].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.07, undefined, i * 0.06, bus));

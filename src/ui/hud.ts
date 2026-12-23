@@ -83,6 +83,14 @@ export class Hud {
     return this.minimap;
   }
 
+  private deckFocusLabel = 'Deck';
+
+  setDeckFocusLabel(label: string): void {
+    this.deckFocusLabel = label;
+    const btn = this.root.querySelector<HTMLButtonElement>('#level-focus');
+    if (btn) btn.innerHTML = `${label} <kbd>Tab</kbd>`;
+  }
+
   private lastMinimapDrawn = false;
   get minimapDirty(): boolean {
     return this.lastMinimapDrawn;
@@ -147,6 +155,8 @@ export class Hud {
         <button type="button" id="trench-toggle" data-testid="trench-toggle">Trench <kbd>Y</kbd></button>
         <button type="button" id="arc-draw" data-testid="arc-draw">Arc <kbd>U</kbd></button>
         <button type="button" id="doctrine-lever" data-testid="doctrine-lever">Lever <kbd>K</kbd></button>
+        <button type="button" id="tether-bridge" data-testid="tether-bridge">Bridge <kbd>J</kbd></button>
+        <button type="button" id="level-focus" data-testid="level-focus">Deck <kbd>Tab</kbd></button>
       </div>
       <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — claim under fire <kbd>L</kbd></button>
       <div id="banner" class="banner hidden"></div>
@@ -252,6 +262,8 @@ export class Hud {
     phase2('#trench-toggle', 'camera.trench');
     phase2('#arc-draw', 'order.arc');
     phase2('#doctrine-lever', 'doctrine.lever');
+    phase2('#tether-bridge', 'tether.bridge');
+    phase2('#level-focus', 'level.focus');
     this.root.querySelector('#open-controls')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
@@ -921,6 +933,37 @@ export class Hud {
       ctx.arc(fx, fz, (7.5 / MAP_W) * w, 0, Math.PI * 2);
       ctx.stroke();
     }
+    // Active Brood subterranean tunnels (glowing trail + pulsing breach diamond)
+    for (const tunnel of sim.tunnels) {
+      if (!tunnel.active) continue;
+      const sx = (tunnel.startX / MAP_W) * w;
+      const sz = (tunnel.startZ / MAP_H) * w;
+      const tx = (tunnel.targetX / MAP_W) * w;
+      const tz = (tunnel.targetZ / MAP_H) * w;
+      const px = (tunnel.x / MAP_W) * w;
+      const pz = (tunnel.z / MAP_H) * w;
+      ctx.strokeStyle = 'rgba(69, 240, 134, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(sx, sz);
+      ctx.lineTo(px, pz);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#45f086';
+      ctx.beginPath();
+      ctx.arc(px, pz, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#45f086';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(tx, tz - 5);
+      ctx.lineTo(tx + 5, tz);
+      ctx.lineTo(tx, tz + 5);
+      ctx.lineTo(tx - 5, tz);
+      ctx.closePath();
+      ctx.stroke();
+    }
     if (this.contactMark) {
       const px = (this.contactMark.x / MAP_W) * w;
       const pz = (this.contactMark.z / MAP_H) * w;
@@ -1129,16 +1172,40 @@ export class Hud {
 
     if (sim.winner === null) {
       const centerHot = hoverAction === 'table.recenter';
-      this.vrButtons.push({ id: 'table.recenter', x: 28, y: 446, w: 120, h: 30 });
+      this.vrButtons.push({ id: 'table.recenter', x: 28, y: 446, w: 100, h: 30 });
       ctx.fillStyle = centerHot ? '#2e4a47' : '#1b2626';
-      roundRect(ctx, 28, 446, 120, 30, 8);
+      roundRect(ctx, 28, 446, 100, 30, 8);
       ctx.fill();
       ctx.lineWidth = centerHot ? 3 : 1.5;
       ctx.strokeStyle = centerHot ? '#ffffff' : '#7ef0e4';
       ctx.stroke();
       ctx.fillStyle = '#dffbf8';
-      ctx.font = '14px system-ui, sans-serif';
-      ctx.fillText('Recenter', 56, 466);
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.fillText('Recenter', 48, 466);
+
+      const bridgeHot = hoverAction === 'tether.bridge';
+      this.vrButtons.push({ id: 'tether.bridge', x: 136, y: 446, w: 96, h: 30 });
+      ctx.fillStyle = bridgeHot ? '#244542' : '#1b2d2b';
+      roundRect(ctx, 136, 446, 96, 30, 8);
+      ctx.fill();
+      ctx.lineWidth = bridgeHot ? 3 : 1.5;
+      ctx.strokeStyle = bridgeHot ? '#ffffff' : '#7ef0e4';
+      ctx.stroke();
+      ctx.fillStyle = '#dffbf8';
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.fillText('Bridge', 162, 466);
+
+      const deckHot = hoverAction === 'level.focus';
+      this.vrButtons.push({ id: 'level.focus', x: 240, y: 446, w: 100, h: 30 });
+      ctx.fillStyle = deckHot ? '#453726' : '#241c14';
+      roundRect(ctx, 240, 446, 100, 30, 8);
+      ctx.fill();
+      ctx.lineWidth = deckHot ? 3 : 1.5;
+      ctx.strokeStyle = deckHot ? '#ffffff' : '#ffe066';
+      ctx.stroke();
+      ctx.fillStyle = '#fff1be';
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.fillText(this.deckFocusLabel, 268, 466);
     }
 
     if (this.coachLive && sim.winner === null) {

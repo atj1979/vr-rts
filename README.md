@@ -41,6 +41,8 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | Y | Dive to trench-level on the selected squad, or pop back to commander view |
 | U | Arm attack-arc draw, then drag a curve and release. Alt + right-drag also sketches an arc |
 | K | Throw the Armory doctrine lever |
+| J | Arm tether bridge tool, then click Anchor A → Anchor B to link a flank crossing (40 Crystal, 15 Fuel) |
+| Tab | Cycle shard deck focus (Deck → Upper → Main → Under / lean-under underside hull view) |
 | F | Focus volley on hovered or nearest visible enemy |
 | Z / X / C (Ctrl+1–3 to overwrite) | Smart control groups (recall if saved, save if empty) |
 | WASD / Arrow keys | Pan |

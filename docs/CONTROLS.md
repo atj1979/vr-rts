@@ -371,3 +371,12 @@ window.__glassreach.projectWorld(x, y, z) // desktop screen point of a world pos
 ```
 
 `getState()` includes the selection, unit orders, buildings, control groups, table transform, desktop camera, resources, the active profile, every profile name, the context, the active profile's bindings, the placement ghost, the toast history, live contact flares (`alerts`), the menu capture state, and (while presenting) the wrist and menu button positions.
+
+## Phase 3 floating shards, tether bridges, deck focus, and Brood tunnels
+
+| Control | VR | Desktop | iPhone touch |
+| --- | --- | --- | --- |
+| Link tether bridge (`tether.bridge`) | Wrist **Bridge** + trigger Anchor A → Anchor B, or grip-pull Anchor A → B | `J` or **Bridge**, click Anchor A → B | Tap **Bridge**, tap Anchor A → B |
+| Cycle deck focus (`level.focus`) | Wrist **Deck** (Deck → Upper → Main → Under) | `Tab` or **Deck** | Tap **Deck** |
+| Lean under shard | Selecting **Under** tilts to `LEAN_UNDER` (`-0.96 rad`), or one-hand wrist pitch past `-0.60` | Selecting **Under** tilts to `-0.96 rad` and allows dipping orbit pitch below the rim | Tap **Deck** to **Under** |
+| Brood tunneling alert | Dust trail, glowing underside green vein, audio rumble, and **nearest-hand haptic pulse** | Dust trail, underside vein, minimap trail + diamond, audio rumble | Dust trail, underside vein, minimap trail + diamond |
