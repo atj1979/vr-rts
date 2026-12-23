@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { advance, frames, openGame, playerUnits, state } from './support.ts';
 
+test.use({ video: { mode: 'on', size: { width: 1280, height: 720 } } });
+
 const QUERY = 'match&harness=1&pauseAi=1&instantBuild=1&reveal=1';
 
 async function raiseArmory(page: Page): Promise<void> {
