@@ -142,6 +142,12 @@ export class Hud {
         <button type="button" id="pause-match" class="pause">Training pauses match</button>
       </header>
       <div id="toast" class="toast"></div>
+      <div class="phase2-rail" id="phase2-rail">
+        <button type="button" id="beacon-arm" data-testid="beacon-arm">Beacon <kbd>O</kbd></button>
+        <button type="button" id="trench-toggle" data-testid="trench-toggle">Trench <kbd>Y</kbd></button>
+        <button type="button" id="arc-draw" data-testid="arc-draw">Arc <kbd>U</kbd></button>
+        <button type="button" id="doctrine-lever" data-testid="doctrine-lever">Lever <kbd>K</kbd></button>
+      </div>
       <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — claim under fire <kbd>L</kbd></button>
       <div id="banner" class="banner hidden"></div>
       <aside class="side">
@@ -235,6 +241,17 @@ export class Hud {
       (ev.currentTarget as HTMLButtonElement).blur();
       this.onAction('table.tilt.step');
     });
+    const phase2 = (id: string, action: HudAction) => {
+      this.root.querySelector(id)?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        (ev.currentTarget as HTMLButtonElement).blur();
+        this.onAction(action);
+      });
+    };
+    phase2('#beacon-arm', 'drop.beacon');
+    phase2('#trench-toggle', 'camera.trench');
+    phase2('#arc-draw', 'order.arc');
+    phase2('#doctrine-lever', 'doctrine.lever');
     this.root.querySelector('#open-controls')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
@@ -365,7 +382,7 @@ export class Hud {
   flashRim(): void {
     this.rimEl.classList.add('on');
     window.clearTimeout(this.rimTimer);
-    this.rimTimer = window.setTimeout(() => this.rimEl.classList.remove('on'), 1600);
+    this.rimTimer = window.setTimeout(() => this.rimEl.classList.remove('on'), 4200);
   }
 
   toast(message: string): void {
@@ -1089,6 +1106,26 @@ export class Hud {
     ctx.fillStyle = '#f4efe4';
     ctx.font = '16px system-ui, sans-serif';
     ctx.fillText('Menu', 408, 40);
+
+    const phase2: { id: HudAction; label: string; x: number }[] = [
+      { id: 'drop.beacon', label: 'Beacon', x: 28 },
+      { id: 'camera.trench', label: 'Trench', x: 148 },
+      { id: 'order.arc', label: 'Arc', x: 268 },
+      { id: 'doctrine.lever', label: 'Lever', x: 388 },
+    ];
+    for (const button of phase2) {
+      const hot = hoverAction === button.id;
+      this.vrButtons.push({ id: button.id, x: button.x, y: 54, w: 112, h: 28 });
+      ctx.fillStyle = hot ? '#453726' : '#241c14';
+      roundRect(ctx, button.x, 54, 112, 28, 7);
+      ctx.fill();
+      ctx.lineWidth = hot ? 3 : 1.5;
+      ctx.strokeStyle = hot ? '#ffffff' : '#e39b3a';
+      ctx.stroke();
+      ctx.fillStyle = '#f4efe4';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText(button.label, button.x + 28, 73);
+    }
 
     if (sim.winner === null) {
       const centerHot = hoverAction === 'table.recenter';

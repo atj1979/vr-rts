@@ -119,6 +119,10 @@ define({ id: 'camera.home', label: 'Look at Foundry', group: 'Camera', kind: 'in
 define({ id: 'alert.look', label: 'Look at contact', group: 'Camera', kind: 'instant', contexts: play });
 define({ id: 'camera.reset', label: 'Reset view', group: 'Camera', kind: 'instant', contexts: play });
 define({ id: 'camera.focus', label: 'Focus minimap point', group: 'Camera', kind: 'instant', contexts: play });
+define({ id: 'camera.trench', label: 'Trench-level zoom', group: 'Camera', kind: 'instant', contexts: play });
+define({ id: 'drop.beacon', label: 'Drop-pod beacon', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'order.arc', label: 'Draw attack arc', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'doctrine.lever', label: 'Doctrine lever', group: 'Train', kind: 'instant', contexts: play });
 
 define({ id: 'table.tilt.near', label: 'Tip table toward you', group: 'Table', kind: 'hold', contexts: play });
 define({ id: 'table.tilt.far', label: 'Tip table back', group: 'Table', kind: 'hold', contexts: play });

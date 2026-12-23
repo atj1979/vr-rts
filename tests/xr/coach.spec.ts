@@ -25,15 +25,18 @@ test('desktop coach walks select, send, Armory, and Look', async ({ page }) => {
   await page.getByTestId('dock-build.armory').click();
   await frames(page, 2);
   let placed = false;
-  for (const [x, z] of [[12, 8], [14, 6], [8, 14], [16, 12], [11, 14]]) {
-    const spot = await project(page, x, 0.4, z);
-    const tag = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName ?? 'none', [spot.x, spot.y]);
-    if (tag !== 'CANVAS') continue;
-    await page.mouse.click(spot.x, spot.y);
-    await frames(page, 3);
-    snap = await state(page);
-    placed = snap.buildings.some((building) => building.owner === 0 && building.kind === 'armory');
-    if (placed) break;
+  for (let attempt = 0; attempt < 2 && !placed; attempt++) {
+    if (attempt > 0) await frames(page, 8);
+    for (const [x, z] of openFootprints(await state(page))) {
+      const spot = await project(page, x, 0.4, z);
+      const tag = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.tagName ?? 'none', [spot.x, spot.y]);
+      if (tag !== 'CANVAS') continue;
+      await page.mouse.click(spot.x, spot.y);
+      await frames(page, 3);
+      snap = await state(page);
+      placed = snap.buildings.some((building) => building.owner === 0 && building.kind === 'armory');
+      if (placed) break;
+    }
   }
   expect(placed, 'an Armory footprint accepts the click').toBe(true);
   expect(snap.coach?.step).toBe('contact');
@@ -125,14 +128,15 @@ async function pokeWrist(page: Page, id: string): Promise<void> {
   await frames(page, 3);
 }
 
+/** Pads clear of Riggers and halls. Slow frames let the opening crew walk onto a fixed pad. */
 function openFootprints(snap: Awaited<ReturnType<typeof state>>): [number, number][] {
   const blocked = [
-    ...snap.orders.filter((unit) => unit.owner === 0).map((unit) => ({ x: unit.x, z: unit.z, r: 2.2 })),
-    ...snap.buildings.filter((building) => building.owner === 0).map((building) => ({ x: building.cx + 1.5, z: building.cz + 1.5, r: 3.2 })),
+    ...snap.orders.filter((unit) => unit.owner === 0).map((unit) => ({ x: unit.x, z: unit.z, r: 2.4 })),
+    ...snap.buildings.filter((building) => building.owner === 0).map((building) => ({ x: building.cx + 1.5, z: building.cz + 1.5, r: 3.4 })),
   ];
   const spots: [number, number][] = [];
-  for (let cx = 10; cx <= 28 && spots.length < 6; cx += 3) {
-    for (let cz = 10; cz <= 28 && spots.length < 6; cz += 3) {
+  for (let cx = 8; cx <= 28 && spots.length < 8; cx += 3) {
+    for (let cz = 8; cz <= 28 && spots.length < 8; cz += 3) {
       const x = cx + 1.2;
       const z = cz + 1.2;
       if (blocked.some((item) => Math.hypot(item.x - x, item.z - z) < item.r)) continue;

@@ -163,6 +163,31 @@ export class Sfx {
     }
   }
 
+  beaconToss(): void {
+    this.tone(520, 0.08, 'triangle', 0.07, 780);
+    this.tone(240, 0.12, 'sine', 0.05, 160);
+  }
+
+  dropImpact(place?: CuePlace): void {
+    const bus = this.bus(place, 'ready');
+    this.noise(0.16, 180, 0.09, bus);
+    this.tone(72, 0.22, 'sine', 0.12, 38, 0, bus);
+    this.tone(140, 0.18, 'triangle', 0.06, 60, 0.04, bus);
+    this.noise(0.28, 900, 0.04, bus);
+  }
+
+  leverClunk(place?: CuePlace): void {
+    const bus = this.bus(place, 'ready');
+    this.tone(180, 0.07, 'square', 0.08, 90, 0, bus);
+    this.tone(420, 0.05, 'triangle', 0.05, 220, 0.03, bus);
+    this.noise(0.06, 1400, 0.04, bus);
+  }
+
+  trenchDive(): void {
+    this.tone(310, 0.14, 'sine', 0.06, 180);
+    this.tone(620, 0.1, 'triangle', 0.04, 420);
+  }
+
   relicSpawn(place?: CuePlace): void {
     const bus = this.bus(place, 'ready');
     [587, 740, 880, 1175].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.07, undefined, i * 0.06, bus));

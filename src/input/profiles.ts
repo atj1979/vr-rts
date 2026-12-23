@@ -403,6 +403,10 @@ function desktopPlay(): Binding[] {
     key('Pause', 'match.pause'),
     key('Space', 'match.pause', 'press', { shift: true }),
     key('KeyT', 'train.drill'),
+    key('KeyO', 'drop.beacon'),
+    key('KeyY', 'camera.trench'),
+    key('KeyU', 'order.arc'),
+    key('KeyK', 'doctrine.lever'),
     key('KeyZ', 'group.smart.1'),
     key('KeyX', 'group.smart.2'),
     key('KeyC', 'group.smart.3'),
@@ -436,6 +440,7 @@ function desktopPlay(): Binding[] {
     mouse('right', 'click', 'command'),
     mouse('middle', 'drag', 'camera.orbit.pointer'),
     mouse('right', 'drag', 'camera.pan.pointer', true),
+    { action: 'order.arc', input: { kind: 'mouse', button: 'right', gesture: 'drag', alt: true } },
     { action: 'camera.zoom.in', input: { kind: 'wheel', direction: 'up' } },
     { action: 'camera.zoom.out', input: { kind: 'wheel', direction: 'down' } },
   ];

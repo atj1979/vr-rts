@@ -43,6 +43,7 @@ import {
   type DeviceSnapshot,
 } from './input/index.ts';
 import { factionName, factionShort, skinForOwner, weaponVoice, type RivalId } from './theme/frontier.ts';
+import { simplifyArc, type MapPoint } from './sim/phase2.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
 import { buildingRoleCard, featureRoleCard, nodeRoleCard, obeliskRoleCard, unitRoleCard } from './ui/role-hints.ts';
@@ -779,7 +780,32 @@ export async function boot(root: HTMLElement): Promise<void> {
 class Match {
   selected = new Set<number>();
   build: BuildingKind | null = null;
-  targetPower: 'scan' | 'overcharge' | 'patrol' | null = null;
+  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | null = null;
+  private arcArmed = false;
+  private arcStroke: MapPoint[] = [];
+  private arcDrawing = false;
+  private trenchOn = false;
+  private trenchBlend = 0;
+  private trenchSaved: {
+    yaw: number;
+    pitch: number;
+    dist: number;
+    target: THREE.Vector3;
+    tablePos: THREE.Vector3;
+    tableQuat: THREE.Quaternion;
+    tableScale: number;
+  } | null = null;
+  private trenchGoal: {
+    yaw: number;
+    pitch: number;
+    dist: number;
+    target: THREE.Vector3;
+    tablePos: THREE.Vector3;
+    tableScale: number;
+  } | null = null;
+  private leverPull: { hand: number; x0: number } | null = null;
+  private stickClickWas = [false, false];
+  private pinchDiveWas = false;
   buildMenuOpen = false;
   hover: PickHit | null = null;
   userPaused = false;
@@ -1068,11 +1094,12 @@ class Match {
     this.xr.grabEnabled = !inDrill;
     this.xr.panelEnabled = !inDrill;
     // Training scenes need real drags (grab props); the battlefield uses a finger drag for the camera.
-    this.desktop.touchDragMode = inDrill ? 'mouse' : 'camera';
+    this.desktop.touchDragMode = inDrill || this.arcArmed ? 'mouse' : 'camera';
     const sampled = this.desktop.sample();
     this.applyTouchCamera(presenting);
     const snapshot: DeviceSnapshot = { presenting, ...sampled, xr: this.xr.sample() };
     this.pointers = snapshot.xr;
+    this.tickPhase2Input(snapshot);
     let actionFrame: ActionFrame | null = null;
     if (this.menu.capturing) {
       this.capture(snapshot);
@@ -1119,6 +1146,9 @@ class Match {
         ? this.xrHover(snapshot, commandHover)
         : this.desktopHover(commandHover);
     this.updateGhost();
+    this.updateBeaconPreview();
+    this.collectArcStroke();
+    this.updateTrench(dt);
     if (this.sim.winner === null && !menuOpen && !this.userPaused) this.stepSim(dt);
     const hoverIntent: HoverIntent | null =
       menuOpen || inDrill || !this.hover
@@ -1314,6 +1344,13 @@ class Match {
         crewMax: this.sim.crewMax(0),
       },
       kiln: this.sim.kilnOf(0),
+      dropCooldown: this.sim.dropCooldown[0],
+      pendingDrops: this.sim.pendingDrops.map((drop) => ({ x: drop.x, z: drop.z, left: drop.left })),
+      trench: this.trenchOn,
+      trenchBlend: this.trenchBlend,
+      beaconArmed: this.targetPower === 'drop',
+      arcArmed: this.arcArmed,
+      arcStroke: this.arcStroke.map((point) => ({ x: point.x, z: point.z })),
       profile: { id: profile.id, name: profile.name, wrist: profile.wrist },
       profiles: store.profiles.map((item) => ({ id: item.id, name: item.name, wrist: item.wrist })),
       context: this.context(),
@@ -1382,11 +1419,30 @@ class Match {
     play('select', (pulse) => this.selectAt(pulse, false));
     play('select.add', (pulse) => this.selectAt(pulse, true));
     play('select.clear', () => this.selected.clear());
-    play('select.box', (pulse) => this.boxAt(pulse, this.modifier));
-    play('select.box.add', (pulse) => this.boxAt(pulse, true));
+    play('select.box', (pulse) => {
+      if (this.finishArcDraw()) return;
+      this.boxAt(pulse, this.modifier);
+    });
+    play('select.box.add', (pulse) => {
+      if (this.finishArcDraw()) return;
+      this.boxAt(pulse, true);
+    });
     play('select.modifier', () => { this.modifier = true; });
-    play('command', (pulse) => { if (!this.grabbed(pulse)) this.issue(this.pick(pulse, true), pulse.hand); });
-    play('pointer.use', (pulse) => this.pointerUse(pulse));
+    play('command', (pulse) => {
+      if (this.arcArmed || this.arcDrawing) {
+        this.finishArcDraw();
+        return;
+      }
+      if (!this.grabbed(pulse)) this.issue(this.pick(pulse, true), pulse.hand);
+    });
+    play('pointer.use', (pulse) => {
+      if (this.targetPower === 'drop') {
+        const hit = this.pick(pulse, false);
+        if (hit) this.castDropAt(hit.x, hit.z);
+        return;
+      }
+      this.pointerUse(pulse);
+    });
     for (let index = 0; index < 5; index++) {
       play(`slot.${index + 1}`, () => this.triggerSlot(index));
     }
@@ -1483,6 +1539,16 @@ class Match {
     });
     play('power.scan', () => this.triggerScanPower());
     play('power.overcharge', () => this.triggerOverchargePower());
+    play('drop.beacon', () => this.triggerDropBeacon());
+    play('camera.trench', () => this.toggleTrench());
+    play('order.arc', (pulse) => {
+      if (this.arcDrawing || (pulse.pointer && (pulse.dx !== undefined || pulse.pointer.rect))) {
+        this.finishArcDraw();
+        return;
+      }
+      this.toggleArcDraw();
+    });
+    play('doctrine.lever', () => this.throwDoctrineLever());
     play('queue.cancel', () => this.cancelQueuedUnit());
     onAction('table.tilt.near', () => this.tipTable(-1));
     onAction('table.tilt.far', () => this.tipTable(1));
@@ -1562,6 +1628,7 @@ class Match {
     if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
     this.buildMenuOpen = false;
     const hit = this.pick(pulse, false);
+    if (hit && hit.kind === 'ground' && this.tryLeverAt(hit)) return;
     if (hit && (hit.kind === 'unit' || hit.kind === 'building')) {
       this.pickEntity(hit.id, additive, pulse.hand);
       return;
@@ -1593,6 +1660,8 @@ class Match {
   private pointerUse(pulse: ActionPulse): void {
     if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
     const selectHit = this.pick(pulse, false);
+    if (selectHit && this.tryLeverAt(selectHit)) return;
+    if (this.hover && this.tryLeverAt(this.hover) && this.playerUnits().length === 0) return;
     if (selectHit && (selectHit.kind === 'unit' || selectHit.kind === 'building') && this.owns(selectHit)) {
       this.pickEntity(selectHit.id, this.modifier, pulse.hand);
       return;
@@ -1627,12 +1696,21 @@ class Match {
       this.issuePatrolAt(hit.x, hit.z);
       return;
     }
-    this.tryPlace(hit.x, hit.z);
+    if (this.targetPower === 'drop') {
+      this.castDropAt(hit.x, hit.z);
+      return;
+    }
+    const pad = this.pickGround(pulse) ?? hit;
+    this.tryPlace(pad.x, pad.z);
   }
 
   private cancelBuild(): void {
     this.build = null;
     this.targetPower = null;
+    this.arcArmed = false;
+    this.arcDrawing = false;
+    this.arcStroke = [];
+    this.view.showBeaconToss({ x: 0, z: 0 }, null);
     this.buildMenuOpen = false;
     this.view.showGhost(null, 0, 0, false);
     this.view.showRangeRing(0, 0, 0);
@@ -1999,6 +2077,10 @@ class Match {
       this.issuePatrolAt(x, z);
       return;
     }
+    if (this.targetPower === 'drop') {
+      this.castDropAt(x, z);
+      return;
+    }
     this.bringToGaze(x, z);
     this.view.addPing(x, z);
     this.sfx.select();
@@ -2019,7 +2101,7 @@ class Match {
     if (presenting || this.context() === 'menu' || this.context() === 'scene') return;
     if (touch.zoom !== 1) this.desktop.zoom(touch.zoom);
     if (touch.yaw !== 0) this.desktop.orbit(touch.yaw, 0);
-    if (touch.panX !== 0 || touch.panY !== 0) this.desktop.panByPixels(touch.panX, touch.panY);
+    if (!this.arcArmed && (touch.panX !== 0 || touch.panY !== 0)) this.desktop.panByPixels(touch.panX, touch.panY);
   }
 
   private viewMove(pulse: ActionPulse, forward: number, strafe: number): void {
@@ -2044,7 +2126,8 @@ class Match {
     const raw = pulse.value ?? 1;
     const magnitude = raw > 2 ? raw * 0.001 : raw * this.dt * 0.85;
     if (this.renderer.xr.isPresenting) {
-      const next = THREE.MathUtils.clamp(this.view.table.scale.x * Math.exp(sign * magnitude), 0.012, 0.09);
+      const max = this.trenchOn ? 0.22 : 0.09;
+      const next = THREE.MathUtils.clamp(this.view.table.scale.x * Math.exp(sign * magnitude), 0.012, max);
       this.view.table.scale.setScalar(next);
       return;
     }
@@ -2134,6 +2217,13 @@ class Match {
     this.selected.clear();
     this.build = null;
     this.targetPower = null;
+    this.arcArmed = false;
+    this.arcDrawing = false;
+    this.arcStroke = [];
+    this.trenchOn = false;
+    this.trenchBlend = 0;
+    this.trenchSaved = null;
+    this.desktop.trench = false;
     this.buildMenuOpen = false;
     this.userPaused = false;
     this.hud.setMatchPaused(false);
@@ -2180,14 +2270,27 @@ class Match {
     return pickMap(this.sim, _mapRay, commandMode ? { commandOwner: 0 } : {});
   }
 
+  private pickGround(pulse: ActionPulse): PickHit | null {
+    if (pulse.pointer?.rayOrigin && pulse.pointer.rayDir) {
+      _rayOrigin.set(pulse.pointer.rayOrigin[0], pulse.pointer.rayOrigin[1], pulse.pointer.rayOrigin[2]);
+      _rayDir.set(pulse.pointer.rayDir[0], pulse.pointer.rayDir[1], pulse.pointer.rayDir[2]);
+      _worldRay.set(_rayOrigin, _rayDir);
+      rayToMap(_worldRay, this.view.mapRoot, _mapRay);
+      return pickMap(this.sim, _mapRay, { groundOnly: true });
+    }
+    this.desktop.ray(_worldRay);
+    rayToMap(_worldRay, this.view.mapRoot, _mapRay);
+    return pickMap(this.sim, _mapRay, { groundOnly: true });
+  }
+
   private updateGhost(): void {
     if (this.targetPower && this.hover && this.context() !== 'menu') {
       this.view.showGhost(null, 0, 0, false);
       this.view.showRangeRing(
         this.hover.x,
         this.hover.z,
-        this.targetPower === 'scan' ? 7.5 : 6.5,
-        this.targetPower === 'scan' ? '#ffe066' : '#7ef0e4',
+        this.targetPower === 'scan' ? 7.5 : this.targetPower === 'drop' ? 1.8 : 6.5,
+        this.targetPower === 'scan' ? '#ffe066' : this.targetPower === 'drop' ? '#ffb14a' : '#7ef0e4',
       );
       return;
     }
@@ -2598,6 +2701,17 @@ class Match {
         this.view.addWave(event.x, event.z, 1.8, '#ffe066', 0.4);
         this.view.addCallout(event.x, event.z, 'CORE SURGE +45C +25F!', '#ffe066');
         this.sfx.ready(this.cueAt(event.x, event.z));
+      } else if (event.type === 'dropBeacon' && event.owner === 0) {
+        this.view.phase2.plantBeacon(event.x, event.z);
+        this.view.phase2.launchPod(event.x, event.z);
+        this.view.addCallout(event.x, event.z, 'DROP BEACON', '#ffb14a');
+        this.sfx.beaconToss();
+      } else if (event.type === 'dropImpact' && event.owner === 0) {
+        this.view.plantDropBeacon(event.x, event.z);
+        this.view.addCallout(event.x, event.z, `REINFORCE x${event.count}`, '#ffe08a');
+        this.note(`Drop-pod landed — ${event.count} reinforcements`);
+        this.sfx.dropImpact(this.cueAt(event.x, event.z));
+        this.feel('ready');
       } else if (event.type === 'scanFlare' && event.owner === 0) {
         this.view.addWave(event.x, event.z, 3.2, '#ffe066', 0.55);
         this.view.addPing(event.x, event.z);
@@ -2855,6 +2969,294 @@ class Match {
     this.feel('command');
   }
 
+  private tickPhase2Input(snapshot: DeviceSnapshot): void {
+    if (this.context() === 'menu' || this.context() === 'scene') return;
+    for (const hand of snapshot.xr) {
+      const clicked = !!hand.stickClickDown;
+      if (clicked && !this.stickClickWas[hand.index]) this.toggleTrench();
+      this.stickClickWas[hand.index] = !!hand.stickClick;
+      if ((hand.gripDown || hand.fistDown) && this.hover && this.view.leverHit(this.hover.x, this.hover.z)) {
+        this.leverPull = { hand: hand.index, x0: hand.position[0] };
+      }
+      if (this.leverPull && this.leverPull.hand === hand.index && (hand.gripUp || hand.fistUp)) {
+        const dx = hand.position[0] - this.leverPull.x0;
+        this.leverPull = null;
+        if (Math.abs(dx) > 0.03) this.lockDoctrine(dx < 0 ? 'lance' : 'plate');
+        else this.throwDoctrineLever();
+      }
+    }
+    const pinching = snapshot.xr.filter((hand) => hand.pinch).length >= 2;
+    if (pinching && !this.pinchDiveWas) this.toggleTrench();
+    this.pinchDiveWas = pinching;
+  }
+
+  private updateBeaconPreview(): void {
+    if (this.targetPower !== 'drop' || !this.hover) {
+      if (this.targetPower !== 'drop') this.view.showBeaconToss({ x: 0, z: 0 }, null);
+      return;
+    }
+    const from = this.beaconTossOrigin();
+    this.view.showBeaconToss(from, { x: this.hover.x, z: this.hover.z }, this.renderer.xr.isPresenting ? from : null);
+  }
+
+  private beaconTossOrigin(): MapPoint {
+    const foundry = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    if (foundry) return { x: foundry.cx + 1.5, z: foundry.cz + 1.5 };
+    return { x: 6, z: 6 };
+  }
+
+  private collectArcStroke(): void {
+    const buttons = this.desktop.heldButtons();
+    const xrHeld = this.pointers.some((hand) => hand.trigger || hand.pinch);
+    const startOnSquad = this.hover?.kind === 'unit' && this.selected.has(this.hover.id);
+    if (!this.arcDrawing && xrHeld && startOnSquad && this.playerUnits().length) this.arcDrawing = true;
+    const held = buttons.left || buttons.right || xrHeld;
+    if ((this.arcArmed || this.arcDrawing) && held && this.hover) {
+      this.arcDrawing = true;
+      const last = this.arcStroke[this.arcStroke.length - 1];
+      if (!last || Math.hypot(this.hover.x - last.x, this.hover.z - last.z) > 0.35) {
+        this.arcStroke.push({ x: this.hover.x, z: this.hover.z });
+      }
+      if (this.arcStroke.length >= 2) this.view.showAttackArc(this.arcStroke);
+    }
+    if (this.arcDrawing && !held && this.arcStroke.length >= 2) this.finishArcDraw();
+  }
+
+  private finishArcDraw(): boolean {
+    if (!this.arcArmed && !this.arcDrawing) return false;
+    const path = simplifyArc(this.arcStroke);
+    this.arcDrawing = false;
+    this.arcStroke = [];
+    this.arcArmed = false;
+    if (path.length < 2) {
+      this.view.phase2.clearAttackArc();
+      return true;
+    }
+    const ids = this.playerUnits();
+    const result = this.sim.commandArc(0, ids, path);
+    if (!result.ok) {
+      this.note(result.reason ?? 'Could not send the arc');
+      return true;
+    }
+    this.view.showAttackArc(path, true);
+    this.note(`Attack arc — ${ids.length} unit${ids.length === 1 ? '' : 's'}`);
+    this.sfx.command();
+    this.feel('command');
+    return true;
+  }
+
+  private triggerDropBeacon(): void {
+    const blocked = this.sim.dropBlock(0);
+    if (blocked) {
+      this.note(blocked);
+      return;
+    }
+    if (this.targetPower === 'drop') {
+      this.targetPower = null;
+      this.view.showBeaconToss({ x: 0, z: 0 }, null);
+      this.note('Beacon stowed');
+      return;
+    }
+    this.build = null;
+    this.buildMenuOpen = false;
+    this.arcArmed = false;
+    this.targetPower = 'drop';
+    this.note('Toss the drop-pod beacon — click or tap the mesa');
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private castDropAt(x: number, z: number): void {
+    this.targetPower = null;
+    this.view.showBeaconToss({ x: 0, z: 0 }, null);
+    const result = this.sim.castDropPod(0, x, z);
+    if (!result.ok) {
+      this.note(result.reason ?? 'Drop-pod unavailable');
+      return;
+    }
+    this.note('Beacon planted — drop-pod inbound');
+    this.sfx.beaconToss();
+    this.feel('command');
+  }
+
+  private toggleArcDraw(): void {
+    if (!this.playerUnits().length) {
+      this.note('Select a squad to draw an attack arc');
+      return;
+    }
+    this.arcArmed = !this.arcArmed;
+    this.arcStroke = [];
+    this.arcDrawing = false;
+    this.targetPower = null;
+    this.note(this.arcArmed ? 'Draw Arc — drag across the mesa, release to send' : 'Arc draw cancelled');
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private tryLeverAt(hit: PickHit): boolean {
+    if (!this.view.leverHit(hit.x, hit.z)) return false;
+    this.throwDoctrineLever(hit.x);
+    return true;
+  }
+
+  private throwDoctrineLever(hitX?: number): void {
+    const armory = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'armory' && b.buildLeft <= 0);
+    if (!armory) {
+      this.note('Needs a finished Armory.');
+      return;
+    }
+    const locked = this.sim.kilnOf(0);
+    if (locked) {
+      this.view.throwDoctrineLever(locked);
+      this.sfx.leverClunk(this.cueAt(armory.cx + 1.5, armory.cz + 1.5));
+      this.note('The doctrine is already locked.');
+      this.feel('detent');
+      return;
+    }
+    const mid = armory.cx + 1.5;
+    const fire: KilnFire = hitX !== undefined ? (hitX < mid ? 'lance' : 'plate') : 'lance';
+    this.lockDoctrine(fire);
+  }
+
+  private lockDoctrine(fire: KilnFire): void {
+    const result = this.sim.chooseKiln(0, fire);
+    this.view.throwDoctrineLever(result.ok ? fire : this.sim.kilnOf(0));
+    const armory = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'armory');
+    this.sfx.leverClunk(armory ? this.cueAt(armory.cx + 1.5, armory.cz + 1.5) : undefined);
+    this.feel('command');
+    if (!result.ok) {
+      this.note(result.reason ?? 'The doctrine stays');
+      return;
+    }
+    this.note(fire === 'lance' ? 'Breach Doctrine locked. Rifle Troopers and Railgun Marksmen for the match.' : 'Bulwark Doctrine locked. Bulwarks and Siege Mechs for the match.');
+  }
+
+  private toggleTrench(): void {
+    if (this.context() === 'menu' || this.context() === 'scene') return;
+    if (this.trenchOn) {
+      this.trenchOn = false;
+      this.desktop.trench = false;
+      if (this.trenchSaved) {
+        this.trenchGoal = {
+          yaw: this.trenchSaved.yaw,
+          pitch: this.trenchSaved.pitch,
+          dist: this.trenchSaved.dist,
+          target: this.trenchSaved.target.clone(),
+          tablePos: this.trenchSaved.tablePos.clone(),
+          tableScale: this.trenchSaved.tableScale,
+        };
+      }
+      this.note('Commander view');
+    } else {
+      this.trenchSaved = {
+        yaw: this.desktop.yaw,
+        pitch: this.desktop.pitch,
+        dist: this.desktop.dist,
+        target: this.desktop.target.clone(),
+        tablePos: this.view.table.position.clone(),
+        tableQuat: this.view.table.quaternion.clone(),
+        tableScale: this.view.table.scale.x,
+      };
+      this.trenchOn = true;
+      this.desktop.trench = true;
+      this.trenchGoal = this.trenchPose();
+      this.note('Trench view');
+    }
+    this.trenchBlend = 0;
+    this.sfx.trenchDive();
+    this.feel('select');
+  }
+
+  private trenchFocus(): { x: number; z: number } {
+    const ids = this.playerUnits();
+    if (ids.length) {
+      let x = 0;
+      let z = 0;
+      let n = 0;
+      for (const id of ids) {
+        const unit = this.sim.unitById(id);
+        if (!unit?.alive) continue;
+        x += unit.x;
+        z += unit.z;
+        n++;
+      }
+      if (n) return { x: x / n, z: z / n };
+    }
+    if (this.hover) return { x: this.hover.x, z: this.hover.z };
+    return { x: MAP_W / 2, z: MAP_H / 2 };
+  }
+
+  private trenchPose(): {
+    yaw: number;
+    pitch: number;
+    dist: number;
+    target: THREE.Vector3;
+    tablePos: THREE.Vector3;
+    tableScale: number;
+  } {
+    const focus = this.trenchFocus();
+    const world = this.view.worldPoint(focus.x, this.sim.sampleHeight(focus.x, focus.z) + 0.35, focus.z);
+    const tableScale = 0.16;
+    const tablePos = this.view.table.position.clone();
+    if (this.renderer.xr.isPresenting) {
+      const head = this.renderer.xr.getCamera();
+      head.getWorldPosition(_ear);
+      head.getWorldDirection(_earForward);
+      _earForward.y = 0;
+      if (_earForward.lengthSq() < 1e-4) _earForward.set(0, 0, -1);
+      else _earForward.normalize();
+      const local = new THREE.Vector3(focus.x - MAP_W / 2, 0.2, focus.z - MAP_H / 2).multiplyScalar(tableScale);
+      local.applyQuaternion(this.view.table.quaternion);
+      tablePos.set(
+        _ear.x + _earForward.x * 0.42 - local.x,
+        Math.max(0.55, _ear.y - 0.18) - local.y,
+        _ear.z + _earForward.z * 0.42 - local.z,
+      );
+    }
+    return {
+      yaw: this.desktop.yaw,
+      pitch: 0.34,
+      dist: 0.42,
+      target: world,
+      tablePos,
+      tableScale,
+    };
+  }
+
+  private updateTrench(dt: number): void {
+    if (!this.trenchGoal) return;
+    this.trenchBlend = Math.min(1, this.trenchBlend + dt / 0.55);
+    if (!this.renderer.xr.isPresenting) {
+      if (this.trenchBlend < 1) {
+        this.desktop.yaw = this.trenchGoal.yaw;
+        this.desktop.pitch += (this.trenchGoal.pitch - this.desktop.pitch) * Math.min(1, dt * 6);
+        this.desktop.dist += (this.trenchGoal.dist - this.desktop.dist) * Math.min(1, dt * 6);
+        this.desktop.target.lerp(this.trenchGoal.target, Math.min(1, dt * 6));
+        return;
+      }
+      // Arrive, then leave the camera free so pan, orbit, and zoom still work at trench height.
+      this.desktop.yaw = this.trenchGoal.yaw;
+      this.desktop.pitch = this.trenchGoal.pitch;
+      this.desktop.dist = this.trenchGoal.dist;
+      this.desktop.target.copy(this.trenchGoal.target);
+      if (!this.trenchOn) this.trenchSaved = null;
+      this.trenchGoal = null;
+      return;
+    }
+    if (this.trenchBlend < 1) {
+      this.view.table.position.lerp(this.trenchGoal.tablePos, Math.min(1, dt * 5));
+      const scale = this.view.table.scale.x + (this.trenchGoal.tableScale - this.view.table.scale.x) * Math.min(1, dt * 5);
+      this.view.table.scale.setScalar(scale);
+      if (this.trenchSaved) this.view.table.quaternion.copy(this.trenchSaved.tableQuat);
+      return;
+    }
+    this.view.table.position.copy(this.trenchGoal.tablePos);
+    this.view.table.scale.setScalar(this.trenchGoal.tableScale);
+    if (this.trenchSaved) this.view.table.quaternion.copy(this.trenchSaved.tableQuat);
+    if (!this.trenchOn) this.trenchSaved = null;
+    this.trenchGoal = null;
+  }
+
   private triggerScanPower(): void {
     if (this.sim.scanCooldown[0] > 0) {
       this.note(`Scan cooling (${Math.ceil(this.sim.scanCooldown[0])}s).`);
@@ -2982,6 +3384,11 @@ class Match {
     this.desktop.pitch = 0.96;
     this.desktop.dist = 1.7;
     this.desktop.target.set(0, 0.95, -0.45);
+    this.desktop.trench = false;
+    this.trenchOn = false;
+    this.trenchBlend = 0;
+    this.trenchSaved = null;
+    this.trenchGoal = null;
   }
 
   screenPoint(x: number, y: number, z: number): { x: number; y: number } | null {
@@ -3048,7 +3455,10 @@ class Match {
       return;
     }
     const steps = Math.max(0, Math.min(2400, Math.round(seconds / 0.05)));
-    for (let i = 0; i < steps; i++) this.sim.update(0.05);
+    for (let i = 0; i < steps; i++) {
+      this.sim.update(0.05);
+      this.consumeEvents();
+    }
   }
 }
 

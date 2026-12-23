@@ -57,7 +57,11 @@ export type HudAction =
   | 'queue.cancel'
   | 'table.tilt.step'
   | 'table.recenter'
-  | 'coach.skip';
+  | 'coach.skip'
+  | 'drop.beacon'
+  | 'camera.trench'
+  | 'order.arc'
+  | 'doctrine.lever';
 
 export type SelectionContext =
   | 'placement'
@@ -119,7 +123,7 @@ export function buildContextCommands(
   selected: ReadonlySet<number>,
   buildMenuOpen: boolean,
   buildGhost: BuildingKind | null,
-  targetPower: 'scan' | 'overcharge' | 'patrol' | null = null,
+  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | null = null,
 ): ContextMenuState {
   if (targetPower === 'patrol') {
     return {
@@ -132,13 +136,13 @@ export function buildContextCommands(
     };
   }
   if (targetPower) {
-    const label = targetPower === 'scan' ? 'Scan Flare (7.5m)' : 'Overcharge (6.5m)';
+    const label = targetPower === 'scan' ? 'Scan Flare (7.5m)' : targetPower === 'drop' ? 'Drop-pod beacon' : 'Overcharge (6.5m)';
     return {
       kind: 'placement',
       title: `Aim ${label}`,
       help: `<b>Aiming ${label}</b> · Left click / trigger casts here · Press 5 again for quick-cast · Right click / Esc cancels`,
       slots: [
-        { id: targetPower === 'scan' ? 'power.scan' : 'power.overcharge', label: 'Quick Cast', sub: targetPower === 'scan' ? 'Obelisk / enemy' : 'combat squad', key: '1', enabled: true },
+        { id: targetPower === 'scan' ? 'power.scan' : targetPower === 'drop' ? 'drop.beacon' : 'power.overcharge', label: 'Quick Cast', sub: targetPower === 'scan' ? 'Obelisk / enemy' : targetPower === 'drop' ? 'mesa landing' : 'combat squad', key: '1', enabled: true },
         { id: 'build.cancel', label: 'Cancel', sub: 'Esc / Right-click', key: '2', enabled: true },
       ],
     };
@@ -346,7 +350,7 @@ export function resolveHoverIntent(
   selected: ReadonlySet<number>,
   hit: PickHit | null,
   buildGhost: BuildingKind | null,
-  targetPower: 'scan' | 'overcharge' | 'patrol' | null = null,
+  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | null = null,
 ): HoverIntent | null {
   if (!hit) return null;
   if (targetPower) {
@@ -354,7 +358,7 @@ export function resolveHoverIntent(
       return { label: 'Set Patrol waypoint (loop & guard)', tone: 'move' };
     }
     return {
-      label: targetPower === 'scan' ? 'Drop Scan Flare (7.5m reveal)' : 'Cast Overcharge (6.5m surge)',
+      label: targetPower === 'scan' ? 'Drop Scan Flare (7.5m reveal)' : targetPower === 'drop' ? 'Toss drop-pod beacon' : 'Cast Overcharge (6.5m surge)',
       tone: targetPower === 'scan' ? 'build' : 'gather',
     };
   }

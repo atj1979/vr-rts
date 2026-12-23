@@ -120,6 +120,60 @@ The mesa can tip toward you so a long match is not an hour of looking down. The 
 
 The actions are `table.tilt.near`, `table.tilt.far`, and `table.tilt.step`.
 
+## Phase 2 tactile interactions
+
+`B` still opens Build. `T` still starts a workshop job. The four Phase 2 verbs use free keys and compact **Beacon / Trench / Arc / Lever** buttons on the side rail (desktop and iPhone) and the wrist (headset). Existing tap, hold, pan, box-select, pinch, and twist stay as they are.
+
+### Drop-pod beacon
+
+Needs a finished Armory, a locked doctrine, 25 Crystal, 20 Fuel, and spare crew. Breach drops three Rifle Troopers. Bulwark drops two Bulwarks. The beacon plants, a pod streaks in, and the squad lands after about a second. Cooldown is 42 seconds.
+
+| Path | How |
+| --- | --- |
+| Desktop | `O` or **Beacon** arms the toss. The next click on the mesa shows the parabola and plants the beacon. Right click or Esc stows it. |
+| Touch | Tap **Beacon**, then tap the landing cell. |
+| Headset | **Beacon** on the wrist, or grab the lit beacon and toss. Point at the mesa; the arc preview follows the aim. Trigger or pinch tosses. |
+
+Action: `drop.beacon`.
+
+### Trench-level zoom
+
+Dives from the commander tabletop to soldier eye-level on the selected squad (or the current hover / camera focus) and pops back without changing yaw.
+
+| Path | How |
+| --- | --- |
+| Desktop | `Y` or **Trench**. Press again to return. After the dive, pan, orbit, and zoom still work. |
+| Touch | Tap **Trench**. Tap, hold, drag, pinch, and twist stay the same. |
+| Headset | Thumbstick click, both-hand pinch, **Trench** on the wrist, or `Y`. The table scales up and rises so the squad sits at eye height. The headset does not roll or tilt. After the dive, the table can still be moved. |
+
+Action: `camera.trench`.
+
+### Armory doctrine lever
+
+A glowing lever sits on the near face of a finished Armory. Breach leans left (coral), Bulwark leans right (brass). The lock is still permanent for the match.
+
+| Path | How |
+| --- | --- |
+| Desktop | Click the lever (left half Breach, right half Bulwark), or `K` / **Lever**. After the lock, the lever clunks and stays. |
+| Touch | Tap the lever, or tap **Lever**. |
+| Headset | Grip or fist the lever and pull, or point and trigger / pinch it. **Lever** on the wrist throws it the same way. |
+
+Action: `doctrine.lever`. Dock slots **1** / **2** still lock Breach / Bulwark while the Armory is selected.
+
+### Drawn attack arcs
+
+With a squad selected, sketch a curve and release. Units attack-move along the waypoints. The trail fades as they advance. Right-click with a little drift still commands. Shift + right drag still pans. Left drag still box-selects unless **Arc** is armed.
+
+| Path | How |
+| --- | --- |
+| Desktop | `U` or **Arc**, then drag the curve and release. Alt + right-drag also sketches an arc. |
+| Touch | Tap **Draw Arc** (**Arc**), then drag across the mesa and lift. One-finger pan returns after the stroke. |
+| Headset | With a squad selected, hold trigger or pinch on a selected unit and sweep the mesa, then release. **Arc** on the wrist arms the same draw. Trigger-drag that starts off the selection still box-selects. |
+
+Action: `order.arc`.
+
+Pass — `tests/phase2.spec.ts`, `tests/xr/phase2.spec.ts`, `tests/xr/phase2-touch.spec.ts`, and `tests/xr/phase2-vr.spec.ts`.
+
 ## Where sound sits
 
 Hits, the contact alarm, and a finished hall are synthesized from the cell they belong to. The listener sits on the head: the orbit camera on a screen, the headset pose in VR. Turning toward the fight moves that cue into the front of the mix. Select, command, and the other interface tones stay unplaced. Master volume and mute still own the whole bus, including the placed cues. iOS silent mode still mutes WebAudio.
@@ -211,6 +265,10 @@ Two actions may share one input on purpose. Grip hold is both `table.grab` and `
 | `camera.pan.pointer` | Shift + right drag |
 | `camera.zoom.in` / `out` | Wheel, and the right stick Y |
 | `camera.home` / `camera.reset` | Space / V |
+| `camera.trench` | Y |
+| `drop.beacon` | O |
+| `order.arc` | U, Alt + right drag |
+| `doctrine.lever` | K |
 | `alert.look` | L |
 | `camera.focus` | Minimap (no device binding; the widget emits it) |
 | `table.grab` / `table.scale` | Grip hold and fist hold |

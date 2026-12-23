@@ -77,6 +77,8 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   await lookAt(page, 'train.rampart');
   await page.waitForTimeout(500);
   for (let n = 0; n < 14; n++) {
+    const snap = await state(page);
+    if (!snap.selection.includes(armory!.id)) await selectArmory(page, armory!.world!);
     const why = (await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
     if (/Crystal|Fuel/.test(why)) break;
     if (why.includes('Queue')) {
@@ -85,12 +87,22 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
     }
     await poke(page, 'train.dart');
   }
+  if (!(await state(page)).selection.includes(armory!.id)) await selectArmory(page, armory!.world!);
   await lookAt(page, 'train.dart');
-  const blocked = (await state(page)).slots?.find((slot) => slot.id === 'train.dart');
-  expect(blocked?.why ?? '').toMatch(/Crystal|Fuel/);
+  await expect.poll(async () => {
+    const snap = await state(page);
+    if (!snap.selection.includes(armory!.id)) await selectArmory(page, armory!.world!);
+    return (await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
+  }, { timeout: 8_000 }).toMatch(/Crystal|Fuel/);
   expect((await state(page)).buildings.find((b) => b.id === armory!.id)?.queue.join(' ')).toContain('dart');
   await page.waitForTimeout(800);
 });
+
+async function selectArmory(page: Page, world: { x: number; y: number; z: number }): Promise<void> {
+  await aim(page, 'right', world, { x: world.x, y: world.y + 0.4, z: world.z + 0.08 });
+  await tap(page, 'right', 'trigger');
+  await frames(page, 4);
+}
 
 async function fillCrew(page: Page): Promise<void> {
   for (let step = 0; step < 24; step++) {

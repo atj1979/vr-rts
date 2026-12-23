@@ -43,6 +43,13 @@ export interface GlassState {
   camera: { target: number[]; yaw: number; pitch: number; dist: number };
   resources: { shard: number; flux: number; cinder: number; prism: number; geode: number; crewUsed: number; crewMax: number };
   kiln?: 'lance' | 'plate' | null;
+  dropCooldown?: number;
+  pendingDrops?: { x: number; z: number; left: number }[];
+  trench?: boolean;
+  trenchBlend?: number;
+  beaconArmed?: boolean;
+  arcArmed?: boolean;
+  arcStroke?: { x: number; z: number }[];
   profile: { id: string; name: string; wrist: string };
   profiles: { id: string; name: string; wrist: string }[];
   context: string;
