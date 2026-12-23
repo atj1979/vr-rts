@@ -44,6 +44,8 @@ import {
 } from './input/index.ts';
 import { factionName, factionShort, skinForOwner, weaponVoice, type RivalId } from './theme/frontier.ts';
 import { simplifyArc, type MapPoint } from './sim/phase2.ts';
+import { DECK_CYCLE, DECK_LABEL, tetherAnchorHit, type DeckFocus } from './sim/phase3.ts';
+import { LEAN_UNDER } from './input/lean.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
 import { buildingRoleCard, featureRoleCard, nodeRoleCard, obeliskRoleCard, unitRoleCard } from './ui/role-hints.ts';
@@ -563,6 +565,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
     if (params.has('strike')) session.armStrike();
     if (params.has('nick')) session.armNick();
+    if (params.has('tunnel')) session.armTunnel();
     if (params.has('paused')) session.holdMatch();
     if (mode === 'gallery') await ensureGallery();
     if (mode === 'dev') await ensureDevMenu();
@@ -806,6 +809,12 @@ class Match {
   private leverPull: { hand: number; x0: number } | null = null;
   private stickClickWas = [false, false];
   private pinchDiveWas = false;
+  private tetherArmed = false;
+  private tetherFrom: { bridgeId: number; end: 'a' | 'b'; x: number; z: number } | null = null;
+  private tetherGrip: { hand: number; bridgeId: number; end: 'a' | 'b'; x: number; z: number } | null = null;
+  private deckFocus: DeckFocus = 'all';
+  private tunnelOnce = false;
+  private tunnelRumbleT = 0;
   buildMenuOpen = false;
   hover: PickHit | null = null;
   userPaused = false;
@@ -962,6 +971,11 @@ class Match {
     this.nickOnce = true;
   }
 
+  /** Harness/proof hook: spawns a deterministic subterranean Brood tunnel near the player side. */
+  armTunnel(): void {
+    this.tunnelOnce = true;
+  }
+
   private currentContextMenu(): ContextMenuState {
     return buildContextCommands(this.sim, this.selected, this.buildMenuOpen, this.build, this.targetPower);
   }
@@ -1027,6 +1041,7 @@ class Match {
     this.seed = opts.seed;
     this.harness.instantBuild = opts.instantBuild;
     this.pauseAi = opts.pauseAi;
+    this.sim.pauseTunnels = opts.pauseAi;
     this.revealMap = opts.revealMap;
     this.restart(opts.seed, this.mapId);
     if (!this.activeTrial) {
@@ -1147,6 +1162,8 @@ class Match {
         : this.desktopHover(commandHover);
     this.updateGhost();
     this.updateBeaconPreview();
+    this.updateTetherPreview();
+    this.tickTunnelHaptics(dt);
     this.collectArcStroke();
     this.updateTrench(dt);
     if (this.sim.winner === null && !menuOpen && !this.userPaused) this.stepSim(dt);
@@ -1351,6 +1368,37 @@ class Match {
       beaconArmed: this.targetPower === 'drop',
       arcArmed: this.arcArmed,
       arcStroke: this.arcStroke.map((point) => ({ x: point.x, z: point.z })),
+      tetherArmed: this.tetherArmed,
+      tetherFrom: this.tetherFrom ? { ...this.tetherFrom } : null,
+      deckFocus: this.deckFocus,
+      tethers: this.sim.tethers.map((bridge) => {
+        const ya = this.sim.sampleHeight(bridge.ax, bridge.az) + 0.6;
+        const yb = this.sim.sampleHeight(bridge.bx, bridge.bz) + 0.6;
+        const wa = this.view.worldPoint(bridge.ax, ya, bridge.az);
+        const wb = this.view.worldPoint(bridge.bx, yb, bridge.bz);
+        return {
+          id: bridge.id,
+          ax: bridge.ax,
+          az: bridge.az,
+          bx: bridge.bx,
+          bz: bridge.bz,
+          linked: bridge.linked,
+          owner: bridge.owner,
+          screenA: this.screenOf(bridge.ax, ya, bridge.az),
+          screenB: this.screenOf(bridge.bx, yb, bridge.bz),
+          worldA: { x: wa.x, y: wa.y, z: wa.z },
+          worldB: { x: wb.x, y: wb.y, z: wb.z },
+        };
+      }),
+      tunnels: this.sim.tunnels.map((t) => ({
+        id: t.id,
+        x: t.x,
+        z: t.z,
+        targetX: t.targetX,
+        targetZ: t.targetZ,
+        progress: t.progress,
+        active: t.active,
+      })),
       profile: { id: profile.id, name: profile.name, wrist: profile.wrist },
       profiles: store.profiles.map((item) => ({ id: item.id, name: item.name, wrist: item.wrist })),
       context: this.context(),
@@ -1549,6 +1597,8 @@ class Match {
       this.toggleArcDraw();
     });
     play('doctrine.lever', () => this.throwDoctrineLever());
+    play('tether.bridge', () => this.toggleTetherBridge());
+    play('level.focus', () => this.cycleDeckFocus());
     play('queue.cancel', () => this.cancelQueuedUnit());
     onAction('table.tilt.near', () => this.tipTable(-1));
     onAction('table.tilt.far', () => this.tipTable(1));
@@ -1629,6 +1679,10 @@ class Match {
     this.buildMenuOpen = false;
     const hit = this.pick(pulse, false);
     if (hit && hit.kind === 'ground' && this.tryLeverAt(hit)) return;
+    if (this.tetherArmed && hit) {
+      this.pickTetherAnchorAt(hit.x, hit.z);
+      return;
+    }
     if (hit && (hit.kind === 'unit' || hit.kind === 'building')) {
       this.pickEntity(hit.id, additive, pulse.hand);
       return;
@@ -1661,6 +1715,10 @@ class Match {
     if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
     const selectHit = this.pick(pulse, false);
     if (selectHit && this.tryLeverAt(selectHit)) return;
+    if (this.tetherArmed && selectHit) {
+      this.pickTetherAnchorAt(selectHit.x, selectHit.z);
+      return;
+    }
     if (this.hover && this.tryLeverAt(this.hover) && this.playerUnits().length === 0) return;
     if (selectHit && (selectHit.kind === 'unit' || selectHit.kind === 'building') && this.owns(selectHit)) {
       this.pickEntity(selectHit.id, this.modifier, pulse.hand);
@@ -2224,6 +2282,14 @@ class Match {
     this.trenchBlend = 0;
     this.trenchSaved = null;
     this.desktop.trench = false;
+    this.tetherArmed = false;
+    this.tetherFrom = null;
+    this.tetherGrip = null;
+    this.deckFocus = 'all';
+    this.desktop.underView = false;
+    this.hud.setDeckFocusLabel(DECK_LABEL.all);
+    this.view.phase3.setDeckFocus('all', this.sim);
+    this.view.phase3.showTetherPreview(null, null);
     this.buildMenuOpen = false;
     this.userPaused = false;
     this.hud.setMatchPaused(false);
@@ -2712,6 +2778,25 @@ class Match {
         this.note(`Drop-pod landed — ${event.count} reinforcements`);
         this.sfx.dropImpact(this.cueAt(event.x, event.z));
         this.feel('ready');
+      } else if (event.type === 'tetherLinked' && event.owner === 0) {
+        this.view.addWave(event.x, event.z, 2.2, '#7ef0e4', 0.65);
+        this.view.addCallout(event.x, event.z, 'TETHER LINKED!', '#7ef0e4');
+        this.note('Tether bridge linked — flank crossing open');
+        this.sfx.tetherLock(this.cueAt(event.x, event.z));
+        this.feel('ready');
+      } else if (event.type === 'tunnelWarning') {
+        this.view.addWave(event.targetX, event.targetZ, 2.0, '#45f086', 0.75);
+        this.view.addCallout(event.targetX, event.targetZ, 'TUNNEL ALERT!', '#45f086');
+        this.note('Brood tunneling detected — tilt under deck or check minimap');
+        this.sfx.tunnelRumble(this.cueAt(event.x, event.z));
+        this.feel('tunnel', this.nearestHandToMap(event.x, event.z));
+      } else if (event.type === 'tunnelBreach') {
+        this.view.addWave(event.x, event.z, 2.6, '#45f086', 0.8);
+        this.view.addBurst(event.x, event.z, 12, '#45f086', 3.0, 0.9);
+        this.view.addCallout(event.x, event.z, 'BROOD BREACH!', '#45f086');
+        this.note(`Brood tunnel surfaced — ${event.count} Raiders!`);
+        this.sfx.tunnelRumble(this.cueAt(event.x, event.z));
+        this.feel('tunnel', this.nearestHandToMap(event.x, event.z));
       } else if (event.type === 'scanFlare' && event.owner === 0) {
         this.view.addWave(event.x, event.z, 3.2, '#ffe066', 0.55);
         this.view.addPing(event.x, event.z);
@@ -2901,6 +2986,10 @@ class Match {
       const foundry = this.sim.buildings.find((building) => building.alive && building.owner === 0 && building.kind === 'foundry');
       if (foundry) this.sim.debugEnemyHit(foundry.id, 80);
     }
+    if (this.tunnelOnce && this.sim.winner === null) {
+      this.tunnelOnce = false;
+      this.sim.spawnBroodTunnel(12, 14, 12);
+    }
     if (this.nickOnce && this.sim.winner === null) {
       this.nickOnce = false;
       const courier = this.sim.units.find((unit) => unit.alive && unit.owner === 0 && unit.kind === 'courier');
@@ -2984,6 +3073,23 @@ class Match {
         if (Math.abs(dx) > 0.03) this.lockDoctrine(dx < 0 ? 'lance' : 'plate');
         else this.throwDoctrineLever();
       }
+      // Physical VR grip-pull tether anchor to anchor
+      if ((hand.gripDown || hand.fistDown) && this.hover) {
+        const anchor = tetherAnchorHit(this.sim.tethers, this.hover.x, this.hover.z, 2.4);
+        if (anchor) {
+          this.tetherGrip = { hand: hand.index, bridgeId: anchor.bridge.id, end: anchor.end, x: anchor.x, z: anchor.z };
+        }
+      }
+      if (this.tetherGrip && this.tetherGrip.hand === hand.index && (hand.gripUp || hand.fistUp)) {
+        const grip = this.tetherGrip;
+        this.tetherGrip = null;
+        if (this.hover) {
+          const dest = tetherAnchorHit(this.sim.tethers, this.hover.x, this.hover.z, 3.0);
+          if (dest && dest.bridge.id === grip.bridgeId && dest.end !== grip.end) {
+            this.linkTetherBridge(grip.bridgeId);
+          }
+        }
+      }
     }
     const pinching = snapshot.xr.filter((hand) => hand.pinch).length >= 2;
     if (pinching && !this.pinchDiveWas) this.toggleTrench();
@@ -3043,6 +3149,128 @@ class Match {
     this.sfx.command();
     this.feel('command');
     return true;
+  }
+
+  private toggleTetherBridge(): void {
+    this.tetherArmed = !this.tetherArmed;
+    this.tetherFrom = null;
+    if (this.tetherArmed) {
+      this.build = null;
+      this.buildMenuOpen = false;
+      this.targetPower = null;
+      this.arcArmed = false;
+      this.note('Bridge — click/tap or pull one tether anchor to its pair (40 Crystal, 15 Fuel)');
+    } else {
+      this.view.phase3.showTetherPreview(null, null);
+      this.note('Bridge tool stowed');
+    }
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private pickTetherAnchorAt(x: number, z: number): void {
+    const anchor = tetherAnchorHit(this.sim.tethers, x, z, 3.0);
+    if (!anchor) {
+      this.note('Aim closer to a glowing tether anchor pylon');
+      return;
+    }
+    if (!this.tetherFrom || this.tetherFrom.bridgeId !== anchor.bridge.id) {
+      this.tetherFrom = { bridgeId: anchor.bridge.id, end: anchor.end, x: anchor.x, z: anchor.z };
+      this.note('Now select the matching anchor to link the bridge');
+      this.sfx.select();
+      this.feel('select');
+      return;
+    }
+    if (this.tetherFrom.end === anchor.end) {
+      this.note('Select the opposite anchor pylon on this span');
+      return;
+    }
+    this.linkTetherBridge(anchor.bridge.id);
+    this.tetherArmed = false;
+    this.tetherFrom = null;
+    this.view.phase3.showTetherPreview(null, null);
+  }
+
+  private linkTetherBridge(bridgeId: number): void {
+    const result = this.sim.linkTether(0, bridgeId);
+    if (!result.ok) {
+      this.note(result.reason ?? 'Could not link tether bridge');
+      return;
+    }
+    this.view.phase3.showTetherPreview(null, null);
+  }
+
+  private updateTetherPreview(): void {
+    const src = this.tetherFrom ?? this.tetherGrip;
+    if (!src || !this.hover) {
+      this.view.phase3.showTetherPreview(null, null);
+      return;
+    }
+    const sy = this.sim.sampleHeight(src.x, src.z);
+    const ey = this.sim.sampleHeight(this.hover.x, this.hover.z);
+    this.view.phase3.showTetherPreview({ x: src.x, y: sy, z: src.z }, { x: this.hover.x, y: ey, z: this.hover.z });
+  }
+
+  private cycleDeckFocus(): void {
+    if (this.context() === 'menu' || this.context() === 'scene') return;
+    const idx = DECK_CYCLE.indexOf(this.deckFocus);
+    this.deckFocus = DECK_CYCLE[(idx + 1) % DECK_CYCLE.length]!;
+    this.hud.setDeckFocusLabel(DECK_LABEL[this.deckFocus]);
+    this.view.phase3.setDeckFocus(this.deckFocus, this.sim);
+    if (this.deckFocus === 'under') {
+      this.view.setLean(LEAN_UNDER);
+      this.desktop.underView = true;
+      if (!this.renderer.xr.isPresenting) {
+        this.desktop.pitch = -0.08;
+        this.desktop.dist = Math.max(this.desktop.dist, 2.35);
+      }
+      this.note('Underside hull view — inspect drifting sub-shards & Brood tunnel veins');
+    } else {
+      this.desktop.underView = false;
+      if (this.deckFocus === 'all') {
+        this.view.setLean(this.restingLean());
+        if (!this.renderer.xr.isPresenting) this.desktop.pitch = Math.max(0.65, this.desktop.pitch);
+        this.note('Full shard view');
+      } else if (this.deckFocus === 'upper') {
+        this.view.setLean(-0.22);
+        this.note('Upper overlook focus');
+      } else {
+        this.view.setLean(0);
+        this.note('Main deck focus');
+      }
+    }
+    this.sfx.deckShift();
+    this.feel('detent');
+  }
+
+  private nearestHandToMap(x: number, z: number): 'left' | 'right' | undefined {
+    if (!this.pointers.length) return undefined;
+    const world = this.view.worldPoint(x, this.sim.sampleHeight(x, z), z);
+    let best: 'left' | 'right' | undefined;
+    let bestD = Infinity;
+    for (const p of this.pointers) {
+      if (p.hand !== 'left' && p.hand !== 'right') continue;
+      const d = Math.hypot(p.position[0] - world.x, p.position[1] - world.y, p.position[2] - world.z);
+      if (d < bestD) {
+        bestD = d;
+        best = p.hand;
+      }
+    }
+    return best;
+  }
+
+  private tickTunnelHaptics(dt: number): void {
+    const active = this.sim.tunnels.find((t) => t.active);
+    if (!active) {
+      this.tunnelRumbleT = 0;
+      return;
+    }
+    this.tunnelRumbleT -= dt;
+    if (this.tunnelRumbleT <= 0) {
+      this.tunnelRumbleT = 0.85;
+      const hand = this.nearestHandToMap(active.x, active.z);
+      if (hand) this.feel('tunnel', hand);
+    }
   }
 
   private triggerDropBeacon(): void {

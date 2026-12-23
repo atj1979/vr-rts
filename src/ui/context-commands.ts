@@ -61,7 +61,9 @@ export type HudAction =
   | 'drop.beacon'
   | 'camera.trench'
   | 'order.arc'
-  | 'doctrine.lever';
+  | 'doctrine.lever'
+  | 'tether.bridge'
+  | 'level.focus';
 
 export type SelectionContext =
   | 'placement'

@@ -407,6 +407,8 @@ function desktopPlay(): Binding[] {
     key('KeyY', 'camera.trench'),
     key('KeyU', 'order.arc'),
     key('KeyK', 'doctrine.lever'),
+    key('KeyJ', 'tether.bridge'),
+    key('Tab', 'level.focus'),
     key('KeyZ', 'group.smart.1'),
     key('KeyX', 'group.smart.2'),
     key('KeyC', 'group.smart.3'),

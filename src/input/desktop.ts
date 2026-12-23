@@ -228,7 +228,8 @@ export class DesktopControls {
 
   orbit(dyaw: number, dpitch: number): void {
     this.yaw += dyaw;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + dpitch, this.trench ? 0.18 : 0.35, 1.25);
+    const minPitch = this.underView ? -0.22 : this.trench ? 0.18 : 0.35;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dpitch, minPitch, 1.25);
   }
 
   zoom(factor: number): void {
@@ -238,6 +239,8 @@ export class DesktopControls {
 
   /** Trench-level lets the orbit camera sit closer to the mesa. */
   trench = false;
+  /** Underside view lets the orbit camera dip below the rim to inspect floating shard hulls and Brood tunnels. */
+  underView = false;
 
   slide(dx: number, dy: number): void {
     const { forward, right } = this.basis();
@@ -547,6 +550,7 @@ export class DesktopControls {
     if (
       ev.code.startsWith('Arrow') ||
       ev.code === 'Space' ||
+      ev.code === 'Tab' ||
       /^F[1-4]$/.test(ev.code) ||
       ((ev.ctrlKey || ev.metaKey) && ev.code.startsWith('Digit'))
     ) {

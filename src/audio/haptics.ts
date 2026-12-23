@@ -1,11 +1,12 @@
 /** Short controller and phone pulses for orders the player already gave. No samples. */
 
-export type HapticReason = 'select' | 'command' | 'place' | 'alarm' | 'ready' | 'hit' | 'detent';
+export type HapticReason = 'select' | 'command' | 'place' | 'alarm' | 'ready' | 'hit' | 'detent' | 'tunnel';
 
 export interface HapticPulse {
   reason: HapticReason;
   intensity: number;
   duration: number;
+  hand?: 'left' | 'right';
 }
 
 const PATTERN: Record<HapticReason, { intensity: number; duration: number; gap: number }> = {
@@ -16,6 +17,7 @@ const PATTERN: Record<HapticReason, { intensity: number; duration: number; gap: 
   ready: { intensity: 0.4, duration: 26, gap: 40 },
   hit: { intensity: 0.32, duration: 14, gap: 90 },
   detent: { intensity: 0.14, duration: 8, gap: 60 },
+  tunnel: { intensity: 0.42, duration: 95, gap: 650 },
 };
 
 interface Rumbler {
@@ -38,8 +40,8 @@ export class Haptics {
     if (now - (this.lastAt[reason] ?? -1000) < pattern.gap) return false;
     this.lastAt[reason] = now;
     this.count += 1;
-    this.last = { reason, intensity: pattern.intensity, duration: pattern.duration };
     const targetHand = reason === 'alarm' || reason === 'ready' || !hand || hand === 'either' || hand === 'none' ? undefined : hand;
+    this.last = { reason, intensity: pattern.intensity, duration: pattern.duration, hand: targetHand };
     this.buzz(pattern.intensity, pattern.duration, reason === 'alarm', targetHand);
     return true;
   }

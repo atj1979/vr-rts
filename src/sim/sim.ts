@@ -48,6 +48,16 @@ import type { RivalId } from '../theme/frontier.ts';
 import { DOCTRINE_LABEL, factionShort, rivalProfile } from '../theme/frontier.ts';
 import { DROP_COOLDOWN, DROP_COST, DROP_DELAY, dropSquadFor, simplifyArc, type MapPoint } from './phase2.ts';
 import {
+  generateTetherBridges,
+  TETHER_COST,
+  TUNNEL_DURATION,
+  TUNNEL_FIRST_AT,
+  TUNNEL_INTERVAL,
+  tunnelPointAt,
+  type BroodTunnel,
+  type TetherBridge,
+} from './phase3.ts';
+import {
   generateMap,
   sampleHeight,
   SURFACE_CAUSEWAY,
@@ -212,7 +222,10 @@ export type SimEvent =
   | { type: 'scanFlare'; owner: Owner; x: number; z: number }
   | { type: 'overcharge'; owner: Owner; x: number; z: number; count: number }
   | { type: 'dropBeacon'; owner: Owner; x: number; z: number }
-  | { type: 'dropImpact'; owner: Owner; x: number; z: number; count: number };
+  | { type: 'dropImpact'; owner: Owner; x: number; z: number; count: number }
+  | { type: 'tetherLinked'; owner: Owner; bridgeId: number; x: number; z: number }
+  | { type: 'tunnelWarning'; tunnelId: number; x: number; z: number; targetX: number; targetZ: number }
+  | { type: 'tunnelBreach'; tunnelId: number; x: number; z: number; count: number };
 
 export interface ObeliskState {
   x: number;
@@ -313,6 +326,11 @@ export class Simulation {
   overchargeCooldown: [number, number] = [0, 0];
   dropCooldown: [number, number] = [0, 0];
   pendingDrops: { owner: Owner; x: number; z: number; left: number; fire: KilnFire }[] = [];
+  tethers: TetherBridge[] = [];
+  tunnels: BroodTunnel[] = [];
+  pauseTunnels = false;
+  private nextTunnelAt = TUNNEL_FIRST_AT;
+  private nextTunnelId = 1;
   readonly stats = {
     unitsTrained: [0, 0] as [number, number],
     relicsClaimed: [0, 0] as [number, number],
@@ -414,6 +432,7 @@ export class Simulation {
       this.players[0].flux = 140;
       this.players[0].cinder = 140;
     }
+    this.tethers = generateTetherBridges(this.map.heights, this.map.terrainBlocked, this.map.mapId, this.map.sites);
     this.rebuildBlocked();
     this.spawnStartingCouriers(0);
     if (!this.sandbox) this.spawnStartingCouriers(1);
@@ -570,6 +589,95 @@ export class Simulation {
     return tryAt(x, z) ?? tryAt(x + 1, z) ?? tryAt(x - 1, z) ?? tryAt(x, z + 1) ?? { x, z };
   }
 
+  /** Check whether a tether bridge can be linked right now. */
+  tetherBlock(owner: Owner, bridgeId: number): string | null {
+    const bridge = this.tethers.find((b) => b.id === bridgeId);
+    if (!bridge) return 'Missing tether anchor.';
+    if (bridge.linked) return 'Tether bridge already linked.';
+    const stock = this.players[owner];
+    if (stock.shard < TETHER_COST.shard) return `Need ${TETHER_COST.shard} ${RESOURCE_LABEL.shard}.`;
+    if (stock.flux < TETHER_COST.flux) return `Need ${TETHER_COST.flux} ${RESOURCE_LABEL.flux}.`;
+    return null;
+  }
+
+  /** Spend Crystal + Fuel to physically lock a tether bridge and open the flank span to pathing. */
+  linkTether(owner: Owner, bridgeId: number): { ok: boolean; reason?: string } {
+    const blocked = this.tetherBlock(owner, bridgeId);
+    if (blocked) return { ok: false, reason: blocked };
+    const bridge = this.tethers.find((b) => b.id === bridgeId)!;
+    this.players[owner].shard -= TETHER_COST.shard;
+    this.players[owner].flux -= TETHER_COST.flux;
+    bridge.linked = true;
+    bridge.owner = owner;
+    this.rebuildBlocked();
+    const mx = (bridge.ax + bridge.bx) * 0.5;
+    const mz = (bridge.az + bridge.bz) * 0.5;
+    this.events.push({ type: 'tetherLinked', owner, bridgeId: bridge.id, x: mx, z: mz });
+    return { ok: true };
+  }
+
+  /** Launch a subterranean Varn Brood tunnel heading toward `(targetX, targetZ)`. */
+  spawnBroodTunnel(targetX?: number, targetZ?: number, duration = TUNNEL_DURATION): BroodTunnel {
+    const aiRig = this.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
+    const playerRig = this.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    const startX = aiRig ? aiRig.cx + 1.5 : MAP_W - 6.5;
+    const startZ = aiRig ? aiRig.cz + 1.5 : MAP_H - 6.5;
+    const rawTx = targetX ?? (playerRig ? playerRig.cx + 6.5 : 13);
+    const rawTz = targetZ ?? (playerRig ? playerRig.cz + 6.5 : 13);
+    const tx = Math.max(3, Math.min(MAP_W - 3, rawTx));
+    const tz = Math.max(3, Math.min(MAP_H - 3, rawTz));
+    const tunnel: BroodTunnel = {
+      id: this.nextTunnelId++,
+      startX,
+      startZ,
+      targetX: tx,
+      targetZ: tz,
+      x: startX,
+      z: startZ,
+      progress: 0,
+      duration: Math.max(2, duration),
+      active: true,
+      surfaced: false,
+    };
+    this.tunnels.push(tunnel);
+    this.events.push({ type: 'tunnelWarning', tunnelId: tunnel.id, x: tunnel.x, z: tunnel.z, targetX: tx, targetZ: tz });
+    return tunnel;
+  }
+
+  private updateTunnels(dt: number): void {
+    if (!this.sandbox && !this.pauseTunnels && this.rival === 'varn' && this.time >= this.nextTunnelAt) {
+      const liveCount = this.tunnels.filter((t) => t.active).length;
+      if (liveCount < 1 && this.buildings.some((b) => b.alive && b.owner === 1 && b.kind === 'foundry')) {
+        this.spawnBroodTunnel();
+      }
+      this.nextTunnelAt = this.time + TUNNEL_INTERVAL;
+    }
+    for (let i = this.tunnels.length - 1; i >= 0; i--) {
+      const tunnel = this.tunnels[i]!;
+      if (!tunnel.active) {
+        this.tunnels.splice(i, 1);
+        continue;
+      }
+      tunnel.progress = Math.min(1, tunnel.progress + dt / tunnel.duration);
+      const pos = tunnelPointAt(tunnel);
+      tunnel.x = pos.x;
+      tunnel.z = pos.z;
+      if (tunnel.progress < 1) continue;
+      tunnel.active = false;
+      tunnel.surfaced = true;
+      let count = 0;
+      for (let k = 0; k < 2; k++) {
+        if (this.crewUsed(1) + UNIT_STATS.dart.crew > this.crewMax(1)) break;
+        const spot = this.openDropSpot(tunnel.targetX + (k === 0 ? -0.6 : 0.6), tunnel.targetZ + (k === 0 ? -0.4 : 0.4));
+        const unit = this.addUnit(1, 'dart', spot.x, spot.z);
+        unit.order = { type: 'move', x: tunnel.targetX, z: tunnel.targetZ, attackMove: true };
+        count++;
+      }
+      this.events.push({ type: 'tunnelBreach', tunnelId: tunnel.id, x: tunnel.targetX, z: tunnel.targetZ, count });
+      this.tunnels.splice(i, 1);
+    }
+  }
+
   /** Attack-move the selection along a drawn flank curve. */
   commandArc(owner: Owner, unitIds: number[], points: readonly MapPoint[]): { ok: boolean; reason?: string } {
     const path = simplifyArc(points);
@@ -662,6 +770,7 @@ export class Simulation {
     this.updateFeatures(step);
     this.updateObelisk(step);
     this.updatePowers(step);
+    this.updateTunnels(step);
     this.updateBuildings(step);
     for (const unit of this.units) {
       unit.moving = false;
@@ -2832,6 +2941,20 @@ export class Simulation {
       const stat = BUILDING_STATS[building.kind];
       for (let z = 0; z < stat.h; z++) {
         for (let x = 0; x < stat.w; x++) this.blocked[(building.cz + z) * MAP_W + building.cx + x] = 1;
+      }
+    }
+    for (const bridge of this.tethers) {
+      for (const cell of bridge.cells) {
+        if (cell.cx < 0 || cell.cz < 0 || cell.cx >= MAP_W || cell.cz >= MAP_H) continue;
+        const idx = cell.cz * MAP_W + cell.cx;
+        if (bridge.linked) {
+          this.map.surfaces[idx] = SURFACE_CAUSEWAY;
+          if (!this.structureAt(cell.cx, cell.cz) && !this.map.terrainBlocked[idx]) {
+            this.blocked[idx] = 0;
+          }
+        } else {
+          this.blocked[idx] = 1;
+        }
       }
     }
     this.gridSerial++;

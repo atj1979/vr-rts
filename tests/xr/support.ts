@@ -50,6 +50,23 @@ export interface GlassState {
   beaconArmed?: boolean;
   arcArmed?: boolean;
   arcStroke?: { x: number; z: number }[];
+  tetherArmed?: boolean;
+  tetherFrom?: { bridgeId: number; end: 'a' | 'b'; x: number; z: number } | null;
+  deckFocus?: 'all' | 'upper' | 'mid' | 'under';
+  tethers?: {
+    id: number;
+    ax: number;
+    az: number;
+    bx: number;
+    bz: number;
+    linked: boolean;
+    owner: number | null;
+    screenA: { x: number; y: number } | null;
+    screenB: { x: number; y: number } | null;
+    worldA: { x: number; y: number; z: number };
+    worldB: { x: number; y: number; z: number };
+  }[];
+  tunnels?: { id: number; x: number; z: number; targetX: number; targetZ: number; progress: number; active: boolean }[];
   profile: { id: string; name: string; wrist: string };
   profiles: { id: string; name: string; wrist: string }[];
   context: string;
@@ -61,7 +78,7 @@ export interface GlassState {
   cracks?: number;
   cracksAt?: { x: number; z: number; hall: boolean }[];
   motes?: number;
-  haptics?: { enabled: boolean; count: number; last: { reason: string; intensity: number; duration: number } | null };
+  haptics?: { enabled: boolean; count: number; last: { reason: string; intensity: number; duration: number; hand?: 'left' | 'right' } | null };
   hear?: { kind: string; x: number; z: number; side: number } | null;
   coach?: { step: string; active: boolean; text: string };
   menu: { open: boolean; capturing: boolean; action: string | null; conflict: string[] | null; message: string };

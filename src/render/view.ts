@@ -34,6 +34,7 @@ import type { FactionSkin, RivalId } from '../theme/frontier.ts';
 import { factionMarkGeometry, factionMarkMaterial } from '../theme/silhouettes.ts';
 import { skinForOwner } from '../theme/frontier.ts';
 import { Phase2Fx } from './phase2fx.ts';
+import { Phase3Fx } from './phase3fx.ts';
 import type { MapPoint } from '../sim/phase2.ts';
 
 const MAX = 180;
@@ -278,6 +279,7 @@ export class Battlefield {
   private obeliskCrystal: THREE.Mesh | null = null;
   private obeliskRing: THREE.Mesh | null = null;
   readonly phase2: Phase2Fx;
+  readonly phase3: Phase3Fx;
 
   private readonly rootScene: THREE.Scene;
 
@@ -310,6 +312,7 @@ export class Battlefield {
     this.leanPivot.add(this.coachMesh);
     this.dressTable();
     this.phase2 = new Phase2Fx(this.mapRoot);
+    this.phase3 = new Phase3Fx(this.mapRoot);
     this.chamberGroup = this.buildCommandChamber();
     scene.add(this.chamberGroup);
     this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 20), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
@@ -623,7 +626,7 @@ export class Battlefield {
 
   /** Pitch the mesa toward the player (negative) or back. The headset does not move. */
   setLean(radians: number): void {
-    this.leanPivot.rotation.x = THREE.MathUtils.clamp(radians, -0.62, 0.16);
+    this.leanPivot.rotation.x = THREE.MathUtils.clamp(radians, -1.08, 0.24);
   }
 
   nudgeLean(sign: number, dt: number): void {
@@ -1200,6 +1203,7 @@ export class Battlefield {
     if (this.table.visible) this.syncDoctrineLever();
     else this.phase2.placeLever(0, 0, null, false);
     this.phase2.update(dt);
+    this.phase3.update(dt, this.sim);
   }
 
   showBeaconToss(from: MapPoint, to: MapPoint | null, heldAt?: MapPoint | null): void {
@@ -2826,9 +2830,35 @@ export class Battlefield {
     const lip = new THREE.MeshStandardMaterial({ color: '#d9c7a4', roughness: 0.42, metalness: 0.18 });
     this.plinthMat = ceramic;
     this.lipMat = lip;
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(MAP_W + 3.2, 7.5, MAP_H + 3.2), ceramic);
-    plinth.position.set(0, -3.75, 0);
-    this.table.add(plinth);
+    // Open perimeter orbital frame (replaces opaque solid bottom box so Lean-Under reveals floating crystal hull & Brood tunnel veins)
+    const rimSideW = new THREE.BoxGeometry(MAP_W + 3.2, 0.9, 0.9);
+    const rimSideD = new THREE.BoxGeometry(0.9, 0.9, MAP_H + 3.2);
+    const rimEdge = MAP_W / 2 + 1.15;
+    for (const z of [-rimEdge, rimEdge]) {
+      const s = new THREE.Mesh(rimSideW, ceramic);
+      s.position.set(0, -0.45, z);
+      this.table.add(s);
+    }
+    for (const x of [-rimEdge, rimEdge]) {
+      const s = new THREE.Mesh(rimSideD, ceramic);
+      s.position.set(x, -0.45, 0);
+      this.table.add(s);
+    }
+    const strutGeo = new THREE.BoxGeometry(0.65, 2.2, 0.65);
+    for (const [sx, sz] of [
+      [-rimEdge, -rimEdge],
+      [rimEdge, -rimEdge],
+      [-rimEdge, rimEdge],
+      [rimEdge, rimEdge],
+    ] as const) {
+      const strut = new THREE.Mesh(strutGeo, ceramic);
+      strut.position.set(sx, -1.65, sz);
+      this.table.add(strut);
+    }
+    const lowerRing = new THREE.Mesh(new THREE.TorusGeometry(MAP_W * 0.42, 0.24, 6, 36), lip);
+    lowerRing.rotation.x = Math.PI / 2;
+    lowerRing.position.set(0, -2.75, 0);
+    this.table.add(lowerRing);
     const frame = (w: number, d: number, x: number, z: number) => {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, d), lip);
       bar.position.set(x, 0.08, z);
