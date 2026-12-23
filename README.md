@@ -43,6 +43,7 @@ Production site, once Pages is pointed at Actions: <https://atj1979.github.io/vr
 | K | Throw the Armory doctrine lever |
 | J | Arm tether bridge tool, then click Anchor A → Anchor B to link a flank crossing (40 Crystal, 15 Fuel) |
 | Tab | Cycle shard deck focus (Deck → Upper → Main → Under / lean-under underside hull view) |
+| R | Arm doctrine signature power (**Rail Barrage** for Breach, **Aegis Dome** for Bulwark), then click/tap target |
 | F | Focus volley on hovered or nearest visible enemy |
 | Z / X / C (Ctrl+1–3 to overwrite) | Smart control groups (recall if saved, save if empty) |
 | WASD / Arrow keys | Pan |

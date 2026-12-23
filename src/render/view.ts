@@ -35,6 +35,7 @@ import { factionMarkGeometry, factionMarkMaterial } from '../theme/silhouettes.t
 import { skinForOwner } from '../theme/frontier.ts';
 import { Phase2Fx } from './phase2fx.ts';
 import { Phase3Fx } from './phase3fx.ts';
+import { Phase4Fx } from './phase4fx.ts';
 import type { MapPoint } from '../sim/phase2.ts';
 
 const MAX = 180;
@@ -280,6 +281,7 @@ export class Battlefield {
   private obeliskRing: THREE.Mesh | null = null;
   readonly phase2: Phase2Fx;
   readonly phase3: Phase3Fx;
+  readonly phase4: Phase4Fx;
 
   private readonly rootScene: THREE.Scene;
 
@@ -313,6 +315,7 @@ export class Battlefield {
     this.dressTable();
     this.phase2 = new Phase2Fx(this.mapRoot);
     this.phase3 = new Phase3Fx(this.mapRoot);
+    this.phase4 = new Phase4Fx(this.mapRoot);
     this.chamberGroup = this.buildCommandChamber();
     scene.add(this.chamberGroup);
     this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 20), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
@@ -1204,6 +1207,7 @@ export class Battlefield {
     else this.phase2.placeLever(0, 0, null, false);
     this.phase2.update(dt);
     this.phase3.update(dt, this.sim);
+    this.phase4.update(dt, this.sim);
   }
 
   showBeaconToss(from: MapPoint, to: MapPoint | null, heldAt?: MapPoint | null): void {

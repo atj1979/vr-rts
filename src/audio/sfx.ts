@@ -205,6 +205,19 @@ export class Sfx {
     this.noise(0.32, 160, 0.08, bus);
   }
 
+  railBarrage(place?: CuePlace): void {
+    const bus = this.bus(place, 'ready');
+    this.tone(1180, 0.14, 'sawtooth', 0.08, 190, 0, bus);
+    this.tone(92, 0.34, 'sine', 0.14, 34, 0.06, bus);
+    this.noise(0.28, 320, 0.09, bus);
+  }
+
+  aegisDome(place?: CuePlace): void {
+    const bus = this.bus(place, 'ready');
+    this.tone(330, 0.28, 'sine', 0.07, 440, 0, bus);
+    this.tone(495, 0.34, 'triangle', 0.055, 660, 0.04, bus);
+  }
+
   relicSpawn(place?: CuePlace): void {
     const bus = this.bus(place, 'ready');
     [587, 740, 880, 1175].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.07, undefined, i * 0.06, bus));

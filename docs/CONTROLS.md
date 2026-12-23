@@ -380,3 +380,10 @@ window.__glassreach.projectWorld(x, y, z) // desktop screen point of a world pos
 | Cycle deck focus (`level.focus`) | Wrist **Deck** (Deck → Upper → Main → Under) | `Tab` or **Deck** | Tap **Deck** |
 | Lean under shard | Selecting **Under** tilts to `LEAN_UNDER` (`-0.96 rad`), or one-hand wrist pitch past `-0.60` | Selecting **Under** tilts to `-0.96 rad` and allows dipping orbit pitch below the rim | Tap **Deck** to **Under** |
 | Brood tunneling alert | Dust trail, glowing underside green vein, audio rumble, and **nearest-hand haptic pulse** | Dust trail, underside vein, minimap trail + diamond, audio rumble | Dust trail, underside vein, minimap trail + diamond |
+
+## Phase 4 doctrine signature powers
+
+| Doctrine | Power (`doctrine.power`) | Effect | Controls |
+| --- | --- | --- | --- |
+| Breach | **Rail Barrage** (45 Crystal, 25 Fuel, 55s cooldown) | Orbital strike dealing 140 dmg to enemy units / 220 dmg to halls in 4.5m | VR wrist **Rail** + trigger; Desktop `R` / **Rail** + click; iPhone tap **Rail** + tap |
+| Bulwark | **Aegis Dome** (45 Crystal, 25 Alloy, 55s cooldown) | 10s dome (6.5m): -35% incoming damage, +14 HP/s units, +28 HP/s halls | VR wrist **Dome** + trigger; Desktop `R` / **Dome** + click; iPhone tap **Dome** + tap |

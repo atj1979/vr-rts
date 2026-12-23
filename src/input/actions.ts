@@ -123,6 +123,7 @@ define({ id: 'camera.trench', label: 'Trench-level zoom', group: 'Camera', kind:
 define({ id: 'drop.beacon', label: 'Drop-pod beacon', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'order.arc', label: 'Draw attack arc', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'doctrine.lever', label: 'Doctrine lever', group: 'Train', kind: 'instant', contexts: play });
+define({ id: 'doctrine.power', label: 'Doctrine signature power', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'tether.bridge', label: 'Link tether bridge', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'level.focus', label: 'Cycle deck focus', group: 'Camera', kind: 'instant', contexts: play });
 

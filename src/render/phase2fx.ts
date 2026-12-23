@@ -27,6 +27,7 @@ export class Phase2Fx {
   private leverTarget = 0;
   private sparkLife = 0;
   private readonly sparks: THREE.Points;
+  private readonly dummy = new THREE.Object3D();
   private time = 0;
 
   constructor(mapRoot: THREE.Object3D) {
@@ -248,16 +249,15 @@ export class Phase2Fx {
   }
 
   private paintArc(opacity: number): void {
-    const dummy = new THREE.Object3D();
     const count = Math.min(ARC_DOTS, this.arcPoints.length);
     this.arcDots.count = count;
     (this.arcDots.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.7 * opacity;
     for (let i = 0; i < count; i++) {
       const point = this.arcPoints[Math.round((i / Math.max(1, count - 1)) * (this.arcPoints.length - 1))]!;
-      dummy.position.set(point.x, 0.22, point.z);
-      dummy.scale.setScalar(0.7 + 0.3 * opacity);
-      dummy.updateMatrix();
-      this.arcDots.setMatrixAt(i, dummy.matrix);
+      this.dummy.position.set(point.x, 0.22, point.z);
+      this.dummy.scale.setScalar(0.7 + 0.3 * opacity);
+      this.dummy.updateMatrix();
+      this.arcDots.setMatrixAt(i, this.dummy.matrix);
     }
     this.arcDots.instanceMatrix.needsUpdate = true;
   }

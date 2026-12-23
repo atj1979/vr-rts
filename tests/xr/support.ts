@@ -48,6 +48,10 @@ export interface GlassState {
   trench?: boolean;
   trenchBlend?: number;
   beaconArmed?: boolean;
+  doctrinePowerCooldown?: number;
+  doctrinePowerArmed?: boolean;
+  doctrinePowersCast?: number;
+  aegisDomes?: { owner: number; x: number; z: number; left: number; radius: number }[];
   arcArmed?: boolean;
   arcStroke?: { x: number; z: number }[];
   tetherArmed?: boolean;

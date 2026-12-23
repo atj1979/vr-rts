@@ -45,6 +45,7 @@ import {
 import { factionName, factionShort, skinForOwner, weaponVoice, type RivalId } from './theme/frontier.ts';
 import { simplifyArc, type MapPoint } from './sim/phase2.ts';
 import { DECK_CYCLE, DECK_LABEL, tetherAnchorHit, type DeckFocus } from './sim/phase3.ts';
+import { doctrinePowerRadius, doctrinePowerShort } from './sim/phase4.ts';
 import { LEAN_UNDER } from './input/lean.ts';
 import { Battlefield } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
@@ -783,7 +784,7 @@ export async function boot(root: HTMLElement): Promise<void> {
 class Match {
   selected = new Set<number>();
   build: BuildingKind | null = null;
-  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | null = null;
+  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | 'doctrine' | null = null;
   private arcArmed = false;
   private arcStroke: MapPoint[] = [];
   private arcDrawing = false;
@@ -1054,6 +1055,7 @@ class Match {
     this.activeDailyDate = null;
     this.activeTrial = trial;
     this.trialLatched.clear();
+    this.rival = trial.rival;
     this.ai.setDifficulty(trial.aiDifficulty);
     this.ai.setTemperament(trial.aiTemperament);
     this.hud.setNextTrial(nextTrial(trial.id)?.title ?? null);
@@ -1245,6 +1247,7 @@ class Match {
     } else {
       this.hud.setTrial(null);
     }
+    this.hud.setDoctrinePowerLabel(doctrinePowerShort(this.sim.kilnOf(0)));
     const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
     if (this.menu.open) this.menu.draw();
     if (wristDirty) this.xr.texture.needsUpdate = true;
@@ -1366,6 +1369,10 @@ class Match {
       trench: this.trenchOn,
       trenchBlend: this.trenchBlend,
       beaconArmed: this.targetPower === 'drop',
+      doctrinePowerCooldown: this.sim.doctrinePowerCooldown[0],
+      doctrinePowerArmed: this.targetPower === 'doctrine',
+      doctrinePowersCast: this.sim.stats.doctrinePowersCast[0],
+      aegisDomes: this.sim.aegisDomes.map((d) => ({ owner: d.owner, x: d.x, z: d.z, left: d.left, radius: d.radius })),
       arcArmed: this.arcArmed,
       arcStroke: this.arcStroke.map((point) => ({ x: point.x, z: point.z })),
       tetherArmed: this.tetherArmed,
@@ -1489,6 +1496,11 @@ class Match {
         if (hit) this.castDropAt(hit.x, hit.z);
         return;
       }
+      if (this.targetPower === 'doctrine') {
+        const hit = this.pick(pulse, false);
+        if (hit) this.castDoctrineAt(hit.x, hit.z);
+        return;
+      }
       this.pointerUse(pulse);
     });
     for (let index = 0; index < 5; index++) {
@@ -1597,6 +1609,7 @@ class Match {
       this.toggleArcDraw();
     });
     play('doctrine.lever', () => this.throwDoctrineLever());
+    play('doctrine.power', () => this.triggerDoctrinePower());
     play('tether.bridge', () => this.toggleTetherBridge());
     play('level.focus', () => this.cycleDeckFocus());
     play('queue.cancel', () => this.cancelQueuedUnit());
@@ -1756,6 +1769,10 @@ class Match {
     }
     if (this.targetPower === 'drop') {
       this.castDropAt(hit.x, hit.z);
+      return;
+    }
+    if (this.targetPower === 'doctrine') {
+      this.castDoctrineAt(hit.x, hit.z);
       return;
     }
     const pad = this.pickGround(pulse) ?? hit;
@@ -2139,6 +2156,10 @@ class Match {
       this.castDropAt(x, z);
       return;
     }
+    if (this.targetPower === 'doctrine') {
+      this.castDoctrineAt(x, z);
+      return;
+    }
     this.bringToGaze(x, z);
     this.view.addPing(x, z);
     this.sfx.select();
@@ -2288,6 +2309,7 @@ class Match {
     this.deckFocus = 'all';
     this.desktop.underView = false;
     this.hud.setDeckFocusLabel(DECK_LABEL.all);
+    this.hud.setDoctrinePowerLabel(doctrinePowerShort(null));
     this.view.phase3.setDeckFocus('all', this.sim);
     this.view.phase3.showTetherPreview(null, null);
     this.buildMenuOpen = false;
@@ -2355,8 +2377,22 @@ class Match {
       this.view.showRangeRing(
         this.hover.x,
         this.hover.z,
-        this.targetPower === 'scan' ? 7.5 : this.targetPower === 'drop' ? 1.8 : 6.5,
-        this.targetPower === 'scan' ? '#ffe066' : this.targetPower === 'drop' ? '#ffb14a' : '#7ef0e4',
+        this.targetPower === 'scan'
+          ? 7.5
+          : this.targetPower === 'drop'
+            ? 1.8
+            : this.targetPower === 'doctrine'
+              ? doctrinePowerRadius(this.sim.kilnOf(0))
+              : 6.5,
+        this.targetPower === 'scan'
+          ? '#ffe066'
+          : this.targetPower === 'drop'
+            ? '#ffb14a'
+            : this.targetPower === 'doctrine'
+              ? this.sim.kilnOf(0) === 'plate'
+                ? '#7ef0e4'
+                : '#ff6b4a'
+              : '#7ef0e4',
       );
       return;
     }
@@ -2732,6 +2768,8 @@ class Match {
         this.note(`${factionName(1, this.sim.rival)} is pressing the claim`);
         this.sfx.alarm(this.cueAt(event.x, event.z));
         this.feel('alarm');
+      } else if (event.type === 'kilnLit' && event.owner === 0) {
+        this.hud.setDoctrinePowerLabel(doctrinePowerShort(event.fire));
       } else if (event.type === 'kilnLit' && event.owner === 1) {
         const who = factionShort(1, this.sim.rival).toUpperCase();
         const line =
@@ -2777,6 +2815,19 @@ class Match {
         this.view.addCallout(event.x, event.z, `REINFORCE x${event.count}`, '#ffe08a');
         this.note(`Drop-pod landed — ${event.count} reinforcements`);
         this.sfx.dropImpact(this.cueAt(event.x, event.z));
+        this.feel('ready');
+      } else if (event.type === 'railBarrage' && event.owner === 0) {
+        this.view.phase4.triggerRailBarrage(event.x, event.z, this.sim.sampleHeight(event.x, event.z));
+        this.view.addBurst(event.x, event.z, 16, '#ff6b4a', 4.2, 1.0);
+        this.view.addCallout(event.x, event.z, event.hits > 0 ? `RAIL BARRAGE (${event.hits} HIT)` : 'RAIL BARRAGE', '#ff9f66');
+        this.note(`Rail Barrage fired — ${event.hits} target${event.hits === 1 ? '' : 's'} hit`);
+        this.sfx.railBarrage(this.cueAt(event.x, event.z));
+        this.feel('command');
+      } else if (event.type === 'aegisDome' && event.owner === 0) {
+        this.view.addWave(event.x, event.z, event.radius * 0.45, '#7ef0e4', 0.8);
+        this.view.addCallout(event.x, event.z, 'AEGIS DOME!', '#7ef0e4');
+        this.note('Aegis Dome online — 35% damage reduction & repair (10s)');
+        this.sfx.aegisDome(this.cueAt(event.x, event.z));
         this.feel('ready');
       } else if (event.type === 'tetherLinked' && event.owner === 0) {
         this.view.addWave(event.x, event.z, 2.2, '#7ef0e4', 0.65);
@@ -3270,6 +3321,36 @@ class Match {
       this.tunnelRumbleT = 0.85;
       const hand = this.nearestHandToMap(active.x, active.z);
       if (hand) this.feel('tunnel', hand);
+    }
+  }
+
+  private triggerDoctrinePower(): void {
+    const blocked = this.sim.doctrinePowerBlock(0);
+    if (blocked) {
+      this.note(blocked);
+      return;
+    }
+    if (this.targetPower === 'doctrine') {
+      this.targetPower = null;
+      this.note('Doctrine power stowed');
+      return;
+    }
+    this.build = null;
+    this.buildMenuOpen = false;
+    this.arcArmed = false;
+    this.tetherArmed = false;
+    this.targetPower = 'doctrine';
+    const fire = this.sim.kilnOf(0);
+    this.note(fire === 'plate' ? 'Aegis Dome ready — click or tap to shield allies' : 'Rail Barrage ready — click or tap target zone');
+    this.sfx.select();
+    this.feel('select');
+  }
+
+  private castDoctrineAt(x: number, z: number): void {
+    this.targetPower = null;
+    const result = this.sim.castDoctrinePower(0, x, z);
+    if (!result.ok) {
+      this.note(result.reason ?? 'Doctrine power unavailable');
     }
   }
 
