@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { SCENE_GRAB, SCENE_RELEASE } from '../input/actions.ts';
 import type { ActionFrame, ActionPulse, DeviceSnapshot } from '../input/router.ts';
-import type { BuildingKind } from '../sim/defs.ts';
+import type { BuildingKind, MapId } from '../sim/defs.ts';
 import type { DrillMode } from './catalog.ts';
 import { magnitudeForScore, tierName, TRAINING_SECONDS } from './boosts.ts';
 import type { HandSample, PropView } from './carry.ts';
 import { ExampleDemo } from './demo.ts';
 import { createScene, pickSceneId, type TrainingScene } from './scenes.ts';
+import { buildFieldArena, createFieldScene } from './field-scene.ts';
+import type { FieldDrillTarget } from './field-catalog.ts';
 import { buildWorkshopRoom, type WorkshopRoom } from './rooms.ts';
 import { disposeTree } from './props.ts';
 
@@ -55,6 +57,8 @@ export interface TrainingView {
   started: boolean;
   showExample: boolean;
   exampleVisible: boolean;
+  isFieldDrill?: boolean;
+  fieldTarget?: FieldDrillTarget | null;
   buttons: { id: string; label: string; x: number; y: number; z: number }[];
   props: PropView[];
 }
@@ -81,6 +85,11 @@ export class TrainingSession {
     effect: '',
     tier: 'none',
   });
+  onGrantField: (target: FieldDrillTarget, score: number) => { effect: string; tier: string } = () => ({
+    effect: '',
+    tier: 'none',
+  });
+  private activeFieldTarget: FieldDrillTarget | null = null;
 
   private root: THREE.Group | null = null;
   private workshop: WorkshopRoom | null = null;
@@ -148,6 +157,7 @@ export class TrainingSession {
 
   enter(buildingId: number, kind: BuildingKind, requested: string, opts?: EnterOptions): void {
     this.exitQuiet();
+    this.activeFieldTarget = null;
     this.buildingId = buildingId;
     this.buildingKind = kind;
     this.freeplay = !!opts?.freeplay;
@@ -190,6 +200,54 @@ export class TrainingSession {
     this.place();
     this.sfx.dive?.(true);
     this.sfx.ambience?.(kind);
+    if (opts?.skipIntro) this.begin();
+  }
+
+  enterField(target: FieldDrillTarget, mapId: MapId, opts?: EnterOptions): void {
+    this.exitQuiet();
+    this.activeFieldTarget = target;
+    this.buildingId = 0;
+    this.buildingKind = 'foundry';
+    this.freeplay = !!opts?.freeplay;
+    this.elapsed = 0;
+    this.roomTime = 0;
+    this.resultsT = 0;
+    this.granted = false;
+    this.effect = '';
+    this.tier = 'none';
+    this.anchor = 'pending';
+    this.held = 0;
+    this.heldIds.clear();
+    this.panelSignature = '';
+    this.showExample = readShowExample();
+    this.phase = 'intro';
+    const arena = buildFieldArena(mapId, target.drillId);
+    this.root = this.buildRoom('foundry', arena);
+    const fieldScene = createFieldScene(target.drillId, mapId);
+    this.scene = fieldScene;
+    this.duration = this.harness.enabled ? Math.min(this.harness.trainingSeconds, fieldScene.meta.duration) : fieldScene.meta.duration;
+    this.prevBest = readDrillBest(this.scene.id);
+    this.newBest = false;
+    this.root.add(this.scene.root);
+    const demoProp =
+      target.drillId === 'field-seismic-stakes'
+        ? 'plate-hammer'
+        : target.drillId === 'field-tap-vent'
+          ? 'flux-lever'
+          : target.drillId === 'field-cipher-relic' || target.drillId === 'field-tune-dish'
+            ? 'prism-lens'
+            : target.drillId === 'field-plant-charges' || target.drillId === 'field-splice-warden'
+              ? 'lance-shaft'
+              : 'molten-gather';
+    this.demo = new ExampleDemo(demoProp, this.baked(demoProp), fieldScene.meta.mode);
+    this.demo.setAnchors(this.scene.demoAnchors());
+    this.demo.setVisible(this.showExample);
+    this.root.add(this.demo.root);
+    this.world.add(this.root);
+    this.onButtonsChange(this.pokeTargets);
+    this.paintToggle();
+    this.place();
+    this.sfx.dive?.(true);
     if (opts?.skipIntro) this.begin();
   }
 
@@ -316,6 +374,8 @@ export class TrainingSession {
       started: this.phase === 'play' || this.phase === 'results',
       showExample: this.showExample,
       exampleVisible: this.phase === 'intro' && this.showExample,
+      isFieldDrill: this.activeFieldTarget !== null,
+      fieldTarget: this.activeFieldTarget,
       buttons: this.buttonViews(),
       props: this.scene.snapshot(),
     };
@@ -341,7 +401,9 @@ export class TrainingSession {
         this.prevBest = this.scene.score;
         writeDrillBest(this.scene.id, this.scene.score);
       }
-      const grant = this.onGrant(this.buildingId, this.scene.score, this.scene.id);
+      const grant = this.activeFieldTarget
+        ? this.onGrantField(this.activeFieldTarget, this.scene.score)
+        : this.onGrant(this.buildingId, this.scene.score, this.scene.id);
       this.effect = grant.effect;
       this.tier = grant.tier;
       this.sfx.done(this.scene.meta.mode);
@@ -410,10 +472,10 @@ export class TrainingSession {
     this.anchor = 'pending';
   }
 
-  private buildRoom(kind: BuildingKind): THREE.Group {
+  private buildRoom(kind: BuildingKind, customRoom?: WorkshopRoom): THREE.Group {
     const root = new THREE.Group();
-    root.name = 'training-room';
-    const workshop = buildWorkshopRoom(kind);
+    root.name = customRoom ? 'field-drill-room' : 'training-room';
+    const workshop = customRoom ?? buildWorkshopRoom(kind);
     this.workshop = workshop;
     root.add(workshop.group);
 

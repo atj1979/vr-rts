@@ -20,7 +20,7 @@ import {
   type UnitKind,
 } from './sim/defs.ts';
 import { AI_TEMPERAMENT_LABEL, Opponent, type AiDifficulty, type AiTemperament } from './sim/ai.ts';
-import { Simulation, type Order } from './sim/sim.ts';
+import { Simulation, type Building, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
 import { loadNative } from './wasm/native.ts';
 import { Sfx } from './audio/sfx.ts';
@@ -59,6 +59,12 @@ import {
 import type { TrainingSession, HarnessOptions } from './training/session.ts';
 import { effectLine } from './training/boosts.ts';
 import { sceneMeta, scenesForBuilding } from './training/catalog.ts';
+import {
+  drillForLandmark,
+  fieldDrillMeta,
+  isFieldDrillId,
+  type FieldDrillTarget,
+} from './training/field-catalog.ts';
 import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL } from './input/actions.ts';
 import { ControlsMenu } from './ui/controls-menu.ts';
 import type { DevToolsMenu, DevMatchOptions, DevSandboxOptions } from './ui/dev-menu.ts';
@@ -418,10 +424,28 @@ export async function boot(root: HTMLElement): Promise<void> {
     sceneId: string,
     opts: DevSandboxOptions = devMenu?.sandbox ?? { freeplay: false, skipIntro: false },
   ) => {
-    const meta = sceneMeta(sceneId);
-    const kind = meta?.building ?? 'foundry';
     const inst = await ensureTraining();
-    inst.enter(0, kind, meta ? meta.id : 'any', opts);
+    if (isFieldDrillId(sceneId)) {
+      const meta = fieldDrillMeta(sceneId)!;
+      inst.enterField(
+        {
+          drillId: meta.id,
+          title: meta.title,
+          targetKind: 'feature',
+          targetId: 0,
+          label: 'Sandbox Field Op',
+          x: 20,
+          z: 20,
+          cooldown: 0,
+        },
+        session.mapId,
+        opts,
+      );
+    } else {
+      const meta = sceneMeta(sceneId);
+      const kind = meta?.building ?? 'foundry';
+      inst.enter(0, kind, meta ? meta.id : 'any', opts);
+    }
     sfx.resume();
     sfx.select();
     applyMode('sandbox');
@@ -916,8 +940,23 @@ class Match {
     this.syncCoach();
   }
 
+  private hoveredFieldTarget: FieldDrillTarget | null = null;
+  private hoveredFieldDecay = 0;
+  private hoveredHallId: number | null = null;
+  private hoveredHallDecay = 0;
+
   attachTraining(training: TrainingSession): void {
     this.training = training;
+    training.onGrantField = (target, score) => {
+      const res = this.sim.applyFieldDrill(0, target.drillId, target.targetKind, target.targetId, target.x, target.z, score);
+      if (res.ok) {
+        this.note(res.effect);
+        this.view.addWave(target.x, target.z, 1.45, '#6fe6dc', 0.36);
+        this.view.addCallout(target.x, target.z, res.tier === 'beacon' ? 'FIELD OP++' : 'FIELD OP!', '#ffe066');
+        this.sfx.ready();
+      }
+      return { effect: res.effect, tier: res.tier };
+    };
     training.onGrant = (buildingId, score, sceneId) => {
       const grant = this.sim.applyTrainingBoost(buildingId, score, sceneId);
       const prevBest = recordDrillScore(sceneId, score);
@@ -1303,7 +1342,10 @@ class Match {
       this.hud.setTrial(null);
     }
     this.hud.setDoctrinePowerLabel(doctrinePowerShort(this.sim.kilnOf(0)));
-    const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView);
+    const fieldTarget = this.refreshFieldTarget(dt, presenting);
+    const pointedHall = this.refreshPointedHall(dt, presenting);
+    this.view.showFieldTarget(fieldTarget);
+    const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView, fieldTarget, pointedHall);
     if (this.menu.open) this.menu.draw();
     if (wristDirty) this.xr.texture.needsUpdate = true;
     if (presenting && this.hud.minimapDirty) this.view.markRimMinimapDirty();
@@ -1485,6 +1527,21 @@ class Match {
       haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
       hear: this.sfx.heard,
       env: this.view.envDebug(),
+      fieldTarget: this.activeFieldTarget(),
+      features: this.sim.features.map((f) => {
+        const fx = f.cx + 0.5;
+        const fz = f.cz + 0.5;
+        const fy = this.sim.sampleHeight(fx, fz) + 0.5;
+        return {
+          id: f.id,
+          kind: f.kind,
+          cx: f.cx,
+          cz: f.cz,
+          active: f.active,
+          world: this.view.worldPoint(fx, fy, fz),
+          screen: this.screenOf(fx, fy, fz),
+        };
+      }),
       coach: { step: this.coach.step, active: this.coach.active, text: this.coach.active ? this.coach.text : '' },
       menu: {
         open: this.menu.open,
@@ -3008,9 +3065,24 @@ class Match {
 
   startTraining(sceneId: string): void {
     if (this.training?.active) return;
-    const building = this.finishedHall();
+    if (sceneId.startsWith('field:')) {
+      const target = this.activeFieldTarget();
+      const id = sceneId.slice(6);
+      if (target && isFieldDrillId(id)) {
+        this.startFieldDrill({ ...target, drillId: id });
+      } else if (target) {
+        this.startFieldDrill(target);
+      }
+      return;
+    }
+    const building = this.finishedHall() ?? this.pointedHall();
     if (!building) {
-      this.note('Select one finished hall of your own.');
+      const target = this.activeFieldTarget();
+      if (target && target.cooldown <= 0) {
+        this.startFieldDrill(target);
+        return;
+      }
+      this.note('Select a finished building or point at a bloom, vein, relic, or landmark.');
       return;
     }
     if (scenesForBuilding(building.kind).length === 0) {
@@ -3032,6 +3104,159 @@ class Match {
         }
       });
     }
+  }
+
+  startFieldDrill(target: FieldDrillTarget): void {
+    if (this.training?.active) return;
+    if (target.cooldown > 0) {
+      this.note(`${target.title} cooling (${Math.ceil(target.cooldown)}s).`);
+      return;
+    }
+    this.sfx.resume();
+    this.sfx.select();
+    this.feel('select');
+    if (this.training) {
+      this.training.enterField(target, this.sim.map.mapId);
+    } else {
+      void this.loadTraining().then((inst) => {
+        if (!inst.active) inst.enterField(target, this.sim.map.mapId);
+      });
+    }
+  }
+
+  private activeFieldTarget(): FieldDrillTarget | null {
+    const src = this.hoveredFieldTarget;
+    if (!src) return null;
+    return { ...src, cooldown: this.sim.fieldTargetCooldown(src.targetKind, src.targetId) };
+  }
+
+  private refreshFieldTarget(dt: number, presenting: boolean): FieldDrillTarget | null {
+    const overFriendlyHall =
+      this.hover?.kind === 'building' &&
+      (() => {
+        const b = this.sim.buildingById(this.hover!.id);
+        return !!b && b.alive && b.owner === 0 && b.buildLeft <= 0 && scenesForBuilding(b.kind).length > 0;
+      })();
+    let pt: { x: number; z: number } | null = null;
+    if (this.hover) {
+      if (!overFriendlyHall) pt = { x: this.hover.x, z: this.hover.z };
+    } else if (presenting) {
+      const right = this.pointers.find((p) => p.hand === 'right') ?? this.pointers[0];
+      if (right) {
+        const hit = this.pickRay(right.rayOrigin, right.rayDir);
+        if (hit) pt = { x: hit.x, z: hit.z };
+      }
+    }
+    const found = pt ? this.findFieldTargetAt(pt.x, pt.z, presenting ? 2.6 : 2.0) : null;
+    if (found) {
+      this.hoveredFieldTarget = found;
+      this.hoveredFieldDecay = 2.4;
+      this.hoveredHallId = null;
+      this.hoveredHallDecay = 0;
+    } else if (this.hoveredFieldDecay > 0) {
+      this.hoveredFieldDecay -= dt;
+      if (this.hoveredFieldDecay <= 0) this.hoveredFieldTarget = null;
+    }
+    return this.activeFieldTarget();
+  }
+
+  private refreshPointedHall(dt: number, presenting: boolean): Building | null {
+    if (!presenting) {
+      this.hoveredHallId = null;
+      this.hoveredHallDecay = 0;
+      return null;
+    }
+    let latched = false;
+    if (this.hover?.kind === 'building') {
+      const b = this.sim.buildingById(this.hover.id);
+      if (b && b.alive && b.owner === 0 && b.buildLeft <= 0 && scenesForBuilding(b.kind).length > 0) {
+        this.hoveredHallId = b.id;
+        this.hoveredHallDecay = 2.4;
+        this.hoveredFieldTarget = null;
+        this.hoveredFieldDecay = 0;
+        latched = true;
+      }
+    }
+    if (!latched && this.hoveredHallDecay > 0) {
+      this.hoveredHallDecay -= dt;
+      if (this.hoveredHallDecay <= 0) this.hoveredHallId = null;
+    }
+    return this.pointedHall();
+  }
+
+  private pointedHall(): Building | null {
+    if (this.hoveredHallId === null) return null;
+    const b = this.sim.buildingById(this.hoveredHallId);
+    if (!b || !b.alive || b.owner !== 0 || b.buildLeft > 0 || scenesForBuilding(b.kind).length === 0) return null;
+    return b;
+  }
+
+  private findFieldTargetAt(x: number, z: number, radius: number): FieldDrillTarget | null {
+    const r2 = radius * radius;
+    const within = (tx: number, tz: number) => (tx - x) ** 2 + (tz - z) ** 2 <= r2;
+
+    for (const t of this.sim.tunnels) {
+      if (t.active && within(t.x, t.z)) {
+        const m = fieldDrillMeta('field-seismic-stakes')!;
+        return { drillId: m.id, title: m.title, targetKind: 'tunnel', targetId: t.id, label: 'Brood Tunnel', x: t.x, z: t.z, cooldown: this.sim.fieldTargetCooldown('tunnel', t.id) };
+      }
+    }
+    for (const feat of this.sim.features) {
+      if (!feat.active) continue;
+      const fx = feat.cx + 0.5;
+      const fz = feat.cz + 0.5;
+      if (!within(fx, fz)) continue;
+      if (feat.kind === 'warden') {
+        const m = fieldDrillMeta('field-splice-warden')!;
+        return { drillId: m.id, title: m.title, targetKind: 'feature', targetId: feat.id, label: 'Dormant Warden', x: fx, z: fz, cooldown: this.sim.fieldTargetCooldown('feature', feat.id) };
+      }
+      if (feat.kind === 'bloom') {
+        const m = fieldDrillMeta('field-cut-bloom')!;
+        return { drillId: m.id, title: m.title, targetKind: 'feature', targetId: feat.id, label: 'Overgrowth Bloom', x: fx, z: fz, cooldown: this.sim.fieldTargetCooldown('feature', feat.id) };
+      }
+      if (feat.kind === 'beetle') {
+        const m = fieldDrillMeta('field-seismic-stakes')!;
+        return { drillId: m.id, title: m.title, targetKind: 'feature', targetId: feat.id, label: 'Carapace Pack', x: fx, z: fz, cooldown: this.sim.fieldTargetCooldown('feature', feat.id) };
+      }
+    }
+    for (const node of this.sim.nodes) {
+      if (node.amount <= 0) continue;
+      const nx = node.cx + 1;
+      const nz = node.cz + 1;
+      if (!within(nx, nz)) continue;
+      if (isRelicKind(node.kind)) {
+        const m = fieldDrillMeta('field-cipher-relic')!;
+        return { drillId: m.id, title: m.title, targetKind: 'node', targetId: node.id, label: node.kind === 'prism' ? 'Prism Relic' : 'Geode Relic', x: nx, z: nz, cooldown: this.sim.fieldTargetCooldown('node', node.id) };
+      }
+      if (node.kind === 'flux') {
+        const m = fieldDrillMeta('field-tap-vent')!;
+        return { drillId: m.id, title: m.title, targetKind: 'node', targetId: node.id, label: 'Fuel Vent', x: nx, z: nz, cooldown: this.sim.fieldTargetCooldown('node', node.id) };
+      }
+      const drillId = node.id % 2 === 0 ? 'field-dig-cache' : 'field-plant-charges';
+      const m = fieldDrillMeta(drillId)!;
+      return { drillId: m.id, title: m.title, targetKind: 'node', targetId: node.id, label: node.kind === 'shard' ? 'Crystal Vein' : 'Alloy Seam', x: nx, z: nz, cooldown: this.sim.fieldTargetCooldown('node', node.id) };
+    }
+    for (const bridge of this.sim.tethers) {
+      if (bridge.linked) continue;
+      if (within(bridge.ax, bridge.az) || within(bridge.bx, bridge.bz)) {
+        const bx = within(bridge.ax, bridge.az) ? bridge.ax : bridge.bx;
+        const bz = within(bridge.ax, bridge.az) ? bridge.az : bridge.bz;
+        const m = fieldDrillMeta('field-weld-tether')!;
+        return { drillId: m.id, title: m.title, targetKind: 'tether', targetId: bridge.id, label: 'Tether Anchor', x: bx, z: bz, cooldown: this.sim.fieldTargetCooldown('tether', bridge.id) };
+      }
+    }
+    if (within(this.sim.obelisk.x, this.sim.obelisk.z)) {
+      const m = fieldDrillMeta('field-cipher-relic')!;
+      return { drillId: m.id, title: m.title, targetKind: 'obelisk', targetId: 1, label: 'Fusion Core', x: this.sim.obelisk.x, z: this.sim.obelisk.z, cooldown: this.sim.fieldTargetCooldown('obelisk', 1) };
+    }
+    for (let i = 0; i < this.sim.map.sites.props.length; i++) {
+      const site = this.sim.map.sites.props[i]!;
+      if (!within(site.x, site.z)) continue;
+      const drillId = drillForLandmark(this.sim.map.mapId);
+      const m = fieldDrillMeta(drillId)!;
+      return { drillId: m.id, title: m.title, targetKind: 'landmark', targetId: i + 1, label: 'Shard Landmark', x: site.x, z: site.z, cooldown: this.sim.fieldTargetCooldown('landmark', i + 1) };
+    }
+    return null;
   }
 
   private finishedHall() {

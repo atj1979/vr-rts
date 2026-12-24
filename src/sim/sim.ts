@@ -88,6 +88,11 @@ import {
 import { smoothPath, type PathCell } from './kernels.ts';
 import { getNative, nativeGeneration } from '../wasm/native.ts';
 import {
+  FIELD_DRILL_COOLDOWN,
+  type FieldDrillId,
+  type FieldTargetKind,
+} from '../training/field-catalog.ts';
+import {
   dropReachFor,
   effectLine,
   gatherRateFor,
@@ -352,6 +357,9 @@ export class Simulation {
   aegisDomes: AegisDome[] = [];
   tethers: TetherBridge[] = [];
   tunnels: BroodTunnel[] = [];
+  fieldGatherBoostUntil: [number, number] = [0, 0];
+  fuelGeysers: { owner: Owner; x: number; z: number; left: number; acc: number }[] = [];
+  private fieldCooldowns = new Map<string, number>();
   pauseTunnels = false;
   private nextTunnelAt = TUNNEL_FIRST_AT;
   private nextTunnelId = 1;
@@ -718,6 +726,208 @@ export class Simulation {
     return null;
   }
 
+  fieldTargetCooldown(kind: FieldTargetKind, id: number): number {
+    return this.fieldCooldowns.get(`${kind}:${id}`) ?? 0;
+  }
+
+  private updateFieldEffects(dt: number): void {
+    for (const [key, left] of this.fieldCooldowns) {
+      if (left <= dt) this.fieldCooldowns.delete(key);
+      else this.fieldCooldowns.set(key, left - dt);
+    }
+    for (let i = this.fuelGeysers.length - 1; i >= 0; i--) {
+      const g = this.fuelGeysers[i]!;
+      g.left -= dt;
+      g.acc += dt * 4;
+      if (g.acc >= 1) {
+        const gain = Math.floor(g.acc);
+        g.acc -= gain;
+        this.players[g.owner].flux += gain;
+      }
+      if (g.left <= 0) this.fuelGeysers.splice(i, 1);
+    }
+  }
+
+  private spawnBonusNode(kind: ResourceKind, x: number, z: number, amount: number): ResourceNode | null {
+    const cx0 = Math.max(1, Math.min(MAP_W - 3, Math.floor(x - 0.5)));
+    const cz0 = Math.max(1, Math.min(MAP_H - 3, Math.floor(z - 0.5)));
+    for (let r = 0; r <= 4; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const cx = cx0 + dx;
+          const cz = cz0 + dz;
+          if (cx < 1 || cz < 1 || cx > MAP_W - 3 || cz > MAP_H - 3) continue;
+          const overlaps =
+            this.nodes.some((n) => n.amount > 0 && Math.abs(n.cx - cx) < 2 && Math.abs(n.cz - cz) < 2) ||
+            this.buildings.some((b) => {
+              if (!b.alive) return false;
+              const st = BUILDING_STATS[b.kind];
+              return cx < b.cx + st.w && cx + 2 > b.cx && cz < b.cz + st.h && cz + 2 > b.cz;
+            });
+          if (overlaps) continue;
+          const node: ResourceNode = {
+            id: this.nextId++,
+            kind,
+            cx,
+            cz,
+            amount,
+            initial: amount,
+          };
+          this.nodes.push(node);
+          this.nodeMap.set(node.id, node);
+          this.rebuildBlocked();
+          return node;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Apply real battlefield payoff from completing one of the 10 Environmental Field Drills. */
+  applyFieldDrill(
+    owner: Owner,
+    drillId: FieldDrillId,
+    targetKind: FieldTargetKind,
+    targetId: number,
+    x: number,
+    z: number,
+    score: number,
+  ): { ok: boolean; effect: string; tier: string; spawnedNodeId?: number } {
+    if (score < 20) {
+      return { ok: false, effect: 'Field op incomplete — finish the action to claim the reward.', tier: 'none' };
+    }
+    const tier = score >= 100 ? 'beacon' : score >= 75 ? 'flare' : score >= 50 ? 'glow' : 'glint';
+    this.fieldCooldowns.set(`${targetKind}:${targetId}`, FIELD_DRILL_COOLDOWN);
+    const player = this.players[owner];
+    let spawnedNodeId: number | undefined;
+    let effect = '';
+
+    switch (drillId) {
+      case 'field-cut-bloom': {
+        const feat = targetKind === 'feature' ? this.featureById(targetId) : undefined;
+        if (feat && feat.active) {
+          feat.active = false;
+          feat.respawnLeft = 90;
+        }
+        const node = this.spawnBonusNode('shard', x, z, 280);
+        spawnedNodeId = node?.id;
+        player.flux += 25;
+        effect = node ? 'Bloom cleared — new Crystal vein exposed (+25 Fuel)' : '+60 Crystal & +25 Fuel salvaged';
+        if (!node) player.shard += 60;
+        break;
+      }
+      case 'field-plant-charges': {
+        const kind: ResourceKind = Math.abs(targetId) % 2 === 0 ? 'shard' : 'cinder';
+        const node = this.spawnBonusNode(kind, x, z, 320);
+        spawnedNodeId = node?.id;
+        player.shard += 40;
+        player.cinder += 20;
+        effect = node
+          ? `Seam breached — bonus ${kind === 'shard' ? 'Crystal' : 'Alloy'} vein +40 Crystal / +20 Alloy`
+          : '+90 Crystal / +20 Alloy blasted free';
+        if (!node) player.shard += 50;
+        break;
+      }
+      case 'field-dig-cache': {
+        player.shard += 55;
+        player.flux += 25;
+        this.fieldGatherBoostUntil[owner] = Math.max(this.fieldGatherBoostUntil[owner], this.time) + 60;
+        effect = 'Cache excavated — +55 Crystal / +25 Fuel & +35% gather (60s)';
+        break;
+      }
+      case 'field-tap-vent': {
+        this.fuelGeysers.push({ owner, x, z, left: 45, acc: 0 });
+        player.flux += 15;
+        effect = 'Vent capped — Fuel geyser active (+4 Fuel/s for 45s)';
+        break;
+      }
+      case 'field-cipher-relic': {
+        const node = targetKind === 'node' ? this.nodeById(targetId) : undefined;
+        if (node && isRelicKind(node.kind) && node.amount > 0) {
+          node.amount = 0;
+          if (node.kind === 'prism') player.prism += 1;
+          else player.geode += 1;
+          player.shard += 60;
+          effect = `Cipher cracked — +1 ${node.kind === 'prism' ? 'Prism' : 'Geode'} catalyst & +60 Crystal`;
+        } else {
+          if (this.obelisk.owner === owner) this.obelisk.charge = Math.min(1, this.obelisk.charge + 0.45);
+          else if (this.obelisk.owner === null) {
+            this.obelisk.owner = owner;
+            this.obelisk.charge = 0.45;
+          } else {
+            this.obelisk.charge = Math.max(0, this.obelisk.charge - 0.45);
+          }
+          player.shard += 60;
+          effect = 'Fusion cipher unlocked — +45% Core surge & +60 Crystal';
+        }
+        break;
+      }
+      case 'field-splice-warden': {
+        const feat = targetKind === 'feature' ? this.featureById(targetId) : undefined;
+        if (feat && feat.active) {
+          feat.active = false;
+          feat.respawnLeft = 120;
+        }
+        this.addUnit(owner, 'warden', Math.max(1.5, Math.min(MAP_W - 1.5, x)), Math.max(1.5, Math.min(MAP_H - 1.5, z)));
+        effect = 'Warden chassis spliced — friendly Aegis Warden online!';
+        break;
+      }
+      case 'field-pop-rivets': {
+        player.cinder += 35;
+        player.flux += 30;
+        this.doctrinePowerCooldown[owner] = Math.max(0, this.doctrinePowerCooldown[owner] - 20);
+        effect = 'Bulkhead cut — +35 Alloy / +30 Fuel & -20s Doctrine cooldown';
+        break;
+      }
+      case 'field-weld-tether': {
+        const bridge = this.tethers.find((b) => b.id === targetId && !b.linked) ?? this.tethers.find((b) => !b.linked);
+        if (bridge) {
+          bridge.linked = true;
+          bridge.owner = owner;
+          this.rebuildBlocked();
+          const mx = (bridge.ax + bridge.bx) * 0.5;
+          const mz = (bridge.az + bridge.bz) * 0.5;
+          this.events.push({ type: 'tetherLinked', owner, bridgeId: bridge.id, x: mx, z: mz });
+          player.shard += 15;
+          effect = 'Anchor welded — Tether Bridge linked free (+15 Crystal)';
+        } else {
+          player.shard += 45;
+          effect = 'Anchor reinforced — +45 Crystal salvage';
+        }
+        break;
+      }
+      case 'field-seismic-stakes': {
+        const tunnel = targetKind === 'tunnel' ? this.tunnels.find((t) => t.id === targetId && t.active) : undefined;
+        if (tunnel) {
+          tunnel.active = false;
+          tunnel.progress = 0;
+          player.shard += 45;
+          effect = 'Breach collapsed — Brood tunnel sealed (+45 Crystal)';
+        } else {
+          const feat = targetKind === 'feature' ? this.featureById(targetId) : undefined;
+          if (feat && feat.active) {
+            feat.active = false;
+            feat.respawnLeft = 90;
+          }
+          player.shard += 45;
+          player.cinder += 15;
+          effect = 'Seismic charge fired — nest cleared (+45 Crystal / +15 Alloy)';
+        }
+        break;
+      }
+      case 'field-tune-dish': {
+        this.scanFlares.push({ owner, x, z, left: 45 });
+        this.updateFog(true);
+        player.shard += 35;
+        player.flux += 20;
+        effect = 'Survey locked — 45s wide sector scan (+35 Crystal / +20 Fuel)';
+        break;
+      }
+    }
+    return { ok: true, effect, tier, spawnedNodeId };
+  }
+
   /** Spend Crystal + Fuel to physically lock a tether bridge and open the flank span to pathing. */
   linkTether(owner: Owner, bridgeId: number): { ok: boolean; reason?: string } {
     const blocked = this.tetherBlock(owner, bridgeId);
@@ -888,6 +1098,7 @@ export class Simulation {
     this.updateFeatures(step);
     this.updateObelisk(step);
     this.updatePowers(step);
+    this.updateFieldEffects(step);
     this.updateTunnels(step);
     this.updateBuildings(step);
     for (const unit of this.units) {
@@ -1826,8 +2037,9 @@ export class Simulation {
     unit.yaw = Math.atan2(node.cx + 1 - unit.x, node.cz + 1 - unit.z);
     const drop = this.nearestDropoff(unit.owner, unit.x, unit.z);
     const gather = drop ? gatherRateFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0) : 1;
+    const fieldGather = this.time < this.fieldGatherBoostUntil[unit.owner] ? 1.35 : 1;
     const biomeGather = this.map.mapId === 'shattered-mesa' && node.kind === 'shard' ? 1.15 : 1;
-    unit.gatherT -= dt * gather * biomeGather;
+    unit.gatherT -= dt * gather * fieldGather * biomeGather;
     if (unit.gatherT > 0) return;
     const take = Math.min(CARRY[node.kind], node.amount);
     if (take <= 0) return;
