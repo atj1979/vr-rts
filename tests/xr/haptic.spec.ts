@@ -25,7 +25,9 @@ test('desktop rim flashes on the alarm and on a select', async ({ page }) => {
 test('turning pulses off in settings leaves the rim dark', async ({ page }) => {
   await page.goto('/vr-rts/');
   await page.getByTestId('menu-settings').click();
+  await page.getByTestId('settings-audio').click();
   await page.getByTestId('settings-haptics').uncheck();
+  await page.getByTestId('audio-done').click();
   await page.getByTestId('settings-back').click();
   await page.getByTestId('menu-quickstart').click();
   await page.waitForFunction(() => (window as unknown as { __glassreach: { getState: () => { orders: unknown[] } } }).__glassreach.getState().orders.length > 0);

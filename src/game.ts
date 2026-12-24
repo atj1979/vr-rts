@@ -456,8 +456,19 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.startTrial(trial);
     applyMode('match');
   };
+  controls.getSettings = () => settings;
+  controls.onSettingsChange = (next) => applySettings(next);
+  controls.onOpenDev = () => {
+    controls.close();
+    applyMode('dev');
+  };
+  controls.onCloseToFront = () => {
+    front.setView('settings');
+    front.setVisible(true);
+  };
   front.onOpenControls = () => {
-    controls.show();
+    controls.inMatch = false;
+    controls.show('controls');
     front.setVisible(false);
   };
   front.onOpenDev = () => applyMode('dev');
@@ -483,8 +494,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   window.addEventListener('keydown', (ev) => {
     if (controls.open && mode !== 'match' && ev.code === 'Escape') {
       ev.preventDefault();
-      controls.close();
-      front.setVisible(mode === 'menu');
+      controls.handleEscape();
+      if (!controls.open) front.setVisible(mode === 'menu');
       return;
     }
     if (mode === 'menu' && !controls.open && ev.code === 'Escape' && front.handleEscape()) {
@@ -729,7 +740,28 @@ export async function boot(root: HTMLElement): Promise<void> {
           : { mode: 'loading', fps: fps.currentFps, perf: fps.summary, presenting: renderer.xr.isPresenting };
       }
       if (mode !== 'match') {
-        return { mode, fps: fps.currentFps, perf: fps.summary, frontView: front.view, mapName: session.mapName, seed: session.seed, presenting: renderer.xr.isPresenting };
+        return {
+          mode,
+          fps: fps.currentFps,
+          perf: fps.summary,
+          frontView: front.view,
+          controlsOpen: controls.open,
+          frontButtons: mode === 'menu' && !controls.open ? front.vrButtons() : [],
+          menuButtons: mode === 'menu' && controls.open ? controls.centers() : [],
+          menu: {
+            open: controls.open,
+            screen: controls.screen,
+            page: controls.page,
+            capturing: controls.capturing,
+            action: controls.captureAction,
+            conflict: controls.conflict ? controls.conflict.others : null,
+            message: controls.message,
+            editContext: controls.editContext,
+          },
+          mapName: session.mapName,
+          seed: session.seed,
+          presenting: renderer.xr.isPresenting,
+        };
       }
       return { mode: 'match', fps: fps.currentFps, perf: fps.summary, mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
     },
@@ -1432,6 +1464,8 @@ class Match {
       coach: { step: this.coach.step, active: this.coach.active, text: this.coach.active ? this.coach.text : '' },
       menu: {
         open: this.menu.open,
+        screen: this.menu.screen,
+        page: this.menu.page,
         capturing: this.menu.capturing,
         action: this.menu.captureAction,
         conflict: this.menu.conflict ? this.menu.conflict.others : null,
@@ -1627,7 +1661,7 @@ class Match {
       }
       this.menu.toggle();
     });
-    onAction('menu.close', () => this.menu.close());
+    onAction('menu.close', () => this.menu.handleEscape());
     onAction('menu.point', (pulse) => this.menuPoint(pulse));
     onAction('ui.poke', (pulse) => this.poke(pulse));
     onAction('match.restart', () => this.restart());
