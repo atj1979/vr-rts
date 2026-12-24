@@ -5,9 +5,10 @@
  * Original Three.js geometry only.
  */
 import * as THREE from 'three';
-import { MAP_H, MAP_W } from '../sim/defs.ts';
+import { BIOME_THEMES, MAP_H, MAP_W, type MapId } from '../sim/defs.ts';
 import type { BroodTunnel, DeckFocus, TetherBridge } from '../sim/phase3.ts';
 import type { Simulation } from '../sim/sim.ts';
+import { attachMicroDetail } from './detail-maps.ts';
 
 const DUST_COUNT = 24;
 const VEIN_COUNT = 32;
@@ -35,6 +36,9 @@ export class Phase3Fx {
   private readonly dustMesh: THREE.InstancedMesh;
   private readonly veinMesh: THREE.InstancedMesh;
   private readonly breachRing: THREE.Mesh;
+  private readonly hullMat: THREE.MeshStandardMaterial;
+  private readonly coreMat: THREE.MeshBasicMaterial;
+  private readonly underCoreMat: THREE.MeshBasicMaterial;
   private readonly dummy = new THREE.Object3D();
   private time = 0;
   private deckFocus: DeckFocus = 'all';
@@ -52,6 +56,8 @@ export class Phase3Fx {
       metalness: 0.22,
       flatShading: true,
     });
+    attachMicroDetail(hullMat, 'rock');
+    this.hullMat = hullMat;
     const hull = new THREE.Mesh(new THREE.ConeGeometry(MAP_W * 0.44, 4.4, 8), hullMat);
     hull.rotation.x = Math.PI;
     hull.position.set(MAP_W / 2, -3.55, MAP_H / 2);
@@ -73,14 +79,17 @@ export class Phase3Fx {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
+    this.coreMat = coreMat;
     const coreRing = new THREE.Mesh(new THREE.TorusGeometry(13.5, 0.34, 8, 32), coreMat);
     coreRing.rotation.x = Math.PI / 2;
     coreRing.position.set(MAP_W / 2, -1.85, MAP_H / 2);
     this.root.add(coreRing);
 
+    const underCoreMat = new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.95 });
+    this.underCoreMat = underCoreMat;
     const underCore = new THREE.Mesh(
       new THREE.OctahedronGeometry(2.8, 0),
-      new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.95 }),
+      underCoreMat,
     );
     underCore.position.set(MAP_W / 2, -6.2, MAP_H / 2);
     this.root.add(underCore);
@@ -182,6 +191,15 @@ export class Phase3Fx {
     this.root.traverse((obj) => {
       obj.raycast = () => {};
     });
+  }
+
+  applyBiome(mapId: MapId): void {
+    const theme = BIOME_THEMES[mapId];
+    this.hullMat.color.set(theme.underHullColor);
+    this.hullMat.emissive.set(theme.skyHorizon);
+    this.hullMat.emissiveIntensity = 0.45;
+    this.coreMat.color.set(theme.underCoreColor);
+    this.underCoreMat.color.set(theme.underCoreColor);
   }
 
   setDeckFocus(focus: DeckFocus, sim: Simulation): void {

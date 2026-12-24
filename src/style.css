@@ -1649,7 +1649,7 @@ input, textarea {
 .fps-badge {
   position: fixed;
   right: 12px;
-  bottom: 58px;
+  bottom: 102px;
   z-index: 95;
   pointer-events: none;
   padding: 4px 8px;

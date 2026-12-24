@@ -131,6 +131,10 @@ export function biomeFeatureStyle(mapId: MapId, kind: MapFeatureKind): { label: 
   };
 }
 
+export type BiomeSurfaceFloorKind = 'water' | 'magma' | 'ice';
+export type BiomeWeatherKind = 'dust' | 'snow' | 'embers' | 'mist' | 'wisps';
+export type BiomeDetailMode = 'sand' | 'rock' | 'magma' | 'ice' | 'lagoon' | 'quarry';
+
 export interface BiomeTheme {
   id: MapId;
   low: string;
@@ -143,15 +147,30 @@ export interface BiomeTheme {
   modifierBlurb: string;
   groundStyle: 'sandstone' | 'flagstone' | 'magma' | 'glacier' | 'lagoon' | 'quarry';
   bgHex: string;
+  skyTop: string;
+  skyHorizon: string;
+  skyBottom: string;
   hemiSky: string;
   hemiGround: string;
   sunColor: string;
   sunIntensity: number;
   sunPos: [number, number, number];
+  rimColor: string;
+  rimIntensity: number;
   plinthColor: string;
   lipColor: string;
+  underHullColor: string;
+  underCoreColor: string;
+  weather: BiomeWeatherKind;
+  detailMode: BiomeDetailMode;
   waterLevel?: number;
   waterColor?: string;
+  surfaceFloor?: {
+    kind: BiomeSurfaceFloorKind;
+    level: number;
+    color: string;
+    emissive?: string;
+  };
 }
 
 export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
@@ -166,14 +185,23 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     modifierLabel: 'Crystal Veins',
     modifierBlurb: '+15% Crystal gather speed',
     groundStyle: 'sandstone',
-    bgHex: '#14151b',
+    bgHex: '#121822',
+    skyTop: '#0a1220',
+    skyHorizon: '#3c3b46',
+    skyBottom: '#13161f',
     hemiSky: '#dfebff',
-    hemiGround: '#7a6144',
-    sunColor: '#fff1d4',
-    sunIntensity: 1.5,
-    sunPos: [6, 10, 3],
+    hemiGround: '#826444',
+    sunColor: '#ffebc2',
+    sunIntensity: 1.72,
+    sunPos: [7, 9.5, 4],
+    rimColor: '#66d8e4',
+    rimIntensity: 0.62,
     plinthColor: '#2a2621',
     lipColor: '#d9c7a4',
+    underHullColor: '#544d46',
+    underCoreColor: '#63f0e4',
+    weather: 'dust',
+    detailMode: 'sand',
   },
   'twin-spires': {
     id: 'twin-spires',
@@ -186,34 +214,58 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     modifierLabel: 'Eagle Perches',
     modifierBlurb: '+0.5m extra high-ground range',
     groundStyle: 'flagstone',
-    bgHex: '#101320',
+    bgHex: '#0d1022',
+    skyTop: '#070918',
+    skyHorizon: '#2a2452',
+    skyBottom: '#0d0e1c',
     hemiSky: '#c6d4ff',
-    hemiGround: '#3c4059',
-    sunColor: '#dde6ff',
-    sunIntensity: 1.38,
-    sunPos: [-5, 11, 4],
+    hemiGround: '#3e3a60',
+    sunColor: '#dce6ff',
+    sunIntensity: 1.48,
+    sunPos: [-6, 11.5, 3],
+    rimColor: '#a77dff',
+    rimIntensity: 0.82,
     plinthColor: '#1e2230',
     lipColor: '#8d98b0',
+    underHullColor: '#30364c',
+    underCoreColor: '#b48cff',
+    weather: 'wisps',
+    detailMode: 'rock',
   },
   'sun-basin': {
     id: 'sun-basin',
-    low: '#8a4c2d',
-    mid: '#d99a5b',
-    high: '#f7dec0',
+    low: '#7c4328',
+    mid: '#d48d50',
+    high: '#f7d8b5',
     propKind: 'vent',
-    propColor: '#4c3228',
-    propAccent: '#ffb84d',
+    propColor: '#3d2a23',
+    propAccent: '#ff9640',
     modifierLabel: 'Caldera Heat',
     modifierBlurb: '+20% faster Command Rig & Armory training',
     groundStyle: 'magma',
-    bgHex: '#1a1210',
-    hemiSky: '#ffe0c2',
-    hemiGround: '#6b3622',
-    sunColor: '#ffd1a3',
-    sunIntensity: 1.55,
-    sunPos: [7, 8, -4],
+    bgHex: '#1b100e',
+    skyTop: '#120a0d',
+    skyHorizon: '#612819',
+    skyBottom: '#220e09',
+    hemiSky: '#ffd8b0',
+    hemiGround: '#7a2f16',
+    sunColor: '#ffc58a',
+    sunIntensity: 1.65,
+    sunPos: [8, 7.2, -4],
+    rimColor: '#ff6624',
+    rimIntensity: 0.9,
     plinthColor: '#291c18',
     lipColor: '#c68c5c',
+    underHullColor: '#38221d',
+    underCoreColor: '#ff702e',
+    weather: 'embers',
+    detailMode: 'magma',
+    surfaceFloor: {
+      kind: 'magma',
+      level: 0.22,
+      color: '#ff5d1f',
+      emissive: '#e84110',
+    },
   },
   'frost-rift': {
     id: 'frost-rift',
@@ -226,14 +278,29 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     modifierLabel: 'Glacial Glide',
     modifierBlurb: '+15% move speed on low ice & bridges',
     groundStyle: 'glacier',
-    bgHex: '#0f1924',
+    bgHex: '#0b1826',
+    skyTop: '#050f1d',
+    skyHorizon: '#1d4964',
+    skyBottom: '#0a1824',
     hemiSky: '#dff4ff',
-    hemiGround: '#3d5e75',
-    sunColor: '#eaf7ff',
-    sunIntensity: 1.46,
-    sunPos: [-4, 10, -5],
+    hemiGround: '#325a78',
+    sunColor: '#e8f7ff',
+    sunIntensity: 1.62,
+    sunPos: [-5, 9.5, -6],
+    rimColor: '#56e8ff',
+    rimIntensity: 0.85,
     plinthColor: '#1c2c3b',
     lipColor: '#c2dce9',
+    underHullColor: '#385f7c',
+    underCoreColor: '#76f2ff',
+    weather: 'snow',
+    detailMode: 'ice',
+    surfaceFloor: {
+      kind: 'ice',
+      level: 0.27,
+      color: '#7cdbf5',
+      emissive: '#226f8f',
+    },
   },
   'mirror-atoll': {
     id: 'mirror-atoll',
@@ -246,16 +313,31 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     modifierLabel: 'Atoll Causeways',
     modifierBlurb: '+12% speed on dry islands & causeways; heavy units wade slower',
     groundStyle: 'lagoon',
-    bgHex: '#0e1920',
-    hemiSky: '#d4f7ff',
-    hemiGround: '#3d696e',
-    sunColor: '#fff8e3',
-    sunIntensity: 1.52,
-    sunPos: [5, 11, 5],
+    bgHex: '#0e1f2a',
+    skyTop: '#0b2234',
+    skyHorizon: '#2a6f7f',
+    skyBottom: '#0d2630',
+    hemiSky: '#d4f9ff',
+    hemiGround: '#3d747a',
+    sunColor: '#fff9e0',
+    sunIntensity: 1.78,
+    sunPos: [5, 11.5, 5],
+    rimColor: '#58efe0',
+    rimIntensity: 0.72,
     plinthColor: '#1b2c33',
     lipColor: '#d4d2be',
+    underHullColor: '#3e6268',
+    underCoreColor: '#58f0e4',
+    weather: 'mist',
+    detailMode: 'lagoon',
     waterLevel: 0.34,
     waterColor: '#42c4d6',
+    surfaceFloor: {
+      kind: 'water',
+      level: 0.34,
+      color: '#42c4d6',
+      emissive: '#176273',
+    },
   },
   'stepped-quarry': {
     id: 'stepped-quarry',
@@ -268,14 +350,23 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     modifierLabel: 'Quarry Vantage',
     modifierBlurb: '+15% high-ground damage from elevated terraces',
     groundStyle: 'quarry',
-    bgHex: '#161412',
-    hemiSky: '#f5ead6',
-    hemiGround: '#594a3c',
-    sunColor: '#fff0d4',
-    sunIntensity: 1.5,
-    sunPos: [8, 9, 2],
+    bgHex: '#171513',
+    skyTop: '#10121a',
+    skyHorizon: '#4e4234',
+    skyBottom: '#181410',
+    hemiSky: '#f7ebd4',
+    hemiGround: '#5f4b38',
+    sunColor: '#ffecc4',
+    sunIntensity: 1.72,
+    sunPos: [9, 8.2, 2],
+    rimColor: '#e9c47e',
+    rimIntensity: 0.65,
     plinthColor: '#2a2520',
     lipColor: '#d4ba8b',
+    underHullColor: '#56493c',
+    underCoreColor: '#ffd479',
+    weather: 'dust',
+    detailMode: 'quarry',
   },
   'sandbox-mesa': {
     id: 'sandbox-mesa',
@@ -288,14 +379,23 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     modifierLabel: 'Peaceful Sandbox',
     modifierBlurb: 'No enemies · Extra veins & relics · Practice builds, patrols & drills',
     groundStyle: 'sandstone',
-    bgHex: '#12181c',
+    bgHex: '#111b24',
+    skyTop: '#0b1826',
+    skyHorizon: '#2f4b56',
+    skyBottom: '#141c20',
     hemiSky: '#e8f4ff',
     hemiGround: '#7a6850',
     sunColor: '#fff6e0',
-    sunIntensity: 1.52,
+    sunIntensity: 1.72,
     sunPos: [6, 11, 4],
+    rimColor: '#76e8d8',
+    rimIntensity: 0.6,
     plinthColor: '#252b28',
     lipColor: '#dfd0ad',
+    underHullColor: '#4c5856',
+    underCoreColor: '#7ef0e4',
+    weather: 'dust',
+    detailMode: 'sand',
   },
 };
 export type BuildingKind = 'foundry' | 'armory' | 'waystation' | 'spire';

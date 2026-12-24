@@ -36,6 +36,8 @@ import { skinForOwner } from '../theme/frontier.ts';
 import { Phase2Fx } from './phase2fx.ts';
 import { Phase3Fx } from './phase3fx.ts';
 import { Phase4Fx } from './phase4fx.ts';
+import { EnvironmentLayer } from './environment.ts';
+import { attachMicroDetail, getBiomeMesoMaps, setDetailTableScale } from './detail-maps.ts';
 import type { MapPoint } from '../sim/phase2.ts';
 
 const MAX = 180;
@@ -208,7 +210,6 @@ export class Battlefield {
   private chamberGlassMat: THREE.MeshBasicMaterial | null = null;
   private grandGlasswright = false;
   private cornerCrowns: THREE.Mesh[] = [];
-  private waterMesh: THREE.Mesh | null = null;
   private carries: THREE.InstancedMesh;
   private boltsMesh: THREE.InstancedMesh;
   private beamsMesh: THREE.InstancedMesh;
@@ -273,15 +274,24 @@ export class Battlefield {
   private motes: THREE.InstancedMesh;
   private moteCursor = 0;
   private prevCrackCount = 0;
-  private ambientMotes: THREE.InstancedMesh;
   private compassTicks: THREE.InstancedMesh;
   private obeliskGroup: THREE.Group | null = null;
   private obeliskBeam: THREE.Mesh | null = null;
   private obeliskCrystal: THREE.Mesh | null = null;
   private obeliskRing: THREE.Mesh | null = null;
+  readonly env: EnvironmentLayer;
   readonly phase2: Phase2Fx;
   readonly phase3: Phase3Fx;
   readonly phase4: Phase4Fx;
+  private lodTimer = 1;
+  private lod0Buildings = 0;
+  private lod1Buildings = 0;
+  private readonly _camWorldPos = new THREE.Vector3();
+  private readonly _camMapPos = new THREE.Vector3(MAP_W / 2, 22, MAP_H / 2 + 18);
+  private readonly _camForward = new THREE.Vector3();
+  private readonly _camForwardMap = new THREE.Vector3();
+  private readonly _focusPoint = new THREE.Vector3(MAP_W / 2, 0.5, MAP_H / 2);
+  private readonly _tmpMatInv = new THREE.Matrix4();
 
   private readonly rootScene: THREE.Scene;
 
@@ -313,6 +323,7 @@ export class Battlefield {
     this.coachMesh.visible = false;
     this.leanPivot.add(this.coachMesh);
     this.dressTable();
+    this.env = new EnvironmentLayer(scene, this.mapRoot);
     this.phase2 = new Phase2Fx(this.mapRoot);
     this.phase3 = new Phase3Fx(this.mapRoot);
     this.phase4 = new Phase4Fx(this.mapRoot);
@@ -332,12 +343,6 @@ export class Battlefield {
       48,
     );
     this.motes.name = 'idle-motes';
-    this.ambientMotes = this.makeInstances(
-      new THREE.OctahedronGeometry(0.075, 0),
-      new THREE.MeshBasicMaterial({ color: '#ffe4a8', transparent: true, opacity: 0.55, depthWrite: false }),
-      40,
-    );
-    this.ambientMotes.name = 'biome-motes';
     this.compassTicks = this.makeInstances(
       new THREE.BoxGeometry(0.9, 0.16, 0.24),
       new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }),
@@ -575,6 +580,22 @@ export class Battlefield {
 
   setChamberVisible(on: boolean): void {
     if (this.chamberGroup) this.chamberGroup.visible = on;
+  }
+
+  setBackdropVisible(on: boolean): void {
+    this.env.setBackdropVisible(on);
+  }
+
+  setPassthrough(ar: boolean): void {
+    this.env.setPassthrough(ar);
+  }
+
+  envDebug() {
+    return {
+      ...this.env.debugState(),
+      lod0Buildings: this.lod0Buildings,
+      lod1Buildings: this.lod1Buildings,
+    };
   }
 
   setVr(vr: boolean): void {
@@ -1168,9 +1189,11 @@ export class Battlefield {
     }
   }
 
-  update(dt: number, selected: ReadonlySet<number>): void {
+  update(dt: number, selected: ReadonlySet<number>, camera?: THREE.Camera): void {
     this.time += dt;
     setUnitTime(this.time);
+    setDetailTableScale(this.table.scale.x);
+    const focusDist = this.updateCameraMetrics(camera);
     this.syncFog();
     this.crackCursor = 0;
     this.crackMarks = [];
@@ -1185,13 +1208,11 @@ export class Battlefield {
     this.syncFeatures(selected);
     this.finishShadows();
     this.syncObelisk();
-    this.syncAmbientMotes();
-    if (this.waterMesh) {
-      const theme = BIOME_THEMES[this.sim.map.mapId];
-      const baseLevel = theme.waterLevel ?? 0.34;
-      this.waterMesh.position.y = baseLevel + Math.sin(this.time * 1.4) * 0.012;
-      const mat = this.waterMesh.material as THREE.MeshStandardMaterial;
-      mat.opacity = 0.5 + Math.sin(this.time * 2.1) * 0.05;
+    this.env.update(dt, this.sim, this._focusPoint, focusDist);
+    this.lodTimer += dt;
+    if (this.lodTimer >= 0.1) {
+      this.lodTimer = 0;
+      this.updateDistanceLod(focusDist);
     }
     if (this.resonantPadMeshes.length) {
       const pulse = 0.36 + 0.16 * Math.sin(this.time * 2.6);
@@ -1208,6 +1229,76 @@ export class Battlefield {
     this.phase2.update(dt);
     this.phase3.update(dt, this.sim);
     this.phase4.update(dt, this.sim);
+  }
+
+  private updateCameraMetrics(camera?: THREE.Camera): number {
+    if (!camera) return 28;
+    this.mapRoot.updateMatrixWorld(true);
+    camera.getWorldPosition(this._camWorldPos);
+    camera.getWorldDirection(this._camForward);
+    this._camMapPos.copy(this._camWorldPos);
+    this.mapRoot.worldToLocal(this._camMapPos);
+    // Transform forward direction into mapRoot space (without translation)
+    this._tmpMatInv.copy(this.mapRoot.matrixWorld).invert();
+    this._camForwardMap.copy(this._camForward).transformDirection(this._tmpMatInv).normalize();
+    if (this._camForwardMap.y < -0.05) {
+      const t = (0.5 - this._camMapPos.y) / this._camForwardMap.y;
+      if (t > 0 && t < 160) {
+        this._focusPoint.set(
+          Math.max(0, Math.min(MAP_W, this._camMapPos.x + this._camForwardMap.x * t)),
+          0.5,
+          Math.max(0, Math.min(MAP_H, this._camMapPos.z + this._camForwardMap.z * t)),
+        );
+        return this._camMapPos.distanceTo(this._focusPoint);
+      }
+    }
+    this._focusPoint.set(
+      Math.max(0, Math.min(MAP_W, this._camMapPos.x)),
+      0.5,
+      Math.max(0, Math.min(MAP_H, this._camMapPos.z)),
+    );
+    return Math.max(2, Math.hypot(this._camMapPos.x - MAP_W / 2, this._camMapPos.y - 0.5, this._camMapPos.z - MAP_H / 2));
+  }
+
+  private updateDistanceLod(focusDist: number): void {
+    const baseDist = this.vr ? 22 : 30;
+    const threshold = focusDist < 18 ? 32 : baseDist;
+    const threshSq = threshold * threshold;
+    let b0 = 0;
+    let b1 = 0;
+    for (const group of this.buildings.values()) {
+      const dx = group.position.x - this._camMapPos.x;
+      const dz = group.position.z - this._camMapPos.z;
+      const near = !this.vr || focusDist < 18 || dx * dx + dz * dz <= threshSq;
+      this.applyLodNear(group, near);
+      if (near) b0++;
+      else b1++;
+    }
+    for (const group of this.featureMeshes.values()) {
+      const dx = group.position.x - this._camMapPos.x;
+      const dz = group.position.z - this._camMapPos.z;
+      const near = !this.vr || focusDist < 18 || dx * dx + dz * dz <= threshSq;
+      this.applyLodNear(group, near);
+    }
+    for (const batch of this.batches.values()) {
+      for (const slot of batch.skinnedById.values()) {
+        const dx = slot.root.position.x - this._camMapPos.x;
+        const dz = slot.root.position.z - this._camMapPos.z;
+        const near = !this.vr || focusDist < 18 || dx * dx + dz * dz <= threshSq;
+        this.applyLodNear(slot.root, near);
+      }
+    }
+    this.lod0Buildings = b0;
+    this.lod1Buildings = b1;
+  }
+
+  private applyLodNear(root: THREE.Object3D, near: boolean): void {
+    if (root.userData._lodNear === near) return;
+    root.userData._lodNear = near;
+    root.traverse((obj) => {
+      if (obj.name.endsWith('_lod0')) obj.visible = near;
+      if (obj.name.endsWith('_lod1')) obj.visible = !near;
+    });
   }
 
   showBeaconToss(from: MapPoint, to: MapPoint | null, heldAt?: MapPoint | null): void {
@@ -1315,14 +1406,13 @@ export class Battlefield {
       this.mapRoot.remove(oldTerrain);
       disposeObject(oldTerrain, true);
     }
-    for (const name of ['biome-props', 'biome-decor-rocks', 'biome-decor-tufts', 'biome-water', 'biome-resonant-pads']) {
+    for (const name of ['biome-decor-rocks', 'biome-decor-tufts', 'biome-resonant-pads']) {
       const old = this.mapRoot.getObjectByName(name);
       if (old) {
         this.mapRoot.remove(old);
         disposeObject(old);
       }
     }
-    this.waterMesh = null;
     this.resonantPadMeshes = [];
     if (this.fogMesh) {
       this.mapRoot.remove(this.fogMesh);
@@ -1345,30 +1435,9 @@ export class Battlefield {
     this.syncTrimMaterial(theme.lipColor);
 
     this.mapRoot.add(buildTerrain(this.sim));
-    if (theme.waterLevel !== undefined && theme.waterColor) {
-      const water = new THREE.Mesh(
-        new THREE.PlaneGeometry(MAP_W - 0.2, MAP_H - 0.2, 1, 1),
-        new THREE.MeshStandardMaterial({
-          color: theme.waterColor,
-          emissive: theme.waterColor,
-          emissiveIntensity: 0.14,
-          roughness: 0.14,
-          metalness: 0.34,
-          transparent: true,
-          opacity: 0.52,
-          depthWrite: false,
-        }),
-      );
-      water.name = 'biome-water';
-      water.rotation.x = -Math.PI / 2;
-      water.position.set(MAP_W / 2, theme.waterLevel, MAP_H / 2);
-      water.renderOrder = 1;
-      water.raycast = () => {};
-      this.mapRoot.add(water);
-      this.waterMesh = water;
-    }
-    const props = buildBiomeProps(this.sim);
-    if (props) this.mapRoot.add(props);
+    this.env.applyBiome(this.sim);
+    this.phase3.applyBiome(this.sim.map.mapId);
+    this.lodTimer = 1;
     for (const decoMesh of buildBiomeDecor(this.sim)) this.mapRoot.add(decoMesh);
     if (this.sim.map.sites.resonantPads.length) {
       const padGroup = new THREE.Group();
@@ -1924,10 +1993,7 @@ export class Battlefield {
   }
 
   private applyLod(root: THREE.Object3D): void {
-    root.traverse((obj) => {
-      if (obj.name.endsWith('_lod0')) obj.visible = !this.vr;
-      if (obj.name.endsWith('_lod1')) obj.visible = this.vr;
-    });
+    this.applyLodNear(root, !this.vr);
   }
 
   private syncBuildings(selected: ReadonlySet<number>): void {
@@ -2600,28 +2666,6 @@ export class Battlefield {
     ringMat.opacity = ob.contested ? 0.65 : ob.owner !== null ? 0.48 : 0.28 + chargeFrac * 0.2;
   }
 
-  private syncAmbientMotes(): void {
-    const theme = BIOME_THEMES[this.sim.map.mapId];
-    const mat = this.ambientMotes.material as THREE.MeshBasicMaterial;
-    mat.color.set(theme.propAccent);
-    const count = 40;
-    for (let i = 0; i < count; i++) {
-      const seed = i * 19.37 + 1.7;
-      const x = ((Math.sin(seed * 1.3) * 0.5 + 0.5) * (MAP_W - 4) + 2) + Math.sin(this.time * 0.45 + i) * 0.4;
-      const z = ((Math.cos(seed * 2.1) * 0.5 + 0.5) * (MAP_H - 4) + 2) + Math.cos(this.time * 0.38 + i * 1.3) * 0.4;
-      const lift = ((this.time * 0.35 + i * 0.27) % 3.4);
-      const y = this.sim.sampleHeight(x, z) + 0.45 + lift;
-      const s = Math.sin((lift / 3.4) * Math.PI) * 1.1;
-      _pos.set(x, y, z);
-      _quat.setFromAxisAngle(_up, this.time * 0.9 + i);
-      _scale.setScalar(Math.max(0.01, s));
-      _matrix.compose(_pos, _quat, _scale);
-      this.ambientMotes.setMatrixAt(i, _matrix);
-    }
-    this.ambientMotes.count = count;
-    this.ambientMotes.instanceMatrix.needsUpdate = true;
-  }
-
   /** Glowing directional rim-compass ticks along the mesa edge pointing to relics, contested Obelisk, and contacts. */
   private syncCompass(): void {
     let idx = 0;
@@ -2771,7 +2815,7 @@ export class Battlefield {
     const glassMat = new THREE.MeshBasicMaterial({
       color: '#1e324a',
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.14,
       side: THREE.FrontSide,
       depthWrite: false,
     });
@@ -2930,55 +2974,23 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(
-    geo,
-    new THREE.MeshStandardMaterial({
-      map: biomeGroundTexture(theme.groundStyle),
-      vertexColors: true,
-      roughness: theme.groundStyle === 'glacier' || theme.groundStyle === 'lagoon' ? 0.68 : 0.9,
-      metalness: theme.groundStyle === 'flagstone' || theme.groundStyle === 'glacier' ? 0.1 : 0.03,
-    }),
-  );
+  const meso = getBiomeMesoMaps(theme.groundStyle);
+  const terrainMat = new THREE.MeshStandardMaterial({
+    map: meso.albedo,
+    normalMap: meso.normal,
+    normalScale: new THREE.Vector2(
+      theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' ? 0.72 : 0.55,
+      theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' ? 0.72 : 0.55,
+    ),
+    roughnessMap: meso.roughness,
+    vertexColors: true,
+    roughness: theme.groundStyle === 'glacier' ? 0.55 : theme.groundStyle === 'lagoon' ? 0.62 : 0.9,
+    metalness: theme.groundStyle === 'flagstone' ? 0.14 : theme.groundStyle === 'glacier' ? 0.16 : 0.04,
+  });
+  attachMicroDetail(terrainMat, theme.detailMode);
+  const mesh = new THREE.Mesh(geo, terrainMat);
   mesh.name = 'terrain';
   mesh.position.set(MAP_W / 2, 0, MAP_H / 2);
-  return mesh;
-}
-
-function buildBiomeProps(sim: Simulation): THREE.InstancedMesh | null {
-  const sites = sim.map.sites.props;
-  if (!sites.length) return null;
-  const theme = BIOME_THEMES[sim.map.mapId];
-  let geo: THREE.BufferGeometry;
-  let baseHeight = 0.7;
-  if (theme.propKind === 'spire') {
-    geo = new THREE.CylinderGeometry(0.06, 0.42, 2.4, 5);
-    baseHeight = 1.1;
-  } else if (theme.propKind === 'vent') {
-    geo = new THREE.CylinderGeometry(0.32, 0.54, 0.68, 7);
-    baseHeight = 0.28;
-  } else {
-    geo = new THREE.CylinderGeometry(0.32, 0.44, 1.5, 6);
-    baseHeight = 0.65;
-  }
-  const mat = new THREE.MeshStandardMaterial({
-    color: theme.propColor,
-    emissive: theme.propAccent,
-    emissiveIntensity: theme.propKind === 'vent' ? 0.3 : 0.08,
-    roughness: 0.85,
-    metalness: 0.12,
-  });
-  const mesh = new THREE.InstancedMesh(geo, mat, sites.length);
-  mesh.name = 'biome-props';
-  mesh.frustumCulled = false;
-  sites.forEach((site, i) => {
-    const y = sim.sampleHeight(site.x, site.z) + baseHeight * site.scale;
-    _pos.set(site.x, y, site.z);
-    _quat.setFromAxisAngle(_up, site.rot);
-    _scale.setScalar(site.scale);
-    _matrix.compose(_pos, _quat, _scale);
-    mesh.setMatrixAt(i, _matrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
   return mesh;
 }
 
@@ -3049,9 +3061,19 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
       b.translate(0.08, 0.17, -0.04);
       rockGeo = mergeDecorParts([a, b]);
     }
+    const meso = getBiomeMesoMaps(theme.groundStyle);
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: theme.propColor,
+      normalMap: meso.normal,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughnessMap: meso.roughness,
+      roughness: theme.groundStyle === 'glacier' ? 0.45 : 0.88,
+      metalness: 0.1,
+    });
+    attachMicroDetail(rockMat, theme.detailMode);
     const mesh = new THREE.InstancedMesh(
       rockGeo,
-      new THREE.MeshStandardMaterial({ color: theme.propColor, roughness: 0.9, metalness: 0.08 }),
+      rockMat,
       rocks.length,
     );
     mesh.name = 'biome-decor-rocks';
@@ -3207,154 +3229,6 @@ function quadIndex(quads: number): THREE.BufferAttribute {
     index[i * 6 + 5] = v + 3;
   }
   return new THREE.BufferAttribute(index, 1);
-}
-
-function biomeGroundTexture(
-  style: 'sandstone' | 'flagstone' | 'magma' | 'glacier' | 'lagoon' | 'quarry',
-): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return new THREE.CanvasTexture(canvas);
-  // Base bright albedo multiplied by biome vertexColors
-  ctx.fillStyle = style === 'flagstone' ? '#e7eaef' : style === 'glacier' ? '#f3f9fd' : '#f3efe6';
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Deterministic pseudo-random so textures look consistent across reloads
-  let seed = 1337;
-  const rnd = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-
-  if (style === 'sandstone') {
-    // Wind-blown contour strata + warm grit
-    ctx.strokeStyle = 'rgba(130, 96, 54, 0.14)';
-    ctx.lineWidth = 2;
-    for (let y = 12; y < 512; y += 18) {
-      ctx.beginPath();
-      for (let x = 0; x <= 512; x += 32) {
-        const wy = y + Math.sin(x * 0.03 + y * 0.07) * 5;
-        if (x === 0) ctx.moveTo(x, wy);
-        else ctx.lineTo(x, wy);
-      }
-      ctx.stroke();
-    }
-    for (let i = 0; i < 2800; i++) {
-      ctx.fillStyle = `rgba(98, 74, 44, ${rnd() * 0.08})`;
-      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
-    }
-  } else if (style === 'flagstone') {
-    // Tiled obsidian-slate courtyard flagstones
-    ctx.strokeStyle = 'rgba(42, 50, 68, 0.24)';
-    ctx.lineWidth = 1.5;
-    const step = 512 / MAP_W;
-    for (let row = 0; row < MAP_W; row++) {
-      const y = row * step;
-      const offset = (row % 2) * (step * 0.5);
-      for (let col = -1; col <= MAP_W; col++) {
-        const x = col * step + offset;
-        ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(30,38,54,0.06)';
-        ctx.fillRect(x, y, step, step);
-        ctx.strokeRect(x, y, step, step);
-      }
-    }
-  } else if (style === 'magma') {
-    // Cracked basalt crust with faint glowing ember fissures
-    for (let i = 0; i < 2400; i++) {
-      ctx.fillStyle = `rgba(54, 30, 22, ${rnd() * 0.11})`;
-      ctx.fillRect(rnd() * 512, rnd() * 512, 3, 2);
-    }
-    ctx.strokeStyle = 'rgba(255, 160, 72, 0.22)';
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 56; i++) {
-      let cx = rnd() * 512;
-      let cy = rnd() * 512;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      for (let s = 0; s < 4; s++) {
-        cx += (rnd() - 0.5) * 44;
-        cy += (rnd() - 0.5) * 44;
-        ctx.lineTo(cx, cy);
-      }
-      ctx.stroke();
-    }
-  } else if (style === 'glacier') {
-    // Crisp crystalline ice fracture lines + fine snow grain
-    ctx.strokeStyle = 'rgba(110, 178, 215, 0.25)';
-    ctx.lineWidth = 1.2;
-    for (let i = 0; i < 64; i++) {
-      const x0 = rnd() * 512;
-      const y0 = rnd() * 512;
-      const ang = (rnd() * 0.8 + 0.2) * Math.PI;
-      const len = 24 + rnd() * 64;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len);
-      ctx.stroke();
-    }
-    for (let i = 0; i < 2400; i++) {
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.12 + rnd() * 0.18})`;
-      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
-    }
-  } else if (style === 'lagoon') {
-    // Sunlit shallow ripples & sandy shoal caustics
-    ctx.strokeStyle = 'rgba(130, 225, 232, 0.22)';
-    ctx.lineWidth = 1.6;
-    for (let y = 10; y < 512; y += 16) {
-      ctx.beginPath();
-      for (let x = 0; x <= 512; x += 24) {
-        const wy = y + Math.sin(x * 0.05 + y * 0.1) * 4;
-        if (x === 0) ctx.moveTo(x, wy);
-        else ctx.lineTo(x, wy);
-      }
-      ctx.stroke();
-    }
-    for (let i = 0; i < 2000; i++) {
-      ctx.fillStyle = `rgba(80, 110, 96, ${rnd() * 0.06})`;
-      ctx.fillRect(rnd() * 512, rnd() * 512, 2, 2);
-    }
-  } else {
-    // 'quarry': chiselled ashlar rectangular masonry courses
-    const rowH = 512 / MAP_W;
-    const blockW = rowH * 2;
-    ctx.strokeStyle = 'rgba(72, 58, 42, 0.24)';
-    ctx.lineWidth = 1.3;
-    for (let r = 0; r < MAP_W; r++) {
-      const y = r * rowH;
-      const shift = (r % 2) * rowH;
-      for (let c = -1; c <= MAP_W / 2 + 1; c++) {
-        const x = c * blockW + shift;
-        ctx.fillStyle = rnd() > 0.5 ? 'rgba(255, 248, 232, 0.08)' : 'rgba(68, 54, 38, 0.07)';
-        ctx.fillRect(x, y, blockW, rowH);
-        ctx.strokeRect(x, y, blockW, rowH);
-      }
-    }
-  }
-
-  // Subtle tactical cell grid overlaid consistently on every biome
-  ctx.strokeStyle =
-    style === 'glacier'
-      ? 'rgba(55, 110, 150, 0.24)'
-      : style === 'flagstone'
-        ? 'rgba(30, 38, 56, 0.22)'
-        : 'rgba(80, 64, 40, 0.24)';
-  ctx.lineWidth = 1;
-  for (let i = 0; i <= MAP_W; i++) {
-    const p = (i / MAP_W) * 512;
-    ctx.beginPath();
-    ctx.moveTo(p, 0);
-    ctx.lineTo(p, 512);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, p);
-    ctx.lineTo(512, p);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
 function unitScaleFor(kind: UnitKind): number {
