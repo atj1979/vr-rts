@@ -85,7 +85,7 @@ export interface GlassState {
   haptics?: { enabled: boolean; count: number; last: { reason: string; intensity: number; duration: number; hand?: 'left' | 'right' } | null };
   hear?: { kind: string; x: number; z: number; side: number } | null;
   coach?: { step: string; active: boolean; text: string };
-  menu: { open: boolean; capturing: boolean; action: string | null; conflict: string[] | null; message: string };
+  menu: { open: boolean; screen?: string; page?: number; capturing: boolean; action: string | null; conflict: string[] | null; message: string };
   presenting: boolean;
   winner: number | null;
   wristButtons: { id: string; position: number[]; normal: number[] }[];
@@ -93,6 +93,9 @@ export interface GlassState {
   wristPanelRenderOrder?: number;
   wristHover?: { u: number; v: number } | null;
   menuButtons: { id: string; position: number[]; normal: number[] }[];
+  frontButtons?: { id: string; position: number[]; normal: number[] }[];
+  frontView?: string;
+  controlsOpen?: boolean;
 }
 
 export async function openGame(page: Page, harness = false, query = 'match'): Promise<void> {

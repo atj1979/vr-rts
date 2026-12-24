@@ -244,9 +244,9 @@ The parity table is the design intent. PR #48 implemented the beacon, trench zoo
 | Phase | Scope (design Page) | Status |
 | --- | --- | --- |
 | **Phase 1: Redline theme and silhouettes** | Human, Brood and Warden models, renames, combat effects and sounds on the current maps. | **Done** — merged via PR #47 (`fa9a9e4`). |
-| **Phase 2: VR tabletop interactions** | Beacon toss, trench zoom, doctrine lever, attack arcs, with desktop and iPhone parity. | **Open** — PR #48, awaiting Anthony's decision and unconfirmed video proof (§2.2). |
-| **Phase 3: Floating shards and tethers** | Stacked shard maps, level focus, lean-under camera, tether bridges, Brood tunneling alerts. | **Not started.** |
-| **Phase 4: Doctrines, campaign and polish** | Doctrine powers, five rewritten trials, three-way balance, Quest performance. | **Not started.** |
+| **Phase 2: VR tabletop interactions** | Beacon toss, trench zoom, doctrine lever, attack arcs, with desktop and iPhone parity. | **Done** — merged via PR #48 (`96ab17f`). |
+| **Phase 3: Floating shards and tethers** | Stacked shard maps, level focus, lean-under camera, tether bridges, Brood tunneling alerts. | **Done** — merged via PR #50 (`d372047`). |
+| **Phase 4: Doctrines, campaign and polish** | Doctrine powers, five rewritten trials, three-way balance, Quest performance. | **Done** — merged via PR #51 (`49b214c`). |
 
 ### 5.1 Phase 1 — Done
 See §2.1.
@@ -269,9 +269,9 @@ See §2.2 for the four features and exact controls: drop-pod beacon, trench-leve
 
 ---
 
-## 6. Menu redesign spec (draft — awaiting sign-off)
+## 6. Menu redesign spec (approved & implemented)
 
-> **Status: DRAFT. Not approved by Anthony and not sent for build. The menu redesign is on hold until he signs off.**
+> **Status: Approved by Anthony and implemented on `menu/command-slate-redesign`.**
 
 ### 6.1 Constraints
 - At most **4 levels** deep.

@@ -153,7 +153,7 @@ export class Hud {
         <div class="stocks" id="stocks"></div>
         <button type="button" id="coach-skip" data-testid="coach-skip" class="hidden">Skip tip</button>
         <button type="button" id="match-pause" data-testid="match-pause">Pause</button>
-        <button type="button" id="open-controls" data-testid="open-controls">Controls</button>
+        <button type="button" id="open-controls" data-testid="open-controls">Menu</button>
         <div class="backend" id="backend"></div>
         <button type="button" id="pause-match" class="pause">Training pauses match</button>
       </header>
