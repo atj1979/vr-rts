@@ -84,11 +84,19 @@ export class Hud {
   }
 
   private deckFocusLabel = 'Deck';
+  private doctrinePowerLabel = 'Power';
 
   setDeckFocusLabel(label: string): void {
     this.deckFocusLabel = label;
     const btn = this.root.querySelector<HTMLButtonElement>('#level-focus');
     if (btn) btn.innerHTML = `${label} <kbd>Tab</kbd>`;
+  }
+
+  setDoctrinePowerLabel(label: string): void {
+    if (this.doctrinePowerLabel === label) return;
+    this.doctrinePowerLabel = label;
+    const btn = this.root.querySelector<HTMLButtonElement>('#doctrine-power');
+    if (btn) btn.innerHTML = `${label} <kbd>R</kbd>`;
   }
 
   private lastMinimapDrawn = false;
@@ -157,6 +165,7 @@ export class Hud {
         <button type="button" id="doctrine-lever" data-testid="doctrine-lever">Lever <kbd>K</kbd></button>
         <button type="button" id="tether-bridge" data-testid="tether-bridge">Bridge <kbd>J</kbd></button>
         <button type="button" id="level-focus" data-testid="level-focus">Deck <kbd>Tab</kbd></button>
+        <button type="button" id="doctrine-power" data-testid="doctrine-power">Power <kbd>R</kbd></button>
       </div>
       <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — claim under fire <kbd>L</kbd></button>
       <div id="banner" class="banner hidden"></div>
@@ -264,6 +273,7 @@ export class Hud {
     phase2('#doctrine-lever', 'doctrine.lever');
     phase2('#tether-bridge', 'tether.bridge');
     phase2('#level-focus', 'level.focus');
+    phase2('#doctrine-power', 'doctrine.power');
     this.root.querySelector('#open-controls')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();
@@ -1152,22 +1162,24 @@ export class Hud {
 
     const phase2: { id: HudAction; label: string; x: number }[] = [
       { id: 'drop.beacon', label: 'Beacon', x: 28 },
-      { id: 'camera.trench', label: 'Trench', x: 148 },
-      { id: 'order.arc', label: 'Arc', x: 268 },
-      { id: 'doctrine.lever', label: 'Lever', x: 388 },
+      { id: 'camera.trench', label: 'Trench', x: 122 },
+      { id: 'order.arc', label: 'Arc', x: 216 },
+      { id: 'doctrine.lever', label: 'Lever', x: 310 },
+      { id: 'doctrine.power', label: this.doctrinePowerLabel, x: 404 },
     ];
     for (const button of phase2) {
       const hot = hoverAction === button.id;
-      this.vrButtons.push({ id: button.id, x: button.x, y: 54, w: 112, h: 28 });
+      this.vrButtons.push({ id: button.id, x: button.x, y: 54, w: 88, h: 28 });
       ctx.fillStyle = hot ? '#453726' : '#241c14';
-      roundRect(ctx, button.x, 54, 112, 28, 7);
+      roundRect(ctx, button.x, 54, 88, 28, 7);
       ctx.fill();
       ctx.lineWidth = hot ? 3 : 1.5;
-      ctx.strokeStyle = hot ? '#ffffff' : '#e39b3a';
+      ctx.strokeStyle = hot ? '#ffffff' : button.id === 'doctrine.power' ? '#ff9f66' : '#e39b3a';
       ctx.stroke();
       ctx.fillStyle = '#f4efe4';
-      ctx.font = '14px system-ui, sans-serif';
-      ctx.fillText(button.label, button.x + 28, 73);
+      ctx.font = '13px system-ui, sans-serif';
+      const tw = ctx.measureText(button.label).width;
+      ctx.fillText(button.label, button.x + Math.max(6, (88 - tw) / 2), 73);
     }
 
     if (sim.winner === null) {

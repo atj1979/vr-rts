@@ -1,5 +1,6 @@
 import type { AiDifficulty, AiTemperament } from './ai.ts';
 import type { MapId } from './defs.ts';
+import type { RivalId } from '../theme/frontier.ts';
 import type { Simulation } from './sim.ts';
 
 export interface TrialObjective {
@@ -16,6 +17,7 @@ export interface CampaignTrial {
   seed: number;
   aiDifficulty: AiDifficulty;
   aiTemperament: AiTemperament;
+  rival: RivalId;
   blurb: string;
   startShard?: number;
   objectives: readonly TrialObjective[];
@@ -25,12 +27,13 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-1',
     index: 1,
-    title: 'Trial I · First Doctrine',
+    title: 'Trial I · First Landing',
     mapId: 'shattered-mesa',
     seed: 1979,
     aiDifficulty: 'casual',
     aiTemperament: 'scout',
-    blurb: 'Spin up the Command Rig, run a workshop job, raise an Armory, and break the scout camp.',
+    rival: 'varn',
+    blurb: 'Land the corps, run a Command Rig workshop job, raise an Armory, and drive off a Varn Brood pack.',
     startShard: 420,
     objectives: [
       {
@@ -54,16 +57,17 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-2',
     index: 2,
-    title: 'Trial II · Armory Doctrine',
+    title: 'Trial II · Two Doctrines',
     mapId: 'twin-spires',
     seed: 2042,
     aiDifficulty: 'casual',
     aiTemperament: 'balanced',
-    blurb: 'Lock Breach or Bulwark, run an Armory workshop job, and claim the twin pylons.',
+    rival: 'varn',
+    blurb: 'Choose Breach or Bulwark on the Armory lever, run a workshop job, and lean around the twin pylons.',
     objectives: [
       {
         id: 'pick-fire',
-        label: 'Lock Breach or Bulwark',
+        label: 'Lock Breach or Bulwark doctrine',
         check: (sim) => sim.kilnOf(0) !== null,
       },
       {
@@ -82,25 +86,23 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-3',
     index: 3,
-    title: 'Trial III · Forward Supply',
+    title: 'Trial III · Bridge the Shards',
     mapId: 'mirror-atoll',
     seed: 3107,
     aiDifficulty: 'standard',
     aiTemperament: 'balanced',
-    blurb: 'Anchor the mirror shard with a Forward Outpost and Auto-Turret, then push.',
+    rival: 'varn',
+    blurb: 'Link a flank tether bridge and raise a Forward Outpost to hold the crossing.',
     objectives: [
       {
-        id: 'forward-posts',
-        label: 'Build Forward Outpost & Auto-Turret',
-        check: (sim) => sim.hasStructure(0, 'waystation', false) && sim.hasStructure(0, 'spire', false),
+        id: 'link-tether',
+        label: 'Link a flank tether bridge',
+        check: (sim) => sim.tethers.some((t) => t.linked && t.owner === 0),
       },
       {
-        id: 'relay-drill',
-        label: 'Workshop an Outpost or Turret',
-        check: (sim) =>
-          sim.buildings.some(
-            (b) => b.owner === 0 && (b.kind === 'waystation' || b.kind === 'spire') && b.boostScene.length > 0,
-          ),
+        id: 'forward-outpost',
+        label: 'Build a Forward Outpost',
+        check: (sim) => sim.hasStructure(0, 'waystation', false),
       },
       {
         id: 'win',
@@ -112,27 +114,28 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-4',
     index: 4,
-    title: 'Trial IV · Rime Siege',
+    title: 'Trial IV · The Quarantine Wakes',
     mapId: 'frost-rift',
     seed: 4418,
     aiDifficulty: 'standard',
     aiTemperament: 'siege',
-    blurb: 'Weather Brood siege waves across the rime shard and field a relic frame.',
+    rival: 'aegis',
+    blurb: 'Aegis Wardens lock down the rime shard. Unleash your doctrine power and field a relic frame.',
     objectives: [
       {
-        id: 'relic-unit',
-        label: 'Field a Railgun Marksman, Siege Mech, or Aegis Warden',
+        id: 'claim-warden',
+        label: 'Field a Marksman, Siege Mech, or Aegis Warden',
         check: (sim) =>
           sim.units.some((u) => u.owner === 0 && u.alive && (u.kind === 'prism' || u.kind === 'bastion' || u.kind === 'warden')),
       },
       {
-        id: 'two-drills',
-        label: 'Complete 2 workshop jobs',
-        check: (sim) => sim.stats.drillsCompleted >= 2,
+        id: 'doctrine-power',
+        label: 'Cast Rail Barrage or Aegis Dome',
+        check: (sim) => sim.stats.doctrinePowersCast[0] >= 1,
       },
       {
         id: 'win',
-        label: 'Defeat the Varn Brood',
+        label: 'Defeat the Aegis Wardens',
         check: (sim) => sim.winner === 0,
       },
     ],
@@ -140,26 +143,27 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
   {
     id: 'trial-5',
     index: 5,
-    title: 'Trial V · Caldera Finale',
+    title: 'Trial V · The Core Shard',
     mapId: 'sun-basin',
     seed: 5509,
     aiDifficulty: 'commander',
     aiTemperament: 'balanced',
-    blurb: 'Out-craft and out-command the Brood commander across the caldera shard.',
+    rival: 'aegis',
+    blurb: 'Seize the Fusion Core on the caldera shard and break the Aegis quarantine commander.',
     objectives: [
       {
-        id: 'dual-boost',
-        label: 'Drill 2 different building types',
-        check: (sim) =>
-          new Set(
-            sim.buildings
-              .filter((b) => b.owner === 0 && b.boostScene.length > 0)
-              .map((b) => b.kind),
-          ).size >= 2,
+        id: 'claim-core',
+        label: 'Claim the central Fusion Core',
+        check: (sim) => sim.obelisk.owner === 0 || sim.stats.obeliskSurges[0] >= 1,
+      },
+      {
+        id: 'doctrine-power',
+        label: 'Cast Rail Barrage or Aegis Dome',
+        check: (sim) => sim.stats.doctrinePowersCast[0] >= 1,
       },
       {
         id: 'win',
-        label: 'Defeat the Brood commander',
+        label: 'Defeat the Aegis commander',
         check: (sim) => sim.winner === 0,
       },
     ],

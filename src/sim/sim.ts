@@ -48,6 +48,26 @@ import type { RivalId } from '../theme/frontier.ts';
 import { DOCTRINE_LABEL, factionShort, rivalProfile } from '../theme/frontier.ts';
 import { DROP_COOLDOWN, DROP_COST, DROP_DELAY, dropSquadFor, simplifyArc, type MapPoint } from './phase2.ts';
 import {
+  AEGIS_PYLON_DAMAGE_MUL,
+  AEGIS_PYLON_RANGE,
+  BARRAGE_BUILDING_DMG,
+  BARRAGE_COST,
+  BARRAGE_RADIUS,
+  BARRAGE_UNIT_DMG,
+  DOCTRINE_POWER_COOLDOWN,
+  doctrinePowerCost,
+  doctrinePowerFor,
+  DOME_BUILDING_HEAL,
+  DOME_COST,
+  DOME_DAMAGE_REDUCTION,
+  DOME_DURATION,
+  DOME_RADIUS,
+  DOME_UNIT_HEAL,
+  VARN_SPEED_BONUS,
+  type AegisDome,
+  type DoctrinePowerKind,
+} from './phase4.ts';
+import {
   generateTetherBridges,
   TETHER_COST,
   TUNNEL_DURATION,
@@ -225,7 +245,9 @@ export type SimEvent =
   | { type: 'dropImpact'; owner: Owner; x: number; z: number; count: number }
   | { type: 'tetherLinked'; owner: Owner; bridgeId: number; x: number; z: number }
   | { type: 'tunnelWarning'; tunnelId: number; x: number; z: number; targetX: number; targetZ: number }
-  | { type: 'tunnelBreach'; tunnelId: number; x: number; z: number; count: number };
+  | { type: 'tunnelBreach'; tunnelId: number; x: number; z: number; count: number }
+  | { type: 'railBarrage'; owner: Owner; x: number; z: number; hits: number }
+  | { type: 'aegisDome'; owner: Owner; x: number; z: number; radius: number; duration: number };
 
 export interface ObeliskState {
   x: number;
@@ -326,6 +348,8 @@ export class Simulation {
   overchargeCooldown: [number, number] = [0, 0];
   dropCooldown: [number, number] = [0, 0];
   pendingDrops: { owner: Owner; x: number; z: number; left: number; fire: KilnFire }[] = [];
+  doctrinePowerCooldown: [number, number] = [0, 0];
+  aegisDomes: AegisDome[] = [];
   tethers: TetherBridge[] = [];
   tunnels: BroodTunnel[] = [];
   pauseTunnels = false;
@@ -336,6 +360,7 @@ export class Simulation {
     relicsClaimed: [0, 0] as [number, number],
     obeliskSurges: [0, 0] as [number, number],
     featuresClaimed: [0, 0] as [number, number],
+    doctrinePowersCast: [0, 0] as [number, number],
     drillsCompleted: 0,
   };
   /** Periodic Lumen vs Umbra power samples (every 15s) for the post-match momentum sparkline. */
@@ -470,6 +495,30 @@ export class Simulation {
       if (this.scanCooldown[owner] > 0) this.scanCooldown[owner] = Math.max(0, this.scanCooldown[owner] - dt);
       if (this.overchargeCooldown[owner] > 0) this.overchargeCooldown[owner] = Math.max(0, this.overchargeCooldown[owner] - dt);
       if (this.dropCooldown[owner] > 0) this.dropCooldown[owner] = Math.max(0, this.dropCooldown[owner] - dt);
+      if (this.doctrinePowerCooldown[owner] > 0) this.doctrinePowerCooldown[owner] = Math.max(0, this.doctrinePowerCooldown[owner] - dt);
+    }
+    for (let i = this.aegisDomes.length - 1; i >= 0; i--) {
+      const dome = this.aegisDomes[i]!;
+      dome.left -= dt;
+      if (dome.left <= 0) {
+        this.aegisDomes.splice(i, 1);
+        continue;
+      }
+      const r2 = dome.radius * dome.radius;
+      for (const u of this.units) {
+        if (!u.alive || u.owner !== dome.owner || u.hp >= u.hpMax) continue;
+        const dx = u.x - dome.x;
+        const dz = u.z - dome.z;
+        if (dx * dx + dz * dz <= r2) u.hp = Math.min(u.hpMax, u.hp + DOME_UNIT_HEAL * dt);
+      }
+      for (const b of this.buildings) {
+        if (!b.alive || b.owner !== dome.owner || b.buildLeft > 0) continue;
+        const st = BUILDING_STATS[b.kind];
+        if (b.hp >= st.hp) continue;
+        const dx = b.cx + st.w / 2 - dome.x;
+        const dz = b.cz + st.h / 2 - dome.z;
+        if (dx * dx + dz * dz <= r2) b.hp = Math.min(st.hp, b.hp + DOME_BUILDING_HEAL * dt);
+      }
     }
     for (let i = this.pendingDrops.length - 1; i >= 0; i--) {
       const drop = this.pendingDrops[i]!;
@@ -587,6 +636,75 @@ export class Simulation {
       return null;
     };
     return tryAt(x, z) ?? tryAt(x + 1, z) ?? tryAt(x - 1, z) ?? tryAt(x, z + 1) ?? { x, z };
+  }
+
+  /** Check why this player's locked doctrine signature power cannot be cast yet. */
+  doctrinePowerBlock(owner: Owner): string | null {
+    if (this.doctrinePowerCooldown[owner] > 0) {
+      return `Doctrine power cooling (${Math.ceil(this.doctrinePowerCooldown[owner])}s).`;
+    }
+    if (!this.buildings.some((b) => b.alive && b.owner === owner && b.kind === 'armory' && b.buildLeft <= 0)) {
+      return 'Needs a finished Armory.';
+    }
+    const fire = this.kilnFire[owner];
+    if (!fire) return 'Choose a doctrine first.';
+    const cost = doctrinePowerCost(fire);
+    const stock = this.players[owner];
+    if (stock.shard < cost.shard) return `Need ${cost.shard} ${RESOURCE_LABEL.shard}.`;
+    if (stock.flux < cost.flux) return `Need ${cost.flux} ${RESOURCE_LABEL.flux}.`;
+    if (stock.cinder < cost.cinder) return `Need ${cost.cinder} ${RESOURCE_LABEL.cinder}.`;
+    return null;
+  }
+
+  /**
+   * Cast the locked Armory doctrine's signature power (mutually exclusive):
+   * - Breach (`lance`): **Rail Barrage** (precision orbital strike)
+   * - Bulwark (`plate`): **Aegis Dome** (protective healing dome)
+   */
+  castDoctrinePower(owner: Owner, x: number, z: number): { ok: boolean; kind?: DoctrinePowerKind; reason?: string } {
+    const blocked = this.doctrinePowerBlock(owner);
+    if (blocked) return { ok: false, reason: blocked };
+    const fire = this.kilnFire[owner]!;
+    const kind = doctrinePowerFor(fire);
+    const cost = fire === 'plate' ? DOME_COST : BARRAGE_COST;
+    const stock = this.players[owner];
+    stock.shard -= cost.shard;
+    stock.flux -= cost.flux;
+    stock.cinder -= cost.cinder;
+    this.doctrinePowerCooldown[owner] = DOCTRINE_POWER_COOLDOWN;
+    this.stats.doctrinePowersCast[owner] += 1;
+
+    const tx = Math.max(1.5, Math.min(MAP_W - 1.5, x));
+    const tz = Math.max(1.5, Math.min(MAP_H - 1.5, z));
+
+    if (kind === 'barrage') {
+      let hits = 0;
+      const r2 = BARRAGE_RADIUS * BARRAGE_RADIUS;
+      for (const u of this.units) {
+        if (!u.alive || u.owner === owner) continue;
+        const dx = u.x - tx;
+        const dz = u.z - tz;
+        if (dx * dx + dz * dz <= r2) {
+          this.damage(u, BARRAGE_UNIT_DMG, null, owner);
+          hits++;
+        }
+      }
+      for (const b of this.buildings) {
+        if (!b.alive || b.owner === owner) continue;
+        const st = BUILDING_STATS[b.kind];
+        if (distToRect(tx, tz, b.cx, b.cz, st.w, st.h) <= BARRAGE_RADIUS) {
+          this.damage(b, BARRAGE_BUILDING_DMG, null, owner);
+          hits++;
+        }
+      }
+      this.events.push({ type: 'railBarrage', owner, x: tx, z: tz, hits });
+      return { ok: true, kind };
+    }
+
+    this.aegisDomes = this.aegisDomes.filter((d) => d.owner !== owner);
+    this.aegisDomes.push({ owner, x: tx, z: tz, left: DOME_DURATION, radius: DOME_RADIUS });
+    this.events.push({ type: 'aegisDome', owner, x: tx, z: tz, radius: DOME_RADIUS, duration: DOME_DURATION });
+    return { ok: true, kind };
   }
 
   /** Check whether a tether bridge can be linked right now. */
@@ -2013,7 +2131,8 @@ export class Simulation {
       terrainMul *= 0.85;
     }
     const surge = unit.overchargeLeft && unit.overchargeLeft > 0 ? 1.25 : 1;
-    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * terrainMul * surge;
+    const factionMul = unit.owner === 1 && this.rival === 'varn' ? VARN_SPEED_BONUS : 1;
+    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * terrainMul * surge * factionMul;
   }
 
   private haulMultiplier(unit: Unit): number {
@@ -2058,6 +2177,19 @@ export class Simulation {
     let finalAmount = amount;
     if (this.isUnit(target) && target.kind === 'rampart' && this.kilnFire[target.owner] === 'plate') {
       finalAmount *= 1 - KILN_PLATE_ARMOR;
+    }
+    const pt = this.aimPoint(target);
+    if (this.aegisDomes.some((d) => d.owner === target.owner && d.left > 0 && Math.hypot(pt.x - d.x, pt.z - d.z) <= d.radius)) {
+      finalAmount *= 1 - DOME_DAMAGE_REDUCTION;
+    }
+    // Three-way balance: Aegis Wardens gain modest shield resilience near their finished structures.
+    if (target.owner === 1 && this.rival === 'aegis') {
+      const nearPylon = this.buildings.some((b) => {
+        if (!b.alive || b.owner !== 1 || b.buildLeft > 0) return false;
+        const st = BUILDING_STATS[b.kind];
+        return Math.hypot(pt.x - (b.cx + st.w / 2), pt.z - (b.cz + st.h / 2)) <= AEGIS_PYLON_RANGE;
+      });
+      if (nearPylon) finalAmount *= AEGIS_PYLON_DAMAGE_MUL;
     }
     target.hp -= finalAmount;
     target.flash = 0.14;

@@ -62,6 +62,7 @@ export type HudAction =
   | 'camera.trench'
   | 'order.arc'
   | 'doctrine.lever'
+  | 'doctrine.power'
   | 'tether.bridge'
   | 'level.focus';
 
@@ -125,7 +126,7 @@ export function buildContextCommands(
   selected: ReadonlySet<number>,
   buildMenuOpen: boolean,
   buildGhost: BuildingKind | null,
-  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | null = null,
+  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | 'doctrine' | null = null,
 ): ContextMenuState {
   if (targetPower === 'patrol') {
     return {
@@ -138,13 +139,13 @@ export function buildContextCommands(
     };
   }
   if (targetPower) {
-    const label = targetPower === 'scan' ? 'Scan Flare (7.5m)' : targetPower === 'drop' ? 'Drop-pod beacon' : 'Overcharge (6.5m)';
+    const label = targetPower === 'scan' ? 'Scan Flare (7.5m)' : targetPower === 'drop' ? 'Drop-pod beacon' : targetPower === 'doctrine' ? 'Doctrine power' : 'Overcharge (6.5m)';
     return {
       kind: 'placement',
       title: `Aim ${label}`,
       help: `<b>Aiming ${label}</b> · Left click / trigger casts here · Press 5 again for quick-cast · Right click / Esc cancels`,
       slots: [
-        { id: targetPower === 'scan' ? 'power.scan' : targetPower === 'drop' ? 'drop.beacon' : 'power.overcharge', label: 'Quick Cast', sub: targetPower === 'scan' ? 'Obelisk / enemy' : targetPower === 'drop' ? 'mesa landing' : 'combat squad', key: '1', enabled: true },
+        { id: targetPower === 'scan' ? 'power.scan' : targetPower === 'drop' ? 'drop.beacon' : targetPower === 'doctrine' ? 'doctrine.power' : 'power.overcharge', label: 'Quick Cast', sub: targetPower === 'scan' ? 'Obelisk / enemy' : targetPower === 'drop' ? 'mesa landing' : targetPower === 'doctrine' ? 'target area' : 'combat squad', key: '1', enabled: true },
         { id: 'build.cancel', label: 'Cancel', sub: 'Esc / Right-click', key: '2', enabled: true },
       ],
     };
@@ -352,7 +353,7 @@ export function resolveHoverIntent(
   selected: ReadonlySet<number>,
   hit: PickHit | null,
   buildGhost: BuildingKind | null,
-  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | null = null,
+  targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | 'doctrine' | null = null,
 ): HoverIntent | null {
   if (!hit) return null;
   if (targetPower) {

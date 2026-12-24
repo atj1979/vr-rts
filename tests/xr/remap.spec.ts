@@ -13,12 +13,12 @@ test('remap profiles, conflicts, reset, and import', async ({ page }) => {
   await page.getByRole('button', { name: 'Down' }).click();
   await page.getByTestId('bind-order.stop').click();
   await expect(page.getByTestId('menu-message')).toContainText('Stop');
-  await page.keyboard.press('r');
+  await page.keyboard.press('n');
   await frames(page, 2);
-  await expect(page.getByTestId('menu-message')).toContainText(/R/);
+  await expect(page.getByTestId('menu-message')).toContainText(/N/);
   await page.getByTestId('menu-close').click();
   await frames(page, 1);
-  await page.keyboard.press('r');
+  await page.keyboard.press('n');
   await frames(page, 2);
   expect(playerUnits(await state(page)).find((item) => item.id === unit.id)?.order).toBeNull();
 

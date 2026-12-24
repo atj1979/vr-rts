@@ -598,6 +598,14 @@ body > button {
   z-index: 4 !important;
 }
 
+#MRButton {
+  top: auto !important;
+  bottom: 58px !important;
+  right: 16px !important;
+  left: auto !important;
+  z-index: 4 !important;
+}
+
 .controls-menu {
   position: absolute;
   left: 50%;
