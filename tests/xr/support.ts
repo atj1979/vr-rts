@@ -107,6 +107,7 @@ export interface GlassState {
     lod1Buildings: number;
     hasSkyDome: boolean;
     surfaceFloorKind: 'water' | 'magma' | 'ice' | null;
+    chamberVisible?: boolean;
   };
 }
 

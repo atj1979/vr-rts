@@ -826,7 +826,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         devMenu?.poke(xr.pointers);
       } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
-    view.setChamberVisible(mode === 'match' && renderer.xr.isPresenting && !training?.active && !arSession);
+    view.setChamberVisible(mode === 'match' && renderer.xr.isPresenting && !training?.active && !arSession && !session.inTrench);
     view.setBackdropVisible((mode === 'match' || mode === 'menu') && !training?.active && !arSession);
     fps.tick(time, renderer);
     renderer.render(scene, camera);
@@ -841,6 +841,9 @@ class Match {
   private arcStroke: MapPoint[] = [];
   private arcDrawing = false;
   private trenchOn = false;
+  get inTrench(): boolean {
+    return this.trenchOn;
+  }
   private trenchBlend = 0;
   private trenchSaved: {
     yaw: number;
