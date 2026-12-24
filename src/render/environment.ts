@@ -30,6 +30,8 @@ const SCATTER_CELL = 1.3;
 const SCATTER_HALF_GRID = 6; // 12x12 = 144 max nearby cells around focus
 const WEATHER_COUNT = 64;
 const DISTANT_SHARD_COUNT = 8;
+const SKIRT_COUNT = 64;
+const STEP_PUFF_CAP = 48;
 
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
@@ -243,37 +245,95 @@ export function buildBiomeLandmarkPair(mapId: MapId): {
 
 function buildScatterGeo(mapId: MapId): THREE.BufferGeometry {
   if (mapId === 'frost-rift') {
-    const g = new THREE.OctahedronGeometry(0.09, 0);
-    g.scale(0.8, 1.45, 0.65);
-    g.translate(0, 0.06, 0);
-    return g;
+    const a = new THREE.OctahedronGeometry(0.085, 0);
+    a.scale(0.75, 1.5, 0.65);
+    a.rotateZ(0.18);
+    a.translate(-0.06, 0.065, 0);
+    const b = new THREE.DodecahedronGeometry(0.065, 0);
+    b.scale(1.2, 0.45, 0.95);
+    b.translate(0.1, 0.025, 0.05);
+    return mergeParts([a, b]);
   }
   if (mapId === 'twin-spires') {
-    const g = new THREE.ConeGeometry(0.06, 0.2, 4);
-    g.translate(0, 0.1, 0);
-    return g;
+    const a = new THREE.ConeGeometry(0.055, 0.22, 4);
+    a.rotateZ(-0.14);
+    a.translate(-0.05, 0.1, 0);
+    const b = new THREE.BoxGeometry(0.11, 0.07, 0.09);
+    b.rotateY(0.5);
+    b.translate(0.09, 0.035, 0.04);
+    return mergeParts([a, b]);
   }
   if (mapId === 'stepped-quarry') {
-    const g = new THREE.BoxGeometry(0.16, 0.09, 0.12);
-    g.translate(0, 0.045, 0);
+    const a = new THREE.BoxGeometry(0.15, 0.085, 0.11);
+    a.translate(-0.03, 0.042, 0);
+    const b = new THREE.CylinderGeometry(0.022, 0.026, 0.18, 5);
+    b.translate(0.12, 0.09, 0.04);
+    return mergeParts([a, b]);
+  }
+  if (mapId === 'sun-basin') {
+    const a = new THREE.DodecahedronGeometry(0.095, 0);
+    a.scale(1.15, 0.55, 0.9);
+    a.translate(-0.04, 0.04, 0);
+    const b = new THREE.ConeGeometry(0.055, 0.12, 5);
+    b.rotateZ(0.35);
+    b.translate(0.1, 0.045, 0.05);
+    return mergeParts([a, b]);
+  }
+  if (mapId === 'mirror-atoll') {
+    const a = new THREE.DodecahedronGeometry(0.085, 0);
+    a.scale(1.3, 0.38, 1.0);
+    a.translate(-0.05, 0.025, 0);
+    const b = new THREE.CylinderGeometry(0.018, 0.032, 0.15, 4);
+    b.rotateZ(-0.32);
+    b.translate(0.1, 0.065, 0.04);
+    return mergeParts([a, b]);
+  }
+  // Fracture / Sandbox: bent orbital plate scrap + sandstone rock chip
+  const a = new THREE.BoxGeometry(0.16, 0.028, 0.11);
+  a.rotateZ(0.14);
+  a.rotateY(0.4);
+  a.translate(-0.04, 0.025, 0);
+  const b = new THREE.DodecahedronGeometry(0.075, 0);
+  b.scale(1.2, 0.5, 0.95);
+  b.translate(0.1, 0.032, 0.05);
+  return mergeParts([a, b]);
+}
+
+function buildSkirtGeo(mapId: MapId): THREE.BufferGeometry {
+  if (mapId === 'frost-rift') {
+    // Hanging jagged glacier icicle wall segment
+    const top = new THREE.DodecahedronGeometry(1.15, 0);
+    top.scale(1.25, 0.72, 0.65);
+    const tooth = new THREE.ConeGeometry(0.72, 1.85, 5);
+    tooth.rotateX(Math.PI);
+    tooth.translate(0, -1.05, 0.1);
+    return mergeParts([top, tooth]);
+  }
+  if (mapId === 'stepped-quarry') {
+    // Fractured stepped ashlar overhang
+    const a = new THREE.BoxGeometry(2.1, 0.78, 1.1);
+    const b = new THREE.BoxGeometry(1.45, 0.92, 0.85);
+    b.translate(0.1, -0.78, -0.1);
+    return mergeParts([a, b]);
+  }
+  const top = new THREE.DodecahedronGeometry(1.2, 0);
+  top.scale(1.25, 0.78, 0.72);
+  const keel = new THREE.DodecahedronGeometry(0.88, 0);
+  keel.scale(0.95, 1.1, 0.6);
+  keel.translate(0.15, -0.82, -0.05);
+  return mergeParts([top, keel]);
+}
+
+function buildLandmarkFxGeo(mapId: MapId): THREE.BufferGeometry {
+  if (mapId === 'twin-spires' || mapId === 'mirror-atoll') {
+    const g = new THREE.TorusGeometry(0.55, 0.045, 5, 14);
+    g.rotateX(Math.PI / 2);
     return g;
   }
   if (mapId === 'sun-basin') {
-    const g = new THREE.DodecahedronGeometry(0.1, 0);
-    g.scale(1.15, 0.55, 0.9);
-    g.translate(0, 0.04, 0);
-    return g;
+    return new THREE.DodecahedronGeometry(0.24, 0);
   }
-  if (mapId === 'mirror-atoll') {
-    const g = new THREE.DodecahedronGeometry(0.095, 0);
-    g.scale(1.3, 0.42, 1.0);
-    g.translate(0, 0.03, 0);
-    return g;
-  }
-  const g = new THREE.DodecahedronGeometry(0.09, 0);
-  g.scale(1.2, 0.5, 0.95);
-  g.translate(0, 0.035, 0);
-  return g;
+  return new THREE.OctahedronGeometry(0.16, 0);
 }
 
 function hashCell(ix: number, iz: number, salt: number): number {
@@ -302,6 +362,11 @@ export class EnvironmentLayer {
   private propLod0: THREE.InstancedMesh | null = null;
   private propLod1: THREE.InstancedMesh | null = null;
   private propAccent: THREE.InstancedMesh | null = null;
+  private landmarkFxMesh: THREE.InstancedMesh | null = null;
+  private skirtMesh: THREE.InstancedMesh | null = null;
+  private stepPuffMesh: THREE.InstancedMesh;
+  private stepPuffs: { x: number; y: number; z: number; age: number; max: number }[] = [];
+  private puffTimer = 0;
   private floorMesh: THREE.Mesh | null = null;
   private floorKind: BiomeSurfaceFloorKind | null = null;
   private floorTex: THREE.CanvasTexture | null = null;
@@ -395,6 +460,18 @@ export class EnvironmentLayer {
     this.weatherMesh.frustumCulled = false;
     this.weatherMesh.raycast = () => {};
     mapRoot.add(this.weatherMesh);
+
+    // 5. Ground-reactive marching step puffs behind moving units (1 draw call)
+    this.stepPuffMesh = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(0.18, 0),
+      new THREE.MeshBasicMaterial({ color: '#d8d0bc', transparent: true, opacity: 0.42, depthWrite: false }),
+      STEP_PUFF_CAP,
+    );
+    this.stepPuffMesh.name = 'unit-step-puffs';
+    this.stepPuffMesh.count = 0;
+    this.stepPuffMesh.frustumCulled = false;
+    this.stepPuffMesh.raycast = () => {};
+    mapRoot.add(this.stepPuffMesh);
   }
 
   setPassthrough(ar: boolean): void {
@@ -423,8 +500,8 @@ export class EnvironmentLayer {
     this.shardMat.color.set(theme.underHullColor);
     this.shardMat.emissive.set(theme.skyHorizon);
 
-    // Clear old prop / floor / scatter meshes
-    for (const old of [this.propLod0, this.propLod1, this.propAccent, this.floorMesh, this.scatterMesh]) {
+    // Clear old prop / floor / scatter / skirt / landmarkFx meshes
+    for (const old of [this.propLod0, this.propLod1, this.propAccent, this.landmarkFxMesh, this.skirtMesh, this.floorMesh, this.scatterMesh]) {
       if (!old) continue;
       this.propGroup.remove(old);
       old.geometry.dispose();
@@ -434,10 +511,14 @@ export class EnvironmentLayer {
     this.propLod0 = null;
     this.propLod1 = null;
     this.propAccent = null;
+    this.landmarkFxMesh = null;
+    this.skirtMesh = null;
     this.floorMesh = null;
     this.floorKind = null;
     this.floorTex = null;
     this.scatterMesh = null;
+    this.stepPuffs.length = 0;
+    this.stepPuffMesh.count = 0;
 
     // Hero landmarks (`lod0`, `lod1`, and glowing `accent`)
     const sites = sim.map.sites.props;
@@ -480,7 +561,73 @@ export class EnvironmentLayer {
       });
       this.propAccent.count = sites.length;
       this.propAccent.instanceMatrix.needsUpdate = true;
+
+      // Secondary animated landmark FX (smoke plumes, orbiting rings, beacon pulses, ripples)
+      const fxMat = new THREE.MeshBasicMaterial({
+        color: this.currentBiome === 'sun-basin' ? '#d96e38' : theme.propAccent,
+        transparent: true,
+        opacity: this.currentBiome === 'sun-basin' ? 0.46 : 0.72,
+        depthWrite: false,
+      });
+      this.landmarkFxMesh = new THREE.InstancedMesh(buildLandmarkFxGeo(this.currentBiome), fxMat, sites.length);
+      this.landmarkFxMesh.name = 'biome-landmark-fx';
+      this.landmarkFxMesh.frustumCulled = false;
+      this.landmarkFxMesh.raycast = () => {};
+      this.propGroup.add(this.landmarkFxMesh);
     }
+
+    // Fractured geological shard-edge cliff skirt along outer 0..40 perimeter (1 draw call)
+    const skirtMeso = getBiomeMesoMaps(theme.groundStyle);
+    const skirtMat = new THREE.MeshStandardMaterial({
+      color: theme.underHullColor,
+      normalMap: skirtMeso.normal,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      roughnessMap: skirtMeso.roughness,
+      roughness: this.currentBiome === 'frost-rift' ? 0.44 : 0.86,
+      metalness: 0.12,
+      flatShading: true,
+    });
+    attachMicroDetail(skirtMat, theme.detailMode);
+    this.skirtMesh = new THREE.InstancedMesh(buildSkirtGeo(this.currentBiome), skirtMat, SKIRT_COUNT);
+    this.skirtMesh.name = 'biome-cliff-skirt';
+    this.skirtMesh.frustumCulled = false;
+    this.skirtMesh.raycast = () => {};
+    let sIdx = 0;
+    const perSide = SKIRT_COUNT / 4;
+    for (let side = 0; side < 4; side++) {
+      for (let k = 0; k < perSide && sIdx < SKIRT_COUNT; k++) {
+        const t = ((k + 0.5) / perSide) * MAP_W;
+        const jitter = (hashCell(side, k, 91) - 0.5) * 0.45;
+        let px = t;
+        let pz = -0.35 + jitter * 0.4;
+        let rotY = 0;
+        if (side === 1) {
+          px = t;
+          pz = MAP_H + 0.35 + jitter * 0.4;
+          rotY = Math.PI;
+        } else if (side === 2) {
+          px = -0.35 + jitter * 0.4;
+          pz = t;
+          rotY = Math.PI / 2;
+        } else if (side === 3) {
+          px = MAP_W + 0.35 + jitter * 0.4;
+          pz = t;
+          rotY = -Math.PI / 2;
+        }
+        const edgeY = sim.sampleHeight(Math.max(0, Math.min(MAP_W, px)), Math.max(0, Math.min(MAP_H, pz)));
+        _pos.set(px, edgeY - 0.52, pz);
+        _euler.set((hashCell(side, k, 13) - 0.5) * 0.16, rotY + (hashCell(side, k, 27) - 0.5) * 0.25, (hashCell(side, k, 41) - 0.5) * 0.1);
+        _quat.setFromEuler(_euler);
+        const sx = 0.85 + hashCell(side, k, 53) * 0.55;
+        const sy = 0.72 + hashCell(side, k, 67) * 0.65;
+        _scale.set(sx, sy, 0.75 + hashCell(side, k, 79) * 0.35);
+        _mat.compose(_pos, _quat, _scale);
+        this.skirtMesh.setMatrixAt(sIdx++, _mat);
+      }
+    }
+    this.skirtMesh.count = sIdx;
+    this.skirtMesh.instanceMatrix.needsUpdate = true;
+    this.propGroup.add(this.skirtMesh);
 
     // Animated Biome Liquid / Magma / Ice Surface Floor
     if (theme.surfaceFloor) {
@@ -511,10 +658,18 @@ export class EnvironmentLayer {
     }
 
     // Close-range "Human-Scale" Ground Micro-Scatter Pool (1 draw call)
+    const scatterColor =
+      this.currentBiome === 'frost-rift'
+        ? '#c8efff'
+        : this.currentBiome === 'twin-spires'
+          ? '#647392'
+          : this.currentBiome === 'sun-basin'
+            ? '#6c3e30'
+            : theme.propColor;
     const scatterMat = new THREE.MeshStandardMaterial({
-      color: this.currentBiome === 'frost-rift' ? '#c8efff' : theme.propColor,
-      roughness: this.currentBiome === 'frost-rift' ? 0.22 : 0.84,
-      metalness: this.currentBiome === 'shattered-mesa' ? 0.25 : 0.08,
+      color: scatterColor,
+      roughness: this.currentBiome === 'frost-rift' ? 0.22 : 0.82,
+      metalness: this.currentBiome === 'shattered-mesa' ? 0.28 : 0.1,
       flatShading: true,
     });
     attachMicroDetail(scatterMat, theme.detailMode);
@@ -544,6 +699,13 @@ export class EnvironmentLayer {
       wMat.color.set('#f4d6a0');
       wMat.opacity = 0.5;
     }
+
+    const puffMat = this.stepPuffMesh.material as THREE.MeshBasicMaterial;
+    if (this.currentBiome === 'frost-rift') puffMat.color.set('#e2f6ff');
+    else if (this.currentBiome === 'sun-basin') puffMat.color.set('#a86848');
+    else if (this.currentBiome === 'mirror-atoll') puffMat.color.set('#b8f5ee');
+    else if (this.currentBiome === 'twin-spires') puffMat.color.set('#b6a8d8');
+    else puffMat.color.set('#dfd0b0');
   }
 
   update(dt: number, sim: Simulation, camMapPos: THREE.Vector3, focusDist: number): void {
@@ -591,8 +753,10 @@ export class EnvironmentLayer {
       }
     }
 
-    // Biome-specific weather motion
+    // Biome-specific weather motion + animated landmark life + unit step puffs
     this.updateWeather(theme.weather, sim);
+    this.updateLandmarkFx(sim);
+    this.updateStepPuffs(dt, sim, focusDist);
 
     // Distance-LOD split for hero landmarks (~10Hz)
     this.lodTimer += dt;
@@ -657,6 +821,91 @@ export class EnvironmentLayer {
       this.weatherMesh.setMatrixAt(i, _mat);
     }
     this.weatherMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateLandmarkFx(sim: Simulation): void {
+    if (!this.landmarkFxMesh) return;
+    const sites = sim.map.sites.props;
+    for (let i = 0; i < sites.length; i++) {
+      const site = sites[i];
+      const baseY = sim.sampleHeight(site.x, site.z);
+      if (this.currentBiome === 'sun-basin') {
+        const cycle = (this.time * 0.65 + i * 0.37) % 1.0;
+        const drift = Math.sin(this.time * 1.2 + i) * 0.28 * cycle;
+        _pos.set(site.x + drift, baseY + (1.3 + cycle * 2.1) * site.scale, site.z - drift * 0.55);
+        _euler.set(this.time * 0.6 + i, this.time * 0.45, 0);
+        const s = (0.95 + cycle * 1.65) * (1 - cycle * 0.68) * site.scale;
+        _scale.setScalar(Math.max(0.05, s));
+      } else if (this.currentBiome === 'twin-spires') {
+        _pos.set(site.x, baseY + (2.4 + Math.sin(this.time * 1.6 + i) * 0.22) * site.scale, site.z);
+        _euler.set(0.18 * Math.sin(this.time + i), this.time * 1.1 + i, 0.18 * Math.cos(this.time * 0.8 + i));
+        _scale.setScalar(site.scale * (0.95 + Math.sin(this.time * 2.2 + i) * 0.08));
+      } else if (this.currentBiome === 'mirror-atoll') {
+        const cycle = (this.time * 0.48 + i * 0.29) % 1.0;
+        _pos.set(site.x, Math.max(baseY + 0.08, (BIOME_THEMES['mirror-atoll'].surfaceFloor?.level ?? 0.34) + 0.04), site.z);
+        _euler.set(0, this.time * 0.2, 0);
+        const s = (0.9 + cycle * 1.85) * site.scale;
+        _scale.set(s, 0.35, s);
+      } else if (this.currentBiome === 'frost-rift') {
+        const cycle = (this.time * 0.8 + i * 0.43) % 1.0;
+        _pos.set(site.x + cycle * 1.1, baseY + (1.75 + Math.sin(this.time * 2 + i) * 0.25) * site.scale, site.z + cycle * 0.45);
+        _euler.set(0, this.time * 1.5 + i, 0.4);
+        _scale.setScalar(Math.max(0.05, (1 - cycle) * 0.9 * site.scale));
+      } else {
+        // Pulsing amber/cyan survey or girder clearance beacon
+        const pulse = 0.72 + Math.abs(Math.sin(this.time * 2.4 + i * 1.3)) * 0.75;
+        const ox = this.currentBiome === 'stepped-quarry' ? 0.84 : -0.44;
+        const oy = this.currentBiome === 'stepped-quarry' ? 2.34 : 2.02;
+        const cos = Math.cos(site.rot);
+        const sin = Math.sin(site.rot);
+        _pos.set(site.x + ox * cos * site.scale, baseY + oy * site.scale, site.z - ox * sin * site.scale);
+        _euler.set(0, this.time * 1.8 + i, 0);
+        _scale.setScalar(pulse * site.scale * 0.75);
+      }
+      _quat.setFromEuler(_euler);
+      _mat.compose(_pos, _quat, _scale);
+      this.landmarkFxMesh.setMatrixAt(i, _mat);
+    }
+    this.landmarkFxMesh.count = sites.length;
+    this.landmarkFxMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateStepPuffs(dt: number, sim: Simulation, focusDist: number): void {
+    // Only show ground-reactive step puffs when reasonably zoomed in
+    if (focusDist > 28) {
+      this.stepPuffs.length = 0;
+      this.stepPuffMesh.count = 0;
+      return;
+    }
+    this.puffTimer += dt;
+    if (this.puffTimer >= 0.14) {
+      this.puffTimer = 0;
+      for (const u of sim.units) {
+        if (!u.alive || u.anim !== 'walk') continue;
+        if (this.stepPuffs.length >= STEP_PUFF_CAP) break;
+        if (u.owner !== 0 && !sim.cellVisible(0, u.x, u.z)) continue;
+        const y = sim.sampleHeight(u.x, u.z);
+        this.stepPuffs.push({ x: u.x, y: y + 0.08, z: u.z, age: 0, max: 0.52 });
+      }
+    }
+    let count = 0;
+    for (let i = this.stepPuffs.length - 1; i >= 0; i--) {
+      const p = this.stepPuffs[i];
+      p.age += dt;
+      if (p.age >= p.max) {
+        this.stepPuffs.splice(i, 1);
+        continue;
+      }
+      const f = p.age / p.max;
+      _pos.set(p.x, p.y + f * 0.24, p.z);
+      _quat.identity();
+      const s = (0.45 + f * 1.15) * (1 - f * 0.82);
+      _scale.set(s, s * 0.55, s);
+      _mat.compose(_pos, _quat, _scale);
+      this.stepPuffMesh.setMatrixAt(count++, _mat);
+    }
+    this.stepPuffMesh.count = count;
+    this.stepPuffMesh.instanceMatrix.needsUpdate = true;
   }
 
   private updatePropLod(sim: Simulation, camMapPos: THREE.Vector3, focusDist: number): void {

@@ -382,6 +382,41 @@ export function getBiomeSkyTexture(theme: BiomeTheme): THREE.CanvasTexture {
     ctx.fillRect(0, 0, w, h);
   }
 
+  // Subtle lower-hemisphere orbital abyss glow & distant mist bands (visible from overview camera looking down)
+  const abyssGrad = ctx.createLinearGradient(0, h * 0.56, 0, h);
+  if (theme.id === 'frost-rift') {
+    abyssGrad.addColorStop(0, 'rgba(60, 175, 225, 0.22)');
+    abyssGrad.addColorStop(0.5, 'rgba(20, 68, 108, 0.14)');
+    abyssGrad.addColorStop(1, 'rgba(8, 24, 42, 0.05)');
+  } else if (theme.id === 'sun-basin') {
+    abyssGrad.addColorStop(0, 'rgba(255, 110, 42, 0.24)');
+    abyssGrad.addColorStop(0.5, 'rgba(120, 32, 16, 0.16)');
+    abyssGrad.addColorStop(1, 'rgba(28, 10, 8, 0.05)');
+  } else if (theme.id === 'twin-spires') {
+    abyssGrad.addColorStop(0, 'rgba(130, 96, 225, 0.2)');
+    abyssGrad.addColorStop(0.5, 'rgba(42, 32, 86, 0.14)');
+    abyssGrad.addColorStop(1, 'rgba(14, 12, 28, 0.04)');
+  } else if (theme.id === 'mirror-atoll') {
+    abyssGrad.addColorStop(0, 'rgba(72, 212, 224, 0.24)');
+    abyssGrad.addColorStop(0.5, 'rgba(24, 92, 112, 0.14)');
+    abyssGrad.addColorStop(1, 'rgba(10, 32, 44, 0.04)');
+  } else {
+    abyssGrad.addColorStop(0, 'rgba(218, 178, 122, 0.18)');
+    abyssGrad.addColorStop(0.5, 'rgba(68, 56, 48, 0.12)');
+    abyssGrad.addColorStop(1, 'rgba(16, 18, 26, 0.04)');
+  }
+  ctx.fillStyle = abyssGrad;
+  ctx.fillRect(0, h * 0.56, w, h * 0.44);
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.globalAlpha = 0.11;
+    ctx.fillStyle = theme.propAccent;
+    ctx.beginPath();
+    ctx.ellipse((w * (0.18 + i * 0.22)), h * (0.68 + (i % 2) * 0.1), w * 0.22, 10 + (i % 2) * 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // Crisp upper-hemisphere starfield
   let s = 4242 + theme.id.length * 131;
   const rnd = () => {

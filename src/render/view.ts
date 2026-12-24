@@ -279,6 +279,7 @@ export class Battlefield {
   private obeliskBeam: THREE.Mesh | null = null;
   private obeliskCrystal: THREE.Mesh | null = null;
   private obeliskRing: THREE.Mesh | null = null;
+  private obeliskSocketMat: THREE.MeshStandardMaterial | null = null;
   readonly env: EnvironmentLayer;
   readonly phase2: Phase2Fx;
   readonly phase3: Phase3Fx;
@@ -595,6 +596,7 @@ export class Battlefield {
       ...this.env.debugState(),
       lod0Buildings: this.lod0Buildings,
       lod1Buildings: this.lod1Buildings,
+      chamberVisible: this.chamberGroup?.visible ?? false,
     };
   }
 
@@ -1431,6 +1433,7 @@ export class Battlefield {
 
     const theme = BIOME_THEMES[this.sim.map.mapId];
     if (this.plinthMat) this.plinthMat.color.set(theme.plinthColor);
+    if (this.obeliskSocketMat) this.obeliskSocketMat.color.set(theme.underHullColor);
     if (this.chamberGlassMat) this.chamberGlassMat.color.set(theme.waterColor ?? theme.plinthColor).lerp(new THREE.Color('#243850'), 0.45);
     this.syncTrimMaterial(theme.lipColor);
 
@@ -1578,6 +1581,24 @@ export class Battlefield {
     const assetId = RESOURCE_ASSET_ID[node.kind];
     const asset = this.assets.get(assetId);
     const group = asset ? asset.structure(TEAM[0]) : new THREE.Group();
+    // Biome-seated carved socket ring grounding each resource vein into the shard's geology
+    const theme = BIOME_THEMES[this.sim.map.mapId];
+    const meso = getBiomeMesoMaps(theme.groundStyle);
+    const socketMat = new THREE.MeshStandardMaterial({
+      color: theme.underHullColor,
+      normalMap: meso.normal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: meso.roughness,
+      roughness: this.sim.map.mapId === 'frost-rift' ? 0.42 : 0.86,
+      metalness: 0.14,
+      flatShading: true,
+    });
+    attachMicroDetail(socketMat, theme.detailMode);
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.48, 0.16, 8), socketMat);
+    socket.name = 'node-socket';
+    socket.position.y = 0.04;
+    socket.raycast = () => {};
+    group.add(socket);
     if (isRelicKind(node.kind)) {
       const beacon = new THREE.Mesh(
         new THREE.CylinderGeometry(0.14, 0.3, 5.4, 10, 1, true),
@@ -2597,6 +2618,11 @@ export class Battlefield {
     const group = new THREE.Group();
     group.name = 'fusion-core';
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#2b303c', roughness: 0.65, metalness: 0.35 });
+    const socketMat = new THREE.MeshStandardMaterial({ color: '#46586e', roughness: 0.82, metalness: 0.16, flatShading: true });
+    attachMicroDetail(socketMat, 'rock');
+    this.obeliskSocketMat = socketMat;
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(1.24, 1.76, 0.22, 10), socketMat);
+    socket.position.y = 0.05;
     const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.88, 0.26, 6), stoneMat);
     plinth.position.y = 0.13;
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 1.35, 6), stoneMat);
@@ -2623,7 +2649,7 @@ export class Battlefield {
     );
     halo.rotation.x = Math.PI / 2.6;
     halo.position.y = 1.7;
-    group.add(plinth, spire, crystal, beam, ring, halo);
+    group.add(socket, plinth, spire, crystal, beam, ring, halo);
     this.mapRoot.add(group);
     this.obeliskGroup = group;
     this.obeliskBeam = beam;
@@ -2878,21 +2904,21 @@ export class Battlefield {
     const lip = new THREE.MeshStandardMaterial({ color: '#d9c7a4', roughness: 0.42, metalness: 0.18 });
     this.plinthMat = ceramic;
     this.lipMat = lip;
-    // Open perimeter orbital frame (replaces opaque solid bottom box so Lean-Under reveals floating crystal hull & Brood tunnel veins)
-    const rimSideW = new THREE.BoxGeometry(MAP_W + 3.2, 0.9, 0.9);
-    const rimSideD = new THREE.BoxGeometry(0.9, 0.9, MAP_H + 3.2);
-    const rimEdge = MAP_W / 2 + 1.15;
+    // Recessed orbital containment cradle below the fractured cliff skirt (keeps Lean-Under & Trench Zoom organic)
+    const rimSideW = new THREE.BoxGeometry(MAP_W + 2.2, 0.52, 0.52);
+    const rimSideD = new THREE.BoxGeometry(0.52, 0.52, MAP_H + 2.2);
+    const rimEdge = MAP_W / 2 + 0.92;
     for (const z of [-rimEdge, rimEdge]) {
       const s = new THREE.Mesh(rimSideW, ceramic);
-      s.position.set(0, -0.45, z);
+      s.position.set(0, -0.92, z);
       this.table.add(s);
     }
     for (const x of [-rimEdge, rimEdge]) {
       const s = new THREE.Mesh(rimSideD, ceramic);
-      s.position.set(x, -0.45, 0);
+      s.position.set(x, -0.92, 0);
       this.table.add(s);
     }
-    const strutGeo = new THREE.BoxGeometry(0.65, 2.2, 0.65);
+    const strutGeo = new THREE.BoxGeometry(0.65, 2.95, 0.65);
     for (const [sx, sz] of [
       [-rimEdge, -rimEdge],
       [rimEdge, -rimEdge],
@@ -2900,7 +2926,7 @@ export class Battlefield {
       [rimEdge, rimEdge],
     ] as const) {
       const strut = new THREE.Mesh(strutGeo, ceramic);
-      strut.position.set(sx, -1.65, sz);
+      strut.position.set(sx, -1.25, sz);
       this.table.add(strut);
     }
     const lowerRing = new THREE.Mesh(new THREE.TorusGeometry(MAP_W * 0.42, 0.24, 6, 36), lip);
@@ -2908,15 +2934,15 @@ export class Battlefield {
     lowerRing.position.set(0, -2.75, 0);
     this.table.add(lowerRing);
     const frame = (w: number, d: number, x: number, z: number) => {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, d), lip);
-      bar.position.set(x, 0.08, z);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), ceramic);
+      bar.position.set(x, -0.36, z);
       this.table.add(bar);
     };
-    const o = MAP_W / 2 + 1.15;
-    frame(MAP_W + 3.4, 0.55, 0, -o);
-    frame(MAP_W + 3.4, 0.55, 0, o);
-    frame(0.55, MAP_H + 2.4, -o, 0);
-    frame(0.55, MAP_H + 2.4, o, 0);
+    const o = MAP_W / 2 + 0.92;
+    frame(MAP_W + 2.2, 0.26, 0, -o);
+    frame(MAP_W + 2.2, 0.26, 0, o);
+    frame(0.26, MAP_H + 1.8, -o, 0);
+    frame(0.26, MAP_H + 1.8, o, 0);
     this.cornerLamps = [];
     this.cornerCrowns = [];
     for (const [x, z, color] of [
@@ -2946,7 +2972,7 @@ export class Battlefield {
 }
 
 function buildTerrain(sim: Simulation): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(MAP_W, MAP_H, MAP_W, MAP_H);
+  const geo = new THREE.PlaneGeometry(MAP_W, MAP_H, MAP_W * 2, MAP_H * 2);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
@@ -2957,6 +2983,12 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
   const roadTint = new THREE.Color('#efe7d4');
   const screeTint = new THREE.Color('#3d3a3c');
   const padTint = new THREE.Color('#7ef0e4');
+  const wetSand = new THREE.Color('#5a6359');
+  const foamEdge = new THREE.Color('#e2fbfb');
+  const scorchRim = new THREE.Color('#381d18');
+  const emberRim = new THREE.Color('#ff6e2b');
+  const frostRim = new THREE.Color('#e6f9ff');
+  const sf = theme.surfaceFloor;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + MAP_W / 2;
     const z = pos.getZ(i) + MAP_H / 2;
@@ -2968,6 +3000,46 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
     if (surf === SURFACE_CAUSEWAY) _color.lerp(roadTint, 0.24);
     else if (surf === SURFACE_SCREE) _color.lerp(screeTint, 0.32);
     else if (surf === SURFACE_RESONANT) _color.lerp(padTint, 0.42);
+
+    // Physical shoreline / liquid-edge transition around water, magma, or ice plane
+    if (sf) {
+      const dh = h - sf.level;
+      if (sf.kind === 'water') {
+        if (dh > -0.04 && dh < 0.16) {
+          const wet = 1 - Math.max(0, Math.min(1, (dh + 0.04) / 0.2));
+          _color.lerp(wetSand, wet * 0.42);
+        }
+        if (dh > -0.025 && dh < 0.045) {
+          const foam = 1 - Math.abs(dh - 0.01) / 0.035;
+          _color.lerp(foamEdge, Math.max(0, foam) * 0.52);
+        }
+      } else if (sf.kind === 'magma') {
+        if (dh > -0.02 && dh < 0.22) {
+          const scorch = 1 - Math.max(0, Math.min(1, (dh + 0.02) / 0.24));
+          _color.lerp(scorchRim, scorch * 0.55);
+        }
+        if (dh > -0.03 && dh < 0.065) {
+          const glow = 1 - Math.abs(dh - 0.015) / 0.05;
+          _color.lerp(emberRim, Math.max(0, glow) * 0.58);
+        }
+      } else if (sf.kind === 'ice') {
+        if (dh > -0.02 && dh < 0.16) {
+          const frost = 1 - Math.max(0, Math.min(1, (dh + 0.02) / 0.18));
+          _color.lerp(frostRim, frost * 0.48);
+        }
+      }
+    }
+
+    // Baked slope & crevice Ambient Occlusion (zero runtime cost)
+    const hL = sim.sampleHeight(x - 0.5, z);
+    const hR = sim.sampleHeight(x + 0.5, z);
+    const hU = sim.sampleHeight(x, z - 0.5);
+    const hD = sim.sampleHeight(x, z + 0.5);
+    const curv = h - (hL + hR + hU + hD) * 0.25;
+    const slope = Math.hypot(hR - hL, hD - hU);
+    const ao = Math.max(0.76, Math.min(1.07, 1.0 + curv * 0.9 - slope * 0.22));
+    _color.multiplyScalar(ao);
+
     colors[i * 3] = _color.r;
     colors[i * 3 + 1] = _color.g;
     colors[i * 3 + 2] = _color.b;
@@ -3195,10 +3267,10 @@ function buildFog(sim: Simulation): { mesh: THREE.Mesh; colors: Float32Array } {
   const colors = new Float32Array(MAP_W * MAP_H * 16);
   for (let z = 0; z < MAP_H; z++) {
     for (let x = 0; x < MAP_W; x++) {
-      const y00 = sim.sampleHeight(x, z) + 0.07;
-      const y10 = sim.sampleHeight(x + 1, z) + 0.07;
-      const y01 = sim.sampleHeight(x, z + 1) + 0.07;
-      const y11 = sim.sampleHeight(x + 1, z + 1) + 0.07;
+      const y00 = sim.sampleHeight(x, z) + 0.095;
+      const y10 = sim.sampleHeight(x + 1, z) + 0.095;
+      const y01 = sim.sampleHeight(x, z + 1) + 0.095;
+      const y11 = sim.sampleHeight(x + 1, z + 1) + 0.095;
       positions.push(x, y00, z, x + 1, y10, z, x + 1, y11, z + 1, x, y01, z + 1);
     }
   }

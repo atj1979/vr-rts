@@ -28,15 +28,17 @@ test('vr environment: orbital skybox, ice sheet, distance LOD upgrade & micro-sc
   expect(overview.env?.biome).toBe('frost-rift');
   expect(overview.env?.hasSkyDome).toBe(true);
   expect(overview.env?.surfaceFloorKind).toBe('ice');
+  expect(overview.env?.chamberVisible).toBe(true);
   // WebXR stereo renders 2 eyes + ?reveal=1 shows every entity simultaneously
-  expect(overview.perf?.calls ?? 999).toBeLessThan(560);
+  expect(overview.perf?.calls ?? 999).toBeLessThan(620);
 
-  // Enter VR Trench-Level Zoom -> upgrades nearby buildings to lod0 & activates micro-scatter
+  // Enter VR Trench-Level Zoom -> hides dark Command Chamber pillars, upgrades nearby buildings to lod0 & activates micro-scatter
   await pokeWrist(page, 'camera.trench');
   await frames(page, 26);
   const trench = await state(page);
+  expect(trench.env?.chamberVisible).toBe(false);
   expect(trench.env?.lod0Buildings ?? 0).toBeGreaterThan(0);
   expect(trench.env?.microScatterCount ?? 0).toBeGreaterThan(0);
-  expect(trench.perf?.calls ?? 999).toBeLessThan(560);
+  expect(trench.perf?.calls ?? 999).toBeLessThan(620);
   expect(errors).toEqual([]);
 });
