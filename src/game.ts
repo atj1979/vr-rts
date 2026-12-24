@@ -119,28 +119,38 @@ export async function boot(root: HTMLElement): Promise<void> {
   scene.fog = new THREE.Fog('#12151c', 7, 18);
   const hemi = new THREE.HemisphereLight('#d7e6ff', '#6d5a44', 1.15);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#fff3df', 1.45);
+  const sun = new THREE.DirectionalLight('#fff3df', 1.55);
   sun.position.set(6, 10, 3);
   scene.add(sun);
+  const rim = new THREE.DirectionalLight('#66d8e4', 0.62);
+  rim.position.set(-6, 4.5, -3);
+  scene.add(rim);
   const applyBiomeAtmosphere = (mapId: MapId | null) => {
     if (!mapId) {
-      scene.background = new THREE.Color('#14161c');
-      scene.fog = new THREE.Fog('#14161c', 8, 18);
+      scene.background = new THREE.Color('#121822');
+      scene.fog = new THREE.Fog('#121822', 9, 22);
       hemi.color.set('#d7e6ff');
       hemi.groundColor.set('#6d5a44');
       sun.color.set('#fff3df');
-      sun.intensity = 1.45;
+      sun.intensity = 1.55;
       sun.position.set(6, 10, 3);
+      rim.color.set('#66d8e4');
+      rim.intensity = 0.6;
+      rim.position.set(-6, 4.5, -3);
       return;
     }
     const theme = BIOME_THEMES[mapId];
     scene.background = new THREE.Color(theme.bgHex);
-    scene.fog = new THREE.Fog(theme.bgHex, 7, 18);
+    scene.fog = new THREE.Fog(theme.bgHex, 8, 22);
     hemi.color.set(theme.hemiSky);
     hemi.groundColor.set(theme.hemiGround);
     sun.color.set(theme.sunColor);
     sun.intensity = theme.sunIntensity;
     sun.position.set(...theme.sunPos);
+    rim.color.set(theme.rimColor);
+    rim.intensity = theme.rimIntensity;
+    rim.position.set(-theme.sunPos[0], 4.2, -theme.sunPos[2]);
+    sfx.setBiome(mapId);
   };
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(5, 48),
@@ -367,7 +377,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     controls.inMatch = next === 'match';
     const inMatchDrill = next === 'match' && session.drilling;
     view.table.visible = next === 'match' && !session.drilling;
-    floor.visible = next !== 'gallery';
+    floor.visible = next !== 'gallery' && (next !== 'match' || renderer.xr.isPresenting);
     hud.root.style.display = next === 'match' || next === 'sandbox' ? '' : 'none';
     hud.setSandbox(next === 'sandbox');
     front.setVisible(next === 'menu');
@@ -382,17 +392,21 @@ export async function boot(root: HTMLElement): Promise<void> {
       scene.background = null;
       scene.fog = null;
       floor.visible = false;
+      view.setPassthrough(true);
       renderer.setClearAlpha(0);
     } else if (next === 'match') {
+      view.setPassthrough(false);
       renderer.setClearAlpha(1);
       applyBiomeAtmosphere(session.mapId);
     } else if (next === 'gallery') {
+      view.setPassthrough(false);
       renderer.setClearAlpha(1);
       applyBiomeAtmosphere(null);
     } else {
+      view.setPassthrough(false);
       renderer.setClearAlpha(1);
-      scene.background = new THREE.Color('#12151c');
-      scene.fog = new THREE.Fog('#12151c', 7, 18);
+      scene.background = new THREE.Color('#121822');
+      scene.fog = new THREE.Fog('#121822', 8, 22);
     }
     if ((next === 'menu' || next === 'dev') && !renderer.xr.isPresenting) {
       camera.position.set(0, 1.55, 0.55);
@@ -665,7 +679,11 @@ export async function boot(root: HTMLElement): Promise<void> {
       scene.background = null;
       scene.fog = null;
       floor.visible = false;
+      view.setPassthrough(true);
       renderer.setClearAlpha(0);
+    } else if (mode === 'match') {
+      floor.visible = true;
+      view.setPassthrough(false);
     }
     syncChrome();
     sfx.resume();
@@ -673,7 +691,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   renderer.xr.addEventListener('sessionend', () => {
     arSession = false;
     renderer.setClearAlpha(1);
-    floor.visible = mode !== 'gallery';
+    view.setPassthrough(false);
+    floor.visible = mode !== 'gallery' && mode !== 'match';
     if (mode === 'match') applyBiomeAtmosphere(session.mapId);
     else if (mode === 'gallery') applyBiomeAtmosphere(null);
     else {
@@ -808,6 +827,7 @@ export async function boot(root: HTMLElement): Promise<void> {
       } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
     view.setChamberVisible(mode === 'match' && renderer.xr.isPresenting && !training?.active && !arSession);
+    view.setBackdropVisible((mode === 'match' || mode === 'menu') && !training?.active && !arSession);
     fps.tick(time, renderer);
     renderer.render(scene, camera);
   });
@@ -1178,7 +1198,7 @@ class Match {
       const drill = this.training.view();
       this.hud.setDrill(drill ? `${Math.ceil(drill.remaining)}s · score ${drill.score} · ${drill.instruction}` : null);
       this.hud.setSceneChrome(drill ? { phase: drill.phase, showExample: drill.showExample } : null);
-      this.view.update(dt, this.selected);
+      this.view.update(dt, this.selected, this.camera);
       this.syncCoach();
       this.hud.update(this.sim, this.selected, this.backend, false);
       return;
@@ -1245,7 +1265,7 @@ class Match {
     } else {
       this.view.showDropArc(0, 0, 0, 0, null);
     }
-    this.view.update(dt, this.selected);
+    this.view.update(dt, this.selected, this.camera);
     const flares = this.view.contacts();
     const foundry = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
     const foundrySiege = !!foundry && foundry.hp < BUILDING_STATS.foundry.hp * 0.55;
@@ -1461,6 +1481,7 @@ class Match {
       motes: this.view.moteCount(),
       haptics: { enabled: this.haptics.enabled, count: this.haptics.count, last: this.haptics.last },
       hear: this.sfx.heard,
+      env: this.view.envDebug(),
       coach: { step: this.coach.step, active: this.coach.active, text: this.coach.active ? this.coach.text : '' },
       menu: {
         open: this.menu.open,

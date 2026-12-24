@@ -96,6 +96,18 @@ export interface GlassState {
   frontButtons?: { id: string; position: number[]; normal: number[] }[];
   frontView?: string;
   controlsOpen?: boolean;
+  perf?: { calls: number; triangles: number };
+  env?: {
+    biome: string;
+    mapDist: number;
+    microScatterCount: number;
+    lod0Props: number;
+    lod1Props: number;
+    lod0Buildings: number;
+    lod1Buildings: number;
+    hasSkyDome: boolean;
+    surfaceFloorKind: 'water' | 'magma' | 'ice' | null;
+  };
 }
 
 export async function openGame(page: Page, harness = false, query = 'match'): Promise<void> {

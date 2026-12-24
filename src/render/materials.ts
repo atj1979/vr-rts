@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { FactionSkin } from '../theme/frontier.ts';
+import { attachMicroDetail } from './detail-maps.ts';
 
 interface CompiledShader {
   mat: WeakRef<THREE.Material>;
@@ -109,12 +110,13 @@ export function setUnitTime(time: number): void {
 }
 
 export function hullMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     name: 'hull',
     color: new THREE.Color('#8e98a3'),
     roughness: 0.52,
     metalness: 0.62,
   });
+  return attachMicroDetail(mat, 'metal');
 }
 
 export function teamMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
@@ -210,10 +212,10 @@ export function paintHullFinish(
   else tint.lerp(new THREE.Color('#241816'), 0.66);
   if (ghost) tint.lerp(new THREE.Color('#4a5266'), 0.65);
   const finish = skin === 'redline'
-    ? { roughness: 0.38, metalness: 0.84 }
+    ? { roughness: 0.38, metalness: 0.84, detail: 'metal' as const }
     : skin === 'aegis'
-      ? { roughness: 0.22, metalness: 0.72 }
-      : { roughness: 0.78, metalness: 0.1 };
+      ? { roughness: 0.22, metalness: 0.72, detail: 'ceramic' as const }
+      : { roughness: 0.78, metalness: 0.1, detail: 'chitin' as const };
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -224,6 +226,7 @@ export function paintHullFinish(
       std.color.copy(tint);
       std.roughness = finish.roughness;
       std.metalness = finish.metalness;
+      attachMicroDetail(std, finish.detail);
       if (skin === 'varn' && std.emissive && !ghost) {
         std.emissive.set('#16331c');
         std.emissiveIntensity = Math.max(std.emissiveIntensity, 0.12);
