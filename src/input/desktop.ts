@@ -91,6 +91,9 @@ export class DesktopControls {
   private pinchOriginX = 0;
   private pinchOriginY = 0;
   private pinchStart = 0;
+  private frameSeq = 0;
+  private touchDownFrame = 0;
+  private pinchDownFrame = 0;
   private pinchTwist = 0;
   /** Samples in a row that the twist has stayed past the tap threshold. One finger updating first is a single spike. */
   private pinchTwistHot = 0;
@@ -145,6 +148,7 @@ export class DesktopControls {
       this.buttonUp = { left: false, right: false, middle: false };
       return emptyDesktopSample();
     }
+    this.frameSeq++;
     const keyboard = {
       down: [...this.down],
       pressed: this.pressed,
@@ -335,13 +339,18 @@ export class DesktopControls {
         return;
       }
       this.touchMode = 'press';
+      this.touchDownFrame = this.frameSeq;
       window.clearTimeout(this.touchTimer);
-      this.touchTimer = window.setTimeout(() => {
-        if (this.touchMode === 'press' && !this.touchMoved) {
-          this.touchLong = true;
-          this.showRing(this.touchPoint());
+      const armLong = () => {
+        if (this.touchMode !== 'press' || this.touchMoved) return;
+        if (this.frameSeq - this.touchDownFrame < 2) {
+          this.touchTimer = window.setTimeout(armLong, 80);
+          return;
         }
-      }, TOUCH_LONG_PRESS_MS);
+        this.touchLong = true;
+        this.showRing(this.touchPoint());
+      };
+      this.touchTimer = window.setTimeout(armLong, TOUCH_LONG_PRESS_MS);
       return;
     }
     if (this.touches.size === 2) {
@@ -353,6 +362,7 @@ export class DesktopControls {
         return;
       }
       this.touchMode = 'pinch';
+      this.pinchDownFrame = this.frameSeq;
       this.pinchStart = ev.timeStamp || performance.now();
       this.touchMoved = false;
       this.pinchTwist = 0;
@@ -462,8 +472,10 @@ export class DesktopControls {
       this.clickAt(held ? 'right' : 'left', point.x, point.y);
     } else if (mode === 'pinch' && !cancelled && !this.pinchLive) {
       const m = this.pinchMetrics();
+      const rawElapsed = Math.max(0, (ev.timeStamp || performance.now()) - this.pinchStart);
+      const elapsed = this.frameSeq - this.pinchDownFrame <= 1 ? Math.min(rawElapsed, 120) : rawElapsed;
       const tap = twoFingerTap({
-        elapsed: Math.max(0, (ev.timeStamp || performance.now()) - this.pinchStart),
+        elapsed,
         spread: Math.abs(m.dist - this.pinchOriginDist),
         drift: Math.hypot(m.x - this.pinchOriginX, m.y - this.pinchOriginY),
         twist: this.pinchTwist,

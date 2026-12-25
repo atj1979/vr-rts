@@ -3003,7 +3003,7 @@ export class Battlefield {
 }
 
 function buildTerrain(sim: Simulation): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(MAP_W, MAP_H, MAP_W * 2, MAP_H * 2);
+  const geo = new THREE.PlaneGeometry(MAP_W, MAP_H, 60, 60);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);

@@ -534,7 +534,7 @@ float sfDetail(vec3 p) {
         `#include <color_fragment>
 float sfMapDist = length(cameraPosition - vDetailWorldPos) / max(0.005, uTableScale);
 float sfMicroFade = smoothstep(20.0, 5.5, sfMapDist);
-float sfMicroVal = sfDetail(vec3(vDetailLocalPos.x, vDetailLocalPos.y * uDetailStretchY, vDetailLocalPos.z) * uDetailFreq);
+float sfMicroVal = sfMicroFade > 0.01 ? sfDetail(vec3(vDetailLocalPos.x, vDetailLocalPos.y * uDetailStretchY, vDetailLocalPos.z) * uDetailFreq) : 0.5;
 diffuseColor.rgb *= 1.0 + (sfMicroVal - 0.5) * uDetailGrain * sfMicroFade;`,
       )
       .replace(
