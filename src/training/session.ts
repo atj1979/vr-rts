@@ -8,7 +8,7 @@ import type { HandSample, PropView } from './carry.ts';
 import { ExampleDemo } from './demo.ts';
 import { createScene, pickSceneId, type TrainingScene } from './scenes.ts';
 import { buildFieldArena, createFieldScene } from './field-scene.ts';
-import type { FieldDrillTarget } from './field-catalog.ts';
+import type { FieldAudioCue, FieldDrillId, FieldDrillTarget } from './field-catalog.ts';
 import { buildWorkshopRoom, type WorkshopRoom } from './rooms.ts';
 import { disposeTree } from './props.ts';
 
@@ -22,6 +22,8 @@ export interface DrillSfx {
   done(mode?: DrillMode): void;
   dive?(entering: boolean): void;
   ambience?(kind: BuildingKind | null): void;
+  fieldAmbience?(drillId: FieldDrillId | null): void;
+  fieldAction?(cue: FieldAudioCue, combo?: number): void;
   haptic?(reason: 'select' | 'command' | 'place' | 'alarm' | 'ready' | 'hit'): void;
 }
 
@@ -231,15 +233,21 @@ export class TrainingSession {
     this.newBest = false;
     this.root.add(this.scene.root);
     const demoProp =
-      target.drillId === 'field-seismic-stakes'
-        ? 'plate-hammer'
-        : target.drillId === 'field-tap-vent'
-          ? 'flux-lever'
-          : target.drillId === 'field-cipher-relic' || target.drillId === 'field-tune-dish'
-            ? 'prism-lens'
-            : target.drillId === 'field-plant-charges' || target.drillId === 'field-splice-warden'
-              ? 'lance-shaft'
-              : 'molten-gather';
+      target.drillId === 'field-cut-bloom'
+        ? 'field-cutter'
+        : target.drillId === 'field-plant-charges'
+          ? 'field-charge'
+          : target.drillId === 'field-dig-cache'
+            ? 'field-scoop'
+            : target.drillId === 'field-tap-vent'
+              ? 'field-collar'
+              : target.drillId === 'field-seismic-stakes'
+                ? 'field-mallet'
+                : target.drillId === 'field-pop-rivets' || target.drillId === 'field-weld-tether'
+                  ? 'field-torch'
+                  : target.drillId === 'field-cipher-relic' || target.drillId === 'field-tune-dish'
+                    ? 'prism-lens'
+                    : 'lance-shaft';
     this.demo = new ExampleDemo(demoProp, this.baked(demoProp), fieldScene.meta.mode);
     this.demo.setAnchors(this.scene.demoAnchors());
     this.demo.setVisible(this.showExample);
@@ -249,6 +257,7 @@ export class TrainingSession {
     this.paintToggle();
     this.place();
     this.sfx.dive?.(true);
+    this.sfx.fieldAmbience?.(target.drillId);
     if (opts?.skipIntro) this.begin();
   }
 
@@ -278,8 +287,20 @@ export class TrainingSession {
       for (const ev of events) {
         handledEvent = true;
         if (ev.kind === 'score') {
-          this.sfx.place(Math.max(1, Math.round(this.scene.score / 10)), mode);
-          this.sfx.haptic?.(ev.streak ? 'command' : ev.mode === 'strike' ? 'hit' : 'place');
+          const combo = Math.max(1, Math.round(this.scene.score / 10));
+          if (ev.fieldCue && this.sfx.fieldAction) {
+            this.sfx.fieldAction(ev.fieldCue, combo);
+            const feel =
+              ev.fieldCue === 'detonate' || ev.fieldCue === 'stake'
+                ? 'hit'
+                : ev.fieldCue === 'cipher' || ev.fieldCue === 'dish' || ev.fieldCue === 'splice'
+                  ? 'ready'
+                  : 'place';
+            this.sfx.haptic?.(ev.streak ? 'command' : feel);
+          } else {
+            this.sfx.place(combo, mode);
+            this.sfx.haptic?.(ev.streak ? 'command' : ev.mode === 'strike' ? 'hit' : 'place');
+          }
         } else if (ev.kind === 'quenchReady') {
           if (this.sfx.ready) this.sfx.ready(mode);
           else this.sfx.grab(mode);
@@ -424,6 +445,7 @@ export class TrainingSession {
 
   private exitQuiet(): void {
     this.sfx.ambience?.(null);
+    this.sfx.fieldAmbience?.(null);
     this.heldIds.clear();
     this.panelSignature = '';
     this.onButtonsChange([]);

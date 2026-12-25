@@ -1,5 +1,6 @@
 import type { BuildingKind } from '../sim/defs.ts';
 import type { DrillMode } from '../training/catalog.ts';
+import type { FieldAudioCue, FieldDrillId } from '../training/field-catalog.ts';
 import type { FactionSkin, WeaponVoice } from '../theme/frontier.ts';
 
 /** Where a cue sits on the mesa, and where that point is in the room. */
@@ -55,8 +56,10 @@ export class Sfx {
   private cue: { kind: Heard['kind']; x: number; z: number; at: [number, number, number] } | null = null;
   private side = 0;
   private ambOscs: OscillatorNode[] = [];
+  private ambMasterGain: GainNode | null = null;
   private ambNoiseFilter: BiquadFilterNode | null = null;
   private ambNoiseGain: GainNode | null = null;
+  private trenchActive = false;
   private tensionGain: GainNode | null = null;
   private tensionLevel = 0;
   private pulseAccum = 0;
@@ -412,6 +415,94 @@ export class Sfx {
     this.wsGain.gain.setTargetAtTime(cfg.level, t, 0.25);
   }
 
+  /** Outdoor field-drill ambience reusing the workshop bus (zero extra persistent audio nodes). */
+  setFieldAmbience(drillId: FieldDrillId | null): void {
+    this.resume();
+    if (!this.ctx || !this.master) return;
+    if (!drillId) {
+      this.setWorkshopAmbience(null);
+      return;
+    }
+    if (!this.wsGain) this.setWorkshopAmbience('foundry');
+    if (!this.wsGain) return;
+    const cfg =
+      drillId === 'field-tap-vent'
+        ? { fA: 82, fB: 123, nf: 2400, nq: 2.0, ng: 0.09, level: 0.44 }
+        : drillId === 'field-seismic-stakes'
+          ? { fA: 56, fB: 84, nf: 140, nq: 1.0, ng: 0.1, level: 0.46 }
+          : drillId === 'field-cipher-relic' || drillId === 'field-splice-warden' || drillId === 'field-tune-dish'
+            ? { fA: 294, fB: 441, nf: 1100, nq: 2.8, ng: 0.035, level: 0.36 }
+            : { fA: 98, fB: 147, nf: 520, nq: 1.4, ng: 0.06, level: 0.34 };
+    const t = this.ctx.currentTime;
+    this.wsOscA?.frequency.setTargetAtTime(cfg.fA, t, 0.25);
+    this.wsOscB?.frequency.setTargetAtTime(cfg.fB, t, 0.25);
+    this.wsNoiseFilter?.frequency.setTargetAtTime(cfg.nf, t, 0.25);
+    this.wsNoiseFilter?.Q.setTargetAtTime(cfg.nq, t, 0.25);
+    this.wsNoiseGain?.gain.setTargetAtTime(cfg.ng, t, 0.25);
+    this.wsGain.gain.setTargetAtTime(cfg.level, t, 0.25);
+  }
+
+  /** Distinct synthesized cues for all 10 environmental field drills. */
+  fieldAction(cue: FieldAudioCue, combo = 1): void {
+    const step = Math.min(10, Math.max(0, combo - 1));
+    const mul = Math.pow(2, step / 12);
+    switch (cue) {
+      case 'slice':
+        this.noise(0.08, 2800, 0.055);
+        this.tone(920 * mul, 0.08, 'sawtooth', 0.035, 340);
+        this.tone(1620, 0.05, 'sine', 0.025, 2240, 0.02);
+        break;
+      case 'charge':
+        this.tone(420, 0.05, 'triangle', 0.05, 640);
+        this.tone(1180, 0.045, 'square', 0.025, undefined, 0.04);
+        this.tone(1480, 0.045, 'square', 0.025, undefined, 0.11);
+        break;
+      case 'detonate':
+        this.tone(86, 0.36, 'sine', 0.14, 28);
+        this.noise(0.32, 220, 0.11);
+        this.noise(0.22, 1250, 0.055);
+        break;
+      case 'dig':
+        this.noise(0.14, 640, 0.065);
+        this.tone(360 * mul, 0.06, 'triangle', 0.04, 520 * mul);
+        this.tone(1280 * mul, 0.07, 'sine', 0.03, undefined, 0.05);
+        break;
+      case 'valve':
+        this.noise(0.24, 2600, 0.07);
+        this.tone(240 * mul, 0.14, 'triangle', 0.045, 420 * mul);
+        break;
+      case 'cipher':
+        this.tone(523.25 * mul, 0.14, 'sine', 0.055);
+        this.tone(659.25 * mul, 0.18, 'triangle', 0.04, undefined, 0.04);
+        this.tone(1046.5 * mul, 0.22, 'sine', 0.03, undefined, 0.08);
+        break;
+      case 'splice':
+        this.noise(0.06, 3400, 0.045);
+        this.tone(440, 0.07, 'sawtooth', 0.03, 980);
+        this.tone(880 * mul, 0.14, 'sine', 0.05, 1320 * mul, 0.05);
+        break;
+      case 'rivet':
+        this.noise(0.07, 2200, 0.05);
+        this.tone(1420, 0.04, 'square', 0.03, 380);
+        this.tone(560, 0.08, 'triangle', 0.04, 220, 0.05);
+        break;
+      case 'weld':
+        this.noise(0.16, 3600, 0.06);
+        this.tone(280, 0.09, 'sawtooth', 0.032, 620);
+        this.tone(840 * mul, 0.1, 'triangle', 0.04, undefined, 0.06);
+        break;
+      case 'stake':
+        this.tone(104, 0.18, 'triangle', 0.1, 44);
+        this.noise(0.12, 320, 0.07);
+        this.tone(620, 0.06, 'square', 0.025, 290);
+        break;
+      case 'dish':
+        this.tone(740 * mul, 0.09, 'sine', 0.045, 1480 * mul);
+        this.tone(1480 * mul, 0.12, 'triangle', 0.03, 1960 * mul, 0.06);
+        break;
+    }
+  }
+
   /** Soft filtered iris swoosh on entering or leaving a workshop drill. */
   drillDive(entering: boolean): void {
     this.resume();
@@ -610,10 +701,27 @@ export class Sfx {
     });
     if (this.ambNoiseFilter && this.ambNoiseGain) {
       const bed = this.biomeBed(mapId);
+      const q = this.trenchActive ? Math.max(0.65, bed.q * 0.7) : bed.q;
+      const gain = this.trenchActive ? bed.gain * 2.15 : bed.gain;
       this.ambNoiseFilter.type = bed.type;
       this.ambNoiseFilter.frequency.setTargetAtTime(bed.freq, t, 0.4);
-      this.ambNoiseFilter.Q.setTargetAtTime(bed.q, t, 0.4);
-      this.ambNoiseGain.gain.setTargetAtTime(bed.gain, t, 0.4);
+      this.ambNoiseFilter.Q.setTargetAtTime(q, t, 0.4);
+      this.ambNoiseGain.gain.setTargetAtTime(gain, t, 0.4);
+    }
+  }
+
+  /** Shift ambient wind/rumble bed when diving between tabletop overview and human-scale Trench Zoom. */
+  setTrenchScale(inTrench: boolean): void {
+    this.trenchActive = inTrench;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.ambMasterGain) {
+      this.ambMasterGain.gain.setTargetAtTime(inTrench ? 0.052 : 0.035, t, 0.45);
+    }
+    if (this.ambNoiseFilter && this.ambNoiseGain) {
+      const bed = this.biomeBed(this.biomeId);
+      this.ambNoiseFilter.Q.setTargetAtTime(inTrench ? Math.max(0.65, bed.q * 0.7) : bed.q, t, 0.45);
+      this.ambNoiseGain.gain.setTargetAtTime(inTrench ? bed.gain * 2.15 : bed.gain, t, 0.45);
     }
   }
 
@@ -680,8 +788,9 @@ export class Sfx {
 
   private ambient(ctx: AudioContext, master: GainNode): void {
     const amp = ctx.createGain();
-    amp.gain.value = 0.035;
+    amp.gain.value = this.trenchActive ? 0.052 : 0.035;
     amp.connect(master);
+    this.ambMasterGain = amp;
     this.ambOscs = [];
     const freqs = this.biomeFreqs(this.biomeId);
     freqs.forEach((freq, idx) => {

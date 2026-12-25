@@ -7,6 +7,7 @@ import {
   isFieldDrillId,
 } from '../src/training/field-catalog.ts';
 import { createFieldScene } from '../src/training/field-scene.ts';
+import { spawnProp, disposeTree } from '../src/training/props.ts';
 import type { HandSample } from '../src/training/carry.ts';
 
 function assert(cond: unknown, msg: string): void {
@@ -98,7 +99,20 @@ for (const d of FIELD_DRILL_CATALOG) {
     };
     scene.update(0.05, [hand], 1, d.duration);
   }
+  const evs = scene.drainEvents();
+  for (const ev of evs) {
+    if (ev.kind === 'score') {
+      assert(typeof ev.fieldCue === 'string' && ev.fieldCue.length > 0, `${d.id} emits fieldCue`);
+    }
+  }
   scene.dispose();
+}
+
+// 4. All 6 new procedural field tool demo props build cleanly
+for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar', 'field-mallet', 'field-torch']) {
+  const g = spawnProp(tool, null);
+  assert(g.children.length >= 2, `${tool} has multi-part geometry`);
+  disposeTree(g);
 }
 
 console.log('field drill checks passed');

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { DrillMode, SceneMeta } from './catalog.ts';
+import type { FieldAudioCue } from './field-catalog.ts';
 import { PLACE_POINTS } from './boosts.ts';
 import { disposeTree } from './props.ts';
 
 export type DrillEvent =
-  | { kind: 'score'; points: number; streak: boolean; mode: DrillMode }
+  | { kind: 'score'; points: number; streak: boolean; mode: DrillMode; fieldCue?: FieldAudioCue }
   | { kind: 'quenchReady' }
   | { kind: 'miss' };
 

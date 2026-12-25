@@ -429,6 +429,58 @@ export function propTemplate(id: string): THREE.Group {
       break;
     }
 
+    case 'field-cutter': {
+      // Angled plasma shear handle with twin glowing cyan blades
+      add(mesh(new THREE.BoxGeometry(0.032, 0.034, 0.14), warmIron, 0, 0, -0.03));
+      add(mesh(new THREE.BoxGeometry(0.028, 0.014, 0.095), glass('#9ef8ff', '#2cd4e8', 0.85, 0.95), -0.016, 0.004, 0.07, 0, 0.18, 0));
+      add(mesh(new THREE.BoxGeometry(0.028, 0.014, 0.095), glass('#9ef8ff', '#2cd4e8', 0.85, 0.95), 0.016, -0.004, 0.07, 0, -0.18, 0));
+      add(mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.026, 8), brass, 0, 0, 0.025, Math.PI / 2));
+      break;
+    }
+
+    case 'field-charge': {
+      // Blocky satchel charge brick with brass straps and blinking amber/red beacon
+      add(mesh(new THREE.BoxGeometry(0.09, 0.045, 0.065), darkIron, 0, 0, 0));
+      add(mesh(new THREE.BoxGeometry(0.094, 0.05, 0.012), brass, 0, 0, -0.016));
+      add(mesh(new THREE.BoxGeometry(0.094, 0.05, 0.012), brass, 0, 0, 0.016));
+      add(mesh(new THREE.SphereGeometry(0.014, 8, 6), glass('#ff6a3d', '#ff3d1a', 0.95, 1.35), 0, 0.03, 0));
+      break;
+    }
+
+    case 'field-scoop': {
+      // Short excavation trowel/scoop with brass collar
+      add(mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.12, 8), wood(), 0, 0.01, -0.05, Math.PI / 2.2));
+      add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.024, 8), brass, 0, 0.002, 0.005, Math.PI / 2));
+      add(mesh(new THREE.BoxGeometry(0.088, 0.014, 0.1), metal('#7c8694', 0.36, 0.72), 0, -0.012, 0.065, 0.18));
+      break;
+    }
+
+    case 'field-collar': {
+      // Flanged valve clamp ring with brass tightening lugs
+      add(mesh(new THREE.TorusGeometry(0.068, 0.018, 8, 18), brass, 0, 0, 0, Math.PI / 2));
+      for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+        add(mesh(new THREE.BoxGeometry(0.022, 0.044, 0.022), darkIron, Math.cos(a) * 0.082, 0, Math.sin(a) * 0.082));
+      }
+      break;
+    }
+
+    case 'field-mallet': {
+      // Heavy industrial seismic mallet head + braced handle
+      add(mesh(new THREE.CylinderGeometry(0.014, 0.017, 0.24, 8), wood(), 0, -0.05, 0));
+      add(mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.13, 10), darkIron, 0, 0.075, 0, 0, 0, Math.PI / 2));
+      add(mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.018, 10), brass, -0.058, 0.075, 0, 0, 0, Math.PI / 2));
+      add(mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.018, 10), brass, 0.058, 0.075, 0, 0, 0, Math.PI / 2));
+      break;
+    }
+
+    case 'field-torch': {
+      // Angled thermal torch / welder wand with glowing nozzle tip
+      add(mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.14, 8), darkIron, 0, -0.01, -0.04, Math.PI / 2));
+      add(mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.08, 8), brass, 0, 0.012, 0.055, Math.PI / 2.6));
+      add(mesh(new THREE.SphereGeometry(0.016, 8, 6), glass('#ffbe66', '#ff7a2a', 0.92, 1.3), 0, 0.028, 0.095));
+      break;
+    }
+
     default:
       add(mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), warmIron));
       break;

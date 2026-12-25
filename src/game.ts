@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import {
   BIOME_THEMES,
-  biomeFeatureStyle,
   BOARD_TWIST_IDS,
   BOARD_TWIST_LABEL,
   BUILDING_STATS,
@@ -19,7 +18,7 @@ import {
   type MapId,
   type UnitKind,
 } from './sim/defs.ts';
-import { AI_TEMPERAMENT_LABEL, Opponent, type AiDifficulty, type AiTemperament } from './sim/ai.ts';
+import { Opponent, type AiDifficulty, type AiTemperament } from './sim/ai.ts';
 import { Simulation, type Building, type Order } from './sim/sim.ts';
 import { loadRegistry } from './assets/registry.ts';
 import { loadNative } from './wasm/native.ts';
@@ -42,7 +41,8 @@ import {
   type ActionFrame,
   type DeviceSnapshot,
 } from './input/index.ts';
-import { factionName, factionShort, skinForOwner, weaponVoice, type RivalId } from './theme/frontier.ts';
+import { type RivalId } from './theme/frontier.ts';
+import { drainMatchEvents } from './match-events.ts';
 import { simplifyArc, type MapPoint } from './sim/phase2.ts';
 import { DECK_CYCLE, DECK_LABEL, tetherAnchorHit, type DeckFocus } from './sim/phase3.ts';
 import { doctrinePowerRadius, doctrinePowerShort } from './sim/phase4.ts';
@@ -74,7 +74,6 @@ import { FpsIndicator } from './ui/fps.ts';
 import {
   evaluateTrial,
   nextTrial,
-  recordTrialClear,
   type CampaignTrial,
 } from './sim/campaign.ts';
 import {
@@ -84,8 +83,6 @@ import {
   MAP_PRESETS,
   medalForDrillScore,
   pickRandomMap,
-  recordBiomeWin,
-  recordDailyWin,
   recordDrillScore,
   saveSettings,
   type GameSettings,
@@ -187,10 +184,30 @@ export async function boot(root: HTMLElement): Promise<void> {
   const diveVeil = document.createElement('div');
   diveVeil.id = 'dive-veil';
   root.appendChild(diveVeil);
+  const vrDiveMat = new THREE.MeshBasicMaterial({
+    color: '#080c12',
+    transparent: true,
+    opacity: 0,
+    side: THREE.BackSide,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const vrDiveSphere = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), vrDiveMat);
+  vrDiveSphere.name = 'vr-dive-veil';
+  vrDiveSphere.renderOrder = 9999;
+  vrDiveSphere.frustumCulled = false;
+  vrDiveSphere.visible = false;
+  vrDiveSphere.raycast = () => {};
+  scene.add(vrDiveSphere);
+  const vrDivePos = new THREE.Vector3();
+  let vrDiveT = 1;
   const triggerDive = () => {
     diveVeil.classList.remove('active');
     void diveVeil.offsetWidth;
     diveVeil.classList.add('active');
+    if (renderer.xr.isPresenting) {
+      vrDiveT = 0;
+    }
   };
 
   const ensureTraining = async (): Promise<TrainingSession> => {
@@ -213,6 +230,8 @@ export async function boot(root: HTMLElement): Promise<void> {
               triggerDive();
             },
             ambience: (kind) => sfx.setWorkshopAmbience(kind),
+            fieldAmbience: (drillId) => sfx.setFieldAmbience(drillId),
+            fieldAction: (cue, combo) => sfx.fieldAction(cue, combo),
             haptic: (reason) => {
               session.haptics.pulse(reason);
             },
@@ -852,6 +871,20 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
     view.setChamberVisible(mode === 'match' && renderer.xr.isPresenting && !training?.active && !arSession && !session.inTrench);
     view.setBackdropVisible((mode === 'match' || mode === 'menu') && !training?.active && !arSession);
+    if (vrDiveT < 1) {
+      vrDiveT = Math.min(1, vrDiveT + dt / 0.28);
+      const opacity = Math.sin(vrDiveT * Math.PI) * 0.84;
+      if (renderer.xr.isPresenting && opacity > 0.01) {
+        renderer.xr.getCamera().getWorldPosition(vrDivePos);
+        vrDiveSphere.position.copy(vrDivePos);
+        vrDiveMat.opacity = opacity;
+        vrDiveSphere.visible = true;
+      } else {
+        vrDiveSphere.visible = false;
+      }
+    } else if (vrDiveSphere.visible) {
+      vrDiveSphere.visible = false;
+    }
     fps.tick(time, renderer);
     renderer.render(scene, camera);
   });
@@ -2397,6 +2430,7 @@ class Match {
     this.mapId = mapId;
     this.sim = new Simulation(seed, mapId, this.boardTwist);
     this.sim.rival = this.rival;
+    this.sfx.setTrenchScale(false);
     this.view.setRivalSkin(this.rival === 'aegis' ? 'aegis' : 'varn');
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent(this.aiTemperament, this.aiDifficulty);
@@ -2753,275 +2787,26 @@ class Match {
   }
 
   private consumeEvents(): void {
-    for (const event of this.sim.events) {
-      if (event.type === 'attack') {
-        const visible =
-          event.owner === 0 ||
-          this.sim.cellVisible(0, event.x, event.z) ||
-          this.sim.cellVisible(0, event.tx, event.tz);
-        if (visible) {
-          if (event.tag && !event.secondary && this.sim.time - this.lastCombatTagAt >= 1.1) {
-            this.lastCombatTagAt = this.sim.time;
-            const tagColor =
-              event.tag === 'SIEGE!'
-                ? '#b48cff'
-                : event.tag === 'CHAIN!'
-                  ? '#7dff9b'
-                  : event.tag === 'COMBO!'
-                    ? '#7ef0e4'
-                    : '#ffe066';
-            this.view.addCallout(event.tx, event.tz, event.tag, tagColor);
-          }
-          const skin = event.kind === 'warden' ? 'aegis' : skinForOwner(event.owner, this.sim.rival);
-          const voice = weaponVoice(event.kind, skin);
-          const tracer = tracerColor(skin, voice);
-          if (event.kind === 'prism') {
-            this.view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary, skin);
-            this.view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, tracer, 0.26);
-            this.view.addBurst(event.tx, event.tz, event.secondary ? 4 : 8, tracer, 2.2, 0.55);
-            if (!event.secondary) {
-              this.view.addMuzzle(event.x, event.z, tracer);
-              this.sfx.shot(this.cueAt(event.tx, event.tz), voice);
-            }
-          } else if (event.kind === 'warden') {
-            this.view.addBeam(event.x - 0.14, event.z, event.tx, event.tz, event.owner, false, 'aegis');
-            this.view.addBeam(event.x + 0.14, event.z, event.tx, event.tz, event.owner, true, 'aegis');
-            this.view.addWave(event.tx, event.tz, 0.78, tracer, 0.28);
-            this.view.addBurst(event.tx, event.tz, 8, '#f0c56a', 2.4, 0.6);
-            this.view.addMuzzle(event.x, event.z, tracer);
-            this.sfx.shot(this.cueAt(event.tx, event.tz), 'crystal');
-            if (event.owner === 0) this.feel('hit');
-          } else if (event.kind === 'bastion') {
-            const slamColor = event.focused ? '#ffe066' : tracer;
-            this.view.addWave(event.tx, event.tz, 1.95, slamColor, 0.4);
-            this.view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
-            this.view.addScar(event.tx, event.tz, 1.5, '#241a18', 130);
-            this.view.addBurst(event.tx, event.tz, 14, slamColor, 3.1, 0.95);
-            this.sfx.shot(this.cueAt(event.tx, event.tz), voice);
-          } else if (event.kind === 'rampart') {
-            this.view.addWave(event.tx, event.tz, 0.86, event.focused ? '#ffe066' : tracer, 0.24);
-            this.view.addBurst(event.tx, event.tz, 6, tracer, 2.1, 0.45);
-            this.sfx.shot(this.cueAt(event.tx, event.tz), voice);
-            if (event.owner === 0) this.feel('hit');
-          } else {
-            const kiln = this.sim.kilnOf(event.owner);
-            if (event.ranged) {
-              this.view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused, kiln, skin);
-              this.view.addMuzzle(event.x, event.z, tracer);
-              this.view.addBurst(event.tx, event.tz, 5, tracer, 2.4, 0.4);
-            } else {
-              this.view.addBurst(event.tx, event.tz, 4, tracer, 1.6, 0.35);
-            }
-            if (event.focused) this.view.addWave(event.tx, event.tz, 0.44, '#ffe066', 0.18);
-            this.sfx.shot(this.cueAt(event.tx, event.tz), voice);
-            if (event.owner === 0) this.feel('hit');
-          }
-        }
-      } else if (event.type === 'focusMark' && event.owner === 0) {
-        this.view.addWave(event.x, event.z, 1.35, '#ff9d73', 0.32);
-        this.view.addCallout(event.x, event.z, 'FOCUS VOLLEY!', '#ffe066');
-        this.sfx.ready();
-        this.note('Focus mark locked — group volley active');
-      } else if (event.type === 'featureClaimed' && event.owner === 0) {
-        const fStyle = biomeFeatureStyle(this.sim.map.mapId, event.kind);
-        this.view.addWave(event.x, event.z, 1.15, fStyle.color, 0.34);
-        const callout =
-          event.kind === 'warden'
-            ? event.mode === 'harvest'
-              ? 'AEGIS AWAKENED!'
-              : '+60 SHARD'
-            : event.kind === 'bloom'
-              ? '+25 FLUX'
-              : '+35 SHARD';
-        this.view.addCallout(event.x, event.z, callout, fStyle.color);
-        this.sfx.ready();
-        const verb = event.mode === 'harvest' ? (event.kind === 'warden' ? 'restored — Aegis Warden joined!' : 'harvested') : 'salvaged';
-        this.note(`${fStyle.label} ${verb}`);
-      } else if (event.type === 'featureReset') {
-        if (this.sim.cellVisible(0, event.x, event.z)) {
-          this.view.addPing(event.x, event.z);
-        }
-      } else if (event.type === 'death') {
-        if (event.owner === 0 || this.sim.cellVisible(0, event.x, event.z)) {
-          const isHall =
-            event.kind === 'foundry' ||
-            event.kind === 'armory' ||
-            event.kind === 'waystation' ||
-            event.kind === 'spire';
-          const r = isHall ? 2.1 : 0.85;
-          const liv = this.liveries[event.owner];
-          const deadSkin = skinForOwner(event.owner, this.sim.rival);
-          const shardHex = deadSkin === 'varn' ? '#3ddc7a' : deadSkin === 'aegis' ? '#f0c56a' : liv.color;
-          const waveHex = deadSkin === 'varn' ? '#7dff9a' : deadSkin === 'aegis' ? '#ffe2a8' : liv.bolt;
-          this.view.addWave(event.x, event.z, r, waveHex, 0.42);
-          this.view.addScar(event.x, event.z, isHall ? 2.2 : 0.7, isHall ? '#18141a' : '#262024', isHall ? 180 : 95);
-          this.view.addBurst(event.x, event.z, isHall ? 24 : 10, shardHex, isHall ? 3.8 : 2.5, isHall ? 1.2 : 0.85);
-          if (isHall) {
-            this.view.addBurst(event.x, event.z, 12, event.owner === 0 ? liv.lumenHull : liv.umbraHull, 3.2, 1.1);
-          }
-        }
-      } else if (event.type === 'gather' && event.owner === 0) this.sfx.gather();
-      else if (event.type === 'deliver' && event.owner === 0) {
-        if (isRelicKind(event.kind)) {
-          const color = event.kind === 'prism' ? '#7dff9b' : event.kind === 'geode' ? '#b48cff' : '#ffe066';
-          this.view.addCallout(event.x, event.z, `+1 ${RESOURCE_LABEL[event.kind].toUpperCase()}`, color);
-          this.note(`Secured ${RESOURCE_LABEL[event.kind]}!`);
-          this.sfx.ready();
-        } else {
-          const color = event.kind === 'shard' ? '#7ef0e4' : event.kind === 'flux' ? '#ff7ad9' : '#ffb84d';
-          this.view.addCallout(event.x, event.z, `+${event.amount} ${RESOURCE_LABEL[event.kind].slice(0, 6).toUpperCase()}`, color);
-        }
-      } else if (event.type === 'relicSpawn') {
-        this.note(`${RESOURCE_LABEL[event.kind]} appeared on the shard!`);
-        this.sfx.relicSpawn(this.cueAt(event.x, event.z));
-        this.view.addPing(event.x, event.z);
-        this.view.addCallout(event.x, event.z, `${RESOURCE_LABEL[event.kind].toUpperCase()}!`, '#ffe066');
-      } else if (event.type === 'courierIdle' && event.owner === 0) this.note('Rigger idle — assign a resource node');
-      else if (event.type === 'contact' && event.owner === 0) this.view.addContact(event.x, event.z);
-      else if (event.type === 'underAttack') {
-        this.view.addContact(event.x, event.z);
-        this.note(`${factionName(1, this.sim.rival)} is pressing the claim`);
-        this.sfx.alarm(this.cueAt(event.x, event.z));
-        this.feel('alarm');
-      } else if (event.type === 'kilnLit' && event.owner === 0) {
-        this.hud.setDoctrinePowerLabel(doctrinePowerShort(event.fire));
-      } else if (event.type === 'kilnLit' && event.owner === 1) {
-        const who = factionShort(1, this.sim.rival).toUpperCase();
-        const line =
-          event.fire === 'lance'
-            ? `${factionName(1, this.sim.rival)} locked Breach — watch for rifle troops and railguns!`
-            : `${factionName(1, this.sim.rival)} locked Bulwark — brace for the heavy line!`;
-        this.view.addCallout(event.x, event.z, event.fire === 'lance' ? `${who}: BREACH` : `${who}: BULWARK`, '#ff9d73');
-        this.note(line);
-      } else if (event.type === 'aiPush') {
-        this.view.addContact(event.x, event.z);
-        this.view.addPing(event.x, event.z);
-        this.view.addWave(event.x, event.z, 4.6, '#b48cff', 0.85);
-        this.view.addBurst(event.x, event.z, 12, '#b48cff', 2.4, 0.9);
-        const who = factionShort(1, this.sim.rival).toUpperCase();
-        const waveTag =
-          event.temperament === 'scout'
-            ? `${who} RAID ${event.wave}!`
-            : event.temperament === 'siege'
-              ? `${who} SIEGE ${event.wave}!`
-              : `${who} WAVE ${event.wave}!`;
-        this.view.addCallout(event.x, event.z, waveTag, rivalHornColor(this.sim.rival));
-        this.note(`${factionName(1, this.sim.rival)} (${AI_TEMPERAMENT_LABEL[event.temperament]}) launching wave ${event.wave}!`);
-        this.sfx.rivalHorn(this.cueAt(event.x, event.z), skinForOwner(1, this.sim.rival));
-        this.feel('alarm');
-      } else if (event.type === 'obeliskClaimed') {
-        const mine = event.owner === 0;
-        this.view.addWave(event.x, event.z, 2.2, mine ? '#ffe066' : '#b48cff', 0.45);
-        this.view.addCallout(event.x, event.z, mine ? 'CORE CLAIMED!' : `${factionShort(1, this.sim.rival).toUpperCase()} CORE!`, mine ? '#ffe066' : rivalHornColor(this.sim.rival));
-        this.note(mine ? 'Fusion Core claimed — +10% squad damage and periodic surges!' : `${factionName(1, this.sim.rival)} claimed the Fusion Core!`);
-        if (mine) this.sfx.ready(this.cueAt(event.x, event.z));
-        else this.sfx.alarm(this.cueAt(event.x, event.z));
-      } else if (event.type === 'obeliskSurge' && event.owner === 0) {
-        this.view.addWave(event.x, event.z, 1.8, '#ffe066', 0.4);
-        this.view.addCallout(event.x, event.z, 'CORE SURGE +45C +25F!', '#ffe066');
-        this.sfx.ready(this.cueAt(event.x, event.z));
-      } else if (event.type === 'dropBeacon' && event.owner === 0) {
-        this.view.phase2.plantBeacon(event.x, event.z);
-        this.view.phase2.launchPod(event.x, event.z);
-        this.view.addCallout(event.x, event.z, 'DROP BEACON', '#ffb14a');
-        this.sfx.beaconToss();
-      } else if (event.type === 'dropImpact' && event.owner === 0) {
-        this.view.plantDropBeacon(event.x, event.z);
-        this.view.addCallout(event.x, event.z, `REINFORCE x${event.count}`, '#ffe08a');
-        this.note(`Drop-pod landed — ${event.count} reinforcements`);
-        this.sfx.dropImpact(this.cueAt(event.x, event.z));
-        this.feel('ready');
-      } else if (event.type === 'railBarrage' && event.owner === 0) {
-        this.view.phase4.triggerRailBarrage(event.x, event.z, this.sim.sampleHeight(event.x, event.z));
-        this.view.addBurst(event.x, event.z, 16, '#ff6b4a', 4.2, 1.0);
-        this.view.addCallout(event.x, event.z, event.hits > 0 ? `RAIL BARRAGE (${event.hits} HIT)` : 'RAIL BARRAGE', '#ff9f66');
-        this.note(`Rail Barrage fired — ${event.hits} target${event.hits === 1 ? '' : 's'} hit`);
-        this.sfx.railBarrage(this.cueAt(event.x, event.z));
-        this.feel('command');
-      } else if (event.type === 'aegisDome' && event.owner === 0) {
-        this.view.addWave(event.x, event.z, event.radius * 0.45, '#7ef0e4', 0.8);
-        this.view.addCallout(event.x, event.z, 'AEGIS DOME!', '#7ef0e4');
-        this.note('Aegis Dome online — 35% damage reduction & repair (10s)');
-        this.sfx.aegisDome(this.cueAt(event.x, event.z));
-        this.feel('ready');
-      } else if (event.type === 'tetherLinked' && event.owner === 0) {
-        this.view.addWave(event.x, event.z, 2.2, '#7ef0e4', 0.65);
-        this.view.addCallout(event.x, event.z, 'TETHER LINKED!', '#7ef0e4');
-        this.note('Tether bridge linked — flank crossing open');
-        this.sfx.tetherLock(this.cueAt(event.x, event.z));
-        this.feel('ready');
-      } else if (event.type === 'tunnelWarning') {
-        this.view.addWave(event.targetX, event.targetZ, 2.0, '#45f086', 0.75);
-        this.view.addCallout(event.targetX, event.targetZ, 'TUNNEL ALERT!', '#45f086');
-        this.note('Brood tunneling detected — tilt under deck or check minimap');
-        this.sfx.tunnelRumble(this.cueAt(event.x, event.z));
-        this.feel('tunnel', this.nearestHandToMap(event.x, event.z));
-      } else if (event.type === 'tunnelBreach') {
-        this.view.addWave(event.x, event.z, 2.6, '#45f086', 0.8);
-        this.view.addBurst(event.x, event.z, 12, '#45f086', 3.0, 0.9);
-        this.view.addCallout(event.x, event.z, 'BROOD BREACH!', '#45f086');
-        this.note(`Brood tunnel surfaced — ${event.count} Raiders!`);
-        this.sfx.tunnelRumble(this.cueAt(event.x, event.z));
-        this.feel('tunnel', this.nearestHandToMap(event.x, event.z));
-      } else if (event.type === 'scanFlare' && event.owner === 0) {
-        this.view.addWave(event.x, event.z, 3.2, '#ffe066', 0.55);
-        this.view.addPing(event.x, event.z);
-        this.view.addCallout(event.x, event.z, 'SCAN FLARE!', '#ffe066');
-      } else if (event.type === 'overcharge' && event.owner === 0) {
-        this.view.addWave(event.x, event.z, 4.2, '#ffe066', 0.5);
-        this.view.addWave(event.x, event.z, 2.2, '#7ef0e4', 0.35);
-        this.view.addCallout(event.x, event.z, 'OVERCHARGE!', '#ffe066');
-      } else if (event.type === 'buildComplete' && event.owner === 0) {
-        const label = BUILDING_STATS[event.kind].label;
-        const needsKiln = event.kind === 'armory' && !this.sim.kilnOf(0);
-        this.view.addCallout(
-          event.x,
-          event.z,
-          needsKiln ? 'PICK BREACH OR BULWARK!' : `${label.toUpperCase()} READY!`,
-          needsKiln ? '#ffe066' : '#7ef0e4',
-        );
-        if (needsKiln && this.selected.size === 0) {
-          const armory = this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'armory' && b.buildLeft <= 0);
-          if (armory) this.selected = new Set([armory.id]);
-        }
-        this.note(
-          needsKiln
-            ? 'Armory ready — select to lock Breach or Bulwark!'
-            : `${label} ready!`,
-        );
-        this.sfx.ready(this.cueAt(event.x, event.z));
-        this.feel('ready');
-      } else if (event.type === 'trainComplete' && event.owner === 0) {
-        this.view.addCallout(event.x, event.z, `${UNIT_STATS[event.kind].label.toUpperCase()} READY`, '#ffe066');
-        this.sfx.ready(this.cueAt(event.x, event.z));
-        this.feel('ready');
-      }
-      else if (event.type === 'win') {
-        if (event.winner === 0) {
-          recordBiomeWin(this.mapId, this.sim.time, this.aiTemperament);
-          if (this.activeDailyDate) {
-            recordDailyWin(this.activeDailyDate, this.sim.time);
-          }
-          if (this.activeTrial) {
-            recordTrialClear(this.activeTrial.id);
-            const nxt = nextTrial(this.activeTrial.id);
-            this.note(
-              nxt
-                ? `${this.activeTrial.title} cleared! Next unlocked: ${nxt.title}`
-                : 'Frontier Trials complete — all 5 trials mastered!',
-            );
-          }
-          const circuit = circuitProgress();
-          this.view.setGrandGlasswright(circuit.mastered);
-          if (circuit.mastered) {
-            this.note('Frontier Marshal — all 6 shards mastered! Golden tabletop trim unlocked.');
-          }
-          this.sfx.win();
-        } else {
-          this.sfx.lose();
-        }
-      }
-    }
+    this.lastCombatTagAt = drainMatchEvents({
+      sim: this.sim,
+      view: this.view,
+      hud: this.hud,
+      sfx: this.sfx,
+      liveries: this.liveries,
+      aiTemperament: this.aiTemperament,
+      mapId: this.mapId,
+      activeDailyDate: this.activeDailyDate,
+      activeTrial: this.activeTrial,
+      lastCombatTagAt: this.lastCombatTagAt,
+      hasSelection: () => this.selected.size > 0,
+      selectEntity: (id) => {
+        this.selected = new Set([id]);
+      },
+      note: (msg) => this.note(msg),
+      feel: (reason, hand) => this.feel(reason, hand),
+      cueAt: (x, z) => this.cueAt(x, z),
+      nearestHandToMap: (x, z) => this.nearestHandToMap(x, z) ?? 'none',
+    });
   }
 
   private hasSelectedUnit(): boolean {
@@ -3752,6 +3537,7 @@ class Match {
     }
     this.trenchBlend = 0;
     this.sfx.trenchDive();
+    this.sfx.setTrenchScale(this.trenchOn);
     this.feel('select');
   }
 
@@ -4048,18 +3834,6 @@ class Match {
       this.consumeEvents();
     }
   }
-}
-
-function tracerColor(skin: 'redline' | 'varn' | 'aegis', voice: string): string {
-  if (skin === 'varn') return voice === 'melee' ? '#c6ff4a' : '#7dff9a';
-  if (skin === 'aegis') return '#f0c56a';
-  if (voice === 'rail') return '#9ef5ff';
-  if (voice === 'siege') return '#ffb84d';
-  return '#ff5a3c';
-}
-
-function rivalHornColor(rival: RivalId): string {
-  return rival === 'aegis' ? '#f0c56a' : '#7dff9a';
 }
 
 function readHarness(): HarnessOptions {

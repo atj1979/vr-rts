@@ -28,6 +28,19 @@ export type FieldMechanic =
   | 'stakes'
   | 'dish';
 
+export type FieldAudioCue =
+  | 'slice'
+  | 'charge'
+  | 'detonate'
+  | 'dig'
+  | 'valve'
+  | 'cipher'
+  | 'splice'
+  | 'rivet'
+  | 'weld'
+  | 'stake'
+  | 'dish';
+
 export type FieldTargetKind = 'feature' | 'node' | 'obelisk' | 'tether' | 'tunnel' | 'landmark';
 
 export interface FieldDrillMeta {
