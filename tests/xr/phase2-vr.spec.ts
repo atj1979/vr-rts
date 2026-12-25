@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mouseTap, placeHall } from './drill-run.ts';
 import { advance, aim, enterVr, frames, holdButton, mapToWorld, openGame, playerUnits, state, tap, tapUnit } from './support.ts';
 
-test.use({ video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 1280, height: 720 } } });
+test.use({ video: { mode: process.env.RECORD_VIDEOS ? 'on' : process.env.CI ? 'on-first-retry' : 'retain-on-failure', size: { width: 1280, height: 720 } } });
 
 const QUERY = 'match&harness=1&pauseAi=1&instantBuild=1&reveal=1';
 

@@ -6,7 +6,7 @@ test.use({
   ...iphone,
   viewport: { width: 844, height: 390 },
   screen: { width: 844, height: 390 },
-  video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 844, height: 390 } },
+  video: { mode: process.env.RECORD_VIDEOS ? 'on' : process.env.CI ? 'on-first-retry' : 'retain-on-failure', size: { width: 844, height: 390 } },
 });
 
 test('iPhone Stop raises a mote and a new order clears it', async ({ page }) => {
@@ -29,7 +29,7 @@ test('iPhone Stop raises a mote and a new order clears it', async ({ page }) => 
   expect(ground).toBeTruthy();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: ground!.x, y: ground!.y, id: 0 }] });
-  await page.waitForTimeout(480);
+  await expect(page.locator('.touch-ring.on')).toHaveCount(1);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await frames(page, 4);
   snap = await state(page);

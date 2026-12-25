@@ -10,7 +10,7 @@ test.use({
   ...iphone,
   viewport: { width: 844, height: 390 },
   screen: { width: 844, height: 390 },
-  video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 844, height: 390 } },
+  video: { mode: process.env.RECORD_VIDEOS ? 'on' : process.env.CI ? 'on-first-retry' : 'retain-on-failure', size: { width: 844, height: 390 } },
 });
 
 test('iPhone tap on Look recenters on the contact flare', async ({ page }) => {
