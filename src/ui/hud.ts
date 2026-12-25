@@ -1298,7 +1298,8 @@ export class Hud {
     const slots = ctxView.menu.slots;
     const singleWide = slots.length === 1;
     const wantDrills = !!hall && hall.boostCooldown <= 0 && scenesForBuilding(hall.kind).length > 0;
-    const compactSlots = wantDrills && slots.length >= 5;
+    const wantField = !wantDrills && !(hall && hall.boostCooldown > 0) && !!fieldTarget && ctxView.menu.kind !== 'buildMenu' && ctxView.menu.kind !== 'placement';
+    const compactSlots = (wantDrills || wantField) && slots.length >= 5;
     const slotBtnH = compactSlots ? 52 : 64;
     const slotRowH = compactSlots ? 56 : 68;
     const slotsY = 154;
@@ -1392,9 +1393,9 @@ export class Hud {
       ctx.fillStyle = '#d5d0c6';
       ctx.font = '15px system-ui, sans-serif';
       ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, Math.min(390, slotsEnd + 18));
-    } else if (fieldTarget) {
+    } else if (wantField && fieldTarget) {
       const id = `field:${fieldTarget.drillId}`;
-      const y = Math.min(346, slotsEnd + 16);
+      const y = Math.min(358, slotsEnd + 12);
       const hot = hoverTrain === id;
       const ready = fieldTarget.cooldown <= 0;
       if (ready) this.trainBoxes.push({ id, x: 28, y, w: 456, h: 36 });

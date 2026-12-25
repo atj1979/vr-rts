@@ -3131,22 +3131,18 @@ class Match {
   }
 
   private refreshFieldTarget(dt: number, presenting: boolean): FieldDrillTarget | null {
+    if (this.build !== null || this.menu.open || this.targetPower !== null) {
+      this.hoveredFieldTarget = null;
+      this.hoveredFieldDecay = 0;
+      return null;
+    }
     const overFriendlyHall =
       this.hover?.kind === 'building' &&
       (() => {
         const b = this.sim.buildingById(this.hover!.id);
         return !!b && b.alive && b.owner === 0 && b.buildLeft <= 0 && scenesForBuilding(b.kind).length > 0;
       })();
-    let pt: { x: number; z: number } | null = null;
-    if (this.hover) {
-      if (!overFriendlyHall) pt = { x: this.hover.x, z: this.hover.z };
-    } else if (presenting) {
-      const right = this.pointers.find((p) => p.hand === 'right') ?? this.pointers[0];
-      if (right) {
-        const hit = this.pickRay(right.rayOrigin, right.rayDir);
-        if (hit) pt = { x: hit.x, z: hit.z };
-      }
-    }
+    const pt = this.hover && !overFriendlyHall ? { x: this.hover.x, z: this.hover.z } : null;
     const found = pt ? this.findFieldTargetAt(pt.x, pt.z, presenting ? 2.6 : 2.0) : null;
     if (found) {
       this.hoveredFieldTarget = found;
@@ -3161,7 +3157,7 @@ class Match {
   }
 
   private refreshPointedHall(dt: number, presenting: boolean): Building | null {
-    if (!presenting) {
+    if (!presenting || this.build !== null || this.menu.open || this.targetPower !== null) {
       this.hoveredHallId = null;
       this.hoveredHallDecay = 0;
       return null;
