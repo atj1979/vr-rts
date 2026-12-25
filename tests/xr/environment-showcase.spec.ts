@@ -3,7 +3,7 @@ import { frames, openGame, state } from './support.ts';
 
 test.use({
   viewport: { width: 1280, height: 720 },
-  video: { mode: 'on', size: { width: 1280, height: 720 } },
+  video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 1280, height: 720 } },
 });
 
 const SHARDS: { id: string; floor: 'ice' | 'magma' | 'water' | null }[] = [

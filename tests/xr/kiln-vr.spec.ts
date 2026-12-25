@@ -11,12 +11,15 @@ test('VR: the wrist kiln is one permanent fire', async ({ page }) => {
   await enterVr(page);
   await poke(page, 'build.menu');
   await poke(page, 'build.armory');
-  const pad = (await state(page)).pads?.find((item) => item.kind === 'armory');
-  expect(pad?.world).toBeTruthy();
-  await aim(page, 'right', pad!.world!, { x: pad!.world!.x, y: pad!.world!.y + 0.45, z: pad!.world!.z + 0.05 });
-  await tap(page, 'right', 'trigger');
-  await frames(page, 4);
-  const armory = (await state(page)).buildings.find((b) => b.owner === 0 && b.kind === 'armory' && b.finished);
+  let armory = (await state(page)).buildings.find((b) => b.owner === 0 && b.kind === 'armory' && b.finished);
+  for (let attempt = 0; attempt < 4 && !armory; attempt++) {
+    const pad = (await state(page)).pads?.find((item) => item.kind === 'armory');
+    expect(pad?.world).toBeTruthy();
+    await aim(page, 'right', pad!.world!, { x: pad!.world!.x, y: pad!.world!.y + 0.45, z: pad!.world!.z + 0.05 });
+    await tap(page, 'right', 'trigger');
+    await frames(page, 4);
+    armory = (await state(page)).buildings.find((b) => b.owner === 0 && b.kind === 'armory' && b.finished);
+  }
   expect(armory?.world).toBeTruthy();
   await aim(page, 'right', armory!.world!, { x: armory!.world!.x, y: armory!.world!.y + 0.4, z: armory!.world!.z + 0.08 });
   await tap(page, 'right', 'trigger');

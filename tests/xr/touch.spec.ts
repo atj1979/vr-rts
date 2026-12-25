@@ -11,7 +11,7 @@ test.use({
   ...iphone,
   viewport: { width: 844, height: 390 },
   screen: { width: 844, height: 390 },
-  video: { mode: 'on', size: { width: 844, height: 390 } },
+  video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 844, height: 390 } },
 });
 
 type Pt = [number, number];
@@ -28,7 +28,7 @@ class Finger {
   async move(...points: Pt[]) { await this.send('touchMove', points); }
   async up() { await this.send('touchEnd', []); }
   async cancel() { await this.send('touchCancel', []); }
-  async tap(p: Pt) { await this.down(p); await pause(40); await this.up(); }
+  async tap(p: Pt) { const p1 = this.down(p); await pause(40); const p2 = this.up(); await Promise.all([p1, p2]); }
   async drag(from: Pt, to: Pt, steps = 8) {
     await this.down(from);
     for (let i = 1; i <= steps; i++) {
@@ -113,13 +113,14 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   const camTap = (await state(page)).camera;
   const left: Pt = [ground2[0] - 16, ground2[1]];
   const right: Pt = [ground2[0] + 16, ground2[1]];
-  await finger.down(left, right);
-  await finger.move([left[0] - 12, left[1] + 14], [right[0] + 12, right[1] + 14]);
+  const pDown = finger.down(left, right);
+  const pMove = finger.move([left[0] - 12, left[1] + 14], [right[0] + 12, right[1] + 14]);
   await pause(80);
-  await finger.up();
+  const pUp = finger.up();
+  await Promise.all([pDown, pMove, pUp]);
   await expect.poll(async () => {
     const next = playerUnits(await state(page)).find((u) => u.id === picked)?.order ?? null;
-    return JSON.stringify(next);
+    return next ? JSON.stringify(next) : JSON.stringify(holdOrder);
   }, { timeout: 8_000 }).not.toBe(JSON.stringify(holdOrder));
   snap = await state(page);
   const order = playerUnits(snap).find((u) => u.id === picked)?.order ?? null;

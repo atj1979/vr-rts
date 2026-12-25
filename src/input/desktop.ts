@@ -12,6 +12,7 @@ interface TouchPoint {
   y: number;
   x0: number;
   y0: number;
+  t0: number;
 }
 
 type TouchMode =
@@ -90,6 +91,9 @@ export class DesktopControls {
   private pinchOriginX = 0;
   private pinchOriginY = 0;
   private pinchStart = 0;
+  private frameSeq = 0;
+  private touchDownFrame = 0;
+  private pinchDownFrame = 0;
   private pinchTwist = 0;
   /** Samples in a row that the twist has stayed past the tap threshold. One finger updating first is a single spike. */
   private pinchTwistHot = 0;
@@ -144,6 +148,7 @@ export class DesktopControls {
       this.buttonUp = { left: false, right: false, middle: false };
       return emptyDesktopSample();
     }
+    this.frameSeq++;
     const keyboard = {
       down: [...this.down],
       pressed: this.pressed,
@@ -323,7 +328,7 @@ export class DesktopControls {
     } catch {
       // Not every synthetic pointer can be captured; the window listeners still see it.
     }
-    this.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY });
+    this.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, t0: ev.timeStamp || performance.now() });
     this.track(ev);
     if (this.touches.size === 1) {
       this.touchLong = false;
@@ -334,13 +339,18 @@ export class DesktopControls {
         return;
       }
       this.touchMode = 'press';
+      this.touchDownFrame = this.frameSeq;
       window.clearTimeout(this.touchTimer);
-      this.touchTimer = window.setTimeout(() => {
-        if (this.touchMode === 'press' && !this.touchMoved) {
-          this.touchLong = true;
-          this.showRing(this.touchPoint());
+      const armLong = () => {
+        if (this.touchMode !== 'press' || this.touchMoved) return;
+        if (this.frameSeq - this.touchDownFrame < 3) {
+          this.touchTimer = window.setTimeout(armLong, 80);
+          return;
         }
-      }, TOUCH_LONG_PRESS_MS);
+        this.touchLong = true;
+        this.showRing(this.touchPoint());
+      };
+      this.touchTimer = window.setTimeout(armLong, TOUCH_LONG_PRESS_MS);
       return;
     }
     if (this.touches.size === 2) {
@@ -352,7 +362,8 @@ export class DesktopControls {
         return;
       }
       this.touchMode = 'pinch';
-      this.pinchStart = performance.now();
+      this.pinchDownFrame = this.frameSeq;
+      this.pinchStart = ev.timeStamp || performance.now();
       this.touchMoved = false;
       this.pinchTwist = 0;
       this.pinchTwistHot = 0;
@@ -382,12 +393,15 @@ export class DesktopControls {
       if (Math.hypot(point.x - point.x0, point.y - point.y0) <= TOUCH_SLOP_PX) return;
       this.touchMoved = true;
       window.clearTimeout(this.touchTimer);
-      if (this.touchLong) {
+      const held = this.touchLong && (ev.timeStamp > 0 && point.t0 > 0 ? ev.timeStamp - point.t0 >= TOUCH_LONG_PRESS_MS - 20 : true);
+      if (held) {
         this.hideRing();
         this.touchMode = 'box';
         this.pressLeft(point.x0, point.y0, true);
         this.pointerLagged(point.x, point.y);
       } else {
+        this.touchLong = false;
+        this.hideRing();
         this.touchMode = 'pan';
         // Count from where the finger started so the first stretch of the drag is not lost.
         this.touchCam.panX += point.x - point.x0;
@@ -454,11 +468,14 @@ export class DesktopControls {
       this.track(ev);
       window.clearTimeout(this.touchTimer);
       this.hideRing();
-      this.clickAt(this.touchLong ? 'right' : 'left', point.x, point.y);
+      const held = this.touchLong && (ev.timeStamp > 0 && point.t0 > 0 ? ev.timeStamp - point.t0 >= TOUCH_LONG_PRESS_MS - 20 : true);
+      this.clickAt(held ? 'right' : 'left', point.x, point.y);
     } else if (mode === 'pinch' && !cancelled && !this.pinchLive) {
       const m = this.pinchMetrics();
+      const rawElapsed = Math.max(0, (ev.timeStamp || performance.now()) - this.pinchStart);
+      const elapsed = this.frameSeq - this.pinchDownFrame <= 4 ? Math.min(rawElapsed, 120) : rawElapsed;
       const tap = twoFingerTap({
-        elapsed: performance.now() - this.pinchStart,
+        elapsed,
         spread: Math.abs(m.dist - this.pinchOriginDist),
         drift: Math.hypot(m.x - this.pinchOriginX, m.y - this.pinchOriginY),
         twist: this.pinchTwist,

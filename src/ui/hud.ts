@@ -15,6 +15,7 @@ import {
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
 import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../sim/map.ts';
 import { scenesForBuilding } from '../training/catalog.ts';
+import type { FieldDrillTarget } from '../training/field-catalog.ts';
 import { boostGlyph, effectLine } from '../training/boosts.ts';
 import { loadDrillRecords, medalColor } from './settings.ts';
 import { wristActionHint } from './role-hints.ts';
@@ -443,6 +444,8 @@ export class Hud {
     presenting = false,
     wristHover: { u: number; v: number } | null = null,
     contextView?: HudContextView,
+    fieldTarget: FieldDrillTarget | null = null,
+    pointedHall: Building | null = null,
   ): boolean {
     if (performance.now() > this.toastUntil) {
       this.toastEl.classList.remove('show');
@@ -508,9 +511,9 @@ export class Hud {
     this.syncGroups(ctxView.groups, selected.size > 0);
     this.syncIntent(ctxView.hoverIntent);
     this.syncHelp(ctxView.menu.help);
-    this.syncTrain(sim, selected);
+    this.syncTrain(sim, selected, fieldTarget);
     this.lastMinimapDrawn = this.drawMinimap(sim);
-    const wristDirty = presenting ? this.drawWrist(sim, selected, backend, wristHover, ctxView) : false;
+    const wristDirty = presenting ? this.drawWrist(sim, selected, backend, wristHover, ctxView, fieldTarget, pointedHall) : false;
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
       this.banner.classList.remove('inspecting');
@@ -621,18 +624,19 @@ export class Hud {
     return null;
   }
 
-  private syncTrain(sim: Simulation, selected: ReadonlySet<number>): void {
+  private syncTrain(sim: Simulation, selected: ReadonlySet<number>, fieldTarget: FieldDrillTarget | null = null): void {
     const bar = this.drillEl;
     if (!bar) return;
     const building = soleHall(sim, selected);
     const unfinished = !building ? unfinishedHall(sim, selected) : null;
     const assisting = unfinished ? sim.countAssistants(unfinished) : 0;
     const scenes = building ? scenesForBuilding(building.kind) : [];
+    const fieldKey = fieldTarget ? `field:${fieldTarget.drillId}:${fieldTarget.targetKind}:${fieldTarget.targetId}:${Math.ceil(fieldTarget.cooldown)}` : '';
     const key = building
       ? `ready:${building.id}:${Math.ceil(building.boostCooldown)}`
       : unfinished
         ? `build:${unfinished.id}:${Math.ceil(unfinished.buildLeft)}:${assisting}`
-        : '';
+        : fieldKey;
     if (key === this.trainKey) return;
     this.trainKey = key;
     bar.replaceChildren();
@@ -641,6 +645,28 @@ export class Hud {
       note.className = 'muted';
       note.textContent = `Under construction (${Math.ceil(unfinished.buildLeft)}s${assisting > 0 ? `, ${assisting} assisting` : ''}) — drill unlocks when ready.`;
       bar.appendChild(note);
+      return;
+    }
+    if (!building && fieldTarget) {
+      const head = document.createElement('p');
+      head.className = 'muted';
+      head.textContent = `Field op · ${fieldTarget.label}`;
+      bar.appendChild(head);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.testid = 'field-drill-btn';
+      button.className = 'field-drill-btn';
+      if (fieldTarget.cooldown > 0) {
+        button.disabled = true;
+        button.textContent = `${fieldTarget.title} (${Math.ceil(fieldTarget.cooldown)}s)`;
+      } else {
+        button.textContent = `⚡ ${fieldTarget.title} [T]`;
+        button.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.onTrain(`field:${fieldTarget.drillId}`);
+        });
+      }
+      bar.appendChild(button);
       return;
     }
     if (!building) return;
@@ -998,6 +1024,8 @@ export class Hud {
     backend: string,
     hover: { u: number; v: number } | null,
     ctxView: HudContextView,
+    fieldTarget: FieldDrillTarget | null = null,
+    pointedHall: Building | null = null,
   ): boolean {
     const ctx = this.vrCtx;
     if (!ctx) return false;
@@ -1005,13 +1033,14 @@ export class Hud {
     const h = this.vrCanvas.height;
     const hoverAction = hover ? this.hitVr(hover.u, hover.v) : null;
     const hoverTrain = hover ? this.hitTrain(hover.u, hover.v) : null;
-    const hall =
+    const selectedHall =
       ctxView.menu.kind === 'foundry' ||
       ctxView.menu.kind === 'armory' ||
       ctxView.menu.kind === 'waystation' ||
       ctxView.menu.kind === 'spire'
         ? soleHall(sim, selected)
         : null;
+    const hall = selectedHall ?? pointedHall;
     const unfinished = !hall ? unfinishedHall(sim, selected) : null;
     const liveBoosts = sim.buildings
       .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
@@ -1027,7 +1056,8 @@ export class Hud {
       .filter((b) => b.alive && b.owner === 0 && b.queue.length > 0)
       .map((b) => `${b.id}:${b.queue.map((q) => `${q.kind}${Math.ceil(q.left)}`).join(',')}`)
       .join(';');
-    const wristKey = `${backend}|${sim.winner}|${this.matchPaused ? 1 : 0}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? Math.ceil(hall.boostCooldown) : ''}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const fieldKey = fieldTarget ? `${fieldTarget.drillId}:${fieldTarget.targetKind}:${fieldTarget.targetId}:${Math.ceil(fieldTarget.cooldown)}` : '';
+    const wristKey = `${backend}|${sim.winner}|${this.matchPaused ? 1 : 0}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? `${hall.id}:${Math.ceil(hall.boostCooldown)}` : ''}|${fieldKey}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -1268,7 +1298,8 @@ export class Hud {
     const slots = ctxView.menu.slots;
     const singleWide = slots.length === 1;
     const wantDrills = !!hall && hall.boostCooldown <= 0 && scenesForBuilding(hall.kind).length > 0;
-    const compactSlots = wantDrills && slots.length >= 5;
+    const wantField = !wantDrills && !(hall && hall.boostCooldown > 0) && !!fieldTarget && ctxView.menu.kind !== 'buildMenu' && ctxView.menu.kind !== 'placement';
+    const compactSlots = (wantDrills || wantField) && slots.length >= 5;
     const slotBtnH = compactSlots ? 52 : 64;
     const slotRowH = compactSlots ? 56 : 68;
     const slotsY = 154;
@@ -1362,6 +1393,24 @@ export class Hud {
       ctx.fillStyle = '#d5d0c6';
       ctx.font = '15px system-ui, sans-serif';
       ctx.fillText(`Crew resting ${Math.ceil(hall.boostCooldown)}s`, 28, Math.min(390, slotsEnd + 18));
+    } else if (wantField && fieldTarget) {
+      const id = `field:${fieldTarget.drillId}`;
+      const y = Math.min(358, slotsEnd + 12);
+      const hot = hoverTrain === id;
+      const ready = fieldTarget.cooldown <= 0;
+      if (ready) this.trainBoxes.push({ id, x: 28, y, w: 456, h: 36 });
+      ctx.fillStyle = !ready ? '#24292b' : hot ? '#26504b' : '#1b2c36';
+      roundRect(ctx, 28, y, 456, 36, 8);
+      ctx.fill();
+      ctx.lineWidth = hot ? 3 : 2;
+      ctx.strokeStyle = !ready ? '#647380' : hot ? '#ffffff' : '#ffe066';
+      ctx.stroke();
+      ctx.fillStyle = ready ? '#fff4cf' : '#9aa3ad';
+      ctx.font = '700 14px system-ui, sans-serif';
+      const label = ready
+        ? `⚡ ${fieldTarget.title} · ${fieldTarget.label}`
+        : `${fieldTarget.title} cooling (${Math.ceil(fieldTarget.cooldown)}s)`;
+      ctx.fillText(label.slice(0, 44), 40, y + 23);
     }
 
     if (unfinished) {

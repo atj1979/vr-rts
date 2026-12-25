@@ -30,6 +30,7 @@ import {
   woundTint,
 } from './materials.ts';
 import type { RoleCard } from '../ui/role-hints.ts';
+import type { FieldDrillTarget } from '../training/field-catalog.ts';
 import type { FactionSkin, RivalId } from '../theme/frontier.ts';
 import { factionMarkGeometry, factionMarkMaterial } from '../theme/silhouettes.ts';
 import { skinForOwner } from '../theme/frontier.ts';
@@ -229,6 +230,7 @@ export class Battlefield {
   private orderPos: Float32Array;
   private orderCol: Float32Array;
   private focusRing: THREE.Mesh;
+  private fieldTargetRing: THREE.Mesh;
   private ghost: THREE.Group | null = null;
   private cursorRing: THREE.Mesh;
   private cursorInner: THREE.Mesh;
@@ -509,6 +511,20 @@ export class Battlefield {
     );
     this.focusRing.visible = false;
     this.mapRoot.add(this.focusRing);
+    this.fieldTargetRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.72, 0.96, 6),
+      new THREE.MeshBasicMaterial({
+        color: '#ffe066',
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.fieldTargetRing.rotation.x = -Math.PI / 2;
+    this.fieldTargetRing.visible = false;
+    this.fieldTargetRing.raycast = () => {};
+    this.mapRoot.add(this.fieldTargetRing);
     for (const kind of UNIT_KINDS) this.batches.set(kind, this.makeBatch(kind));
     this.ensureFactionMarks();
     this.rebuildMap();
@@ -1022,6 +1038,21 @@ export class Battlefield {
     this.sweepBubble.visible = true;
     this.sweepBubble.position.set(clampedX, y, clampedZ);
     this.sweepBubble.scale.set(radius, Math.min(2.2, Math.max(0.7, radius * 0.45)), radius);
+  }
+
+  showFieldTarget(target: FieldDrillTarget | null): void {
+    if (!target) {
+      this.fieldTargetRing.visible = false;
+      return;
+    }
+    const h = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, target.x)), Math.max(0, Math.min(MAP_H, target.z)));
+    this.fieldTargetRing.visible = true;
+    this.fieldTargetRing.position.set(target.x, h + 0.14, target.z);
+    const pulse = 1 + Math.sin(this.time * 5.2) * 0.1;
+    this.fieldTargetRing.scale.setScalar(pulse);
+    const mat = this.fieldTargetRing.material as THREE.MeshBasicMaterial;
+    mat.color.set(target.cooldown > 0 ? '#7c8b99' : '#ffe066');
+    mat.opacity = target.cooldown > 0 ? 0.35 : 0.72 + Math.sin(this.time * 5.2) * 0.18;
   }
 
   /** Show a subtle mesa ground ring for firing/aura radius (e.g. Prism Spire 6.8m, Prism 7.5m). */
@@ -2972,7 +3003,7 @@ export class Battlefield {
 }
 
 function buildTerrain(sim: Simulation): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(MAP_W, MAP_H, MAP_W * 2, MAP_H * 2);
+  const geo = new THREE.PlaneGeometry(MAP_W, MAP_H, 60, 60);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);

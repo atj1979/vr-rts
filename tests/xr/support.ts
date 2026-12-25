@@ -109,6 +109,17 @@ export interface GlassState {
     surfaceFloorKind: 'water' | 'magma' | 'ice' | null;
     chamberVisible?: boolean;
   };
+  fieldTarget?: {
+    drillId: string;
+    title: string;
+    targetKind: string;
+    targetId: number;
+    label: string;
+    x: number;
+    z: number;
+    cooldown: number;
+  } | null;
+  features?: { id: number; kind: string; cx: number; cz: number; active: boolean }[];
 }
 
 export async function openGame(page: Page, harness = false, query = 'match'): Promise<void> {

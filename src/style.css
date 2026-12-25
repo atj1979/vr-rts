@@ -480,6 +480,15 @@ body > button {
 
 .trainbar button:hover, .pause:hover { background: #1d3330; }
 
+.trainbar button.field-drill-btn {
+  background: linear-gradient(135deg, #1b313c 0%, #15252d 100%);
+  border-color: #ffe066;
+  color: #fff4cf;
+  font-weight: 700;
+}
+.trainbar button.field-drill-btn:hover { background: #264652; }
+.trainbar button.field-drill-btn:disabled { opacity: 0.55; cursor: default; }
+
 .pause {
   margin-left: auto;
   border-color: rgba(227, 155, 58, 0.7);
@@ -530,15 +539,19 @@ body > button {
   pointer-events: auto;
 }
 
-/* The bench needs the right side of the screen. While a drill is open the side
-   card and dock would otherwise sit on the outer stations. */
+/* The bench needs the full viewport. While a drill is open hide match HUD chrome
+   so side cards, bottom dock, and action rails never overlap field or hall props. */
 #hud.drilling .side,
 #hud.drilling .side *,
 #hud.drilling .bottom-bar,
 #hud.drilling .bottom-bar *,
 #hud.drilling .phase2-rail,
-#hud.drilling .toast {
+#hud.drilling .toast,
+#hud.drilling .coach,
+#hud.drilling .help {
   pointer-events: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
 }
 
 #hud.drilling .scene-chrome,

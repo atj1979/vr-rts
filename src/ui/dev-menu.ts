@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
 import type { BuildingKind, MapId } from '../sim/defs.ts';
 import { SCENE_CATALOG, scenesForBuilding } from '../training/catalog.ts';
+import { FIELD_DRILL_CATALOG } from '../training/field-catalog.ts';
 
 export interface DevMatchOptions {
   seed: number;
@@ -114,6 +115,12 @@ export class DevToolsMenu {
             ${hallGroup('armory', 'Armory')}
             ${hallGroup('waystation', 'Waystation')}
             ${hallGroup('spire', 'Prism Spire')}
+          </div>
+          <div class="dev-hall" style="margin-top:8px;">
+            <h4>Environmental Field Ops (${FIELD_DRILL_CATALOG.length})</h4>
+            <div class="dev-hall-btns">
+              ${FIELD_DRILL_CATALOG.map((d) => `<button type="button" data-train="${d.id}" data-testid="dev-train-${d.id}">${d.title}</button>`).join('')}
+            </div>
           </div>
         </section>
 
