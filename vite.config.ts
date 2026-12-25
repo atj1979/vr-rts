@@ -16,6 +16,17 @@ export default defineConfig({
         main: path.resolve(root, 'index.html'),
         dev: path.resolve(root, 'dev/index.html'),
       },
+      output: {
+        manualChunks(id: string) {
+          const norm = id.replace(/\\/g, '/');
+          if (norm.includes('/node_modules/three/')) return 'three';
+          if (norm.includes('/src/sim/')) return 'sim';
+          if (norm.includes('/src/assets/')) return 'assets';
+          if (norm.includes('/src/render/')) return 'render';
+          if (norm.includes('/src/ui/')) return 'ui';
+          return undefined;
+        },
+      },
     },
   },
   server: {

@@ -13,7 +13,13 @@ import { BIOME_THEMES, type MapId } from '../sim/defs.ts';
 import { getBiomeMesoMaps } from '../render/detail-maps.ts';
 import type { DrillMode } from './catalog.ts';
 import type { DemoAnchors, DrillEvent, HandSample, PropView } from './carry.ts';
-import { fieldDrillMeta, type FieldDrillId, type FieldDrillMeta } from './field-catalog.ts';
+import { fieldDrillMeta, type FieldAudioCue, type FieldDrillId, type FieldDrillMeta, type FieldMechanic } from './field-catalog.ts';
+
+function defaultFieldCue(mech: FieldMechanic): FieldAudioCue {
+  if (mech === 'rivets') return 'rivet';
+  if (mech === 'stakes') return 'stake';
+  return mech;
+}
 import type { TrainingScene } from './scenes.ts';
 import type { WorkshopRoom } from './rooms.ts';
 import { disposeTree } from './props.ts';
@@ -395,9 +401,15 @@ export class FieldScene implements TrainingScene {
     }
   }
 
-  private award(points: number): void {
+  private award(points: number, cue?: FieldAudioCue): void {
     this.score += points;
-    this.events.push({ kind: 'score', points, streak: this.score >= 75, mode: this.meta.mode });
+    this.events.push({
+      kind: 'score',
+      points,
+      streak: this.score >= 75,
+      mode: this.meta.mode,
+      fieldCue: cue ?? defaultFieldCue(this.fieldMeta.mechanic),
+    });
   }
 
   private buildMechanic(): void {
@@ -955,7 +967,7 @@ export class FieldScene implements TrainingScene {
           ch.holder = null;
           ch.obj.position.copy(sock.obj.position);
           this.pop(sock.obj.position, '#ffb14a');
-          this.award(20);
+          this.award(20, 'charge');
           this.cooldown = 0.12;
           break;
         }
@@ -966,7 +978,7 @@ export class FieldScene implements TrainingScene {
         det.done = true;
         this.boulderPulse = 1.0;
         this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 10, 1.45);
-        this.award(40);
+        this.award(40, 'detonate');
         this.cooldown = 0.3;
         this.resetWave();
       }

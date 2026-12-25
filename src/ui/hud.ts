@@ -15,7 +15,7 @@ import {
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
 import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../sim/map.ts';
 import { scenesForBuilding } from '../training/catalog.ts';
-import type { FieldDrillTarget } from '../training/field-catalog.ts';
+import { fieldDrillMeta, type FieldDrillTarget } from '../training/field-catalog.ts';
 import { boostGlyph, effectLine } from '../training/boosts.ts';
 import { loadDrillRecords, medalColor } from './settings.ts';
 import { wristActionHint } from './role-hints.ts';
@@ -507,13 +507,15 @@ export class Hud {
       this.selectionEl.innerHTML = selectionHtml;
     }
     this.syncDock(ctxView.menu);
+    const idleCount = sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier' && !u.order && !u.hold && !u.carry).length;
+    const combatCount = sim.units.filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier').length;
     this.syncQueue(sim, selected);
-    this.syncGroups(ctxView.groups, selected.size > 0);
+    this.syncGroups(ctxView.groups, selected.size > 0, idleCount, combatCount);
     this.syncIntent(ctxView.hoverIntent);
     this.syncHelp(ctxView.menu.help);
     this.syncTrain(sim, selected, fieldTarget);
-    this.lastMinimapDrawn = this.drawMinimap(sim);
-    const wristDirty = presenting ? this.drawWrist(sim, selected, backend, wristHover, ctxView, fieldTarget, pointedHall) : false;
+    this.lastMinimapDrawn = this.drawMinimap(sim, selected);
+    const wristDirty = presenting ? this.drawWrist(sim, selected, backend, wristHover, ctxView, fieldTarget, pointedHall, idleCount, combatCount) : false;
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
       this.banner.classList.remove('inspecting');
@@ -667,6 +669,13 @@ export class Hud {
         });
       }
       bar.appendChild(button);
+      const meta = fieldDrillMeta(fieldTarget.drillId);
+      if (meta?.rewardHint) {
+        const reward = document.createElement('small');
+        reward.className = 'field-reward';
+        reward.textContent = meta.rewardHint;
+        bar.appendChild(reward);
+      }
       return;
     }
     if (!building) return;
@@ -768,9 +777,9 @@ export class Hud {
     }
   }
 
-  private syncGroups(groups: [number, number, number], hasSelection: boolean): void {
+  private syncGroups(groups: [number, number, number], hasSelection: boolean, idleCount = 0, combatCount = 0): void {
     const groupKeys = ['Z', 'X', 'C'];
-    const key = `${groups.join(',')}:${hasSelection}`;
+    const key = `${groups.join(',')}:${hasSelection}:${idleCount}:${combatCount}`;
     if (key === this.lastGroupsKey) return;
     this.lastGroupsKey = key;
     this.groupsEl.replaceChildren();
@@ -808,6 +817,31 @@ export class Hud {
       }
       this.groupsEl.appendChild(wrap);
     });
+    const idleBtn = document.createElement('button');
+    idleBtn.type = 'button';
+    idleBtn.className = idleCount > 0 ? 'group-pill quick-idle alert' : 'group-pill quick-idle';
+    idleBtn.dataset.testid = 'quick-idle';
+    idleBtn.title = 'Select idle Riggers';
+    idleBtn.innerHTML = `<b>Idle</b> · ${idleCount}`;
+    idleBtn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    idleBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.onAction('select.idle');
+    });
+    this.groupsEl.appendChild(idleBtn);
+
+    const armyBtn = document.createElement('button');
+    armyBtn.type = 'button';
+    armyBtn.className = combatCount > 0 ? 'group-pill quick-army saved' : 'group-pill quick-army';
+    armyBtn.dataset.testid = 'quick-army';
+    armyBtn.title = 'Select all combat units';
+    armyBtn.innerHTML = `<b>Army</b> · ${combatCount}`;
+    armyBtn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    armyBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.onAction('select.combat');
+    });
+    this.groupsEl.appendChild(armyBtn);
   }
 
   private syncIntent(intent: HoverIntent | null): void {
@@ -841,7 +875,7 @@ export class Hud {
     this.helpEl.innerHTML = html;
   }
 
-  private drawMinimap(sim: Simulation): boolean {
+  private drawMinimap(sim: Simulation, selected: ReadonlySet<number>): boolean {
     const ctx = this.minimap.getContext('2d');
     if (!ctx) return false;
     const w = this.minimap.width;
@@ -929,6 +963,21 @@ export class Hud {
       const idleCourier = unit.owner === 0 && unit.kind === 'courier' && !unit.order && !unit.hold && !unit.carry;
       dot(unit.x, unit.z, idleCourier ? '#ffe066' : this.liveryColors[unit.owner], idleCourier ? 2.5 : 1.5);
     }
+    // Explored landmark field-drill sites (subtle amber hollow diamonds)
+    for (const site of sim.map.sites.props) {
+      if (!sim.footprintExplored(0, Math.floor(site.x), Math.floor(site.z), 1, 1)) continue;
+      const sx = (site.x / MAP_W) * w;
+      const sz = (site.z / MAP_H) * w;
+      ctx.strokeStyle = 'rgba(240, 194, 122, 0.85)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(sx, sz - 2.6);
+      ctx.lineTo(sx + 2.6, sz);
+      ctx.lineTo(sx, sz + 2.6);
+      ctx.lineTo(sx - 2.6, sz);
+      ctx.closePath();
+      ctx.stroke();
+    }
     // Resonant Glass Pad scouting perches (cyan diamond outlines once explored)
     for (const pad of sim.map.sites.resonantPads) {
       if (!sim.footprintExplored(0, Math.floor(pad.x - 1), Math.floor(pad.z - 1), 2, 2)) continue;
@@ -1000,9 +1049,30 @@ export class Hud {
       ctx.closePath();
       ctx.stroke();
     }
+    // Patrol loop lines for selected player units
+    if (selected.size > 0) {
+      ctx.strokeStyle = 'rgba(126, 240, 228, 0.85)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([2, 2]);
+      for (const id of selected) {
+        const u = sim.unitById(id);
+        if (!u || !u.alive || u.owner !== 0 || u.order?.type !== 'patrol') continue;
+        ctx.beginPath();
+        ctx.moveTo((u.order.ax / MAP_W) * w, (u.order.az / MAP_H) * w);
+        ctx.lineTo((u.order.bx / MAP_W) * w, (u.order.bz / MAP_H) * w);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
     if (this.contactMark) {
       const px = (this.contactMark.x / MAP_W) * w;
       const pz = (this.contactMark.z / MAP_H) * w;
+      const phase = (performance.now() % 1000) / 1000;
+      ctx.strokeStyle = `rgba(255, 110, 74, ${(1 - phase) * 0.85})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(px, pz, 6 + phase * 11, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.fillStyle = '#ff5a3c';
       ctx.strokeStyle = '#fff4d2';
       ctx.lineWidth = 2;
@@ -1026,6 +1096,8 @@ export class Hud {
     ctxView: HudContextView,
     fieldTarget: FieldDrillTarget | null = null,
     pointedHall: Building | null = null,
+    idleCount = 0,
+    combatCount = 0,
   ): boolean {
     const ctx = this.vrCtx;
     if (!ctx) return false;
@@ -1057,7 +1129,7 @@ export class Hud {
       .map((b) => `${b.id}:${b.queue.map((q) => `${q.kind}${Math.ceil(q.left)}`).join(',')}`)
       .join(';');
     const fieldKey = fieldTarget ? `${fieldTarget.drillId}:${fieldTarget.targetKind}:${fieldTarget.targetId}:${Math.ceil(fieldTarget.cooldown)}` : '';
-    const wristKey = `${backend}|${sim.winner}|${this.matchPaused ? 1 : 0}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? `${hall.id}:${Math.ceil(hall.boostCooldown)}` : ''}|${fieldKey}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const wristKey = `${backend}|${sim.winner}|${this.matchPaused ? 1 : 0}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${idleCount}:${combatCount}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? `${hall.id}:${Math.ceil(hall.boostCooldown)}` : ''}|${fieldKey}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -1265,23 +1337,48 @@ export class Hud {
       ctx.fillText('Skip tip', 384, 466);
     }
 
-    // Control group pills row
+    // Control group + quick-select pills row (5 x 86px, x=28..482)
     ctxView.groups.forEach((count, idx) => {
       const action = `group.smart.${idx + 1}` as HudAction;
-      const x = 28 + idx * 156;
+      const x = 28 + idx * 92;
       const y = 88;
       const hot = hoverAction === action;
-      this.vrButtons.push({ id: action, x, y, w: 144, h: 32 });
+      this.vrButtons.push({ id: action, x, y, w: 86, h: 32 });
       ctx.fillStyle = count > 0 ? (hot ? '#244542' : '#1b2d2b') : (hot ? '#362c20' : '#1f1d19');
-      roundRect(ctx, x, y, 144, 32, 8);
+      roundRect(ctx, x, y, 86, 32, 8);
       ctx.fill();
       ctx.lineWidth = hot ? 3 : 1.5;
       ctx.strokeStyle = hot ? '#ffffff' : count > 0 ? '#7ef0e4' : '#706858';
       ctx.stroke();
       ctx.fillStyle = count > 0 ? '#dffbf8' : '#b8b2a6';
-      ctx.font = '15px system-ui, sans-serif';
-      ctx.fillText(count > 0 ? `G${idx + 1} · ${count}` : `G${idx + 1} +`, x + 16, y + 21);
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.fillText(count > 0 ? `G${idx + 1} · ${count}` : `G${idx + 1} +`, x + 12, y + 21);
     });
+    const idleX = 304;
+    const idleHot = hoverAction === 'select.idle';
+    this.vrButtons.push({ id: 'select.idle', x: idleX, y: 88, w: 86, h: 32 });
+    ctx.fillStyle = idleCount > 0 ? (idleHot ? '#4c3a18' : '#312612') : (idleHot ? '#302b24' : '#1f1d19');
+    roundRect(ctx, idleX, 88, 86, 32, 8);
+    ctx.fill();
+    ctx.lineWidth = idleHot ? 3 : 1.5;
+    ctx.strokeStyle = idleHot ? '#ffffff' : idleCount > 0 ? '#ffe066' : '#706858';
+    ctx.stroke();
+    ctx.fillStyle = idleCount > 0 ? '#fff1be' : '#9aa3ad';
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.fillText(`Idle ${idleCount}`, idleX + 12, 109);
+
+    const armyX = 396;
+    const armyHot = hoverAction === 'select.combat';
+    this.vrButtons.push({ id: 'select.combat', x: armyX, y: 88, w: 86, h: 32 });
+    ctx.fillStyle = combatCount > 0 ? (armyHot ? '#244542' : '#1b2d2b') : (armyHot ? '#302b24' : '#1f1d19');
+    roundRect(ctx, armyX, 88, 86, 32, 8);
+    ctx.fill();
+    ctx.lineWidth = armyHot ? 3 : 1.5;
+    ctx.strokeStyle = armyHot ? '#ffffff' : combatCount > 0 ? '#7ef0e4' : '#706858';
+    ctx.stroke();
+    ctx.fillStyle = combatCount > 0 ? '#dffbf8' : '#9aa3ad';
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.fillText(`Army ${combatCount}`, armyX + 10, 109);
 
     const producing = hall && (hall.kind === 'foundry' || hall.kind === 'armory');
     const hoverHint = wristActionHint(hoverAction);
@@ -1406,11 +1503,20 @@ export class Hud {
       ctx.strokeStyle = !ready ? '#647380' : hot ? '#ffffff' : '#ffe066';
       ctx.stroke();
       ctx.fillStyle = ready ? '#fff4cf' : '#9aa3ad';
-      ctx.font = '700 14px system-ui, sans-serif';
+      const meta = fieldDrillMeta(fieldTarget.drillId);
       const label = ready
         ? `⚡ ${fieldTarget.title} · ${fieldTarget.label}`
         : `${fieldTarget.title} cooling (${Math.ceil(fieldTarget.cooldown)}s)`;
-      ctx.fillText(label.slice(0, 44), 40, y + 23);
+      if (ready && meta?.rewardHint) {
+        ctx.font = '700 13px system-ui, sans-serif';
+        ctx.fillText(label.slice(0, 46), 40, y + 15);
+        ctx.fillStyle = '#7ef0e4';
+        ctx.font = '600 10px system-ui, sans-serif';
+        ctx.fillText(meta.rewardHint.slice(0, 58), 40, y + 29);
+      } else {
+        ctx.font = '700 14px system-ui, sans-serif';
+        ctx.fillText(label.slice(0, 44), 40, y + 23);
+      }
     }
 
     if (unfinished) {

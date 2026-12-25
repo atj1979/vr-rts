@@ -260,6 +260,18 @@ canvas.view {
   color: #f4efe4;
 }
 
+.group-pill.quick-idle.alert {
+  border-color: rgba(255, 224, 102, 0.9);
+  background: rgba(54, 42, 16, 0.92);
+  color: #fff1be;
+  box-shadow: 0 0 8px rgba(255, 224, 102, 0.25);
+}
+
+.group-pill.quick-army.saved {
+  border-color: rgba(126, 240, 228, 0.85);
+  color: #dffbf8;
+}
+
 .group-pill kbd {
   color: #7ecfc4;
   font-size: 10px;
@@ -488,6 +500,13 @@ body > button {
 }
 .trainbar button.field-drill-btn:hover { background: #264652; }
 .trainbar button.field-drill-btn:disabled { opacity: 0.55; cursor: default; }
+.trainbar .field-reward {
+  display: block;
+  margin: 2px 0 0;
+  color: #7ef0e4;
+  font-size: 11px;
+  line-height: 1.25;
+}
 
 .pause {
   margin-left: auto;

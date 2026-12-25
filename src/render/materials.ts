@@ -18,7 +18,7 @@ export function createUnitMaterial(): THREE.MeshStandardMaterial {
     emissive: new THREE.Color('#000000'),
     emissiveIntensity: 1,
   });
-  material.customProgramCacheKey = () => 'glassreach-unit-v3';
+  material.customProgramCacheKey = () => 'glassreach-unit-v4';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = { value: 0 };
     const entry: CompiledShader = {
@@ -88,6 +88,8 @@ varying float vSelected;`,
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 totalEmissiveRadiance += vTeamColor * vTeamMask * 0.32;
+float unitRim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 3.0);
+totalEmissiveRadiance += mix(vHullColor, vTeamColor, 0.45 + 0.45 * vTeamMask) * unitRim * 0.22;
 if (vSelected > 0.5) {
   float rim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.0);
   float selPulse = 0.72 + 0.28 * sin(uTime * 6.0);
