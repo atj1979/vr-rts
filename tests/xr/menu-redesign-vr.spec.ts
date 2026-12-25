@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { aim, enterVr, frames, state, tap } from './support.ts';
 
-test.use({ video: { mode: 'on', size: { width: 1280, height: 720 } } });
+test.use({ video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 1280, height: 720 } } });
 
 async function pokeFront(page: import('@playwright/test').Page, id: string): Promise<void> {
   const snap = await state(page);

@@ -16,7 +16,10 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:5174',
     viewport: { width: 1280, height: 720 },
-    video: { mode: 'retain-on-failure', size: { width: 1280, height: 720 } },
+    video: {
+      mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'retain-on-failure',
+      size: { width: 1280, height: 720 },
+    },
     launchOptions: {
       args: [
         '--use-gl=angle',

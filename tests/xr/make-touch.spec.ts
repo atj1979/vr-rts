@@ -10,7 +10,7 @@ test.use({
   ...iphone,
   viewport: { width: 844, height: 390 },
   screen: { width: 844, height: 390 },
-  video: { mode: 'on', size: { width: 844, height: 390 } },
+  video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 844, height: 390 } },
 });
 
 const QUERY = 'match&harness=1&pauseAi=1&instantBuild=1';

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { aim, enterVr, frames, openGame, state, tap } from './support.ts';
 
-test.use({ video: { mode: 'on', size: { width: 1280, height: 720 } } });
+test.use({ video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 1280, height: 720 } } });
 
 test('vr field drills: point at bloom shows wrist button, poke enters open-air field drill', async ({ page }) => {
   const errors: string[] = [];

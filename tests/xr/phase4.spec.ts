@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mouseTap, placeHall } from './drill-run.ts';
 import { frames, openGame, state } from './support.ts';
 
-test.use({ video: { mode: 'on', size: { width: 1280, height: 720 } } });
+test.use({ video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 1280, height: 720 } } });
 
 const QUERY = 'match&harness=1&pauseAi=1&instantBuild=1&reveal=1';
 
@@ -43,8 +43,8 @@ test('desktop phase 4: Rail Barrage signature power and rewritten 5-trial campai
   // Confirm rewritten 5-trial Shattered Frontier campaign on menu
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /campaign/i }).click();
-  await expect(page.getByText('Trial I · First Landing')).toBeVisible();
-  await expect(page.getByText('Trial III · Bridge the Shards')).toBeVisible();
-  await expect(page.getByText('Trial IV · The Quarantine Wakes')).toBeVisible();
-  await expect(page.getByText('Trial V · The Core Shard')).toBeVisible();
+  await expect(page.getByText('Trial I Â· First Landing')).toBeVisible();
+  await expect(page.getByText('Trial III Â· Bridge the Shards')).toBeVisible();
+  await expect(page.getByText('Trial IV Â· The Quarantine Wakes')).toBeVisible();
+  await expect(page.getByText('Trial V Â· The Core Shard')).toBeVisible();
 });

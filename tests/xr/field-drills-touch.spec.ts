@@ -5,7 +5,7 @@ test.use({
   viewport: { width: 844, height: 390 },
   hasTouch: true,
   isMobile: true,
-  video: { mode: 'on', size: { width: 844, height: 390 } },
+  video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 844, height: 390 } },
 });
 
 test('iPhone touch field drills: splice warden & cut overgrowth open-air arenas', async ({ page }) => {
