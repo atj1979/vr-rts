@@ -8,6 +8,69 @@ export interface WorkshopRoom {
   dispose(): void;
 }
 
+const viewportTexCache = new Map<MapId, THREE.CanvasTexture>();
+
+function getViewportTexture(mapId: MapId): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const cached = viewportTexCache.get(mapId);
+  if (cached) return cached;
+
+  const theme = BIOME_THEMES[mapId];
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const top = new THREE.Color(theme.skyTop);
+  const hor = new THREE.Color(theme.skyHorizon);
+  const glow = new THREE.Color(theme.propAccent);
+  const horR = hor.r * 1.32 + 0.06;
+  const horG = hor.g * 1.32 + 0.07;
+  const horB = hor.b * 1.32 + 0.1;
+  const topR = top.r * 1.45 + 0.04;
+  const topG = top.g * 1.45 + 0.06;
+  const topB = top.b * 1.45 + 0.11;
+
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const tmp = new THREE.Color();
+  for (let py = 0; py < size; py++) {
+    const v = 1 - py / (size - 1);
+    const t0 = Math.max(0, Math.min(1, v / 0.9));
+    const t = t0 * t0 * (3 - 2 * t0);
+    const baseR = horR + (topR - horR) * t;
+    const baseG = horG + (topG - horG) * t;
+    const baseB = horB + (topB - horB) * t;
+    for (let px = 0; px < size; px++) {
+      const u = px / (size - 1);
+      const d = (v - 0.54 + (u - 0.5) * 0.28) * 28;
+      const ring = Math.exp(-d * d) * 0.42;
+      tmp.setRGB(
+        Math.min(1, baseR + glow.r * ring),
+        Math.min(1, baseG + glow.g * ring),
+        Math.min(1, baseB + glow.b * ring),
+      );
+      tmp.convertLinearToSRGB();
+      const idx = (py * size + px) * 4;
+      data[idx] = Math.round(tmp.r * 255);
+      data[idx + 1] = Math.round(tmp.g * 255);
+      data[idx + 2] = Math.round(tmp.b * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  viewportTexCache.set(mapId, tex);
+  return tex;
+}
+
 /**
  * First-person architectural workshop interiors matching the redesigned `v8`
  * Foundry, Armory, Waystation, and Prism Spire buildings.
@@ -121,31 +184,9 @@ export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-
     addBox(win, 0.06, h + 0.12, 0.08, frameMat, w / 2 + 0.03, 0, 0);
     // Vertical mullion
     addBox(win, 0.028, h, 0.04, frameMat, 0, 0, 0.01);
-    const skyMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTop: { value: new THREE.Color(theme.skyTop) },
-        uHor: { value: new THREE.Color(theme.skyHorizon) },
-        uGlow: { value: new THREE.Color(theme.propAccent) },
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uTop;
-        uniform vec3 uHor;
-        uniform vec3 uGlow;
-        varying vec2 vUv;
-        void main() {
-          vec3 col = mix(uHor * 1.32 + vec3(0.06, 0.07, 0.10), uTop * 1.45 + vec3(0.04, 0.06, 0.11), smoothstep(0.0, 0.9, vUv.y));
-          float ring = exp(-pow((vUv.y - 0.54 + (vUv.x - 0.5) * 0.28) * 28.0, 2.0));
-          col += uGlow * ring * 0.42;
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
+    const vpTex = getViewportTexture(mapId);
+    const skyMat = new THREE.MeshBasicMaterial({
+      ...(vpTex ? { map: vpTex, color: '#ffffff' } : { color: theme.skyHorizon }),
     });
     const pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), skyMat);
     pane.position.z = -0.02;
@@ -182,7 +223,6 @@ export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-
       color: wallColor,
       roughness: 0.9,
       metalness: 0.08,
-      ...(mesoQuarry ? { normalMap: mesoQuarry.normal, normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: mesoQuarry.roughness } : {}),
       side: THREE.BackSide,
     });
     const wall = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 3.6, 20, 1, true), wallMat);
@@ -288,7 +328,8 @@ export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-
     }
 
     // Lighting: warm roaring kiln glow + crisp cool skylight rim for cyan glass pop
-    const hemi = new THREE.HemisphereLight('#d4e4f4', '#382214', 0.95);
+    const hemiSky = new THREE.Color('#d4e4f4').lerp(new THREE.Color(theme.rimColor), 0.25);
+    const hemi = new THREE.HemisphereLight(hemiSky, '#382214', 0.95);
     group.add(hemi);
     const kilnL = new THREE.PointLight('#ff8c38', 4.6, 5.2, 1.8);
     kilnL.position.set(-0.85, 1.55, -1.05);
@@ -299,9 +340,6 @@ export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-
     const key = new THREE.DirectionalLight('#d8f2ff', 0.95);
     key.position.set(0.6, 2.6, 1.2);
     group.add(key);
-    const biomeRim = new THREE.DirectionalLight(theme.rimColor, 0.65);
-    biomeRim.position.set(-1.6, 2.0, -1.2);
-    group.add(biomeRim);
 
     animators.push((t) => {
       cores.forEach((c, idx) => {
@@ -384,7 +422,8 @@ export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-
     addBox(group, 0.14, 1.55, 0.16, iron, 0.34, 1.78, -1.48);
     addBox(group, 0.88, 0.16, 0.22, steel, 0, 2.46, -1.48);
 
-    const hemi = new THREE.HemisphereLight('#e4eef8', '#302822', 1.0);
+    const hemiSky = new THREE.Color('#e4eef8').lerp(new THREE.Color(theme.rimColor), 0.25);
+    const hemi = new THREE.HemisphereLight(hemiSky, '#302822', 1.0);
     group.add(hemi);
     const forgeL = new THREE.PointLight('#ff923e', 3.8, 5.0, 1.8);
     forgeL.position.set(-0.85, 1.48, -1.12);
@@ -395,9 +434,6 @@ export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-
     const key = new THREE.DirectionalLight('#fff2e0', 1.05);
     key.position.set(0.4, 2.6, 1.2);
     group.add(key);
-    const biomeRim = new THREE.DirectionalLight(theme.rimColor, 0.65);
-    biomeRim.position.set(1.6, 2.0, -1.1);
-    group.add(biomeRim);
 
     animators.push((t) => {
       emberMat.emissiveIntensity = 1.15 + Math.sin(t * 3.8) * 0.26;
@@ -479,7 +515,8 @@ export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-
     addCyl(group, 0.04, 0.04, 1.95, 10, brass, 0, 2.42, -1.38, 0, 0, Math.PI / 2);
     addCyl(group, 0.04, 0.04, 0.56, 10, brass, tkX, 2.18, tkZ);
 
-    const hemi = new THREE.HemisphereLight('#dce8f4', '#26242a', 1.0);
+    const hemiSky = new THREE.Color('#dce8f4').lerp(new THREE.Color(theme.rimColor), 0.25);
+    const hemi = new THREE.HemisphereLight(hemiSky, '#26242a', 1.0);
     group.add(hemi);
     const fluxL = new THREE.PointLight('#ff6cd0', 3.4, 5.2, 1.8);
     fluxL.position.set(0.85, 1.5, -1.0);
@@ -490,9 +527,6 @@ export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-
     const key = new THREE.DirectionalLight('#fff0d8', 1.0);
     key.position.set(0.2, 2.6, 1.2);
     group.add(key);
-    const biomeRim = new THREE.DirectionalLight(theme.rimColor, 0.65);
-    biomeRim.position.set(-1.5, 2.0, -1.2);
-    group.add(biomeRim);
 
     animators.push((t) => {
       fluxGlass.emissiveIntensity = 0.78 + Math.sin(t * 2.7) * 0.24;
