@@ -9,7 +9,7 @@
     "dev": "npm run build:wasm && vite",
     "build": "npm run build:wasm && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "npm run build:wasm && node --experimental-strip-types tests/sim.spec.ts && node --experimental-strip-types tests/phase2.spec.ts && node --experimental-strip-types tests/phase3.spec.ts && node --experimental-strip-types tests/phase4.spec.ts && node --experimental-strip-types tests/environment.spec.ts && node --experimental-strip-types tests/field-drills.spec.ts && node --experimental-strip-types tests/courier.spec.ts && node --experimental-strip-types tests/bindings.spec.ts && node --experimental-strip-types tests/touch-tap.spec.ts && node --experimental-strip-types tests/ear.spec.ts",
+    "test": "npm run build:wasm && node --experimental-strip-types tools/run-tests.ts",
     "render:asset": "node --experimental-strip-types tools/render-asset.ts",
     "check:assets": "node --experimental-strip-types tools/iterate-assets.ts --check-only",
     "iterate:assets": "node --experimental-strip-types tools/iterate-assets.ts",

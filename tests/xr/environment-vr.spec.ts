@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { aim, enterVr, frames, openGame, state, tap } from './support.ts';
 
-test.use({ video: { mode: process.env.CI && !process.env.RECORD_VIDEOS ? 'on-first-retry' : 'on', size: { width: 1280, height: 720 } } });
+test.use({ video: { mode: process.env.RECORD_VIDEOS ? 'on' : process.env.CI ? 'on-first-retry' : 'retain-on-failure', size: { width: 1280, height: 720 } } });
 
 async function pokeWrist(page: import('@playwright/test').Page, id: string): Promise<void> {
   const snap = await state(page);
