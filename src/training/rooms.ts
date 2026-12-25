@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { BuildingKind } from '../sim/defs.ts';
+import { BIOME_THEMES, type BuildingKind, type MapId } from '../sim/defs.ts';
+import { getBiomeMesoMaps } from '../render/detail-maps.ts';
 
 export interface WorkshopRoom {
   readonly group: THREE.Group;
@@ -16,7 +17,12 @@ export interface WorkshopRoom {
  * - Workbench surface: y = 1.18, x ∈ [-0.76, 0.76], z ∈ [-0.82, -0.22]
  * - Floating HUD panel sits at y = 1.94, z = -1.12 with unobstructed dark backdrop
  */
-export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
+export function buildWorkshopRoom(kind: BuildingKind, mapId: MapId = 'shattered-mesa'): WorkshopRoom {
+  const theme = BIOME_THEMES[mapId];
+  const hasDoc = typeof document !== 'undefined';
+  const mesoBiome = hasDoc ? getBiomeMesoMaps(theme.groundStyle) : null;
+  const mesoStone = hasDoc ? getBiomeMesoMaps('flagstone') : null;
+  const mesoQuarry = hasDoc ? getBiomeMesoMaps('quarry') : null;
   const group = new THREE.Group();
   group.name = `workshop-${kind}`;
   const animators: ((t: number) => void)[] = [];
@@ -89,6 +95,8 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
     metalness = 0.18,
     emissive = '#000000',
     emissiveIntensity = 0,
+    maps?: ReturnType<typeof getBiomeMesoMaps> | null,
+    normalScale = 0.45,
   ) =>
     new THREE.MeshStandardMaterial({
       color,
@@ -96,11 +104,77 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
       metalness,
       emissive,
       emissiveIntensity,
+      ...(maps ? { normalMap: maps.normal, normalScale: new THREE.Vector2(normalScale, normalScale), roughnessMap: maps.roughness } : {}),
     });
+
+  // Flanking open-bay biome viewport showing active shard's gradient sky & orbital ring arc
+  const addBiomeViewport = (x: number, y: number, z: number, w: number, h: number, ry: number) => {
+    const win = new THREE.Group();
+    win.position.set(x, y, z);
+    win.rotation.y = ry;
+    const frameMat = mat('#3c4450', 0.45, 0.45, '#121820', 0.15);
+    const trimMat = mat('#c89c52', 0.34, 0.5, '#3a2408', 0.22);
+    // Outer brass/iron window surround (4 bars around sky panel)
+    addBox(win, w + 0.12, 0.06, 0.08, frameMat, 0, h / 2 + 0.03, 0);
+    addBox(win, w + 0.12, 0.06, 0.08, trimMat, 0, -h / 2 - 0.03, 0);
+    addBox(win, 0.06, h + 0.12, 0.08, frameMat, -w / 2 - 0.03, 0, 0);
+    addBox(win, 0.06, h + 0.12, 0.08, frameMat, w / 2 + 0.03, 0, 0);
+    // Vertical mullion
+    addBox(win, 0.028, h, 0.04, frameMat, 0, 0, 0.01);
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTop: { value: new THREE.Color(theme.skyTop) },
+        uHor: { value: new THREE.Color(theme.skyHorizon) },
+        uGlow: { value: new THREE.Color(theme.propAccent) },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTop;
+        uniform vec3 uHor;
+        uniform vec3 uGlow;
+        varying vec2 vUv;
+        void main() {
+          vec3 col = mix(uHor * 1.32 + vec3(0.06, 0.07, 0.10), uTop * 1.45 + vec3(0.04, 0.06, 0.11), smoothstep(0.0, 0.9, vUv.y));
+          float ring = exp(-pow((vUv.y - 0.54 + (vUv.x - 0.5) * 0.28) * 28.0, 2.0));
+          col += uGlow * ring * 0.42;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), skyMat);
+    pane.position.z = -0.02;
+    win.add(pane);
+    group.add(win);
+  };
+
+  // Soft volumetric light cone beneath overhead lanterns / hoods
+  const addLightCone = (x: number, y: number, z: number, radius: number, height: number, color: string, opacity = 0.09) => {
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(radius, height, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    cone.position.set(x, y - height / 2, z);
+    group.add(cone);
+  };
 
   // Common floor disk/wall envelope ensures no void peeking in peripheral VR view
   const buildShell = (wallColor: string, floorColor: string, ceilColor: string) => {
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(3.4, 32), mat(floorColor, 0.9, 0.08));
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(3.4, 32),
+      mat(floorColor, 0.88, 0.08, '#000000', 0, mesoStone, 0.52),
+    );
     floor.rotation.x = -Math.PI / 2;
     group.add(floor);
 
@@ -108,6 +182,7 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
       color: wallColor,
       roughness: 0.9,
       metalness: 0.08,
+      ...(mesoQuarry ? { normalMap: mesoQuarry.normal, normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: mesoQuarry.roughness } : {}),
       side: THREE.BackSide,
     });
     const wall = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 3.6, 20, 1, true), wallMat);
@@ -141,14 +216,16 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
 
   if (kind === 'foundry') {
     buildShell('#231d19', '#191614', '#161311');
-    const brick = mat('#4f3126', 0.88, 0.06);
-    const darkBrick = mat('#36221b', 0.9, 0.06);
-    const iron = mat('#2f3238', 0.48, 0.8);
-    const brass = mat('#c89242', 0.32, 0.82);
-    const benchStone = mat('#3a332f', 0.78, 0.16);
+    const brick = mat('#4f3126', 0.88, 0.06, '#000000', 0, mesoQuarry, 0.58);
+    const darkBrick = mat('#36221b', 0.9, 0.06, '#000000', 0, mesoQuarry, 0.5);
+    const iron = mat('#3e444e', 0.48, 0.5, '#12161c', 0.12);
+    const brass = mat('#c89242', 0.34, 0.52, '#3a2408', 0.18);
+    const benchStone = mat('#463d38', 0.78, 0.14, '#000000', 0, mesoBiome, 0.48);
     const emberMat = mat('#ff8a2a', 0.2, 0.05, '#ff5a10', 1.35);
 
     buildBench(benchStone, iron, brass);
+    addBiomeViewport(-1.72, 1.82, -1.1, 0.72, 0.78, Math.PI / 3);
+    addBiomeViewport(1.72, 1.82, -1.1, 0.72, 0.78, -Math.PI / 3);
 
     // Glowing floor slag grates in front of furnaces
     for (const gx of [-0.85, 0, 0.85]) {
@@ -222,6 +299,9 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
     const key = new THREE.DirectionalLight('#d8f2ff', 0.95);
     key.position.set(0.6, 2.6, 1.2);
     group.add(key);
+    const biomeRim = new THREE.DirectionalLight(theme.rimColor, 0.65);
+    biomeRim.position.set(-1.6, 2.0, -1.2);
+    group.add(biomeRim);
 
     animators.push((t) => {
       cores.forEach((c, idx) => {
@@ -231,14 +311,17 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
     });
   } else if (kind === 'armory') {
     buildShell('#1e2228', '#22242a', '#181a1f');
-    const stone = mat('#3f444d', 0.85, 0.1);
-    const darkStone = mat('#2a2e36', 0.88, 0.1);
-    const timber = mat('#5c3e26', 0.74, 0.08);
-    const steel = mat('#7a828e', 0.34, 0.84);
-    const iron = mat('#2f333a', 0.45, 0.8);
-    const brass = mat('#c89c52', 0.3, 0.82);
+    const stone = mat('#484e58', 0.85, 0.1, '#000000', 0, mesoStone, 0.56);
+    const darkStone = mat('#30353e', 0.88, 0.1, '#000000', 0, mesoQuarry, 0.5);
+    const timber = mat('#66462b', 0.74, 0.08, '#000000', 0, mesoBiome, 0.32);
+    const steel = mat('#828c98', 0.36, 0.52, '#182028', 0.14);
+    const iron = mat('#3c424c', 0.46, 0.5, '#12161c', 0.12);
+    const brass = mat('#d0a256', 0.32, 0.52, '#3a2408', 0.18);
 
     buildBench(timber, iron, brass);
+    addBiomeViewport(-1.72, 1.82, -1.06, 0.72, 0.8, Math.PI / 3);
+    addBiomeViewport(1.72, 1.82, -1.06, 0.72, 0.8, -Math.PI / 3);
+    addLightCone(-0.92, 1.72, -1.42, 0.46, 0.78, '#ff9842', 0.1);
 
     // Rear courtyard smithy wall + dark upper alcove framing HUD
     addBox(group, 3.8, 2.8, 0.28, darkStone, 0, 1.4, -1.78);
@@ -312,6 +395,9 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
     const key = new THREE.DirectionalLight('#fff2e0', 1.05);
     key.position.set(0.4, 2.6, 1.2);
     group.add(key);
+    const biomeRim = new THREE.DirectionalLight(theme.rimColor, 0.65);
+    biomeRim.position.set(1.6, 2.0, -1.1);
+    group.add(biomeRim);
 
     animators.push((t) => {
       emberMat.emissiveIntensity = 1.15 + Math.sin(t * 3.8) * 0.26;
@@ -319,15 +405,19 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
     });
   } else if (kind === 'waystation') {
     buildShell('#1c2028', '#24272d', '#151920');
-    const conc = mat('#393e46', 0.88, 0.08);
-    const steel = mat('#4e5864', 0.42, 0.78);
-    const brass = mat('#c89c52', 0.3, 0.84);
+    const conc = mat('#444a54', 0.86, 0.08, '#000000', 0, mesoBiome, 0.48);
+    const steel = mat('#5a6674', 0.44, 0.48, '#141c24', 0.12);
+    const brass = mat('#d0a256', 0.32, 0.52, '#3a2408', 0.18);
     const yellowStripe = mat('#d6a234', 0.65, 0.12);
-    const woodMat = mat('#66482b', 0.76, 0.06);
+    const woodMat = mat('#6e4e30', 0.76, 0.06);
     const cyanGlass = mat('#b6fff7', 0.15, 0.12, '#40e8d8', 0.85);
     const fluxGlass = mat('#e868c4', 0.18, 0.14, '#c82ea0', 0.52);
 
     buildBench(conc, steel, brass);
+    addBiomeViewport(-1.72, 1.82, -1.04, 0.76, 0.82, Math.PI / 3);
+    addBiomeViewport(1.72, 1.82, -1.04, 0.76, 0.82, -Math.PI / 3);
+    addLightCone(-0.95, 2.12, -0.78, 0.42, 0.92, '#ffd888', 0.085);
+    addLightCone(0.95, 2.12, -0.78, 0.42, 0.92, '#ffd888', 0.085);
 
     // Loading bay yellow hazard dock stripes on floor
     for (let i = -3; i <= 3; i++) {
@@ -400,6 +490,9 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
     const key = new THREE.DirectionalLight('#fff0d8', 1.0);
     key.position.set(0.2, 2.6, 1.2);
     group.add(key);
+    const biomeRim = new THREE.DirectionalLight(theme.rimColor, 0.65);
+    biomeRim.position.set(-1.5, 2.0, -1.2);
+    group.add(biomeRim);
 
     animators.push((t) => {
       fluxGlass.emissiveIntensity = 0.78 + Math.sin(t * 2.7) * 0.24;
@@ -416,13 +509,21 @@ export function buildWorkshopRoom(kind: BuildingKind): WorkshopRoom {
 
     buildBench(darkBasalt, basalt, brass);
 
-    // Subtle glowing starlight horizon ring opening between battlements
+    // Subtle glowing biome horizon ring opening + orbital megastructure arc between battlements
     const horizonGlow = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.05, 3.05, 1.2, 24, 1, true),
-      new THREE.MeshBasicMaterial({ color: '#1b3554', side: THREE.BackSide, transparent: true, opacity: 0.72 }),
+      new THREE.CylinderGeometry(3.05, 3.05, 1.25, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: theme.skyHorizon, side: THREE.BackSide, transparent: true, opacity: 0.78 }),
     );
     horizonGlow.position.y = 1.65;
     group.add(horizonGlow);
+
+    const spireRing = new THREE.Mesh(
+      new THREE.TorusGeometry(2.85, 0.036, 6, 42, Math.PI * 0.68),
+      new THREE.MeshBasicMaterial({ color: theme.propAccent, transparent: true, opacity: 0.42 }),
+    );
+    spireRing.position.set(0.15, 1.85, -1.1);
+    spireRing.rotation.set(Math.PI * 0.36, 0.12, 0.52);
+    group.add(spireRing);
 
     // Octagonal stone battlements around gallery perimeter
     const segs = 12;

@@ -10,6 +10,7 @@
  */
 import * as THREE from 'three';
 import { BIOME_THEMES, type MapId } from '../sim/defs.ts';
+import { getBiomeMesoMaps } from '../render/detail-maps.ts';
 import type { DrillMode } from './catalog.ts';
 import type { DemoAnchors, DrillEvent, HandSample, PropView } from './carry.ts';
 import { fieldDrillMeta, type FieldDrillId, type FieldDrillMeta } from './field-catalog.ts';
@@ -36,7 +37,10 @@ interface PopFx {
   mesh: THREE.Mesh;
   life: number;
   max: number;
+  vx: number;
   vy: number;
+  vz: number;
+  spin: number;
 }
 
 function makeArenaTexture(baseHex: string, accentHex: string): THREE.CanvasTexture | null {
@@ -85,11 +89,13 @@ export function buildFieldArena(mapId: MapId, drillId: FieldDrillId): WorkshopRo
   const group = new THREE.Group();
   group.name = `field-arena-${mapId}-${drillId}`;
 
-  // Ground terrain slab matching the shard, with subtle procedural strata/regolith grain
+  // Ground terrain slab matching the shard, with subtle procedural strata/regolith grain + cached PBR normal/roughness
+  const meso = typeof document !== 'undefined' ? getBiomeMesoMaps(theme.groundStyle) : null;
   const slabTex = makeArenaTexture(theme.mid, theme.propAccent);
   const slabMat = new THREE.MeshStandardMaterial({
     color: slabTex ? '#ffffff' : theme.mid,
-    map: slabTex ?? undefined,
+    ...(slabTex ? { map: slabTex } : {}),
+    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: meso.roughness } : {}),
     roughness: mapId === 'frost-rift' ? 0.36 : 0.84,
     metalness: mapId === 'frost-rift' ? 0.22 : 0.08,
     flatShading: true,
@@ -121,6 +127,7 @@ export function buildFieldArena(mapId: MapId, drillId: FieldDrillId): WorkshopRo
   // Layered framing biome crags pushed outward so foreground props breathe
   const rockMat = new THREE.MeshStandardMaterial({
     color: theme.propColor,
+    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: meso.roughness } : {}),
     roughness: mapId === 'frost-rift' ? 0.35 : 0.88,
     metalness: mapId === 'frost-rift' ? 0.22 : 0.1,
     flatShading: true,
@@ -203,6 +210,56 @@ export function buildFieldArena(mapId: MapId, drillId: FieldDrillId): WorkshopRo
   glowRing.position.set(0, 1.186, -0.56);
   group.add(glowRing);
 
+  // 6 small biome scatter pebbles nestled around the arena rim
+  const pebbleCoords: [number, number, number, number][] = [
+    [-0.78, 1.195, -0.34, 0.048],
+    [-0.64, 1.195, -0.82, 0.042],
+    [0.72, 1.195, -0.32, 0.052],
+    [0.68, 1.195, -0.88, 0.046],
+    [-0.28, 1.195, -0.94, 0.038],
+    [0.36, 1.195, -0.96, 0.044],
+  ];
+  for (const [px, py, pz, s] of pebbleCoords) {
+    const p = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rockMat);
+    p.scale.set(1.25, 0.55, 0.95);
+    p.position.set(px, py, pz);
+    p.rotation.y = px * 3.1;
+    group.add(p);
+  }
+
+  // Distant tilted orbital megastructure ring arc + 4 floating shard silhouettes behind crags
+  const orbitalRing = new THREE.Mesh(
+    new THREE.TorusGeometry(3.4, 0.045, 6, 48, Math.PI * 0.72),
+    new THREE.MeshBasicMaterial({ color: theme.propAccent, transparent: true, opacity: 0.36 }),
+  );
+  orbitalRing.position.set(0.2, 1.45, -2.2);
+  orbitalRing.rotation.set(Math.PI * 0.38, 0.18, 0.58);
+  group.add(orbitalRing);
+
+  const farShards: { mesh: THREE.Mesh; baseY: number; phase: number }[] = [];
+  const farShardMat = new THREE.MeshStandardMaterial({
+    color: theme.underHullColor,
+    emissive: theme.skyHorizon,
+    emissiveIntensity: 0.42,
+    roughness: 0.85,
+    metalness: 0.12,
+    flatShading: true,
+  });
+  const farCoords: [number, number, number, number][] = [
+    [-2.1, 2.05, -3.2, 0.28],
+    [2.25, 1.9, -3.4, 0.32],
+    [-1.4, 2.45, -3.8, 0.22],
+    [1.45, 2.38, -3.6, 0.24],
+  ];
+  farCoords.forEach(([fx, fy, fz, fs], i) => {
+    const sh = new THREE.Mesh(new THREE.DodecahedronGeometry(fs, 0), farShardMat);
+    sh.scale.set(1.45, 0.58, 1.1);
+    sh.position.set(fx, fy, fz);
+    sh.rotation.set(0.18 * i, i * 0.9, 0.12);
+    group.add(sh);
+    farShards.push({ mesh: sh, baseY: fy, phase: i * 1.6 });
+  });
+
   // Subtle ambient rising motes so the open-air shard feels alive
   const moteGroup = new THREE.Group();
   const moteMat = new THREE.MeshBasicMaterial({ color: theme.propAccent, transparent: true, opacity: 0.55 });
@@ -233,6 +290,10 @@ export function buildFieldArena(mapId: MapId, drillId: FieldDrillId): WorkshopRo
     group,
     update(elapsed: number) {
       glowRing.material.opacity = 0.34 + Math.sin(elapsed * 2.2) * 0.14;
+      orbitalRing.rotation.z = 0.58 + Math.sin(elapsed * 0.18) * 0.04;
+      for (const sh of farShards) {
+        sh.mesh.position.y = sh.baseY + Math.sin(elapsed * 0.45 + sh.phase) * 0.08;
+      }
       for (const m of motes) {
         m.mesh.position.y = m.baseY + Math.sin(elapsed * m.speed + m.phase) * 0.08;
         m.mesh.rotation.y = elapsed * 0.8 + m.phase;
@@ -286,6 +347,10 @@ export class FieldScene implements TrainingScene {
   private readonly events: DrillEvent[] = [];
   private readonly pops: PopFx[] = [];
   private readonly coreGlows: THREE.Mesh[] = [];
+  private readonly steamRings: { mesh: THREE.Mesh; phase: number; baseY: number }[] = [];
+  private boulderMesh: THREE.Object3D | null = null;
+  private boulderPulse = 0;
+  private wardenVisorMat: THREE.MeshStandardMaterial | null = null;
   private cooldown = 0;
   private time = 0;
   private escalated = false;
@@ -309,12 +374,25 @@ export class FieldScene implements TrainingScene {
     return item;
   }
 
-  private pop(pos: THREE.Vector3, color: string): void {
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
-    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), mat);
-    m.position.copy(pos);
-    this.root.add(m);
-    this.pops.push({ mesh: m, life: 0, max: 0.45, vy: 0.55 });
+  private pop(pos: THREE.Vector3, color: string, count = 6, spread = 1.0): void {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + this.time * 2.3;
+      const spd = (0.32 + (i % 3) * 0.16) * spread;
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
+      const size = i % 2 === 0 ? 0.036 : 0.024;
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(size * Math.min(1.5, spread), 0), mat);
+      m.position.copy(pos);
+      this.root.add(m);
+      this.pops.push({
+        mesh: m,
+        life: 0,
+        max: 0.42 + (i % 3) * 0.1,
+        vx: Math.cos(a) * spd,
+        vy: (0.48 + (i % 2) * 0.28) * spread,
+        vz: Math.sin(a) * spd * 0.7,
+        spin: 6 + i * 2,
+      });
+    }
   }
 
   private award(points: number): void {
@@ -326,14 +404,25 @@ export class FieldScene implements TrainingScene {
     const theme = BIOME_THEMES[this.mapId];
     const mech = this.fieldMeta.mechanic;
 
-    // 1. SLICE: Cut Overgrowth (detailed plasma cutter + 4 curved organic vines around crystal cluster)
+    // 1. SLICE: Cut Overgrowth (detailed plasma cutter + gnarled vines + spore pods around crystal cluster)
     if (mech === 'slice') {
+      const meso = typeof document !== 'undefined' ? getBiomeMesoMaps(theme.groundStyle) : null;
       const plinth = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.3, 0.07, 8),
-        makeMat(theme.propColor, '#000000', 0, 0.9, 0.08),
+        new THREE.CylinderGeometry(0.25, 0.32, 0.075, 8),
+        new THREE.MeshStandardMaterial({
+          color: theme.propColor,
+          ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughnessMap: meso.roughness } : {}),
+          roughness: 0.88,
+          metalness: 0.08,
+          flatShading: true,
+        }),
       );
       plinth.position.set(0, 1.215, -0.62);
       this.root.add(plinth);
+      const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.014, 5, 16), makeMat('#4d5a6b', '#000000', 0, 0.5, 0.45));
+      collarRing.rotation.x = Math.PI / 2;
+      collarRing.position.set(0, 1.248, -0.62);
+      this.root.add(collarRing);
 
       const cluster = new THREE.Group();
       const crystal = new THREE.Mesh(
@@ -353,14 +442,16 @@ export class FieldScene implements TrainingScene {
       this.coreGlows.push(crystal);
 
       const cutter = new THREE.Group();
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.13, 8), makeMat('#262e3a', '#000000', 0, 0.72, 0.35));
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.022, 0.046), makeMat('#5a6678', '#000000', 0, 0.38, 0.78));
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.13, 8), makeMat('#2b3340', '#0e141c', 0.15, 0.72, 0.3));
+      const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.08, 6), makeMat('#7ef0e4', '#38e8dc', 0.85));
+      cell.position.set(-0.02, 0.01, 0.018);
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.024, 0.048), makeMat('#6c7a8d', '#1c2430', 0.2, 0.42, 0.48));
       guard.position.y = 0.065;
-      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.06, 8), makeMat('#8d9aa8', '#000000', 0, 0.32, 0.85));
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.06, 8), makeMat('#9aa8b8', '#1c2430', 0.15, 0.34, 0.55));
       nozzle.position.y = 0.095;
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.14, 0.034), makeMat('#ff944d', '#ff5a1f', 1.35));
-      blade.position.y = 0.185;
-      cutter.add(grip, guard, nozzle, blade);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.145, 0.032), makeMat('#ff9e52', '#ff5a1f', 1.4));
+      blade.position.y = 0.19;
+      cutter.add(grip, cell, guard, nozzle, blade);
       cutter.position.set(-0.34, 1.30, -0.44);
       cutter.rotation.z = -0.25;
       this.addItem({ id: 'cutter', role: 'grabbable', obj: cutter, home: cutter.position.clone(), holder: null, done: false, progress: 0, primary: true });
@@ -375,27 +466,48 @@ export class FieldScene implements TrainingScene {
         const vineGroup = new THREE.Group();
         const curve = new THREE.QuadraticBezierCurve3(p0.clone().sub(p1), new THREE.Vector3(0, 0, 0), p2.clone().sub(p1));
         const stem = new THREE.Mesh(
-          new THREE.TubeGeometry(curve, 10, 0.017, 6, false),
-          makeMat('#6e2f5c', '#40183a', 0.25, 0.65, 0.15),
+          new THREE.TubeGeometry(curve, 12, 0.017, 6, false),
+          makeMat('#5e264d', '#34122e', 0.3, 0.65, 0.12),
         );
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.008, 5, 10), makeMat('#b84596', '#72185a', 0.65));
         const node = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.032, 0),
-          makeMat('#ff7ad9', '#ff40c0', 1.1, 0.22, 0.2),
+          makeMat('#ff82df', '#ff40c0', 1.15, 0.2, 0.18),
         );
-        vineGroup.add(stem, node);
+        const bud = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), makeMat('#ffb8f0', '#ff64cc', 1.0));
+        bud.position.set(i % 2 === 0 ? -0.022 : 0.022, 0.028, 0.016);
+        vineGroup.add(stem, collar, node, bud);
         vineGroup.position.copy(p1);
         this.addItem({ id: `vine-${i}`, role: 'socket', obj: vineGroup, home: vineGroup.position.clone(), holder: null, done: false, progress: 0, primary: i === 0 });
       });
       return;
     }
 
-    // 2. CHARGE: Plant 3 breaching charges clearly IN FRONT of boulder + T-handle detonator
+    // 2. CHARGE: Layered ore boulder with glowing mineral fissures, foreground seams, and wired detonator
     if (mech === 'charge') {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 0), makeMat(theme.propColor, '#000000', 0, 0.9, 0.1));
+      const meso = typeof document !== 'undefined' ? getBiomeMesoMaps(theme.groundStyle) : null;
+      const boulderGroup = new THREE.Group();
+      const rock = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.26, 0),
+        new THREE.MeshStandardMaterial({
+          color: theme.propColor,
+          ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: meso.roughness } : {}),
+          roughness: 0.9,
+          metalness: 0.08,
+          flatShading: true,
+        }),
+      );
       rock.scale.set(1.55, 0.92, 0.62);
-      rock.position.set(0, 1.36, -0.82);
-      this.root.add(rock);
-      this.coreGlows.push(rock);
+      const fissure = new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 0.025, 0.24),
+        makeMat('#ffae42', '#ff6418', 1.1),
+      );
+      fissure.rotation.z = 0.24;
+      fissure.position.set(0, 0.02, 0.06);
+      boulderGroup.add(rock, fissure);
+      boulderGroup.position.set(0, 1.36, -0.82);
+      this.root.add(boulderGroup);
+      this.boulderMesh = boulderGroup;
 
       const slots: [number, number, number][] = [
         [-0.2, 1.36, -0.58],
@@ -405,30 +517,42 @@ export class FieldScene implements TrainingScene {
       slots.forEach(([x, y, z], i) => {
         const sock = new THREE.Mesh(
           new THREE.TorusGeometry(0.06, 0.014, 6, 16),
-          makeMat('#ffb14a', '#ff7a18', 0.9),
+          makeMat('#ffb14a', '#ff7a18', 0.95),
         );
         sock.position.set(x, y, z);
         this.addItem({ id: `seam-${i}`, role: 'socket', obj: sock, home: sock.position.clone(), holder: null, done: false, progress: 0, primary: i === 0, group: 'seam' });
 
         const charge = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.065, 0.055), makeMat('#e85d2a', '#ff6420', 0.45, 0.42, 0.45));
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.014, 0.058), makeMat('#ffe066', '#cc9000', 0.4));
-        const led = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), makeMat('#ff3b30', '#ff3b30', 1.4));
-        led.position.set(0.025, 0.036, 0.02);
-        charge.add(body, stripe, led);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.066, 0.056), makeMat('#e85d2a', '#ff6420', 0.45, 0.42, 0.35));
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.015, 0.06), makeMat('#ffe066', '#cc9000', 0.45));
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.014, 0.04), makeMat('#5a6878', '#141c24', 0.2, 0.45, 0.35));
+        cap.position.y = 0.038;
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), makeMat('#ff3b30', '#ff3b30', 1.45));
+        led.position.set(0.025, 0.038, 0.02);
+        charge.add(body, stripe, cap, led);
         charge.position.set(-0.36 + i * 0.14, 1.215, -0.40);
         this.addItem({ id: `charge-${i}`, role: 'grabbable', obj: charge, home: charge.position.clone(), holder: null, done: false, progress: 0, primary: i === 0, group: 'charge' });
       });
 
       const det = new THREE.Group();
-      const box = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.1), makeMat('#586474', '#141c24', 0.2, 0.5, 0.35));
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 6), makeMat('#c8cfd8', '#000000', 0, 0.3, 0.85));
-      stem.position.y = 0.08;
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.028, 0.032), makeMat('#ff4438', '#ff2214', 1.0));
-      handle.position.y = 0.12;
-      det.add(box, stem, handle);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.095, 0.11), makeMat('#586474', '#141c24', 0.22, 0.5, 0.35));
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.136, 0.016, 0.116), makeMat('#d4aa5a', '#442c08', 0.25, 0.38, 0.45));
+      trim.position.y = 0.042;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.085, 6), makeMat('#c8cfd8', '#1c2430', 0.15, 0.3, 0.5));
+      stem.position.y = 0.085;
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.028, 0.032), makeMat('#ff4438', '#ff2214', 1.05));
+      handle.position.y = 0.125;
+      det.add(box, trim, stem, handle);
       det.position.set(0.36, 1.225, -0.42);
       this.addItem({ id: 'detonator', role: 'socket', obj: det, home: det.position.clone(), holder: null, done: false, progress: 0, primary: false, group: 'detonator' });
+
+      const wireCurve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(0.31, 1.20, -0.44),
+        new THREE.Vector3(0.16, 1.19, -0.50),
+        new THREE.Vector3(0.08, 1.24, -0.58),
+      );
+      const wire = new THREE.Mesh(new THREE.TubeGeometry(wireCurve, 10, 0.008, 5, false), makeMat('#ffae42', '#cc6208', 0.5));
+      this.root.add(wire);
       return;
     }
 
@@ -476,23 +600,43 @@ export class FieldScene implements TrainingScene {
       this.root.add(nozzleGlow);
       this.coreGlows.push(vent);
 
+      // Steam rings rising from wellhead nozzle
+      const steamMat = new THREE.MeshBasicMaterial({ color: '#ffd9b0', transparent: true, opacity: 0.38, depthWrite: false });
+      for (let i = 0; i < 3; i++) {
+        const sr = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.014, 5, 16), steamMat);
+        sr.rotation.x = Math.PI / 2;
+        sr.position.set(-0.1, 1.48 + i * 0.11, -0.58);
+        this.root.add(sr);
+        this.steamRings.push({ mesh: sr, phase: i * 0.33, baseY: 1.48 });
+      }
+
       const capSock = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.018, 6, 18), makeMat('#ffb14a', '#ff7a18', 0.9));
       capSock.rotation.x = Math.PI / 2;
       capSock.position.set(-0.1, 1.465, -0.58);
       this.addItem({ id: 'vent-seat', role: 'socket', obj: capSock, home: capSock.position.clone(), holder: null, done: false, progress: 0, primary: true, group: 'seat' });
 
       const collar = new THREE.Group();
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.145, 0.075, 10), makeMat('#c89c52', '#442c08', 0.25, 0.35, 0.82));
-      const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.022, 10), makeMat('#8d6844', '#000000', 0, 0.42, 0.78));
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.145, 0.075, 10), makeMat('#d4aa5a', '#442c08', 0.32, 0.36, 0.42));
+      const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.158, 0.158, 0.024, 10), makeMat('#9c7442', '#261808', 0.18, 0.42, 0.4));
       flange.position.y = -0.025;
+      for (const side of [-1, 1]) {
+        const lug = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.028, 0.032), makeMat('#627286', '#16202c', 0.2, 0.45, 0.35));
+        lug.position.set(side * 0.16, 0.01, 0);
+        collar.add(lug);
+      }
       collar.add(ring, flange);
       collar.position.set(-0.42, 1.225, -0.44);
       this.addItem({ id: 'collar', role: 'grabbable', obj: collar, home: collar.position.clone(), holder: null, done: false, progress: 0, primary: true, group: 'collar' });
 
-      // Stanchion frame behind lever & green gauge
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.06), makeMat('#627286', '#16202c', 0.25, 0.48, 0.35));
-      post.position.set(0.28, 1.35, -0.58);
-      this.root.add(post);
+      // Stanchion frame + circular pressure gauge dial behind lever & green gauge
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.36, 0.068), makeMat('#627286', '#16202c', 0.25, 0.48, 0.35));
+      post.position.set(0.28, 1.36, -0.58);
+      const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.026, 14), makeMat('#d4aa5a', '#442c08', 0.28, 0.36, 0.4));
+      dial.rotation.x = Math.PI / 2;
+      dial.position.set(0.28, 1.56, -0.55);
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.044, 14), makeMat('#1b2e3a', '#45f086', 0.55));
+      face.position.set(0.28, 1.56, -0.535);
+      this.root.add(post, dial, face);
 
       const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.22, 8), makeMat('#6fe6dc', '#28c4b8', 0.7, 0.3, 0.55));
       lever.rotation.z = Math.PI / 2;
@@ -534,20 +678,28 @@ export class FieldScene implements TrainingScene {
       return;
     }
 
-    // 6. SPLICE: Dormant Aegis Warden armored torso plate behind 2 color-coded cables + starter core
+    // 6. SPLICE: Detailed Dormant Aegis Warden armored bust behind 2 color-coded cables + starter core
     if (mech === 'splice') {
       const torso = new THREE.Group();
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.10), makeMat('#56687d', '#1c2b3a', 0.35, 0.52, 0.32));
-      const plateL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.12), makeMat('#d4aa5a', '#442c08', 0.35, 0.4, 0.35));
-      plateL.position.set(-0.34, 0.12, 0.02);
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.11), makeMat('#56687d', '#1c2b3a', 0.35, 0.52, 0.32));
+      const chestBevel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.30, 0.05), makeMat('#64778d', '#1c2b3a', 0.25, 0.48, 0.35));
+      chestBevel.position.set(0, -0.02, 0.06);
+      const gorget = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.065, 8), makeMat('#d4aa5a', '#442c08', 0.32, 0.4, 0.38));
+      gorget.position.set(0, 0.22, 0.02);
+      const plateL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.14), makeMat('#d4aa5a', '#442c08', 0.35, 0.4, 0.35));
+      plateL.position.set(-0.35, 0.12, 0.02);
+      plateL.rotation.z = 0.14;
       const plateR = plateL.clone();
-      plateR.position.x = 0.34;
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.042, 0.02), makeMat('#7ef0e4', '#38e8dc', 0.9));
-      visor.position.set(0, 0.26, 0.05);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.10), makeMat('#6a7c92', '#1c2b3a', 0.25, 0.48, 0.32));
-      head.position.set(0, 0.27, 0);
-      torso.add(chassis, plateL, plateR, head, visor);
-      torso.position.set(0, 1.40, -0.70);
+      plateR.position.x = 0.35;
+      plateR.rotation.z = -0.14;
+      const visorMat = makeMat('#3a7e78', '#28e0d0', 0.45);
+      this.wardenVisorMat = visorMat;
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.044, 0.022), visorMat);
+      visor.position.set(0, 0.25, 0.06);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.11), makeMat('#6a7c92', '#1c2b3a', 0.25, 0.48, 0.32));
+      head.position.set(0, 0.26, 0);
+      torso.add(chassis, chestBevel, gorget, plateL, plateR, head, visor);
+      torso.position.set(0, 1.34, -0.70);
       this.root.add(torso);
 
       const colors: [string, string][] = [
@@ -636,12 +788,23 @@ export class FieldScene implements TrainingScene {
       return;
     }
 
-    // 10. DISH: Tilt parabolic survey dish into green lock ring
+    // 10. DISH: Articulated tripod surveyor stand under parabolic ribbed dish + target lock rings
+    const tripodMat = makeMat('#58687a', '#16202c', 0.2, 0.48, 0.35);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.28, 6), tripodMat);
+      leg.position.set(-0.18 + Math.cos(a) * 0.08, 1.29, -0.52 + Math.sin(a) * 0.08);
+      leg.rotation.set(Math.sin(a) * 0.38, 0, -Math.cos(a) * 0.38);
+      this.root.add(leg);
+    }
     const dish = new THREE.Group();
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.08, 0.12, 12), makeMat('#b8d2e6', '#3a8c92', 0.3, 0.3, 0.72));
-    const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 6), makeMat('#7ef0e4', '#3ad0c4', 0.9));
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.08, 0.12, 14), makeMat('#b8d2e6', '#3a8c92', 0.34, 0.32, 0.45));
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 18), makeMat('#d4aa5a', '#442c08', 0.28, 0.35, 0.45));
+    rimRing.rotation.x = Math.PI / 2;
+    rimRing.position.y = 0.058;
+    const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 6), makeMat('#7ef0e4', '#3ad0c4', 0.95));
     feed.position.y = 0.16;
-    dish.add(bowl, feed);
+    dish.add(bowl, rimRing, feed);
     dish.position.set(-0.18, 1.38, -0.52);
     this.addItem({ id: 'dish', role: 'grabbable', obj: dish, home: dish.position.clone(), holder: null, done: false, progress: 0, primary: true });
 
@@ -704,8 +867,18 @@ export class FieldScene implements TrainingScene {
     for (const g of this.coreGlows) {
       g.rotation.y += dt * 0.8;
     }
+    if (this.boulderMesh && this.boulderPulse > 0) {
+      this.boulderPulse = Math.max(0, this.boulderPulse - dt * 2.5);
+      this.boulderMesh.scale.setScalar(1 + this.boulderPulse * 0.18);
+    }
+    for (const s of this.steamRings) {
+      const f = (this.time * 0.7 + s.phase) % 1;
+      s.mesh.position.y = s.baseY + f * 0.38;
+      s.mesh.scale.setScalar(0.85 + f * 0.75);
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - f) * 0.38;
+    }
 
-    // Animate pop particles
+    // Animate radial spark/chunk burst particles
     for (let i = this.pops.length - 1; i >= 0; i--) {
       const p = this.pops[i];
       p.life += dt;
@@ -716,9 +889,14 @@ export class FieldScene implements TrainingScene {
         this.pops.splice(i, 1);
         continue;
       }
+      p.vy -= 1.65 * dt;
+      p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += p.spin * dt;
+      p.mesh.rotation.y += p.spin * 0.7 * dt;
       const f = 1 - p.life / p.max;
-      p.mesh.scale.setScalar(f);
+      p.mesh.scale.setScalar(Math.max(0.05, f));
       (p.mesh.material as THREE.MeshBasicMaterial).opacity = f;
     }
 
@@ -786,7 +964,8 @@ export class FieldScene implements TrainingScene {
       const det = this.items.find((it) => it.id === 'detonator');
       if (!seamsLeft && det && !det.done && activePoints.some((pt) => pt.distanceTo(det.obj.position) < HIT_RADIUS)) {
         det.done = true;
-        this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff6a28');
+        this.boulderPulse = 1.0;
+        this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 10, 1.45);
         this.award(40);
         this.cooldown = 0.3;
         this.resetWave();
@@ -869,7 +1048,11 @@ export class FieldScene implements TrainingScene {
         cradle.done = true;
         core.holder = null;
         core.obj.position.copy(cradle.obj.position);
-        this.pop(cradle.obj.position, '#45f086');
+        if (this.wardenVisorMat) {
+          this.wardenVisorMat.color.set('#b8fff6');
+          this.wardenVisorMat.emissiveIntensity = 1.5;
+        }
+        this.pop(cradle.obj.position, '#45f086', 9, 1.25);
         this.award(40);
         this.cooldown = 0.25;
         this.resetWave();

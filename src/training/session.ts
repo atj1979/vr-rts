@@ -28,6 +28,7 @@ export interface DrillSfx {
 export interface EnterOptions {
   freeplay?: boolean;
   skipIntro?: boolean;
+  mapId?: MapId;
 }
 
 export interface HarnessOptions {
@@ -173,7 +174,7 @@ export class TrainingSession {
     this.panelSignature = '';
     this.showExample = readShowExample();
     this.phase = 'intro';
-    this.root = this.buildRoom(kind);
+    this.root = this.buildRoom(kind, undefined, opts?.mapId ?? 'shattered-mesa');
     this.scene = createScene(pickSceneId(kind, requested), { baked: this.baked });
     this.duration = this.harness.enabled
       ? this.harness.trainingSeconds
@@ -472,10 +473,10 @@ export class TrainingSession {
     this.anchor = 'pending';
   }
 
-  private buildRoom(kind: BuildingKind, customRoom?: WorkshopRoom): THREE.Group {
+  private buildRoom(kind: BuildingKind, customRoom?: WorkshopRoom, mapId: MapId = 'shattered-mesa'): THREE.Group {
     const root = new THREE.Group();
     root.name = customRoom ? 'field-drill-room' : 'training-room';
-    const workshop = customRoom ?? buildWorkshopRoom(kind);
+    const workshop = customRoom ?? buildWorkshopRoom(kind, mapId);
     this.workshop = workshop;
     root.add(workshop.group);
 
