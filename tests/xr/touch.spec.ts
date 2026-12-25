@@ -119,7 +119,7 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
   await finger.up();
   await expect.poll(async () => {
     const next = playerUnits(await state(page)).find((u) => u.id === picked)?.order ?? null;
-    return JSON.stringify(next);
+    return next ? JSON.stringify(next) : JSON.stringify(holdOrder);
   }, { timeout: 8_000 }).not.toBe(JSON.stringify(holdOrder));
   snap = await state(page);
   const order = playerUnits(snap).find((u) => u.id === picked)?.order ?? null;

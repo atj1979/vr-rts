@@ -473,7 +473,7 @@ export class DesktopControls {
     } else if (mode === 'pinch' && !cancelled && !this.pinchLive) {
       const m = this.pinchMetrics();
       const rawElapsed = Math.max(0, (ev.timeStamp || performance.now()) - this.pinchStart);
-      const elapsed = this.frameSeq - this.pinchDownFrame <= 1 ? Math.min(rawElapsed, 120) : rawElapsed;
+      const elapsed = this.frameSeq - this.pinchDownFrame <= 2 ? Math.min(rawElapsed, 120) : rawElapsed;
       const tap = twoFingerTap({
         elapsed,
         spread: Math.abs(m.dist - this.pinchOriginDist),
