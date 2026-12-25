@@ -343,7 +343,7 @@ export class DesktopControls {
       window.clearTimeout(this.touchTimer);
       const armLong = () => {
         if (this.touchMode !== 'press' || this.touchMoved) return;
-        if (this.frameSeq - this.touchDownFrame < 2) {
+        if (this.frameSeq - this.touchDownFrame < 3) {
           this.touchTimer = window.setTimeout(armLong, 80);
           return;
         }
@@ -473,7 +473,7 @@ export class DesktopControls {
     } else if (mode === 'pinch' && !cancelled && !this.pinchLive) {
       const m = this.pinchMetrics();
       const rawElapsed = Math.max(0, (ev.timeStamp || performance.now()) - this.pinchStart);
-      const elapsed = this.frameSeq - this.pinchDownFrame <= 2 ? Math.min(rawElapsed, 120) : rawElapsed;
+      const elapsed = this.frameSeq - this.pinchDownFrame <= 4 ? Math.min(rawElapsed, 120) : rawElapsed;
       const tap = twoFingerTap({
         elapsed,
         spread: Math.abs(m.dist - this.pinchOriginDist),
