@@ -1476,11 +1476,11 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   check(msSim.milestones.some((m) => m.label === 'Breach Doctrine'), 'locking Breach Doctrine pins a timeline milestone');
 }
 
-// --- Pillar 3: 5-Mission Glasswright Trial Campaign ---
+// --- Pillar 3: 6-Mission Shattered Frontier Trial Campaign ---
 {
-  check(CAMPAIGN_TRIALS.length === 5, 'campaign has exactly 5 handcrafted trials');
-  check(new Set(CAMPAIGN_TRIALS.map((t) => t.id)).size === 5, 'campaign trial ids are unique');
-  check(nextTrial('trial-1')?.id === 'trial-2' && nextTrial('trial-5') === null, 'nextTrial chains sequentially and ends cleanly');
+  check(CAMPAIGN_TRIALS.length === 6, 'campaign has exactly 6 handcrafted trials');
+  check(new Set(CAMPAIGN_TRIALS.map((t) => t.id)).size === 6, 'campaign trial ids are unique');
+  check(nextTrial('trial-1')?.id === 'trial-2' && nextTrial('trial-6') === null, 'nextTrial chains sequentially and ends cleanly');
 
   const t1 = CAMPAIGN_TRIALS[0];
   const tSim = new Simulation(t1.seed, t1.mapId);

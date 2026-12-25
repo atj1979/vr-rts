@@ -168,6 +168,34 @@ export const CAMPAIGN_TRIALS: readonly CampaignTrial[] = [
       },
     ],
   },
+  {
+    id: 'trial-6',
+    index: 6,
+    title: 'Trial VI · Field Engineering',
+    mapId: 'stepped-quarry',
+    seed: 6812,
+    aiDifficulty: 'standard',
+    aiTemperament: 'siege',
+    rival: 'varn',
+    blurb: 'Run an open-air Field Drill on the terrace shard, claim a shard feature, and break the Brood siege.',
+    objectives: [
+      {
+        id: 'field-drill',
+        label: 'Complete 1 Environmental Field Drill',
+        check: (sim) => sim.stats.drillsCompleted >= 1,
+      },
+      {
+        id: 'claim-feature',
+        label: 'Claim or wake 1 shard feature',
+        check: (sim) => sim.stats.featuresClaimed[0] >= 1,
+      },
+      {
+        id: 'win',
+        label: 'Defeat the Varn Brood',
+        check: (sim) => sim.winner === 0,
+      },
+    ],
+  },
 ];
 
 const STORAGE_KEY = 'glassreach.campaignDone';

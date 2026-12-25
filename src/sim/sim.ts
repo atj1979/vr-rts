@@ -44,7 +44,7 @@ import {
   type ResourceKind,
   type UnitKind,
 } from './defs.ts';
-import type { RivalId } from '../theme/frontier.ts';
+import type { PlayerFactionId, RivalId } from '../theme/frontier.ts';
 import { DOCTRINE_LABEL, factionShort, rivalProfile } from '../theme/frontier.ts';
 import { DROP_COOLDOWN, DROP_COST, DROP_DELAY, dropSquadFor, simplifyArc, type MapPoint } from './phase2.ts';
 import {
@@ -379,6 +379,11 @@ export class Simulation {
   winner: Owner | null = null;
   /** Rival faced this match. Scout / Balanced / Siege stay on the AI, not here. */
   rival: RivalId = 'varn';
+  /** Playable player faction. */
+  playerFaction: PlayerFactionId = 'redline';
+  /** Current wave number in Endless Waves holdout mode. */
+  holdoutWave = 0;
+  private nextHoldoutAt = 42;
   time = 0;
   fogSerial = 0;
 
@@ -428,14 +433,17 @@ export class Simulation {
     this.nextRelicAt = twist === 'relic-rush' ? 35 : this.sandbox ? 30 : RELIC_FIRST_SPAWN;
     this.map = generateMap(seed, mapId);
     this.blocked = this.map.terrainBlocked.slice();
+    const rich = twist === 'rich-shards';
+    const endless = twist === 'endless-waves';
     for (const site of this.map.sites.nodes) {
+      const amt = rich ? site.amount * 2 : site.amount;
       const node: ResourceNode = {
         id: this.nextId++,
         kind: site.kind,
         cx: site.x,
         cz: site.z,
-        amount: site.amount,
-        initial: site.amount,
+        amount: amt,
+        initial: amt,
       };
       this.nodes.push(node);
       this.nodeMap.set(node.id, node);
@@ -458,20 +466,26 @@ export class Simulation {
       this.featureMap.set(feat.id, feat);
     }
     this.addBuilding(0, 'foundry', this.map.sites.playerFoundry.x, this.map.sites.playerFoundry.z, 0);
-    if (!this.sandbox) {
+    if (!this.sandbox && !endless) {
       this.addBuilding(1, 'foundry', this.map.sites.aiFoundry.x, this.map.sites.aiFoundry.z, 0);
-    } else {
+    } else if (this.sandbox) {
       this.players[0].shard = 320;
       this.players[0].flux = 140;
       this.players[0].cinder = 140;
     }
+    if (rich) {
+      this.players[0].shard += 150;
+      this.players[0].flux += 80;
+      this.players[1].shard += 150;
+      this.players[1].flux += 80;
+    }
     this.tethers = generateTetherBridges(this.map.heights, this.map.terrainBlocked, this.map.mapId, this.map.sites);
     this.rebuildBlocked();
     this.spawnStartingCouriers(0);
-    if (!this.sandbox) this.spawnStartingCouriers(1);
+    if (!this.sandbox && !endless) this.spawnStartingCouriers(1);
     this.updateFog(true);
     this.bootEconomy(0);
-    if (!this.sandbox) this.bootEconomy(1);
+    if (!this.sandbox && !endless) this.bootEconomy(1);
     this.initObelisk();
   }
 
@@ -1118,8 +1132,42 @@ export class Simulation {
       this.nextSampleAt = this.time + 15;
       this.sampleTimeline();
     }
+    if (this.boardTwist === 'endless-waves' && this.winner === null && this.time >= this.nextHoldoutAt) {
+      this.spawnHoldoutWave();
+    }
     this.checkWin();
     this.cullUnits();
+  }
+
+  private spawnHoldoutWave(): void {
+    const rig = this.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    if (!rig) return;
+    this.holdoutWave += 1;
+    this.nextHoldoutAt = this.time + Math.max(30, 50 - this.holdoutWave * 2);
+    const sx = this.map.sites.aiFoundry.x + 1.5;
+    const sz = this.map.sites.aiFoundry.z + 1.5;
+    const tx = rig.cx + 1.5;
+    const tz = rig.cz + 1.5;
+    const total = Math.min(18, 3 + this.holdoutWave * 2);
+    for (let i = 0; i < total; i++) {
+      let kind: UnitKind = 'dart';
+      if (this.holdoutWave >= 3 && i === 0) kind = 'bastion';
+      else if (this.holdoutWave >= 2 && i % 4 === 1) kind = 'prism';
+      else if (i % 3 === 2) kind = 'rampart';
+      const ang = (i / Math.max(1, total)) * Math.PI * 2;
+      const rad = 0.8 + (i % 3) * 0.55;
+      const px = Math.max(1.5, Math.min(MAP_W - 1.5, sx + Math.cos(ang) * rad));
+      const pz = Math.max(1.5, Math.min(MAP_H - 1.5, sz + Math.sin(ang) * rad));
+      const unit = this.addUnit(1, kind, px, pz);
+      unit.order = { type: 'move', x: tx, z: tz, attackMove: true };
+    }
+    this.events.push({
+      type: 'aiPush',
+      x: sx,
+      z: sz,
+      temperament: this.holdoutWave >= 4 ? 'siege' : this.holdoutWave >= 2 ? 'balanced' : 'scout',
+      wave: this.holdoutWave,
+    });
   }
 
   private pushMilestone(label: string, owner: Owner | null, color: string): void {
@@ -2466,6 +2514,13 @@ export class Simulation {
     if (this.winner !== null) return;
     if (this.sandbox) return;
     const lumen = this.buildings.some((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
+    if (this.boardTwist === 'endless-waves') {
+      if (!lumen) {
+        this.winner = 1;
+        this.events.push({ type: 'win', winner: 1 });
+      }
+      return;
+    }
     const umbra = this.buildings.some((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
     if (lumen && !umbra) {
       this.winner = 0;

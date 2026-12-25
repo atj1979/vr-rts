@@ -19,20 +19,24 @@ export type MapId =
   | 'stepped-quarry'
   | 'sandbox-mesa';
 export type MapFeatureKind = 'bloom' | 'beetle' | 'warden';
-export type BoardTwist = 'classic' | 'relic-rush' | 'open-table';
+export type BoardTwist = 'classic' | 'relic-rush' | 'open-table' | 'rich-shards' | 'endless-waves';
 
-export const BOARD_TWIST_IDS: readonly BoardTwist[] = ['classic', 'relic-rush', 'open-table'];
+export const BOARD_TWIST_IDS: readonly BoardTwist[] = ['classic', 'relic-rush', 'open-table', 'rich-shards', 'endless-waves'];
 
 export const BOARD_TWIST_LABEL: Record<BoardTwist, string> = {
   classic: 'Classic',
   'relic-rush': 'Relic Rush',
   'open-table': 'Open Board',
+  'rich-shards': 'Rich Shards',
+  'endless-waves': 'Endless Waves',
 };
 
 export const BOARD_TWIST_HINT: Record<BoardTwist, string> = {
   classic: 'Standard fog of war & relic pacing',
   'relic-rush': 'Early & frequent mid-mesa relics (35s / 40s)',
   'open-table': 'Fog lifted from start — pure tabletop chess',
+  'rich-shards': '2× vein yields & boosted starting stocks',
+  'endless-waves': 'Holdout survival against escalating waves',
 };
 
 export interface MapFeatureStat {

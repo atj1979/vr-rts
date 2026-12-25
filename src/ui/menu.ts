@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
 import {
+  loadDrillRecords,
   MAP_PRESETS,
+  medalColor,
   type DailyMesaPreset,
   type GameSettings,
   type MapPreset,
@@ -14,13 +16,20 @@ import {
   type AiTemperament,
 } from '../sim/ai.ts';
 import {
+  BOARD_TWIST_IDS,
+  BOARD_TWIST_LABEL,
+  BUILDING_STATS,
   GUILD_LIVERIES,
   LIVERY_IDS,
+  type BoardTwist,
 } from '../sim/defs.ts';
 import { CAMPAIGN_TRIALS, loadCampaignProgress, type CampaignTrial } from '../sim/campaign.ts';
-import { RIVAL_IDS, RIVALS, type RivalId } from '../theme/frontier.ts';
+import { SCENE_CATALOG } from '../training/catalog.ts';
+import { FIELD_DRILL_CATALOG } from '../training/field-catalog.ts';
+import { PLAYER_FACTION_IDS, PLAYER_FACTIONS, RIVAL_IDS, RIVALS, type PlayerFactionId, type RivalId } from '../theme/frontier.ts';
 
-export type FrontMenuView = 'home' | 'campaign' | 'maps' | 'settings' | 'settings-audio' | 'settings-vrcam';
+export type FrontMenuView = 'home' | 'campaign' | 'drills' | 'maps' | 'settings' | 'settings-audio' | 'settings-vrcam';
+const DRILL_PAGE_SIZE = 4;
 
 const AI_TEMPERAMENTS: { value: AiTemperament; label: string; hint: string }[] = [
   { value: 'scout', label: 'Scout', hint: 'Fast raids' },
@@ -69,6 +78,7 @@ export class FrontMenu {
   onDailyMesa: (daily: DailyMesaPreset) => void = () => {};
   onSelectMap: (map: MapPreset) => void = () => {};
   onStartTrial: (trial: CampaignTrial) => void = () => {};
+  onLaunchDrill: (sceneId: string) => void = () => {};
   onOpenControls: () => void = () => {};
   onOpenDev: () => void = () => {};
   onSettingsChange: (settings: GameSettings) => void = () => {};
@@ -76,6 +86,8 @@ export class FrontMenu {
   private settings: GameSettings;
   private selectedMapIndex = 0;
   private seedOverride: number | null = null;
+  private drillTab: 'hall' | 'field' = 'hall';
+  private drillPage = 0;
   private readonly buttons: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
   private readonly pokeBox = new THREE.Box3();
@@ -252,6 +264,33 @@ export class FrontMenu {
     this.updateSettings({ playerLivery: LIVERY_IDS[wrapIndex(idx, delta, LIVERY_IDS.length)] });
   }
 
+  private stepCorps(delta: number): void {
+    const cur = (this.settings.playerFaction ?? 'redline') as PlayerFactionId;
+    const idx = Math.max(0, PLAYER_FACTION_IDS.indexOf(cur));
+    this.updateSettings({ playerFaction: PLAYER_FACTION_IDS[wrapIndex(idx, delta, PLAYER_FACTION_IDS.length)] });
+  }
+
+  private stepTwist(delta: number): void {
+    const cur = (this.settings.boardTwist ?? 'classic') as BoardTwist;
+    const idx = Math.max(0, BOARD_TWIST_IDS.indexOf(cur));
+    this.updateSettings({ boardTwist: BOARD_TWIST_IDS[wrapIndex(idx, delta, BOARD_TWIST_IDS.length)] });
+  }
+
+  private drillList(): { id: string; title: string; sub: string }[] {
+    if (this.drillTab === 'hall') {
+      return SCENE_CATALOG.map((s) => ({
+        id: s.id,
+        title: s.title,
+        sub: BUILDING_STATS[s.building]?.label ?? s.building,
+      }));
+    }
+    return FIELD_DRILL_CATALOG.map((d) => ({
+      id: d.id,
+      title: d.title,
+      sub: `Field · ${d.mechanic}`,
+    }));
+  }
+
   private launchSelectedSkirmish(): void {
     const map = this.selectedMap;
     this.onSelectMap({ ...map, seed: this.seedOverride ?? map.seed });
@@ -260,7 +299,23 @@ export class FrontMenu {
   private activate(action: string, value?: string): void {
     if (action === 'quickstart') this.onQuickStart();
     else if (action === 'campaign') this.setView('campaign');
-    else if (action === 'start-trial' && value) {
+    else if (action === 'drills') {
+      this.drillPage = 0;
+      this.setView('drills');
+    } else if (action === 'drill-tab' && (value === 'hall' || value === 'field')) {
+      this.drillTab = value;
+      this.drillPage = 0;
+      this.render();
+    } else if (action === 'drill-prev') {
+      this.drillPage = Math.max(0, this.drillPage - 1);
+      this.render();
+    } else if (action === 'drill-next') {
+      const maxP = Math.max(0, Math.ceil(this.drillList().length / DRILL_PAGE_SIZE) - 1);
+      this.drillPage = Math.min(maxP, this.drillPage + 1);
+      this.render();
+    } else if (action === 'launch-drill' && value) {
+      this.onLaunchDrill(value);
+    } else if (action === 'start-trial' && value) {
       const trial = CAMPAIGN_TRIALS.find((t) => t.id === value);
       if (trial) this.onStartTrial(trial);
     } else if (action === 'maps') this.setView('maps');
@@ -280,6 +335,8 @@ export class FrontMenu {
     else if (action === 'rival-next') this.stepRival(1);
     else if (action === 'livery-prev') this.stepLivery(-1);
     else if (action === 'livery-next') this.stepLivery(1);
+    else if (action === 'corps-next') this.stepCorps(1);
+    else if (action === 'twist-next') this.stepTwist(1);
     else if (action === 'new-seed') {
       this.seedOverride = Math.floor(1000 + Math.random() * 8999);
       this.render();
@@ -293,6 +350,23 @@ export class FrontMenu {
   private activateXr(id: string): void {
     if (id === 'home:quickstart') this.onQuickStart();
     else if (id === 'home:campaign') this.setView('campaign');
+    else if (id === 'nav:drills') {
+      this.drillPage = 0;
+      this.setView('drills');
+    } else if (id === 'drills:tab:hall' || id === 'drills:tab:field') {
+      this.drillTab = id.endsWith('field') ? 'field' : 'hall';
+      this.drillPage = 0;
+      this.render();
+    } else if (id === 'drills:prev') {
+      this.drillPage = Math.max(0, this.drillPage - 1);
+      this.render();
+    } else if (id === 'drills:next') {
+      const maxP = Math.max(0, Math.ceil(this.drillList().length / DRILL_PAGE_SIZE) - 1);
+      this.drillPage = Math.min(maxP, this.drillPage + 1);
+      this.render();
+    } else if (id.startsWith('drills:play:')) {
+      this.onLaunchDrill(id.slice(12));
+    }
     else if (id === 'home:maps') this.setView('maps');
     else if (id === 'home:settings') this.setView('settings');
     else if (id === 'nav:home') this.setView('home');
@@ -304,6 +378,7 @@ export class FrontMenu {
     else if (id === 'skirmish:diff') this.stepDiff(1);
     else if (id === 'skirmish:ai') this.stepAi(1);
     else if (id === 'skirmish:rival') this.stepRival(1);
+    else if (id === 'skirmish:twist') this.stepTwist(1);
     else if (id === 'skirmish:seed') {
       this.seedOverride = Math.floor(1000 + Math.random() * 8999);
       this.render();
@@ -316,6 +391,7 @@ export class FrontMenu {
     else if (id === 'set:haptics') this.updateSettings({ haptics: !this.settings.haptics });
     else if (id === 'set:pause') this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
     else if (id === 'set:livery') this.stepLivery(1);
+    else if (id === 'set:corps') this.stepCorps(1);
     else if (id === 'set:cam') {
       const idx = CAM_SPEEDS.findIndex((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08);
       this.updateSettings({ cameraSpeed: CAM_SPEEDS[wrapIndex(Math.max(0, idx), 1, CAM_SPEEDS.length)].value });
@@ -379,9 +455,48 @@ export class FrontMenu {
         <div class="slate-card slate-wide">
           <div class="slate-head">
             <h2>Frontier Trials (${done.size}/${CAMPAIGN_TRIALS.length})</h2>
-            <button type="button" class="slate-btn" data-action="back" data-testid="menu-back">Back</button>
+            <div class="slate-inline">
+              <button type="button" class="slate-btn" data-action="drills" data-testid="menu-drills">Drills (18)</button>
+              <button type="button" class="slate-btn" data-action="back" data-testid="menu-back">Back</button>
+            </div>
           </div>
           <div class="slate-campaign-grid">${cards}</div>
+        </div>`;
+      return;
+    }
+
+    if (this.view === 'drills') {
+      const items = this.drillList();
+      const totalPages = Math.max(1, Math.ceil(items.length / DRILL_PAGE_SIZE));
+      this.drillPage = Math.max(0, Math.min(this.drillPage, totalPages - 1));
+      const slice = items.slice(this.drillPage * DRILL_PAGE_SIZE, (this.drillPage + 1) * DRILL_PAGE_SIZE);
+      const recs = loadDrillRecords();
+      const tiles = slice.map((d) => {
+        const rec = recs[d.id];
+        const mColor = rec ? medalColor(rec.medal) : '';
+        const star = mColor ? ` <span style="color:${mColor};">★</span>` : '';
+        const best = rec ? ` · Best ${rec.best}` : '';
+        return `<button type="button" class="slate-trial" data-action="launch-drill" data-value="${d.id}" data-testid="drill-tile-${d.id}">
+          <strong>${d.title}${star}</strong>
+          <small>${d.sub}${best}</small>
+        </button>`;
+      }).join('');
+      this.root.innerHTML = `
+        <div class="slate-card slate-wide">
+          <div class="slate-head">
+            <h2>Drills Hub</h2>
+            <div class="slate-inline">
+              <button type="button" class="slate-btn${this.drillTab === 'hall' ? ' active' : ''}" data-action="drill-tab" data-value="hall" data-testid="drills-tab-hall">Hall (8)</button>
+              <button type="button" class="slate-btn${this.drillTab === 'field' ? ' active' : ''}" data-action="drill-tab" data-value="field" data-testid="drills-tab-field">Field (10)</button>
+              <button type="button" class="slate-btn" data-action="campaign" data-testid="drills-back">Back</button>
+            </div>
+          </div>
+          <div class="slate-campaign-grid slate-drills-grid">${tiles}</div>
+          <div class="slate-pager">
+            <button type="button" class="slate-btn" data-action="drill-prev" data-testid="drills-prev"${this.drillPage <= 0 ? ' disabled' : ''}>Prev</button>
+            <span>Page ${this.drillPage + 1} / ${totalPages}</span>
+            <button type="button" class="slate-btn" data-action="drill-next" data-testid="drills-next"${this.drillPage >= totalPages - 1 ? ' disabled' : ''}>Next</button>
+          </div>
         </div>`;
       return;
     }
@@ -445,6 +560,7 @@ export class FrontMenu {
             </div>
           </div>
           <div class="slate-footer">
+            <button type="button" class="slate-btn icon" data-action="twist-next" data-testid="skirmish-twist" title="Cycle match rule">Mode: ${BOARD_TWIST_LABEL[this.settings.boardTwist] ?? 'Classic'}</button>
             <button type="button" class="slate-btn icon" data-action="new-seed" data-testid="maps-new-seed" title="Randomize shard seed">Seed ${seedLabel}</button>
             <button type="button" class="slate-btn primary" data-action="launch-skirmish" data-testid="skirmish-launch">Launch Drop</button>
           </div>
@@ -506,6 +622,10 @@ export class FrontMenu {
             <div class="slate-row">
               <span class="slate-row-label">Drills</span>
               <label class="slate-toggle"><input type="checkbox" data-action="pause-train" data-testid="settings-pause-train" ${this.settings.pauseTraining ? 'checked' : ''} /> Pause match in drill</label>
+            </div>
+            <div class="slate-row">
+              <span class="slate-row-label">Corps</span>
+              <button type="button" class="slate-btn" data-action="corps-next" data-testid="corps-toggle">${PLAYER_FACTIONS[this.settings.playerFaction ?? 'redline'].name}</button>
             </div>
             <div class="slate-row">
               <span class="slate-row-label">Livery</span>
@@ -587,14 +707,36 @@ export class FrontMenu {
           `${mark}${t.title}`,
           AI_DIFFICULTY_LABEL[t.aiDifficulty],
           col === 0 ? -0.29 : 0.29,
-          1.56 - row * 0.2,
+          1.6 - row * 0.19,
           -1.25,
           t.id === firstOpen,
           0.54,
-          0.16,
+          0.15,
         );
       });
-      this.makeButton('nav:home', 'Back', '', 0.29, 1.16, -1.25, false, 0.54, 0.16);
+      this.makeButton('nav:drills', 'Drills (18)', 'Practice hub', -0.29, 1.02, -1.25, false, 0.54, 0.14);
+      this.makeButton('nav:home', 'Back', '', 0.29, 1.02, -1.25, false, 0.54, 0.14);
+      return;
+    }
+
+    if (this.view === 'drills') {
+      const items = this.drillList();
+      const totalPages = Math.max(1, Math.ceil(items.length / DRILL_PAGE_SIZE));
+      this.drillPage = Math.max(0, Math.min(this.drillPage, totalPages - 1));
+      const slice = items.slice(this.drillPage * DRILL_PAGE_SIZE, (this.drillPage + 1) * DRILL_PAGE_SIZE);
+      const recs = loadDrillRecords();
+      this.makeButton('drills:tab:hall', 'Hall (8)', '', -0.29, 1.62, -1.25, this.drillTab === 'hall', 0.42, 0.11);
+      this.makeButton('drills:tab:field', 'Field (10)', '', 0.29, 1.62, -1.25, this.drillTab === 'field', 0.42, 0.11);
+      slice.forEach((d, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const rec = recs[d.id];
+        const sub = rec ? `${d.sub} · Best ${rec.best}` : d.sub;
+        this.makeButton(`drills:play:${d.id}`, d.title, sub, col === 0 ? -0.27 : 0.27, 1.42 - row * 0.21, -1.25, false, 0.5, 0.17);
+      });
+      this.makeButton('drills:prev', 'Prev', '', -0.34, 1.02, -1.25, false, 0.28, 0.12);
+      this.makeButton('nav:home', 'Back', `${this.drillPage + 1}/${totalPages}`, 0, 1.02, -1.25, false, 0.28, 0.12);
+      this.makeButton('drills:next', 'Next', '', 0.34, 1.02, -1.25, false, 0.28, 0.12);
       return;
     }
 
@@ -604,8 +746,9 @@ export class FrontMenu {
       this.makeButton('skirmish:shard', `Shard: ${map.name}`, shortShardTag(map), 0, 1.6, -1.25, false, 0.96, 0.14);
       this.makeButton('skirmish:diff', `Difficulty: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, `${AI_DIFFICULTY_APM[this.settings.aiDifficulty]} APM cap`, -0.25, 1.42, -1.25, false, 0.46, 0.15);
       this.makeButton('skirmish:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 'Tap to cycle', 0.25, 1.42, -1.25, false, 0.46, 0.15);
-      this.makeButton('skirmish:rival', `Rival: ${rival.short}`, map.sandbox ? 'Sandbox' : rival.name, -0.25, 1.24, -1.25, false, 0.46, 0.15);
-      this.makeButton('skirmish:seed', `Seed #${this.seedOverride ?? map.seed}`, 'Tap to reroll', 0.25, 1.24, -1.25, false, 0.46, 0.15);
+      this.makeButton('skirmish:rival', `Rival: ${rival.short}`, map.sandbox ? 'Sandbox' : rival.name, -0.33, 1.24, -1.25, false, 0.3, 0.15);
+      this.makeButton('skirmish:twist', `Mode: ${BOARD_TWIST_LABEL[this.settings.boardTwist] ?? 'Classic'}`, 'Cycle rule', 0, 1.24, -1.25, false, 0.32, 0.15);
+      this.makeButton('skirmish:seed', `Seed #${this.seedOverride ?? map.seed}`, 'Reroll', 0.33, 1.24, -1.25, false, 0.3, 0.15);
       this.makeButton('nav:home', 'Back', '', -0.25, 1.04, -1.25, false, 0.46, 0.16);
       this.makeButton('skirmish:launch', 'Launch Drop', 'Deploy shard', 0.25, 1.04, -1.25, true, 0.46, 0.16);
       return;
@@ -626,7 +769,8 @@ export class FrontMenu {
       this.makeButton('set:haptics', this.settings.haptics ? 'Pulses: On' : 'Pulses: Off', 'Order feedback', 0.25, 1.48, -1.25, false, 0.46, 0.17);
       this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', 'Pause match', -0.25, 1.28, -1.25, false, 0.46, 0.17);
       this.makeButton('set:livery', `Livery: ${liv}`, 'Tap to cycle', 0.25, 1.28, -1.25, false, 0.46, 0.17);
-      this.makeButton('nav:settings', 'Done', '', 0, 1.06, -1.25, true, 0.46, 0.16);
+      this.makeButton('set:corps', `Corps: ${PLAYER_FACTIONS[this.settings.playerFaction ?? 'redline'].short}`, 'Tap to switch', -0.25, 1.06, -1.25, false, 0.46, 0.16);
+      this.makeButton('nav:settings', 'Done', '', 0.25, 1.06, -1.25, true, 0.46, 0.16);
       return;
     }
 

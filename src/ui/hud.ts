@@ -19,7 +19,7 @@ import { fieldDrillMeta, type FieldDrillTarget } from '../training/field-catalog
 import { boostGlyph, effectLine } from '../training/boosts.ts';
 import { loadDrillRecords, medalColor } from './settings.ts';
 import { wristActionHint } from './role-hints.ts';
-import { factionShort } from '../theme/frontier.ts';
+import { factionShort, type PlayerFactionId } from '../theme/frontier.ts';
 
 import {
   buildContextCommands,
@@ -133,12 +133,13 @@ export class Hud {
   private intentEl: HTMLElement;
   private liveryColors: [string, string] = [GUILD_LIVERIES.sunburst.color, GUILD_LIVERIES.amethyst.color];
 
-  setLiveries(lumen: GuildLivery, umbra: GuildLivery): void {
+  setLiveries(lumen: GuildLivery, umbra: GuildLivery, playerFaction: PlayerFactionId = 'redline'): void {
     this.liveryColors = [lumen.color, umbra.color];
     this.root.style.setProperty('--lumen', lumen.color);
     this.root.style.setProperty('--umbra', umbra.color);
     const sub = this.root.querySelector('.subtitle');
-    if (sub) sub.textContent = `Redline Corps · ${lumen.name}`;
+    const factionLabel = playerFaction === 'aegis' ? 'Aegis Wardens' : 'Redline Corps';
+    if (sub) sub.textContent = `${factionLabel} · ${lumen.name}`;
   }
 
   constructor(parent: HTMLElement) {
@@ -458,38 +459,56 @@ export class Hud {
     };
     const stock = sim.players[0];
     const crew = `${sim.crewUsed(0)}/${sim.crewMax(0)}`;
-    const boosts = sim.buildings
-      .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
-      .map(
-        (b) =>
-          `<span class="boost"><i class="glyph ${boostGlyph(b.kind)}"></i> ${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%</span>`,
-      )
-      .join('');
-    const idleCouriers = sim.units.filter(
-      (u) => u.alive && u.owner === 0 && u.kind === 'courier' && !u.order && !u.hold && !u.carry,
-    ).length;
-    const idleBadge = idleCouriers > 0 ? `<span class="idle-count">${idleCouriers} idle</span>` : '';
+    let boosts = '';
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
+      if (b.owner === 0 && b.alive && b.boostLeft > 0) {
+        boosts += `<span class="boost"><i class="glyph ${boostGlyph(b.kind)}"></i> ${BUILDING_STATS[b.kind].label} ${Math.round(b.boostMag * 100)}%</span>`;
+      }
+    }
+    let idleCount = 0;
+    let combatCount = 0;
+    for (let i = 0; i < sim.units.length; i++) {
+      const u = sim.units[i];
+      if (!u.alive || u.owner !== 0) continue;
+      if (u.kind === 'courier') {
+        if (!u.order && !u.hold && !u.carry) idleCount++;
+      } else {
+        combatCount++;
+      }
+    }
+    const waveBadge = sim.boardTwist === 'endless-waves'
+      ? `<span class="idle-count" data-testid="holdout-wave">Wave ${sim.holdoutWave}</span>`
+      : '';
+    const idleBadge = idleCount > 0 ? `<span class="idle-count">${idleCount} idle</span>` : '';
     const stocksHtml = `
       <span><i class="shard"></i> ${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
       <span><i class="flux"></i> ${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
       <span><i class="cinder"></i> ${RESOURCE_LABEL.cinder} <b>${Math.floor(stock.cinder)}</b></span>
       <span><i class="prism"></i> ${RESOURCE_LABEL.prism} <b>${Math.floor(stock.prism)}</b></span>
       <span><i class="geode"></i> ${RESOURCE_LABEL.geode} <b>${Math.floor(stock.geode)}</b></span>
-      <span>Crew <b>${crew}</b></span>${idleBadge}${boosts}`;
+      <span>Crew <b>${crew}</b></span>${waveBadge}${idleBadge}${boosts}`;
     if (stocksHtml !== this.lastStocksHtml) {
       this.lastStocksHtml = stocksHtml;
       (this.root.querySelector('#stocks') as HTMLElement).innerHTML = stocksHtml;
     }
-    const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind));
-    const latestRelic = activeRelics[activeRelics.length - 1];
+    let relicCount = 0;
+    let latestRelic = null as (typeof sim.nodes)[number] | null;
+    for (let i = 0; i < sim.nodes.length; i++) {
+      const n = sim.nodes[i];
+      if (n.amount > 0 && isRelicKind(n.kind)) {
+        relicCount++;
+        latestRelic = n;
+      }
+    }
     this.activeRelicPos = latestRelic ? { x: latestRelic.cx + 1, z: latestRelic.cz + 1 } : null;
-    const relicAlertKey = latestRelic ? `${latestRelic.id}:${activeRelics.length}` : '';
+    const relicAlertKey = latestRelic ? `${latestRelic.id}:${relicCount}` : '';
     if (relicAlertKey !== this.lastRelicAlertKey) {
       this.lastRelicAlertKey = relicAlertKey;
       if (latestRelic) {
         this.relicAlertEl.textContent =
-          activeRelics.length > 1
-            ? `◆ ${RESOURCE_LABEL[latestRelic.kind]} (+${activeRelics.length - 1}) · Focus`
+          relicCount > 1
+            ? `◆ ${RESOURCE_LABEL[latestRelic.kind]} (+${relicCount - 1}) · Focus`
             : `◆ ${RESOURCE_LABEL[latestRelic.kind]} on mesa · Focus`;
         this.relicAlertEl.classList.remove('hidden');
       } else {
@@ -507,8 +526,6 @@ export class Hud {
       this.selectionEl.innerHTML = selectionHtml;
     }
     this.syncDock(ctxView.menu);
-    const idleCount = sim.units.filter((u) => u.alive && u.owner === 0 && u.kind === 'courier' && !u.order && !u.hold && !u.carry).length;
-    const combatCount = sim.units.filter((u) => u.alive && u.owner === 0 && u.kind !== 'courier').length;
     this.syncQueue(sim, selected);
     this.syncGroups(ctxView.groups, selected.size > 0, idleCount, combatCount);
     this.syncIntent(ctxView.hoverIntent);
@@ -564,6 +581,7 @@ export class Hud {
         <p>${battleTitle} · ${won ? 'The rival claim is broken.' : 'Redline Corps lost the Command Rig.'}</p>
         <div class="banner-stats">
           <span>Time <b>${mins}:${String(secs).padStart(2, '0')}</b></span>
+          ${sim.boardTwist === 'endless-waves' ? `<span>Waves Survived <b>${sim.holdoutWave}</b></span>` : ''}
           <span>Trained <b>${sim.stats.unitsTrained[0]}</b></span>
           <span>Standing <b>${standing}</b></span>
           <span>Relics <b>${sim.stats.relicsClaimed[0]}</b></span>
@@ -571,7 +589,7 @@ export class Hud {
           <span>Drills <b>${sim.stats.drillsCompleted}</b></span>
           <span>Features <b>${sim.stats.featuresClaimed[0]}</b></span>
         </div>
-        ${buildSparklineSvg(sim.timeline, this.liveryColors[0], this.liveryColors[1], sim.milestones, factionShort(0, sim.rival), factionShort(1, sim.rival))}
+        ${buildSparklineSvg(sim.timeline, this.liveryColors[0], this.liveryColors[1], sim.milestones, factionShort(0, sim.rival, sim.playerFaction), factionShort(1, sim.rival, sim.playerFaction))}
         <div class="banner-actions">
           ${nextTrialBtn}
           <button type="button" data-testid="restart" data-action="match.restart">Rematch</button>
@@ -1114,20 +1132,26 @@ export class Hud {
         : null;
     const hall = selectedHall ?? pointedHall;
     const unfinished = !hall ? unfinishedHall(sim, selected) : null;
-    const liveBoosts = sim.buildings
-      .filter((b) => b.owner === 0 && b.alive && b.boostLeft > 0)
-      .map((b) => `${b.id}:${Math.round(b.boostMag * 100)}`)
-      .join(',');
+    let liveBoosts = '';
+    let activeQueues = '';
+    for (let i = 0; i < sim.buildings.length; i++) {
+      const b = sim.buildings[i];
+      if (!b.alive || b.owner !== 0) continue;
+      if (b.boostLeft > 0) liveBoosts += `${b.id}:${Math.round(b.boostMag * 100)},`;
+      if (b.queue.length > 0) {
+        activeQueues += `${b.id}:${b.queue.map((q) => `${q.kind}${Math.ceil(q.left)}`).join(',')};`;
+      }
+    }
     const slotsKey = ctxView.menu.slots.map((s) => `${s.id}:${s.sub}:${s.why ?? ''}:${s.enabled}:${s.warn ? 1 : 0}`).join('|');
     const hoverKey = hover ? `${Math.round(hover.u * 128)},${Math.round(hover.v * 128)}` : '';
     const selKey = this.lastSelectionHtml;
     const stock = sim.players[0];
-    const activeRelics = sim.nodes.filter((n) => n.amount > 0 && isRelicKind(n.kind)).length;
+    let activeRelics = 0;
+    for (let i = 0; i < sim.nodes.length; i++) {
+      const n = sim.nodes[i];
+      if (n.amount > 0 && isRelicKind(n.kind)) activeRelics++;
+    }
     const clockSec = Math.floor(sim.time);
-    const activeQueues = sim.buildings
-      .filter((b) => b.alive && b.owner === 0 && b.queue.length > 0)
-      .map((b) => `${b.id}:${b.queue.map((q) => `${q.kind}${Math.ceil(q.left)}`).join(',')}`)
-      .join(';');
     const fieldKey = fieldTarget ? `${fieldTarget.drillId}:${fieldTarget.targetKind}:${fieldTarget.targetId}:${Math.ceil(fieldTarget.cooldown)}` : '';
     const wristKey = `${backend}|${sim.winner}|${this.matchPaused ? 1 : 0}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${idleCount}:${combatCount}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? `${hall.id}:${Math.ceil(hall.boostCooldown)}` : ''}|${fieldKey}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
     if (wristKey === this.lastWristKey) return false;

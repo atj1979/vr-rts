@@ -64,6 +64,9 @@ export class Sfx {
   private tensionLevel = 0;
   private pulseAccum = 0;
   private pulseStep = 0;
+  private calmAccum = 0;
+  private calmStep = 0;
+  private duckUntil = 0;
   private biomeId = 'shattered-mesa';
   private noiseBuf: AudioBuffer | null = null;
   private wsGain: GainNode | null = null;
@@ -324,6 +327,7 @@ export class Sfx {
   rivalHorn(place: CuePlace | undefined, skin: FactionSkin): void {
     const bus = this.bus(place, 'alarm');
     if (!this.ctx || !this.master) return;
+    this.duck(1.8);
     const dest = bus ?? this.master;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -348,11 +352,34 @@ export class Sfx {
   }
 
   win(): void {
+    this.duck(2.0);
     [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.22, 'sine', 0.08, undefined, i * 0.08));
   }
 
   lose(): void {
+    this.duck(2.0);
     [392, 349, 311, 220].forEach((f, i) => this.tone(f, 0.28, 'triangle', 0.07, undefined, i * 0.1));
+  }
+
+  private duck(sec: number): void {
+    if (!this.ctx) return;
+    this.duckUntil = Math.max(this.duckUntil, this.ctx.currentTime + sec);
+  }
+
+  private swell(freq: number, dur: number, peak: number): void {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const amp = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    amp.gain.setValueAtTime(0.0005, t);
+    amp.gain.linearRampToValueAtTime(Math.max(0.001, peak), t + 0.35);
+    amp.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    osc.connect(amp);
+    amp.connect(this.master);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
   }
 
   /**
@@ -734,18 +761,37 @@ export class Sfx {
   }
 
   /**
-   * Advance the procedural battle-climax music pulse.
-   * Silent when calm (tension <= 0.35), muted, or paused; plays a subtle biome-tuned
-   * glass-marimba & low-drum rhythm during clashes, Obelisk contests, and sieges.
+   * Advance the procedural adaptive soundtrack:
+   * - Calm (tension <= 0.35): gentle biome-tuned harmonic swells breathing during economy building.
+   * - Combat (tension > 0.35): glass-marimba & muted tabletop drum pulse scaling with clash intensity.
+   * Ducks cleanly during horn/victory/defeat stingers.
    */
   tick(dt: number): void {
-    if (this.tensionLevel <= 0.35 || this.muted || !this.ctx || !this.master || this.ctx.state !== 'running') {
+    if (this.muted || !this.ctx || !this.master || this.ctx.state !== 'running') {
       this.pulseAccum = 0;
+      this.calmAccum = 0;
       return;
     }
+    if (this.ctx.currentTime < this.duckUntil) return;
+    const clampedDt = Math.min(0.1, dt);
+    if (this.tensionLevel <= 0.35) {
+      this.pulseAccum = 0;
+      this.calmAccum += clampedDt;
+      if (this.calmAccum >= 3.4) {
+        this.calmAccum -= 3.4;
+        const [root, fifth] = this.biomeFreqs(this.biomeId);
+        const ratios = [1, 1.5, 2, 1.25];
+        const mul = ratios[this.calmStep++ % ratios.length];
+        const calmScale = 1 - this.tensionLevel / 0.35;
+        this.swell(root * 2 * mul * 0.5, 2.4, 0.014 * Math.max(0.2, calmScale));
+        this.swell(fifth * mul, 2.1, 0.008 * Math.max(0.2, calmScale));
+      }
+      return;
+    }
+    this.calmAccum = 0;
     const intensity = Math.min(1, (this.tensionLevel - 0.35) / 0.65);
     const stepInterval = 0.48 - intensity * 0.16;
-    this.pulseAccum += Math.min(0.1, dt);
+    this.pulseAccum += clampedDt;
     if (this.pulseAccum < stepInterval) return;
     this.pulseAccum -= stepInterval;
 

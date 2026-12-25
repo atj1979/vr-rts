@@ -112,6 +112,34 @@ function check(cond: boolean, message: string): void {
   sim3.linkTether(0, sim3.tethers[0]!.id);
   const res3 = evaluateTrial(t3, sim3, latched3);
   check(res3.find((o) => o.id === 'link-tether')?.done === true, 'Trial III tracks linking a tether bridge');
+
+  // 5. Trial VI · Field Engineering
+  const t6 = CAMPAIGN_TRIALS[5];
+  check(!!t6 && t6.title.includes('Field Engineering'), 'Trial VI is Field Engineering');
+  if (t6) {
+    const sim6 = new Simulation(t6.seed, t6.mapId);
+    sim6.stats.drillsCompleted = 1;
+    const res6 = evaluateTrial(t6, sim6, new Set());
+    check(res6.find((o) => o.id === 'field-drill')?.done === true, 'Trial VI tracks completed field drill');
+  }
+}
+
+// 6. Rich Shards & Endless Waves mutators + playable Aegis faction
+{
+  const baseSim = new Simulation(1979, 'shattered-mesa', 'classic');
+  const richSim = new Simulation(1979, 'shattered-mesa', 'rich-shards');
+  check(richSim.players[0].shard === baseSim.players[0].shard + 150, 'rich-shards boosts starting shard stock');
+  check(richSim.nodes[0]!.amount === baseSim.nodes[0]!.amount * 2, 'rich-shards doubles initial node yield');
+
+  const endless = new Simulation(1979, 'shattered-mesa', 'endless-waves');
+  check(!endless.buildings.some((b) => b.owner === 1 && b.kind === 'foundry'), 'endless-waves removes enemy rig');
+  endless.time = 43;
+  endless.update(0.05);
+  check(endless.holdoutWave === 1 && endless.units.some((u) => u.owner === 1 && u.alive), 'endless-waves spawns escalating wave 1');
+  check(endless.winner === null, 'endless-waves keeps match active while player rig stands');
+
+  endless.playerFaction = 'aegis';
+  check(endless.playerFaction === 'aegis', 'playerFaction supports aegis');
 }
 
 if (failed) {
