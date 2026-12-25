@@ -209,6 +209,9 @@ export class Battlefield {
   private lipMat: THREE.MeshStandardMaterial | null = null;
   private chamberGroup: THREE.Group | null = null;
   private chamberGlassMat: THREE.MeshBasicMaterial | null = null;
+  private chamberTrimMat: THREE.MeshBasicMaterial | null = null;
+  private buildingPads: THREE.InstancedMesh;
+  private buildingPadCursor = 0;
   private grandGlasswright = false;
   private cornerCrowns: THREE.Mesh[] = [];
   private carries: THREE.InstancedMesh;
@@ -401,10 +404,22 @@ export class Battlefield {
         depthWrite: false,
         opacity: 0.62,
       }),
-      256,
+      320,
     );
     this.shadows.name = 'contact-shadows';
     this.shadows.renderOrder = 0;
+    this.buildingPads = this.makeInstances(
+      new THREE.BoxGeometry(1, 0.08, 1),
+      new THREE.MeshStandardMaterial({
+        color: '#2c333d',
+        roughness: 0.82,
+        metalness: 0.28,
+      }),
+      48,
+    );
+    this.buildingPads.name = 'building-foundation-pads';
+    this.buildingPads.count = 0;
+    this.buildingPads.raycast = () => {};
     this.shardsMesh = this.makeInstances(
       new THREE.OctahedronGeometry(0.11, 0),
       new THREE.MeshStandardMaterial({
@@ -976,7 +991,7 @@ export class Battlefield {
   }
 
   private pushShadow(x: number, y: number, z: number, sx: number, sz = sx): void {
-    if (this.shadowCursor >= 256) return;
+    if (this.shadowCursor >= 320) return;
     _pos.set(x, y + 0.025, z);
     _quat.identity();
     _scale.set(sx, 1, sz);
@@ -1232,13 +1247,21 @@ export class Battlefield {
     this.crackMarks = [];
     this.moteCursor = 0;
     this.shadowCursor = 0;
+    this.buildingPadCursor = 0;
     this.weldSparkT = Math.max(0, this.weldSparkT - dt);
     this.syncUnits(selected, dt);
     this.finishMotes();
     this.syncBuildings(selected);
+    this.buildingPads.count = this.buildingPadCursor;
+    this.buildingPads.instanceMatrix.needsUpdate = true;
     this.finishCracks();
     this.syncNodes();
     this.syncFeatures(selected);
+    // Ground biome landmarks with contact shadows (reuses existing shadows instanced mesh = 0 extra draw calls)
+    for (const site of this.sim.map.sites.props) {
+      const sy = this.sim.sampleHeight(site.x, site.z);
+      this.pushShadow(site.x, sy, site.z, 1.38 * site.scale);
+    }
     this.finishShadows();
     this.syncObelisk();
     this.env.update(dt, this.sim, this._focusPoint, focusDist);
@@ -1466,6 +1489,7 @@ export class Battlefield {
     if (this.plinthMat) this.plinthMat.color.set(theme.plinthColor);
     if (this.obeliskSocketMat) this.obeliskSocketMat.color.set(theme.underHullColor);
     if (this.chamberGlassMat) this.chamberGlassMat.color.set(theme.waterColor ?? theme.plinthColor).lerp(new THREE.Color('#243850'), 0.45);
+    if (this.chamberTrimMat) this.chamberTrimMat.color.set(theme.propAccent);
     this.syncTrimMaterial(theme.lipColor);
 
     this.mapRoot.add(buildTerrain(this.sim));
@@ -2094,6 +2118,13 @@ export class Battlefield {
       }
       if (!ghost) {
         this.pushShadow(cx + w / 2, y, cz + h / 2, w * 1.24, h * 1.24);
+        if (this.buildingPadCursor < 48) {
+          _pos.set(cx + w / 2, y + 0.025, cz + h / 2);
+          _quat.identity();
+          _scale.set(w + 0.24, 1, h + 0.24);
+          _matrix.compose(_pos, _quat, _scale);
+          this.buildingPads.setMatrixAt(this.buildingPadCursor++, _matrix);
+        }
       }
       const live = this.sim.buildingById(id);
       if (underBuild && !ghost && live && this.weldSparkT <= 0 && this.sim.countAssistants(live) > 0) {
@@ -2878,7 +2909,7 @@ export class Battlefield {
     });
     this.chamberGlassMat = glassMat;
 
-    // Real-scale octagonal chamber floor + brass compass ring around the tabletop pedestal
+    // Real-scale octagonal chamber floor + dual brass compass rings around the tabletop pedestal
     const floor = new THREE.Mesh(new THREE.CircleGeometry(5.2, 8), stone);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0.0;
@@ -2887,16 +2918,26 @@ export class Battlefield {
     compassRing.rotation.x = -Math.PI / 2;
     compassRing.position.set(0, 0.008, -0.45);
     group.add(compassRing);
+    const outerCompass = new THREE.Mesh(new THREE.RingGeometry(2.8, 2.88, 32), brass);
+    outerCompass.rotation.x = -Math.PI / 2;
+    outerCompass.position.set(0, 0.008, -0.45);
+    group.add(outerCompass);
 
-    // 8 architectural arched basalt ribs + twilight stained-glass bays (3 instanced meshes = 21 fewer draw calls)
+    // 8 architectural arched basalt ribs + twilight stained-glass bays + deck-trim accent strips + diagonal braces
+    const trimMat = new THREE.MeshBasicMaterial({ color: '#6fe6dc', transparent: true, opacity: 0.42 });
+    this.chamberTrimMat = trimMat;
     const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 3.6, 0.28), stone, 8);
     const caps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 0.1, 0.36), brass, 8);
+    const trims = new THREE.InstancedMesh(new THREE.BoxGeometry(0.04, 2.2, 0.04), trimMat, 8);
+    const braces = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 1.65, 0.14), stone, 8);
     const panes = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.4, 2.7), glassMat, 8);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
+    const qTilt = new THREE.Quaternion();
     const p = new THREE.Vector3();
     const s = new THREE.Vector3(1, 1, 1);
     const up = new THREE.Vector3(0, 1, 0);
+    const rightAxis = new THREE.Vector3(1, 0, 0);
     const r = 4.6;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
@@ -2907,6 +2948,12 @@ export class Battlefield {
       ribs.setMatrixAt(i, m);
       m.compose(p.set(x, 2.55, z), q, s);
       caps.setMatrixAt(i, m);
+      m.compose(p.set(Math.sin(a) * (r - 0.14), 1.35, -Math.cos(a) * (r - 0.14) - 0.45), q, s);
+      trims.setMatrixAt(i, m);
+      qTilt.setFromAxisAngle(rightAxis, -0.78);
+      q.setFromAxisAngle(up, -a).multiply(qTilt);
+      m.compose(p.set(Math.sin(a) * 3.72, 3.05, -Math.cos(a) * 3.72 - 0.45), q, s);
+      braces.setMatrixAt(i, m);
 
       const pa = a + Math.PI / 8;
       q.setFromAxisAngle(up, -pa);
@@ -2915,8 +2962,10 @@ export class Battlefield {
     }
     ribs.instanceMatrix.needsUpdate = true;
     caps.instanceMatrix.needsUpdate = true;
+    trims.instanceMatrix.needsUpdate = true;
+    braces.instanceMatrix.needsUpdate = true;
     panes.instanceMatrix.needsUpdate = true;
-    group.add(ribs, caps, panes);
+    group.add(ribs, caps, trims, braces, panes);
 
     // Overhead brass oculus ring framing sky light softly
     const oculus = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.06, 8, 24), brass);
@@ -3031,6 +3080,25 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
     if (surf === SURFACE_CAUSEWAY) _color.lerp(roadTint, 0.24);
     else if (surf === SURFACE_SCREE) _color.lerp(screeTint, 0.32);
     else if (surf === SURFACE_RESONANT) _color.lerp(padTint, 0.42);
+
+    // Macro storytelling: subtle Command Rig landing pad aprons & worn diagonal haul tracks to Fusion Core
+    const dryFloor = !sf || h > sf.level + 0.12;
+    if (dryFloor) {
+      const dBaseA = Math.hypot(x - 6.5, z - 6.5);
+      const dBaseB = Math.hypot(x - 33.5, z - 33.5);
+      const dApron = Math.min(dBaseA, dBaseB);
+      if (dApron < 4.6) {
+        const ringBand = Math.max(0, 1 - Math.abs(dApron - 3.3) / 0.9);
+        const padFill = Math.max(0, 1 - dApron / 4.6);
+        _color.lerp(screeTint, ringBand * 0.2 + padFill * 0.08);
+      }
+      const diagDist = Math.abs(x - z) * Math.SQRT1_2;
+      const alongDiag = x + z;
+      if (diagDist < 1.65 && alongDiag > 16 && alongDiag < 64) {
+        const fade = (1 - diagDist / 1.65) * (Math.sin(((alongDiag - 16) / 48) * Math.PI) * 0.65 + 0.35);
+        _color.lerp(roadTint, fade * 0.14);
+      }
+    }
 
     // Physical shoreline / liquid-edge transition around water, magma, or ice plane
     if (sf) {

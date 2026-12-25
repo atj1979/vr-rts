@@ -444,7 +444,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     } else {
       const meta = sceneMeta(sceneId);
       const kind = meta?.building ?? 'foundry';
-      inst.enter(0, kind, meta ? meta.id : 'any', opts);
+      inst.enter(0, kind, meta ? meta.id : 'any', { ...opts, mapId: session.mapId });
     }
     sfx.resume();
     sfx.select();
@@ -3096,11 +3096,11 @@ class Match {
     this.sfx.resume();
     this.sfx.select(); this.feel('select');
     if (this.training) {
-      this.training.enter(building.id, building.kind, sceneId);
+      this.training.enter(building.id, building.kind, sceneId, { mapId: this.sim.map.mapId });
     } else {
       void this.loadTraining().then((inst) => {
         if (!inst.active && building.alive && building.boostCooldown <= 0) {
-          inst.enter(building.id, building.kind, sceneId);
+          inst.enter(building.id, building.kind, sceneId, { mapId: this.sim.map.mapId });
         }
       });
     }

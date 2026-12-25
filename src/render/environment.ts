@@ -450,9 +450,9 @@ export class EnvironmentLayer {
     this.propGroup.name = 'biome-props';
     mapRoot.add(this.propGroup);
 
-    // 4. Biome-specific Weather Particles (delicate scale so VR close-ups stay crisp)
+    // 4. Biome-specific Directional Weather Streaks (tapered crystals/sparks/wind streaks)
     this.weatherMesh = new THREE.InstancedMesh(
-      new THREE.OctahedronGeometry(0.048, 0),
+      new THREE.ConeGeometry(0.022, 0.13, 4),
       new THREE.MeshBasicMaterial({ color: '#ffe4a8', transparent: true, opacity: 0.56, depthWrite: false }),
       WEATHER_COUNT,
     );
@@ -742,6 +742,7 @@ export class EnvironmentLayer {
           this.floorTex.offset.y = (this.time * 0.015) % 1;
         }
         mat.opacity = 0.54 + Math.sin(this.time * 2.0) * 0.05;
+        mat.roughness = 0.14 + Math.sin(this.time * 1.5) * 0.04;
       } else if (this.floorKind === 'magma') {
         if (this.floorTex) {
           this.floorTex.offset.x = (this.time * 0.012) % 1;
@@ -750,6 +751,7 @@ export class EnvironmentLayer {
         mat.emissiveIntensity = 0.62 + Math.sin(this.time * 2.4) * 0.14;
       } else if (this.floorKind === 'ice') {
         mat.emissiveIntensity = 0.18 + Math.sin(this.time * 1.1) * 0.04;
+        mat.roughness = 0.1 + Math.sin(this.time * 0.9) * 0.03;
       }
     }
 
@@ -814,7 +816,15 @@ export class EnvironmentLayer {
         sz = 0.45;
       }
       _pos.set(x, y, z);
-      _euler.set(0, this.time * 0.4 + i, 0);
+      if (weather === 'snow') {
+        _euler.set(0.18, this.time * 0.5 + i, -0.52);
+      } else if (weather === 'embers' || weather === 'wisps') {
+        _euler.set(0.08 * Math.sin(this.time * 2 + i), this.time * 0.6 + i, 0.08 * Math.cos(this.time * 1.7 + i));
+      } else if (weather === 'mist') {
+        _euler.set(0, this.time * 0.15 + i, Math.PI / 2);
+      } else {
+        _euler.set(0, 0.1, -Math.PI / 2);
+      }
       _quat.setFromEuler(_euler);
       _scale.set(sx, sy, sz);
       _mat.compose(_pos, _quat, _scale);
