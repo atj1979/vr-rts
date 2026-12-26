@@ -5,8 +5,6 @@ import {
   BUILDING_STATS,
   GUILD_LIVERIES,
   isRelicKind,
-  MAP_H,
-  MAP_W,
   RESOURCE_ASSET_ID,
   RESOURCE_COLOR,
   UNIT_KINDS,
@@ -49,7 +47,24 @@ import { EnvironmentLayer } from './environment.ts';
 import { attachMicroDetail, getBiomeMesoMaps, setDetailTableScale } from './detail-maps.ts';
 import type { MapPoint } from '../sim/phase2.ts';
 
-const MAX = 180;
+const MAX = 256;
+const SKINNED_CAP = 72;
+const TERRAIN_CHUNK = 64;
+const TERRAIN_LOD0_DIST = 96;
+const TERRAIN_LOD1_DIST = 116;
+const MAX_LOD0_BUILDS_PER_FRAME = 2;
+
+interface TerrainChunk {
+  group: THREE.Group;
+  cx: number;
+  cz: number;
+  x0: number;
+  z0: number;
+  cw: number;
+  ch: number;
+  lod1Mesh: THREE.Mesh;
+  lod0Mesh: THREE.Mesh | null;
+}
 const TEAM = [new THREE.Color(GUILD_LIVERIES.sunburst.color), new THREE.Color(GUILD_LIVERIES.amethyst.color)];
 const HULL = [new THREE.Color(GUILD_LIVERIES.sunburst.lumenHull), new THREE.Color(GUILD_LIVERIES.amethyst.umbraHull)];
 const LANCE_GLOW = new THREE.Color('#9ef5ff');
@@ -241,6 +256,13 @@ export class Battlefield {
   private featureMeshes = new Map<number, THREE.Group>();
   private fogMesh: THREE.Mesh | null = null;
   private fogColors: Float32Array | null = null;
+  private fogTex: THREE.DataTexture | null = null;
+  private fogTexData: Uint8Array | null = null;
+  private terrainChunks: TerrainChunk[] = [];
+  private terrainSharedMat: THREE.MeshStandardMaterial | null = null;
+  private tableDressGroup = new THREE.Group();
+  private dressedW = 0;
+  private dressedH = 0;
   private rings: THREE.InstancedMesh;
   private umbraRings: THREE.InstancedMesh;
   private bars: THREE.InstancedMesh;
@@ -367,11 +389,11 @@ export class Battlefield {
   private lod0Buildings = 0;
   private lod1Buildings = 0;
   private readonly _camWorldPos = new THREE.Vector3();
-  private readonly _camMapPos = new THREE.Vector3(MAP_W / 2, 22, MAP_H / 2 + 18);
+  private readonly _camMapPos = new THREE.Vector3(20, 22, 38);
   private readonly _camForward = new THREE.Vector3();
   private readonly _camForwardMap = new THREE.Vector3();
-  private readonly _focusPoint = new THREE.Vector3(MAP_W / 2, 0.5, MAP_H / 2);
-  private readonly _focusSummary = { x: MAP_W / 2, z: MAP_H / 2, span: 16 };
+  private readonly _focusPoint = new THREE.Vector3(20, 0.5, 20);
+  private readonly _focusSummary = { x: 20, z: 20, span: 16 };
   private readonly _tmpMatInv = new THREE.Matrix4();
 
   private readonly rootScene: THREE.Scene;
@@ -389,7 +411,7 @@ export class Battlefield {
     scene.add(this.table);
     this.leanPivot.name = 'table-lean';
     this.table.add(this.leanPivot);
-    this.mapRoot.position.set(-MAP_W / 2, 0, -MAP_H / 2);
+    this.mapRoot.position.set(-sim.map.w / 2, 0, -sim.map.h / 2);
     this.leanPivot.add(this.mapRoot);
     this.coachCanvas.width = 1024;
     this.coachCanvas.height = 192;
@@ -400,36 +422,38 @@ export class Battlefield {
       new THREE.MeshBasicMaterial({ map: this.coachTex, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     );
     this.coachMesh.name = 'coach-plaque';
-    this.coachMesh.position.set(0, 1.7, MAP_H / 2 + 0.85);
+    this.coachMesh.position.set(0, 1.7, sim.map.h / 2 + 0.85);
     this.coachMesh.visible = false;
     this.leanPivot.add(this.coachMesh);
-    this.dressTable();
+    this.tableDressGroup.name = 'table-dress';
+    this.table.add(this.tableDressGroup);
+    this.dressTable(sim.map.w, sim.map.h);
     this.env = new EnvironmentLayer(scene, this.mapRoot);
     this.phase2 = new Phase2Fx(this.mapRoot);
     this.phase3 = new Phase3Fx(this.mapRoot);
     this.phase4 = new Phase4Fx(this.mapRoot);
     this.chamberGroup = this.buildCommandChamber();
     scene.add(this.chamberGroup);
-    this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 20), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 96);
-    this.umbraRings = this.makeInstances(new THREE.RingGeometry(0.44, 0.59, 6), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 48);
-    this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide, depthWrite: false }), 80);
+    this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 20), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 160);
+    this.umbraRings = this.makeInstances(new THREE.RingGeometry(0.44, 0.59, 6), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 128);
+    this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide, depthWrite: false }), 160);
     this.bars.renderOrder = 3;
     this.barBacks = this.makeInstances(
       new THREE.PlaneGeometry(1, 0.16),
       new THREE.MeshBasicMaterial({ color: '#0c1016', transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false }),
-      80,
+      160,
     );
     this.barBacks.renderOrder = 2;
     this.barBacks.name = 'health-bar-backs';
     this.cracks = this.makeInstances(
       new THREE.BoxGeometry(0.14, 1, 0.045),
       new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.92, depthWrite: false }),
-      96,
+      160,
     );
     this.motes = this.makeInstances(
       new THREE.OctahedronGeometry(0.11, 0),
       new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.95, depthWrite: false }),
-      48,
+      64,
     );
     this.motes.name = 'idle-motes';
     this.compassTicks = this.makeInstances(
@@ -454,7 +478,7 @@ export class Battlefield {
     this.rangeRing.name = 'range-ring';
     this.mapRoot.add(this.rangeRing);
     this.buildObelisk();
-    this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 80);
+    this.carries = this.makeInstances(new THREE.OctahedronGeometry(0.1, 0), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.4, roughness: 0.2 }), 128);
     this.boltsMesh = this.makeInstances(new THREE.CylinderGeometry(0.04, 0.015, 1, 5), new THREE.MeshBasicMaterial({ color: '#ffffff' }), 48);
     this.beamsMesh = this.makeInstances(
       new THREE.CylinderGeometry(0.055, 0.055, 1, 6),
@@ -498,7 +522,7 @@ export class Battlefield {
         roughness: 0.82,
         metalness: 0.28,
       }),
-      48,
+      128,
     );
     this.buildingPads.name = 'building-foundation-pads';
     this.buildingPads.count = 0;
@@ -558,7 +582,7 @@ export class Battlefield {
     this.vetBadges = this.makeInstances(
       new THREE.OctahedronGeometry(0.11, 0),
       new THREE.MeshBasicMaterial({ color: '#ffe066', depthWrite: false }),
-      48,
+      96,
     );
     this.vetBadges.name = 'veteran-badges';
     this.vetBadges.raycast = () => {};
@@ -816,7 +840,7 @@ export class Battlefield {
     plane.rotation.x = -Math.PI / 2;
     plane.position.y = 0.01;
     group.add(frame, plane);
-    group.position.set(MAP_W / 2 - 4.2, 0.42, MAP_H / 2 + 4.3);
+    group.position.set(this.sim.map.w / 2 - 4.2, 0.42, this.sim.map.h / 2 + 4.3);
     group.rotation.x = 0.36;
     group.visible = this.vr;
     this.leanPivot.add(group);
@@ -907,7 +931,7 @@ export class Battlefield {
     }
     swap(this.obeliskRing, new THREE.RingGeometry(4.25, 4.48, seg(36)));
     swap(this.obeliskHalo, new THREE.TorusGeometry(0.46, 0.035, seg(6, 24), seg(18)));
-    swap(this.lowerRing, new THREE.TorusGeometry(MAP_W * 0.42, 0.24, seg(6, 24), seg(36)));
+    swap(this.lowerRing, new THREE.TorusGeometry(this.sim.map.w * 0.42, 0.24, seg(6, 24), seg(36)));
     for (const crown of this.cornerCrowns) {
       swap(crown, new THREE.TorusGeometry(0.42, 0.055, seg(6, 24), seg(14)));
     }
@@ -932,7 +956,7 @@ export class Battlefield {
   cameraFocus(): { x: number; z: number; span: number } {
     this._focusSummary.x = this._focusPoint.x;
     this._focusSummary.z = this._focusPoint.z;
-    this._focusSummary.span = Math.max(4, Math.min(MAP_W, this._camMapPos.distanceTo(this._focusPoint) * 0.65));
+    this._focusSummary.span = Math.max(4, Math.min(this.sim.map.w, this._camMapPos.distanceTo(this._focusPoint) * 0.65));
     return this._focusSummary;
   }
 
@@ -1011,14 +1035,14 @@ export class Battlefield {
   /** Bright 3D point flash at a muzzle plus a tight ground bounce ring. */
   addMuzzle(x: number, z: number, color: string): void {
     this.addWave(x, z, 0.22, color, 0.09);
-    const y = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z))) + 0.54;
+    const y = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z))) + 0.54;
     this.muzzleFx.push({ x, y, z, life: 0.11, maxLife: 0.11, color, scale: 1.0 });
     if (this.muzzleFx.length > 32) this.muzzleFx.shift();
   }
 
   /** Soft rising smoke puffs for damaged halls and collapsed structures. */
   addSmoke(x: number, z: number, count: number, color = '#332f35', scale = 1): void {
-    const baseY = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z))) + 0.55;
+    const baseY = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z))) + 0.55;
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spread = Math.random() * 0.45 * scale;
@@ -1071,7 +1095,7 @@ export class Battlefield {
 
   /** Burst faceted glass-and-brass shards with gravity + tabletop bounce (1 GPU draw call). */
   addBurst(x: number, z: number, count: number, color: string, speed = 2.6, scale = 1): void {
-    const baseY = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z))) + 0.35;
+    const baseY = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z))) + 0.35;
     for (let i = 0; i < count; i++) {
       const ang = (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.55;
       const spd = speed * (0.45 + Math.random() * 0.85);
@@ -1336,7 +1360,7 @@ export class Battlefield {
       select: '#f4efe4',
     };
     this.cursorRing.visible = true;
-    const h = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z)));
+    const h = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z)));
     this.cursorRing.position.set(x, h + 0.09, z);
     const freq = tone === 'attack' ? 10 : tone === 'build' ? 5 : 6.5;
     const amp = tone === 'attack' ? 0.11 : 0.07;
@@ -1470,8 +1494,8 @@ export class Battlefield {
       this.sweepBubble.visible = false;
       return;
     }
-    const clampedX = Math.max(0, Math.min(MAP_W, cx));
-    const clampedZ = Math.max(0, Math.min(MAP_H, cz));
+    const clampedX = Math.max(0, Math.min(this.sim.map.w, cx));
+    const clampedZ = Math.max(0, Math.min(this.sim.map.h, cz));
     const y = this.sim.sampleHeight(clampedX, clampedZ) + 0.06;
     this.sweepBubble.visible = true;
     this.sweepBubble.position.set(clampedX, y, clampedZ);
@@ -1483,7 +1507,7 @@ export class Battlefield {
       this.fieldTargetRing.visible = false;
       return;
     }
-    const h = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, target.x)), Math.max(0, Math.min(MAP_H, target.z)));
+    const h = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, target.x)), Math.max(0, Math.min(this.sim.map.h, target.z)));
     this.fieldTargetRing.visible = true;
     this.fieldTargetRing.position.set(target.x, h + 0.14, target.z);
     const pulse = 1 + Math.sin(this.time * 5.2) * 0.1;
@@ -1500,7 +1524,7 @@ export class Battlefield {
       return;
     }
     this.rangeRing.visible = true;
-    const h = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z)));
+    const h = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z)));
     this.rangeRing.position.set(x, h + 0.08, z);
     this.rangeRing.scale.setScalar(radius);
     const mat = this.rangeRing.material as THREE.MeshBasicMaterial;
@@ -1573,7 +1597,7 @@ export class Battlefield {
         this.hoverCardTex.needsUpdate = true;
       }
     }
-    const y = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, x)), Math.max(0, Math.min(MAP_H, z)));
+    const y = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z)));
     this.hoverCard.position.set(x, y + 2.65, z);
     this.hoverCard.visible = true;
   }
@@ -1601,8 +1625,8 @@ export class Battlefield {
       attack: '#ff7373',
       build: '#f0c27a',
     };
-    const startY = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, fromX)), Math.max(0, Math.min(MAP_H, fromZ))) + 0.55;
-    const endY = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, toX)), Math.max(0, Math.min(MAP_H, toZ))) + 0.14;
+    const startY = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, fromX)), Math.max(0, Math.min(this.sim.map.h, fromZ))) + 0.55;
+    const endY = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, toX)), Math.max(0, Math.min(this.sim.map.h, toZ))) + 0.14;
     const lift = Math.min(3.4, 0.75 + dist * 0.2);
     const segs = 16;
     for (let i = 0; i <= segs; i++) {
@@ -1899,21 +1923,21 @@ export class Battlefield {
     this._camForwardMap.copy(this._camForward).transformDirection(this._tmpMatInv).normalize();
     if (this._camForwardMap.y < -0.05) {
       const t = (0.5 - this._camMapPos.y) / this._camForwardMap.y;
-      if (t > 0 && t < 160) {
+      if (t > 0 && t < 640) {
         this._focusPoint.set(
-          Math.max(0, Math.min(MAP_W, this._camMapPos.x + this._camForwardMap.x * t)),
+          Math.max(0, Math.min(this.sim.map.w, this._camMapPos.x + this._camForwardMap.x * t)),
           0.5,
-          Math.max(0, Math.min(MAP_H, this._camMapPos.z + this._camForwardMap.z * t)),
+          Math.max(0, Math.min(this.sim.map.h, this._camMapPos.z + this._camForwardMap.z * t)),
         );
         return this._camMapPos.distanceTo(this._focusPoint);
       }
     }
     this._focusPoint.set(
-      Math.max(0, Math.min(MAP_W, this._camMapPos.x)),
+      Math.max(0, Math.min(this.sim.map.w, this._camMapPos.x)),
       0.5,
-      Math.max(0, Math.min(MAP_H, this._camMapPos.z)),
+      Math.max(0, Math.min(this.sim.map.h, this._camMapPos.z)),
     );
-    return Math.max(2, Math.hypot(this._camMapPos.x - MAP_W / 2, this._camMapPos.y - 0.5, this._camMapPos.z - MAP_H / 2));
+    return Math.max(2, Math.hypot(this._camMapPos.x - this.sim.map.w / 2, this._camMapPos.y - 0.5, this._camMapPos.z - this.sim.map.h / 2));
   }
 
   private updateDistanceLod(focusDist: number): void {
@@ -1946,6 +1970,38 @@ export class Battlefield {
     }
     this.lod0Buildings = b0;
     this.lod1Buildings = b1;
+    this.updateTerrainChunkLod();
+  }
+
+  private updateTerrainChunkLod(): void {
+    if (this.terrainChunks.length === 0) return;
+    const camX = this._camMapPos.x;
+    const camZ = this._camMapPos.z;
+    const lod0Sq = TERRAIN_LOD0_DIST * TERRAIN_LOD0_DIST;
+    const lod1Sq = TERRAIN_LOD1_DIST * TERRAIN_LOD1_DIST;
+    let built = 0;
+    for (let i = 0; i < this.terrainChunks.length; i++) {
+      const ch = this.terrainChunks[i];
+      const dx = ch.cx - camX;
+      const dz = ch.cz - camZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 <= lod0Sq) {
+        if (!ch.lod0Mesh && built < MAX_LOD0_BUILDS_PER_FRAME && this.terrainSharedMat) {
+          ch.lod0Mesh = buildTerrainChunkMesh(this.sim, this.terrainSharedMat, ch.x0, ch.z0, ch.cw, ch.ch, ch.cw);
+          ch.group.add(ch.lod0Mesh);
+          built++;
+        }
+        if (ch.lod0Mesh) {
+          ch.lod0Mesh.visible = true;
+          ch.lod1Mesh.visible = false;
+        } else {
+          ch.lod1Mesh.visible = true;
+        }
+      } else if (d2 >= lod1Sq) {
+        if (ch.lod0Mesh) ch.lod0Mesh.visible = false;
+        ch.lod1Mesh.visible = true;
+      }
+    }
   }
 
   private applyLodNear(root: THREE.Object3D, near: boolean): void {
@@ -2080,7 +2136,15 @@ export class Battlefield {
     if (this.fogMesh) {
       this.mapRoot.remove(this.fogMesh);
       disposeObject(this.fogMesh);
+      this.fogMesh = null;
     }
+    if (this.fogTex) {
+      this.fogTex.dispose();
+      this.fogTex = null;
+      this.fogTexData = null;
+    }
+    this.terrainChunks = [];
+    this.terrainSharedMat = null;
     for (const mesh of this.nodeMeshes.values()) {
       this.mapRoot.remove(mesh);
       disposeObject(mesh);
@@ -2092,6 +2156,16 @@ export class Battlefield {
     }
     this.featureMeshes.clear();
 
+    const w = this.sim.map.w;
+    const h = this.sim.map.h;
+    this.mapRoot.position.set(-w / 2, 0, -h / 2);
+    this.coachMesh.position.set(0, 1.7, h / 2 + 0.85);
+    if (this.rimMinimapGroup) {
+      this.rimMinimapGroup.position.set(w / 2 - 4.2, 0.42, h / 2 + 4.3);
+    }
+    if (this.dressedW !== w || this.dressedH !== h) {
+      this.dressTable(w, h);
+    }
     const theme = BIOME_THEMES[this.sim.map.mapId];
     if (this.plinthMat) this.plinthMat.color.set(theme.plinthColor);
     if (this.obeliskSocketMat) this.obeliskSocketMat.color.set(theme.underHullColor);
@@ -2099,9 +2173,12 @@ export class Battlefield {
     if (this.chamberTrimMat) this.chamberTrimMat.color.set(theme.propAccent);
     this.syncTrimMaterial(theme.lipColor);
 
-    this.mapRoot.add(buildTerrain(this.sim));
+    const terrain = buildTerrain(this.sim);
+    this.terrainChunks = terrain.chunks;
+    this.terrainSharedMat = terrain.sharedMat;
+    this.mapRoot.add(terrain.obj);
     this.env.applyBiome(this.sim);
-    this.phase3.applyBiome(this.sim.map.mapId);
+    this.phase3.applyBiome(this.sim.map.mapId, w, h);
     this.lodTimer = 1;
     for (const decoMesh of buildBiomeDecor(this.sim)) this.mapRoot.add(decoMesh);
     if (this.sim.map.sites.resonantPads.length) {
@@ -2130,6 +2207,8 @@ export class Battlefield {
     const fog = buildFog(this.sim);
     this.fogMesh = fog.mesh;
     this.fogColors = fog.colors;
+    this.fogTex = fog.tex;
+    this.fogTexData = fog.texData;
     this.mapRoot.add(fog.mesh);
     for (const node of this.sim.nodes) {
       this.attachNode(node);
@@ -2210,7 +2289,7 @@ export class Battlefield {
       if (selected.has(feat.id)) {
         const y = this.sim.sampleHeight(feat.cx + 0.5, feat.cz + 0.5);
         const featColor = biomeFeatureStyle(this.sim.map.mapId, feat.kind).color;
-        if (this.rings.count < 96) {
+        if (this.rings.count < 160) {
           const idx = this.rings.count;
           _pos.set(feat.cx + 0.5, y + 0.06, feat.cz + 0.5);
           _quat.identity();
@@ -2281,9 +2360,60 @@ export class Battlefield {
   }
 
   private syncFog(): void {
-    if (!this.fogMesh || !this.fogColors || this.fogSeen === this.sim.fogSerial) return;
+    if (!this.fogMesh || this.fogSeen === this.sim.fogSerial) return;
     this.fogSeen = this.sim.fogSerial;
     const fog = this.sim.fog[0];
+    if (this.fogTex && this.fogTexData) {
+      const data = this.fogTexData;
+      const diff = this.sim.consumeFogChanges();
+      if (diff.full) {
+        for (let i = 0; i < fog.length; i++) {
+          const state = fog[i];
+          const o = i * 4;
+          if (state === 2) {
+            data[o] = 0;
+            data[o + 1] = 0;
+            data[o + 2] = 0;
+            data[o + 3] = 0;
+          } else if (state === 1) {
+            data[o] = 13;
+            data[o + 1] = 18;
+            data[o + 2] = 26;
+            data[o + 3] = 128;
+          } else {
+            data[o] = 5;
+            data[o + 1] = 6;
+            data[o + 2] = 10;
+            data[o + 3] = 240;
+          }
+        }
+      } else {
+        for (let k = 0; k < diff.cells.length; k++) {
+          const i = diff.cells[k];
+          const state = fog[i];
+          const o = i * 4;
+          if (state === 2) {
+            data[o] = 0;
+            data[o + 1] = 0;
+            data[o + 2] = 0;
+            data[o + 3] = 0;
+          } else if (state === 1) {
+            data[o] = 13;
+            data[o + 1] = 18;
+            data[o + 2] = 26;
+            data[o + 3] = 128;
+          } else {
+            data[o] = 5;
+            data[o + 1] = 6;
+            data[o + 2] = 10;
+            data[o + 3] = 240;
+          }
+        }
+      }
+      this.fogTex.needsUpdate = true;
+      return;
+    }
+    if (!this.fogColors) return;
     const colors = this.fogColors;
     for (let i = 0; i < fog.length; i++) {
       const state = fog[i];
@@ -2390,7 +2520,7 @@ export class Battlefield {
         }
       }
     }
-    if (this.unitPoses.size > 220) {
+    if (this.unitPoses.size > 320) {
       for (const id of this.unitPoses.keys()) {
         if (!this.sim.unitById(id)?.alive) this.unitPoses.delete(id);
       }
@@ -2405,9 +2535,16 @@ export class Battlefield {
       if (!batch) continue;
       const count = Math.min(list.length, MAX);
       // On Quest VR, switch large unit crowds (>14 of a kind) to the 1-draw-call GPU-instanced LOD1 mesh.
-      const useInstanced = !batch.asset.skinnedTemplate || (this.vr && count > 14 && !!batch.asset.geometry);
-      if (!useInstanced) {
-        this.syncSkinned(batch, list, count, dt, selected);
+      const fullInstanced = !batch.asset.skinnedTemplate || (this.vr && count > 14 && !!batch.asset.geometry);
+      const hybridOverflow = !fullInstanced && count > SKINNED_CAP && !!batch.asset.geometry;
+      if (hybridOverflow) {
+        const cx = this._camMapPos.x;
+        const cz = this._camMapPos.z;
+        list.sort((a, b) => (a.x - cx) ** 2 + (a.z - cz) ** 2 - ((b.x - cx) ** 2 + (b.z - cz) ** 2));
+      }
+      const skinnedCount = fullInstanced ? 0 : Math.min(count, SKINNED_CAP);
+      if (!fullInstanced) {
+        this.syncSkinned(batch, list, skinnedCount, dt, selected);
       } else if (batch.skinnedById.size > 0) {
         for (const slot of batch.skinnedById.values()) {
           slot.mixer.stopAllAction();
@@ -2418,7 +2555,8 @@ export class Battlefield {
         }
         batch.skinnedById.clear();
       }
-      batch.mesh.count = useInstanced ? count : 0;
+      const instancedCount = fullInstanced ? count : hybridOverflow ? count - skinnedCount : 0;
+      batch.mesh.count = instancedCount;
       for (let i = 0; i < count; i++) {
         const unit = list[i];
         const pose = this.unitPoses.get(unit.id);
@@ -2436,25 +2574,27 @@ export class Battlefield {
         const s = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
         _scale.setScalar(s);
         _matrix.compose(_pos, _quat, _scale);
-        if (useInstanced) {
-          batch.mesh.setMatrixAt(i, _matrix);
+        const drawInstanced = fullInstanced || (hybridOverflow && i >= skinnedCount);
+        if (drawInstanced) {
+          const dst = fullInstanced ? i : i - skinnedCount;
+          batch.mesh.setMatrixAt(dst, _matrix);
           const frac = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
           const kiln = this.sim.kilnOf(unit.owner);
           woundTint(TEAM[unit.owner], unit.alive ? frac : 1, unit.flash, _color);
           if (unit.alive && unit.flash <= 0 && unit.kind === 'dart' && kiln === 'lance') {
             _color.lerp(LANCE_GLOW, 0.24);
           }
-          batch.team.setXYZ(i, _color.r, _color.g, _color.b);
+          batch.team.setXYZ(dst, _color.r, _color.g, _color.b);
           _color.copy(HULL[unit.owner]);
           if (unit.alive && (unit.kind === 'rampart' || unit.kind === 'bastion') && kiln === 'plate') {
             _color.lerp(PLATE_TRIM, unit.owner === 0 ? 0.22 : 0.16);
           }
-          batch.hull.setXYZ(i, _color.r, _color.g, _color.b);
+          batch.hull.setXYZ(dst, _color.r, _color.g, _color.b);
           const state = unit.anim === 'walk' ? 1 : unit.anim === 'attack' ? 2 : unit.anim === 'gather' || unit.anim === 'build' ? 3 : 0;
           const isSelected = selected.has(unit.id);
           const isHovered = !this.vr && this.hoverTarget?.kind === 'unit' && this.hoverTarget.id === unit.id;
           const selVal = isSelected && isHovered ? 1.5 : isSelected ? 1.0 : isHovered ? (unit.owner === 1 ? 2.5 : 0.5) : 0.0;
-          batch.anim.setXYZ(i, unit.animPhase, state, selVal);
+          batch.anim.setXYZ(dst, unit.animPhase, state, selVal);
         }
         if (selected.has(unit.id)) {
           _pos.y = y + 0.05;
@@ -2462,11 +2602,11 @@ export class Battlefield {
           _scale.set(rs, 1, rs);
           _quat.identity();
           _matrix.compose(_pos, _quat, _scale);
-          if (unit.owner === 0 && ring < 80) {
+          if (unit.owner === 0 && ring < 140) {
             this.rings.setMatrixAt(ring, _matrix);
             this.rings.setColorAt(ring, TEAM[0]);
             ring++;
-          } else if (unit.owner === 1 && umbraRing < 48) {
+          } else if (unit.owner === 1 && umbraRing < 120) {
             this.umbraRings.setMatrixAt(umbraRing, _matrix);
             this.umbraRings.setColorAt(umbraRing, TEAM[1]);
             umbraRing++;
@@ -2476,7 +2616,7 @@ export class Battlefield {
           const frac = Math.max(0.05, unit.hp / Math.max(1, unit.hpMax));
           this.pushHealthBar(unit.x, y + 1.02, unit.z, 0.72, frac, _color.setRGB(1 - frac, frac, 0.25));
         }
-        if (unit.alive && unit.kills >= 3 && vet < 48) {
+        if (unit.alive && unit.kills >= 3 && vet < 96) {
           _pos.set(unit.x, y + 1.24 + Math.sin(this.time * 3.5 + unit.id) * 0.03, unit.z);
           _quat.setFromAxisAngle(_up, this.time * 2.0 + unit.id);
           _scale.set(1.15, 0.55, 1.15);
@@ -2490,7 +2630,7 @@ export class Battlefield {
         }
         if (
           unit.alive && unit.owner === 0 && unit.kind === 'courier'
-          && !unit.order && !unit.hold && !unit.carry && this.moteCursor < 48
+          && !unit.order && !unit.hold && !unit.carry && this.moteCursor < 64
         ) {
           const bob = Math.sin(this.time * 3 + unit.id) * 0.05;
           _pos.set(unit.x, y + 1.05 + bob, unit.z);
@@ -2500,7 +2640,7 @@ export class Battlefield {
           this.motes.setMatrixAt(this.moteCursor, _matrix);
           this.moteCursor++;
         }
-        if (unit.alive && unit.carry && carry < 80) {
+        if (unit.alive && unit.carry && carry < 128) {
           const at = batch.asset.sidecar.attachments.carry;
           const unitScale = unitScaleFor(unit.kind);
           _pos.set(at[0] * unitScale, at[1] * unitScale, at[2] * unitScale).applyQuaternion(_quat.setFromAxisAngle(_up, unit.yaw));
@@ -2514,7 +2654,7 @@ export class Battlefield {
           carry++;
         }
       }
-      if (useInstanced && count > 0) {
+      if (instancedCount > 0) {
         batch.mesh.instanceMatrix.needsUpdate = true;
         batch.anim.needsUpdate = true;
         batch.team.needsUpdate = true;
@@ -2601,7 +2741,7 @@ export class Battlefield {
   private syncSkinned(batch: UnitBatch, list: Unit[], count: number, dt: number, selected: ReadonlySet<number>): void {
     const template = batch.asset.skinnedTemplate;
     if (!template) return;
-    const cap = 64;
+    const cap = SKINNED_CAP;
     const activeCount = Math.min(count, cap);
     const wanted = this.wantedSkinned;
     wanted.clear();
@@ -2840,7 +2980,7 @@ export class Battlefield {
       }
       if (!ghost) {
         this.pushShadow(cx + w / 2, y, cz + h / 2, w * 1.24, h * 1.24);
-        if (this.buildingPadCursor < 48) {
+        if (this.buildingPadCursor < 128) {
           _pos.set(cx + w / 2, y + 0.025, cz + h / 2);
           _quat.identity();
           _scale.set(w + 0.24, 1, h + 0.24);
@@ -2962,13 +3102,13 @@ export class Battlefield {
         _quat.identity();
         _scale.set(w * 0.55, 1, h * 0.55);
         _matrix.compose(_pos, _quat, _scale);
-        if (owner === 0 && this.rings.count < 96) {
+        if (owner === 0 && this.rings.count < 160) {
           const idx = this.rings.count;
           this.rings.setMatrixAt(idx, _matrix);
           this.rings.setColorAt(idx, TEAM[0]);
           this.rings.count = idx + 1;
           ringDirty = true;
-        } else if (owner === 1 && this.umbraRings.count < 48) {
+        } else if (owner === 1 && this.umbraRings.count < 128) {
           const idx = this.umbraRings.count;
           this.umbraRings.setMatrixAt(idx, _matrix);
           this.umbraRings.setColorAt(idx, TEAM[1]);
@@ -3295,7 +3435,7 @@ export class Battlefield {
       sh.x += sh.vx * dt;
       sh.y += sh.vy * dt;
       sh.z += sh.vz * dt;
-      const gy = this.sim.sampleHeight(Math.max(0, Math.min(MAP_W, sh.x)), Math.max(0, Math.min(MAP_H, sh.z))) + 0.06;
+      const gy = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, sh.x)), Math.max(0, Math.min(this.sim.map.h, sh.z))) + 0.06;
       if (sh.y < gy) {
         sh.y = gy;
         sh.vy = Math.abs(sh.vy) * 0.36;
@@ -4026,24 +4166,26 @@ export class Battlefield {
     let idx = 0;
     const pushEdge = (tx: number, tz: number, hex: string, scale = 1) => {
       if (idx >= 16) return;
+      const w = this.sim.map.w;
+      const h = this.sim.map.h;
       const dLeft = tx;
-      const dRight = MAP_W - tx;
+      const dRight = w - tx;
       const dTop = tz;
-      const dBot = MAP_H - tz;
+      const dBot = h - tz;
       const minD = Math.min(dLeft, dRight, dTop, dBot);
-      let ex = Math.max(1.2, Math.min(MAP_W - 1.2, tx));
-      let ez = Math.max(1.2, Math.min(MAP_H - 1.2, tz));
+      let ex = Math.max(1.2, Math.min(w - 1.2, tx));
+      let ez = Math.max(1.2, Math.min(h - 1.2, tz));
       let yaw = 0;
       if (minD === dLeft) {
         ex = 0.25;
         yaw = Math.PI / 2;
       } else if (minD === dRight) {
-        ex = MAP_W - 0.25;
+        ex = w - 0.25;
         yaw = Math.PI / 2;
       } else if (minD === dTop) {
         ez = 0.25;
       } else {
-        ez = MAP_H - 0.25;
+        ez = h - 0.25;
       }
       const pulse = 1 + 0.2 * Math.sin(this.time * 6 + idx);
       _pos.set(ex, 0.34, ez);
@@ -4246,65 +4388,73 @@ export class Battlefield {
     return group;
   }
 
-  private dressTable(): void {
+  private dressTable(mapW: number, mapH: number): void {
+    while (this.tableDressGroup.children.length > 0) {
+      const child = this.tableDressGroup.children.pop()!;
+      disposeObject(child, true);
+    }
+    this.dressedW = mapW;
+    this.dressedH = mapH;
     const ceramic = new THREE.MeshStandardMaterial({ color: '#2a2723', roughness: 0.78, metalness: 0.08 });
     const lip = new THREE.MeshStandardMaterial({ color: '#d9c7a4', roughness: 0.42, metalness: 0.18 });
     this.plinthMat = ceramic;
     this.lipMat = lip;
     // Recessed orbital containment cradle below the fractured cliff skirt (keeps Lean-Under & Trench Zoom organic)
-    const rimSideW = new THREE.BoxGeometry(MAP_W + 2.2, 0.52, 0.52);
-    const rimSideD = new THREE.BoxGeometry(0.52, 0.52, MAP_H + 2.2);
-    const rimEdge = MAP_W / 2 + 0.92;
-    for (const z of [-rimEdge, rimEdge]) {
+    const rimSideW = new THREE.BoxGeometry(mapW + 2.2, 0.52, 0.52);
+    const rimSideD = new THREE.BoxGeometry(0.52, 0.52, mapH + 2.2);
+    const rimEdge = mapW / 2 + 0.92;
+    const rimEdgeZ = mapH / 2 + 0.92;
+    for (const z of [-rimEdgeZ, rimEdgeZ]) {
       const s = new THREE.Mesh(rimSideW, ceramic);
       s.position.set(0, -0.92, z);
-      this.table.add(s);
+      this.tableDressGroup.add(s);
     }
     for (const x of [-rimEdge, rimEdge]) {
       const s = new THREE.Mesh(rimSideD, ceramic);
       s.position.set(x, -0.92, 0);
-      this.table.add(s);
+      this.tableDressGroup.add(s);
     }
     const strutGeo = new THREE.BoxGeometry(0.65, 2.95, 0.65);
     for (const [sx, sz] of [
-      [-rimEdge, -rimEdge],
-      [rimEdge, -rimEdge],
-      [-rimEdge, rimEdge],
-      [rimEdge, rimEdge],
+      [-rimEdge, -rimEdgeZ],
+      [rimEdge, -rimEdgeZ],
+      [-rimEdge, rimEdgeZ],
+      [rimEdge, rimEdgeZ],
     ] as const) {
       const strut = new THREE.Mesh(strutGeo, ceramic);
       strut.position.set(sx, -1.25, sz);
-      this.table.add(strut);
+      this.tableDressGroup.add(strut);
     }
-    const lowerRing = new THREE.Mesh(new THREE.TorusGeometry(MAP_W * 0.42, 0.24, 6, 36), lip);
+    const lowerRing = new THREE.Mesh(new THREE.TorusGeometry(mapW * 0.42, 0.24, 6, 36), lip);
     lowerRing.rotation.x = Math.PI / 2;
     lowerRing.position.set(0, -2.75, 0);
     this.lowerRing = lowerRing;
-    this.table.add(lowerRing);
+    this.tableDressGroup.add(lowerRing);
     const frame = (w: number, d: number, x: number, z: number) => {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), ceramic);
       bar.position.set(x, -0.36, z);
-      this.table.add(bar);
+      this.tableDressGroup.add(bar);
     };
-    const o = MAP_W / 2 + 0.92;
-    frame(MAP_W + 2.2, 0.26, 0, -o);
-    frame(MAP_W + 2.2, 0.26, 0, o);
-    frame(0.26, MAP_H + 1.8, -o, 0);
-    frame(0.26, MAP_H + 1.8, o, 0);
+    const ox = mapW / 2 + 0.92;
+    const oz = mapH / 2 + 0.92;
+    frame(mapW + 2.2, 0.26, 0, -oz);
+    frame(mapW + 2.2, 0.26, 0, oz);
+    frame(0.26, mapH + 1.8, -ox, 0);
+    frame(0.26, mapH + 1.8, ox, 0);
     this.cornerLamps = [];
     this.cornerCrowns = [];
     for (const [x, z, color] of [
-      [-o, -o, this.liveries[0].color],
-      [o, -o, this.liveries[1].color],
-      [-o, o, '#7ecfc4'],
-      [o, o, this.liveries[0].color],
+      [-ox, -oz, this.liveries[0].color],
+      [ox, -oz, this.liveries[1].color],
+      [-ox, oz, '#7ecfc4'],
+      [ox, oz, this.liveries[0].color],
     ] as const) {
       const lamp = new THREE.Mesh(
         new THREE.SphereGeometry(0.28, 8, 6),
         new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7, roughness: 0.3 }),
       );
       lamp.position.set(x, 0.45, z);
-      this.table.add(lamp);
+      this.tableDressGroup.add(lamp);
       this.cornerLamps.push(lamp);
       const crown = new THREE.Mesh(
         new THREE.TorusGeometry(0.42, 0.055, 6, 14),
@@ -4313,17 +4463,36 @@ export class Battlefield {
       crown.rotation.x = Math.PI / 2;
       crown.position.set(x, 0.82, z);
       crown.visible = this.grandGlasswright;
-      this.table.add(crown);
+      this.tableDressGroup.add(crown);
       this.cornerCrowns.push(crown);
     }
   }
 }
 
-function buildTerrain(sim: Simulation): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(MAP_W, MAP_H, 60, 60);
+function makeTerrainMaterial(sim: Simulation): THREE.MeshStandardMaterial {
+  const theme = BIOME_THEMES[sim.map.mapId];
+  const meso = getBiomeMesoMaps(theme.groundStyle);
+  const nScale = theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' || theme.groundStyle === 'magma' ? 0.88 : 0.72;
+  const terrainMat = new THREE.MeshStandardMaterial({
+    map: meso.albedo,
+    normalMap: meso.normal,
+    normalScale: new THREE.Vector2(nScale, nScale),
+    roughnessMap: meso.roughness,
+    vertexColors: true,
+    roughness: theme.groundStyle === 'glacier' ? 0.55 : theme.groundStyle === 'lagoon' ? 0.62 : 0.9,
+    metalness: theme.groundStyle === 'flagstone' ? 0.14 : theme.groundStyle === 'glacier' ? 0.16 : 0.04,
+  });
+  attachMicroDetail(terrainMat, theme.detailMode, meso.height, 0.024);
+  return terrainMat;
+}
+
+function paintTerrainGeometry(geo: THREE.PlaneGeometry, sim: Simulation, x0: number, z0: number, cw: number, ch: number, tileUv: boolean): void {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
   const colors = new Float32Array(pos.count * 3);
+  const mapW = sim.map.w;
+  const mapH = sim.map.h;
   const theme = BIOME_THEMES[sim.map.mapId];
   const low = new THREE.Color(theme.low);
   const mid = new THREE.Color(theme.mid);
@@ -4337,11 +4506,16 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
   const emberRim = new THREE.Color('#ff6e2b');
   const frostRim = new THREE.Color('#e6f9ff');
   const sf = theme.surfaceFloor;
+  const cx = x0 + cw / 2;
+  const cz = z0 + ch / 2;
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) + MAP_W / 2;
-    const z = pos.getZ(i) + MAP_H / 2;
+    const x = pos.getX(i) + cx;
+    const z = pos.getZ(i) + cz;
     const h = sim.sampleHeight(x, z);
     pos.setY(i, h);
+    if (tileUv && uv) {
+      uv.setXY(i, x / 40, 1 - z / 40);
+    }
     const t = Math.min(1, h / 1.15);
     _color.copy(low).lerp(mid, Math.min(1, t * 1.35)).lerp(high, Math.max(0, (t - 0.55) / 0.45));
     const surf = sim.surfaceAt(x, z);
@@ -4353,18 +4527,22 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
     const dryFloor = !sf || h > sf.level + 0.12;
     if (dryFloor) {
       const dBaseA = Math.hypot(x - 6.5, z - 6.5);
-      const dBaseB = Math.hypot(x - 33.5, z - 33.5);
+      const dBaseB = Math.hypot(x - (mapW - 6.5), z - (mapH - 6.5));
       const dApron = Math.min(dBaseA, dBaseB);
       if (dApron < 4.6) {
         const ringBand = Math.max(0, 1 - Math.abs(dApron - 3.3) / 0.9);
         const padFill = Math.max(0, 1 - dApron / 4.6);
         _color.lerp(screeTint, ringBand * 0.2 + padFill * 0.08);
       }
-      const diagDist = Math.abs(x - z) * Math.SQRT1_2;
-      const alongDiag = x + z;
-      if (diagDist < 1.65 && alongDiag > 16 && alongDiag < 64) {
-        const fade = (1 - diagDist / 1.65) * (Math.sin(((alongDiag - 16) / 48) * Math.PI) * 0.65 + 0.35);
-        _color.lerp(roadTint, fade * 0.14);
+      if (mapW <= 64) {
+        const diagDist = Math.abs(x - z) * Math.SQRT1_2;
+        const alongDiag = x + z;
+        const diagMax = mapW + mapH - 16;
+        if (diagDist < 1.65 && alongDiag > 16 && alongDiag < diagMax) {
+          const span = Math.max(1, diagMax - 16);
+          const fade = (1 - diagDist / 1.65) * (Math.sin(((alongDiag - 16) / span) * Math.PI) * 0.65 + 0.35);
+          _color.lerp(roadTint, fade * 0.14);
+        }
       }
     }
 
@@ -4412,23 +4590,88 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
     colors[i * 3 + 2] = _color.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  const meso = getBiomeMesoMaps(theme.groundStyle);
-  const nScale = theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' || theme.groundStyle === 'magma' ? 0.88 : 0.72;
-  const terrainMat = new THREE.MeshStandardMaterial({
-    map: meso.albedo,
-    normalMap: meso.normal,
-    normalScale: new THREE.Vector2(nScale, nScale),
-    roughnessMap: meso.roughness,
-    vertexColors: true,
-    roughness: theme.groundStyle === 'glacier' ? 0.55 : theme.groundStyle === 'lagoon' ? 0.62 : 0.9,
-    metalness: theme.groundStyle === 'flagstone' ? 0.14 : theme.groundStyle === 'glacier' ? 0.16 : 0.04,
-  });
-  attachMicroDetail(terrainMat, theme.detailMode, meso.height, 0.024);
-  const mesh = new THREE.Mesh(geo, terrainMat);
-  mesh.name = 'terrain';
-  mesh.position.set(MAP_W / 2, 0, MAP_H / 2);
+  if (tileUv) {
+    // Heightfield-analytic normals guarantee 100% seamless shading across chunk borders & LOD transitions.
+    const norms = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i) + cx;
+      const wz = pos.getZ(i) + cz;
+      const hL = sim.sampleHeight(wx - 0.5, wz);
+      const hR = sim.sampleHeight(wx + 0.5, wz);
+      const hU = sim.sampleHeight(wx, wz - 0.5);
+      const hD = sim.sampleHeight(wx, wz + 0.5);
+      const nx = hL - hR;
+      const ny = 1.0;
+      const nz = hU - hD;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      norms[i * 3] = nx * inv;
+      norms[i * 3 + 1] = ny * inv;
+      norms[i * 3 + 2] = nz * inv;
+    }
+    geo.setAttribute('normal', new THREE.BufferAttribute(norms, 3));
+  } else {
+    geo.computeVertexNormals();
+  }
+  geo.computeBoundingSphere();
+}
+
+function buildTerrainChunkMesh(
+  sim: Simulation,
+  mat: THREE.MeshStandardMaterial,
+  x0: number,
+  z0: number,
+  cw: number,
+  ch: number,
+  segs: number,
+): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(cw, ch, segs, segs);
+  paintTerrainGeometry(geo, sim, x0, z0, cw, ch, true);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x0 + cw / 2, 0, z0 + ch / 2);
+  mesh.frustumCulled = true;
   return mesh;
+}
+
+function buildTerrain(sim: Simulation): { obj: THREE.Object3D; chunks: TerrainChunk[]; sharedMat: THREE.MeshStandardMaterial } {
+  const w = sim.map.w;
+  const h = sim.map.h;
+  const mat = makeTerrainMaterial(sim);
+  if (w <= 64 && h <= 64) {
+    const segs = Math.min(96, Math.round(Math.max(w, h) * 1.5));
+    const geo = new THREE.PlaneGeometry(w, h, segs, segs);
+    paintTerrainGeometry(geo, sim, 0, 0, w, h, w !== 40 || h !== 40);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'terrain';
+    mesh.position.set(w / 2, 0, h / 2);
+    return { obj: mesh, chunks: [], sharedMat: mat };
+  }
+  const root = new THREE.Group();
+  root.name = 'terrain';
+  const chunks: TerrainChunk[] = [];
+  const base = sim.map.sites.playerFoundry;
+  const lod0Sq = TERRAIN_LOD0_DIST * TERRAIN_LOD0_DIST;
+  for (let z0 = 0; z0 < h; z0 += TERRAIN_CHUNK) {
+    const ch = Math.min(TERRAIN_CHUNK, h - z0);
+    for (let x0 = 0; x0 < w; x0 += TERRAIN_CHUNK) {
+      const cw = Math.min(TERRAIN_CHUNK, w - x0);
+      const cx = x0 + cw * 0.5;
+      const cz = z0 + ch * 0.5;
+      const g = new THREE.Group();
+      const lod1Mesh = buildTerrainChunkMesh(sim, mat, x0, z0, cw, ch, 12);
+      g.add(lod1Mesh);
+      let lod0Mesh: THREE.Mesh | null = null;
+      const dx = cx - base.x;
+      const dz = cz - base.z;
+      if (dx * dx + dz * dz <= lod0Sq) {
+        lod0Mesh = buildTerrainChunkMesh(sim, mat, x0, z0, cw, ch, cw);
+        g.add(lod0Mesh);
+        lod1Mesh.visible = false;
+      }
+      root.add(g);
+      chunks.push({ group: g, cx, cz, x0, z0, cw, ch, lod1Mesh, lod0Mesh });
+    }
+  }
+  return { obj: root, chunks, sharedMat: mat };
 }
 
 function mergeDecorParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -4619,6 +4862,7 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
     const foliagePalette: Record<string, { main: string; trunk: string; canopy: string }> = {
       'shattered-mesa': { main: '#3e7d47', trunk: '#5c4330', canopy: '#468a4d' },
       'sandbox-mesa': { main: '#3e7d47', trunk: '#5c4330', canopy: '#468a4d' },
+      'grand-frontier': { main: '#3e7a4c', trunk: '#5a4532', canopy: '#438552' },
       'mirror-atoll': { main: '#2d8a68', trunk: '#634c38', canopy: '#329e74' },
       'stepped-quarry': { main: '#4b7a44', trunk: '#594230', canopy: '#538a49' },
       'twin-spires': { main: '#2c7b6f', trunk: '#463d48', canopy: '#349183' },
@@ -4678,6 +4922,7 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
     const foliagePalette: Record<string, { trunk: string; canopy: string }> = {
       'shattered-mesa': { trunk: '#5c4330', canopy: '#468a4d' },
       'sandbox-mesa': { trunk: '#5c4330', canopy: '#468a4d' },
+      'grand-frontier': { trunk: '#5a4532', canopy: '#438552' },
       'mirror-atoll': { trunk: '#634c38', canopy: '#329e74' },
       'stepped-quarry': { trunk: '#594230', canopy: '#538a49' },
       'twin-spires': { trunk: '#463d48', canopy: '#349183' },
@@ -4763,11 +5008,57 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
   return out;
 }
 
-function buildFog(sim: Simulation): { mesh: THREE.Mesh; colors: Float32Array } {
+function buildFog(sim: Simulation): {
+  mesh: THREE.Mesh;
+  colors: Float32Array | null;
+  tex: THREE.DataTexture | null;
+  texData: Uint8Array | null;
+} {
+  const w = sim.map.w;
+  const h = sim.map.h;
+  if (w > 64 || h > 64) {
+    const texData = new Uint8Array(w * h * 4);
+    const tex = new THREE.DataTexture(texData, w, h, THREE.RGBAFormat);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.flipY = false;
+    tex.needsUpdate = true;
+    const segs = 128;
+    const geo = new THREE.PlaneGeometry(w, h, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i) + w / 2;
+      const wz = pos.getZ(i) + h / 2;
+      pos.setY(i, sim.sampleHeight(wx, wz) + 0.22);
+      if (uv) uv.setXY(i, wx / w, wz / h);
+    }
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    mesh.name = 'fog';
+    mesh.position.set(w / 2, 0, h / 2);
+    mesh.renderOrder = 2;
+    mesh.frustumCulled = false;
+    return { mesh, colors: null, tex, texData };
+  }
   const positions: number[] = [];
-  const colors = new Float32Array(MAP_W * MAP_H * 16);
-  for (let z = 0; z < MAP_H; z++) {
-    for (let x = 0; x < MAP_W; x++) {
+  const colors = new Float32Array(w * h * 16);
+  for (let z = 0; z < h; z++) {
+    for (let x = 0; x < w; x++) {
       const y00 = sim.sampleHeight(x, z) + 0.095;
       const y10 = sim.sampleHeight(x + 1, z) + 0.095;
       const y01 = sim.sampleHeight(x, z + 1) + 0.095;
@@ -4778,7 +5069,7 @@ function buildFog(sim: Simulation): { mesh: THREE.Mesh; colors: Float32Array } {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
-  geo.setIndex(quadIndex(MAP_W * MAP_H));
+  geo.setIndex(quadIndex(w * h));
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geo,
@@ -4787,7 +5078,7 @@ function buildFog(sim: Simulation): { mesh: THREE.Mesh; colors: Float32Array } {
   mesh.name = 'fog';
   mesh.renderOrder = 2;
   mesh.frustumCulled = false;
-  return { mesh, colors };
+  return { mesh, colors, tex: null, texData: null };
 }
 
 function quadIndex(quads: number): THREE.BufferAttribute {

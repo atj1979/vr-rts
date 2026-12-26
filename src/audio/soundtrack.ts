@@ -1227,6 +1227,7 @@ const BIOME_TRACK_MAP: Record<MapId, TrackId> = {
   'mirror-atoll': 'glass-atoll',
   'stepped-quarry': 'quarry-cantata',
   'sandbox-mesa': 'orbital-drift',
+  'grand-frontier': 'frontier-horizon',
 };
 
 export function isTrackId(v: unknown): v is TrackId {

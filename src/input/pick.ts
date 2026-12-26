@@ -1,8 +1,6 @@
 import * as THREE from 'three';
 import {
   BUILDING_STATS,
-  MAP_H,
-  MAP_W,
   type MapFeatureKind,
   type Owner,
   type ResourceKind,
@@ -143,7 +141,9 @@ function buildingHit(
 }
 
 function marchGround(sim: Simulation, ray: THREE.Ray): PickHit | null {
-  const span = rayBoxSpan(ray, -1, -2, -1, MAP_W + 1, 6, MAP_H + 1);
+  const w = sim.map.w;
+  const hMap = sim.map.h;
+  const span = rayBoxSpan(ray, -1, -2, -1, w + 1, 6, hMap + 1);
   if (!span) return null;
   const startT = Math.max(0.05, span[0] - 0.1);
   const endT = span[1] + 0.1;
@@ -151,26 +151,26 @@ function marchGround(sim: Simulation, ray: THREE.Ray): PickHit | null {
   const sx = ray.origin.x + ray.direction.x * startT;
   const sy = ray.origin.y + ray.direction.y * startT;
   const sz = ray.origin.z + ray.direction.z * startT;
-  let prevDiff = sy - sim.sampleHeight(clamp(sx, 0, MAP_W), clamp(sz, 0, MAP_H));
-  const step = 0.85;
+  let prevDiff = sy - sim.sampleHeight(clamp(sx, 0, w), clamp(sz, 0, hMap));
+  const step = w > 128 ? 1.5 : 0.85;
   for (let t = startT + step; t <= endT + step * 0.5; t += step) {
     const curT = Math.min(t, endT);
     const x = ray.origin.x + ray.direction.x * curT;
     const y = ray.origin.y + ray.direction.y * curT;
     const z = ray.origin.z + ray.direction.z * curT;
-    const h = sim.sampleHeight(clamp(x, 0, MAP_W), clamp(z, 0, MAP_H));
+    const h = sim.sampleHeight(clamp(x, 0, w), clamp(z, 0, hMap));
     const diff = y - h;
     if (prevDiff >= 0 && diff <= 0) {
       let lo = prevT;
       let hi = curT;
       let loDiff = prevDiff;
       let hiDiff = diff;
-      for (let iter = 0; iter < 4; iter++) {
+      for (let iter = 0; iter < 5; iter++) {
         const mid = (lo + hi) * 0.5;
         const mx = ray.origin.x + ray.direction.x * mid;
         const my = ray.origin.y + ray.direction.y * mid;
         const mz = ray.origin.z + ray.direction.z * mid;
-        const md = my - sim.sampleHeight(clamp(mx, 0, MAP_W), clamp(mz, 0, MAP_H));
+        const md = my - sim.sampleHeight(clamp(mx, 0, w), clamp(mz, 0, hMap));
         if (md >= 0) {
           lo = mid;
           loDiff = md;
@@ -184,7 +184,7 @@ function marchGround(sim: Simulation, ray: THREE.Ray): PickHit | null {
       const hitT = lo + (hi - lo) * u;
       const hx = ray.origin.x + ray.direction.x * hitT;
       const hz = ray.origin.z + ray.direction.z * hitT;
-      if (hx < -1 || hz < -1 || hx > MAP_W + 1 || hz > MAP_H + 1) {
+      if (hx < -1 || hz < -1 || hx > w + 1 || hz > hMap + 1) {
         prevDiff = diff;
         prevT = curT;
         if (curT >= endT) break;
@@ -195,7 +195,7 @@ function marchGround(sim: Simulation, ray: THREE.Ray): PickHit | null {
         t: hitT,
         x: hx,
         z: hz,
-        y: sim.sampleHeight(clamp(hx, 0, MAP_W), clamp(hz, 0, MAP_H)),
+        y: sim.sampleHeight(clamp(hx, 0, w), clamp(hz, 0, hMap)),
       };
     }
     prevDiff = diff;

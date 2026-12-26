@@ -3,6 +3,12 @@
 export const MAP_W = 40;
 export const MAP_H = 40;
 
+export type MapSize = 40 | 64 | 128 | 512;
+export const MAP_SIZES: readonly MapSize[] = [40, 64, 128, 512];
+export const MAX_UNITS_PER_PLAYER = 120;
+export const MAX_BUILDINGS_PER_PLAYER = 48;
+export const MAX_CREW_PER_PLAYER = 160;
+
 export type Owner = 0 | 1;
 export type CoreResourceKind = 'shard' | 'flux' | 'cinder';
 export type RelicResourceKind = 'prism' | 'geode' | 'solar';
@@ -17,7 +23,8 @@ export type MapId =
   | 'frost-rift'
   | 'mirror-atoll'
   | 'stepped-quarry'
-  | 'sandbox-mesa';
+  | 'sandbox-mesa'
+  | 'grand-frontier';
 export type MapFeatureKind = 'bloom' | 'beetle' | 'warden';
 export type BoardTwist = 'classic' | 'relic-rush' | 'open-table' | 'rich-shards' | 'endless-waves';
 
@@ -124,6 +131,11 @@ const BIOME_FEATURE_OVERRIDES: Record<MapId, Record<MapFeatureKind, { label: str
     bloom: { label: 'Studio Bloom', color: '#ff7ad9' },
     beetle: { label: 'Carapace Pack', color: '#ffb84d' },
     warden: { label: 'Dormant Aegis Warden', color: '#e6b15a' },
+  },
+  'grand-frontier': {
+    bloom: { label: 'Frontier Bloom', color: '#7ef0e4' },
+    beetle: { label: 'Ridge Pack', color: '#ffb84d' },
+    warden: { label: 'Dormant Aegis Sentinel', color: '#e6b15a' },
   },
 };
 
@@ -398,6 +410,35 @@ export const BIOME_THEMES: Record<MapId, BiomeTheme> = {
     lipColor: '#dfd0ad',
     underHullColor: '#4c5856',
     underCoreColor: '#7ef0e4',
+    weather: 'dust',
+    detailMode: 'sand',
+  },
+  'grand-frontier': {
+    id: 'grand-frontier',
+    low: '#4d7a72',
+    mid: '#c4b18e',
+    high: '#eef2ea',
+    propKind: 'pillar',
+    propColor: '#7a6d59',
+    propAccent: '#7ef0e4',
+    modifierLabel: 'Vast Expanse',
+    modifierBlurb: '512×512 grand theater · +10% unit speed on causeways',
+    groundStyle: 'sandstone',
+    bgHex: '#101822',
+    skyTop: '#091220',
+    skyHorizon: '#36434e',
+    skyBottom: '#12161e',
+    hemiSky: '#e2eeff',
+    hemiGround: '#725d42',
+    sunColor: '#ffefd0',
+    sunIntensity: 1.74,
+    sunPos: [8, 10.5, 4],
+    rimColor: '#6be0e4',
+    rimIntensity: 0.64,
+    plinthColor: '#262420',
+    lipColor: '#d4c39e',
+    underHullColor: '#4b4741',
+    underCoreColor: '#63f0e4',
     weather: 'dust',
     detailMode: 'sand',
   },

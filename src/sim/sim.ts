@@ -18,8 +18,10 @@ import {
   KILN_PLATE_ARMOR,
   KILN_PLATE_HP_BONUS,
   MAP_FEATURE_STATS,
-  MAP_H,
   MAP_W,
+  MAX_BUILDINGS_PER_PLAYER,
+  MAX_CREW_PER_PLAYER,
+  MAX_UNITS_PER_PLAYER,
   NODE_AMOUNT,
   NODE_SATURATION,
   QUEUE_LIMIT,
@@ -87,6 +89,7 @@ import {
   type TerrainMap,
 } from './map.ts';
 import { smoothPath, type PathCell } from './kernels.ts';
+import { DIRECT_NAV_CELLS, HierarchicalNav } from './hnav.ts';
 import { getNative, nativeGeneration } from '../wasm/native.ts';
 import {
   FIELD_DRILL_COOLDOWN,
@@ -343,15 +346,12 @@ export class Simulation {
     { shard: START_SHARD, flux: START_FLUX, cinder: START_CINDER, prism: 0, geode: 0 },
     { shard: START_SHARD, flux: START_FLUX, cinder: START_CINDER, prism: 0, geode: 0 },
   ];
-  /** 0 unknown, 1 explored, 2 visible. Index z * MAP_W + x. */
-  readonly fog: [Uint8Array, Uint8Array] = [
-    new Uint8Array(MAP_W * MAP_H),
-    new Uint8Array(MAP_W * MAP_H),
-  ];
+  /** 0 unknown, 1 explored, 2 visible. Index z * this.map.w + x. */
+  readonly fog: [Uint8Array, Uint8Array];
   /** Enemy structures the human has seen. Removed once the footprint is visible and empty. */
   readonly ghosts = new Map<number, BuildingGhost>();
   events: SimEvent[] = [];
-  obelisk: ObeliskState = { x: MAP_W / 2, z: MAP_H / 2, charge: 0, owner: null, surgeIn: 25, contested: false };
+  obelisk: ObeliskState;
   scanFlares: { owner: Owner; x: number; z: number; left: number }[] = [];
   scanCooldown: [number, number] = [0, 0];
   overchargeCooldown: [number, number] = [0, 0];
@@ -425,19 +425,42 @@ export class Simulation {
   private bufSx = new Float32Array(0);
   private bufSz = new Float32Array(0);
   private bufSpeed = new Float32Array(0);
-  /** Coarse 5m spatial grid (8x8 for 40x40 map) rebuilt each tick for nearestFoe queries. */
-  private readonly foeBuckets: [Unit[][], Unit[][]] = [
-    Array.from({ length: 64 }, () => []),
-    Array.from({ length: 64 }, () => []),
-  ];
+  /** Dynamic O(N) spatial grid rebuilt each tick for nearestFoe queries. */
+  private readonly foeCellSize: number;
+  private readonly foeCols: number;
+  private readonly foeRows: number;
+  private readonly foeBuckets: [Unit[][], Unit[][]];
+  private readonly foeDirtyBuckets: [number[], number[]] = [[], []];
+  /** Hierarchical pathfinder used when map cells > DIRECT_NAV_CELLS. */
+  private readonly hnav: HierarchicalNav | null;
+  /** O(lit) fog tracking for large maps (> DIRECT_NAV_CELLS). */
+  private readonly litCells: [number[], number[]] = [[], []];
+  private fogFullReset = true;
+  private readonly fogChanged: number[] = [];
+  private fogMark: Uint8Array | null = null;
   private rngState = 1979;
 
-  constructor(seed = 1979, mapId: MapId = 'shattered-mesa', twist: BoardTwist = 'classic') {
+  constructor(seed = 1979, mapId: MapId = 'shattered-mesa', twist: BoardTwist = 'classic', mapW?: number, mapH?: number) {
     this.rngState = (seed ^ 0x9e3779b9) >>> 0;
     this.boardTwist = twist;
     this.sandbox = mapId === 'sandbox-mesa';
     this.nextRelicAt = twist === 'relic-rush' ? 35 : this.sandbox ? 30 : RELIC_FIRST_SPAWN;
-    this.map = generateMap(seed, mapId);
+    const defaultSize = mapId === 'grand-frontier' ? 512 : MAP_W;
+    const w = mapW ?? defaultSize;
+    const h = mapH ?? mapW ?? defaultSize;
+    this.map = generateMap(seed, mapId, w, h);
+    this.fog = [new Uint8Array(w * h), new Uint8Array(w * h)];
+    this.obelisk = { x: w / 2, z: h / 2, charge: 0, owner: null, surgeIn: 25, contested: false };
+    this.hnav = w * h > DIRECT_NAV_CELLS ? new HierarchicalNav(w, h) : null;
+    if (this.hnav) this.fogMark = new Uint8Array(w * h);
+    this.foeCellSize = w <= 40 ? 5 : 8;
+    this.foeCols = Math.max(1, Math.ceil(w / this.foeCellSize));
+    this.foeRows = Math.max(1, Math.ceil(h / this.foeCellSize));
+    const bucketCount = this.foeCols * this.foeRows;
+    this.foeBuckets = [
+      Array.from({ length: bucketCount }, () => []),
+      Array.from({ length: bucketCount }, () => []),
+    ];
     this.blocked = this.map.terrainBlocked.slice();
     const rich = twist === 'rich-shards';
     const endless = twist === 'endless-waves';
@@ -485,7 +508,7 @@ export class Simulation {
       this.players[1].shard += 150;
       this.players[1].flux += 80;
     }
-    this.tethers = generateTetherBridges(this.map.heights, this.map.terrainBlocked, this.map.mapId, this.map.sites);
+    this.tethers = generateTetherBridges(this.map.heights, this.map.terrainBlocked, this.map.mapId, this.map.sites, this.map.w, this.map.h);
     this.rebuildBlocked();
     this.spawnStartingCouriers(0);
     if (!this.sandbox && !endless) this.spawnStartingCouriers(1);
@@ -496,17 +519,19 @@ export class Simulation {
   }
 
   private initObelisk(): void {
-    const cx = Math.floor(MAP_W / 2);
-    const cz = Math.floor(MAP_H / 2);
+    const w = this.map.w;
+    const h = this.map.h;
+    const cx = Math.floor(w / 2);
+    const cz = Math.floor(h / 2);
     let ox = cx + 0.5;
     let oz = cz + 0.5;
-    if (this.blocked[cz * MAP_W + cx] !== 0) {
+    if (this.blocked[cz * w + cx] !== 0) {
       outer: for (let r = 1; r <= 6; r++) {
         for (let dz = -r; dz <= r; dz++) {
           for (let dx = -r; dx <= r; dx++) {
             const tx = cx + dx;
             const tz = cz + dz;
-            if (tx > 2 && tz > 2 && tx < MAP_W - 2 && tz < MAP_H - 2 && this.blocked[tz * MAP_W + tx] === 0) {
+            if (tx > 2 && tz > 2 && tx < w - 2 && tz < h - 2 && this.blocked[tz * w + tx] === 0) {
               ox = tx + 0.5;
               oz = tz + 0.5;
               break outer;
@@ -577,8 +602,8 @@ export class Simulation {
     if (this.players[owner].cinder < cost) return { ok: false, reason: `Need ${cost} ${RESOURCE_LABEL.cinder}.` };
     this.players[owner].cinder -= cost;
     this.scanCooldown[owner] = 30;
-    const tx = Math.max(2, Math.min(MAP_W - 2, x));
-    const tz = Math.max(2, Math.min(MAP_H - 2, z));
+    const tx = Math.max(2, Math.min(this.map.w - 2, x));
+    const tz = Math.max(2, Math.min(this.map.h - 2, z));
     this.scanFlares.push({ owner, x: tx, z: tz, left: 12 });
     this.fogDirty = true;
     this.updateFog(true);
@@ -616,6 +641,9 @@ export class Simulation {
     const fire = this.kilnFire[owner];
     if (!fire) return 'Choose a doctrine first.';
     const squad = dropSquadFor(fire);
+    if (this.unitUsed(owner) + squad.count > MAX_UNITS_PER_PLAYER) {
+      return `Unit limit reached (${MAX_UNITS_PER_PLAYER}).`;
+    }
     if (this.crewUsed(owner) + squad.crew > this.crewMax(owner)) {
       return 'Crew limit — an Armory or Forward Outpost raises it.';
     }
@@ -633,8 +661,8 @@ export class Simulation {
     this.players[owner].shard -= DROP_COST.shard;
     this.players[owner].flux -= DROP_COST.flux;
     this.dropCooldown[owner] = DROP_COOLDOWN;
-    const tx = Math.max(1.2, Math.min(MAP_W - 1.2, x));
-    const tz = Math.max(1.2, Math.min(MAP_H - 1.2, z));
+    const tx = Math.max(1.2, Math.min(this.map.w - 1.2, x));
+    const tz = Math.max(1.2, Math.min(this.map.h - 1.2, z));
     this.pendingDrops.push({ owner, x: tx, z: tz, left: DROP_DELAY, fire });
     this.events.push({ type: 'dropBeacon', owner, x: tx, z: tz });
     return { ok: true };
@@ -644,6 +672,7 @@ export class Simulation {
     const squad = dropSquadFor(fire);
     let spawned = 0;
     for (let i = 0; i < squad.count; i++) {
+      if (this.unitCount(owner) >= MAX_UNITS_PER_PLAYER) break;
       if (this.crewUsed(owner) + UNIT_STATS[squad.kind].crew > this.crewMax(owner)) break;
       const ang = (i / squad.count) * Math.PI * 2;
       const spot = this.openDropSpot(x + Math.cos(ang) * 0.7, z + Math.sin(ang) * 0.7);
@@ -656,11 +685,11 @@ export class Simulation {
 
   private openDropSpot(x: number, z: number): { x: number; z: number } {
     const tryAt = (sx: number, sz: number) => {
-      const cx = Math.max(0.6, Math.min(MAP_W - 0.6, sx));
-      const cz = Math.max(0.6, Math.min(MAP_H - 0.6, sz));
+      const cx = Math.max(0.6, Math.min(this.map.w - 0.6, sx));
+      const cz = Math.max(0.6, Math.min(this.map.h - 0.6, sz));
       const gx = Math.floor(cx);
       const gz = Math.floor(cz);
-      if (this.blocked[gz * MAP_W + gx] === 0) return { x: cx, z: cz };
+      if (this.blocked[gz * this.map.w + gx] === 0) return { x: cx, z: cz };
       return null;
     };
     return tryAt(x, z) ?? tryAt(x + 1, z) ?? tryAt(x - 1, z) ?? tryAt(x, z + 1) ?? { x, z };
@@ -702,8 +731,8 @@ export class Simulation {
     this.doctrinePowerCooldown[owner] = DOCTRINE_POWER_COOLDOWN;
     this.stats.doctrinePowersCast[owner] += 1;
 
-    const tx = Math.max(1.5, Math.min(MAP_W - 1.5, x));
-    const tz = Math.max(1.5, Math.min(MAP_H - 1.5, z));
+    const tx = Math.max(1.5, Math.min(this.map.w - 1.5, x));
+    const tz = Math.max(1.5, Math.min(this.map.h - 1.5, z));
 
     if (kind === 'barrage') {
       let hits = 0;
@@ -769,15 +798,15 @@ export class Simulation {
   }
 
   private spawnBonusNode(kind: ResourceKind, x: number, z: number, amount: number): ResourceNode | null {
-    const cx0 = Math.max(1, Math.min(MAP_W - 3, Math.floor(x - 0.5)));
-    const cz0 = Math.max(1, Math.min(MAP_H - 3, Math.floor(z - 0.5)));
+    const cx0 = Math.max(1, Math.min(this.map.w - 3, Math.floor(x - 0.5)));
+    const cz0 = Math.max(1, Math.min(this.map.h - 3, Math.floor(z - 0.5)));
     for (let r = 0; r <= 4; r++) {
       for (let dz = -r; dz <= r; dz++) {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
           const cx = cx0 + dx;
           const cz = cz0 + dz;
-          if (cx < 1 || cz < 1 || cx > MAP_W - 3 || cz > MAP_H - 3) continue;
+          if (cx < 1 || cz < 1 || cx > this.map.w - 3 || cz > this.map.h - 3) continue;
           const overlaps =
             this.nodes.some((n) => n.amount > 0 && Math.abs(n.cx - cx) < 2 && Math.abs(n.cz - cz) < 2) ||
             this.buildings.some((b) => {
@@ -898,7 +927,9 @@ export class Simulation {
           feat.active = false;
           feat.respawnLeft = 120;
         }
-        this.addUnit(owner, 'warden', Math.max(1.5, Math.min(MAP_W - 1.5, x)), Math.max(1.5, Math.min(MAP_H - 1.5, z)));
+        if (this.unitCount(owner) < MAX_UNITS_PER_PLAYER) {
+          this.addUnit(owner, 'warden', Math.max(1.5, Math.min(this.map.w - 1.5, x)), Math.max(1.5, Math.min(this.map.h - 1.5, z)));
+        }
         effect = 'Warden chassis spliced — friendly Aegis Warden online!';
         break;
       }
@@ -977,12 +1008,12 @@ export class Simulation {
   spawnBroodTunnel(targetX?: number, targetZ?: number, duration = TUNNEL_DURATION): BroodTunnel {
     const aiRig = this.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
     const playerRig = this.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'foundry');
-    const startX = aiRig ? aiRig.cx + 1.5 : MAP_W - 6.5;
-    const startZ = aiRig ? aiRig.cz + 1.5 : MAP_H - 6.5;
+    const startX = aiRig ? aiRig.cx + 1.5 : this.map.w - 6.5;
+    const startZ = aiRig ? aiRig.cz + 1.5 : this.map.h - 6.5;
     const rawTx = targetX ?? (playerRig ? playerRig.cx + 6.5 : 13);
     const rawTz = targetZ ?? (playerRig ? playerRig.cz + 6.5 : 13);
-    const tx = Math.max(3, Math.min(MAP_W - 3, rawTx));
-    const tz = Math.max(3, Math.min(MAP_H - 3, rawTz));
+    const tx = Math.max(3, Math.min(this.map.w - 3, rawTx));
+    const tz = Math.max(3, Math.min(this.map.h - 3, rawTz));
     const tunnel: BroodTunnel = {
       id: this.nextTunnelId++,
       startX,
@@ -1024,6 +1055,7 @@ export class Simulation {
       tunnel.surfaced = true;
       let count = 0;
       for (let k = 0; k < 2; k++) {
+        if (this.unitCount(1) >= MAX_UNITS_PER_PLAYER) break;
         if (this.crewUsed(1) + UNIT_STATS.dart.crew > this.crewMax(1)) break;
         const spot = this.openDropSpot(tunnel.targetX + (k === 0 ? -0.6 : 0.6), tunnel.targetZ + (k === 0 ? -0.4 : 0.4));
         const unit = this.addUnit(1, 'dart', spot.x, spot.z);
@@ -1171,8 +1203,9 @@ export class Simulation {
       else if (i % 3 === 2) kind = 'rampart';
       const ang = (i / Math.max(1, total)) * Math.PI * 2;
       const rad = 0.8 + (i % 3) * 0.55;
-      const px = Math.max(1.5, Math.min(MAP_W - 1.5, sx + Math.cos(ang) * rad));
-      const pz = Math.max(1.5, Math.min(MAP_H - 1.5, sz + Math.sin(ang) * rad));
+      if (this.unitCount(1) >= MAX_UNITS_PER_PLAYER) break;
+      const px = Math.max(1.5, Math.min(this.map.w - 1.5, sx + Math.cos(ang) * rad));
+      const pz = Math.max(1.5, Math.min(this.map.h - 1.5, sz + Math.sin(ang) * rad));
       const unit = this.addUnit(1, kind, px, pz);
       unit.order = { type: 'move', x: tx, z: tz, attackMove: true };
     }
@@ -1221,6 +1254,34 @@ export class Simulation {
     return n;
   }
 
+  unitCount(owner: Owner): number {
+    let n = 0;
+    for (const unit of this.units) {
+      if (unit.alive && unit.owner === owner) n++;
+    }
+    return n;
+  }
+
+  unitUsed(owner: Owner): number {
+    let n = 0;
+    for (const unit of this.units) {
+      if (unit.alive && unit.owner === owner) n++;
+    }
+    for (const building of this.buildings) {
+      if (!building.alive || building.owner !== owner) continue;
+      n += building.queue.length;
+    }
+    return n;
+  }
+
+  buildingCount(owner: Owner): number {
+    let n = 0;
+    for (const building of this.buildings) {
+      if (building.alive && building.owner === owner) n++;
+    }
+    return n;
+  }
+
   crewMax(owner: Owner): number {
     let n = 0;
     for (const building of this.buildings) {
@@ -1228,29 +1289,29 @@ export class Simulation {
         n += BUILDING_STATS[building.kind].crew;
       }
     }
-    return n;
+    return Math.min(MAX_CREW_PER_PLAYER, n);
   }
 
   sampleHeight(x: number, z: number): number {
-    return sampleHeight(this.map.heights, x, z);
+    return sampleHeight(this.map.heights, x, z, this.map.w, this.map.h);
   }
 
   surfaceAt(x: number, z: number): number {
-    const gx = Math.max(0, Math.min(MAP_W - 1, Math.floor(x)));
-    const gz = Math.max(0, Math.min(MAP_H - 1, Math.floor(z)));
-    return this.map.surfaces[gz * MAP_W + gx] ?? 0;
+    const gx = Math.max(0, Math.min(this.map.w - 1, Math.floor(x)));
+    const gz = Math.max(0, Math.min(this.map.h - 1, Math.floor(z)));
+    return this.map.surfaces[gz * this.map.w + gx] ?? 0;
   }
 
   isWalkable(x: number, z: number): boolean {
-    if (x < 0 || z < 0 || x >= MAP_W || z >= MAP_H) return false;
-    return this.blocked[z * MAP_W + x] === 0;
+    if (x < 0 || z < 0 || x >= this.map.w || z >= this.map.h) return false;
+    return this.blocked[z * this.map.w + x] === 0;
   }
 
   fogAt(owner: Owner, x: number, z: number): number {
     const cx = Math.floor(x);
     const cz = Math.floor(z);
-    if (cx < 0 || cz < 0 || cx >= MAP_W || cz >= MAP_H) return 0;
-    return this.fog[owner][cz * MAP_W + cx];
+    if (cx < 0 || cz < 0 || cx >= this.map.w || cz >= this.map.h) return 0;
+    return this.fog[owner][cz * this.map.w + cx];
   }
 
   cellVisible(owner: Owner, x: number, z: number): boolean {
@@ -1260,9 +1321,26 @@ export class Simulation {
   /** Reveal the entire mesa for `owner` (developer/sandbox helper). */
   revealAll(owner: Owner): void {
     this.fog[owner].fill(FOG_VISIBLE);
+    this.litCells[owner].length = 0;
+    if (owner === 0) {
+      this.fogFullReset = true;
+      this.fogChanged.length = 0;
+    }
     this.fogDirty = false;
     this.fogSerial++;
     this.refreshGhosts();
+  }
+
+  /** Returns fog-of-war cell diffs for owner 0 since the previous call (used by GPU DataTexture fog). */
+  consumeFogChanges(): { full: boolean; cells: number[] } {
+    if (this.fogFullReset) {
+      this.fogFullReset = false;
+      this.fogChanged.length = 0;
+      return { full: true, cells: [] };
+    }
+    const cells = this.fogChanged.slice();
+    this.fogChanged.length = 0;
+    return { full: false, cells };
   }
 
   footprintVisible(owner: Owner, cx: number, cz: number, w: number, h: number): boolean {
@@ -1286,10 +1364,13 @@ export class Simulation {
   placementError(owner: Owner, kind: BuildingKind, cx: number, cz: number): string | null {
     const stat = BUILDING_STATS[kind];
     if (!stat.placeable) return 'That structure is not built by hand.';
-    if (cx < 0 || cz < 0 || cx + stat.w > MAP_W || cz + stat.h > MAP_H) return 'Off the mesa.';
+    if (this.buildingCount(owner) >= MAX_BUILDINGS_PER_PLAYER) {
+      return `Building limit reached (${MAX_BUILDINGS_PER_PLAYER}).`;
+    }
+    if (cx < 0 || cz < 0 || cx + stat.w > this.map.w || cz + stat.h > this.map.h) return 'Off the mesa.';
     for (let z = cz; z < cz + stat.h; z++) {
       for (let x = cx; x < cx + stat.w; x++) {
-        if (this.map.terrainBlocked[z * MAP_W + x]) return 'Ground is too steep.';
+        if (this.map.terrainBlocked[z * this.map.w + x]) return 'Ground is too steep.';
         if (this.structureAt(x, z)) return 'Blocked.';
       }
     }
@@ -1347,6 +1428,9 @@ export class Simulation {
       }
     }
     if (!ready.some((b) => b.queue.length < QUEUE_LIMIT)) return 'Queue is full.';
+    if (this.unitUsed(owner) >= MAX_UNITS_PER_PLAYER) {
+      return `Unit limit reached (${MAX_UNITS_PER_PLAYER}).`;
+    }
     if (this.crewUsed(owner) + stat.crew > this.crewMax(owner)) {
       return `Crew limit — an Armory or ${BUILDING_STATS.waystation.label} raises it.`;
     }
@@ -1393,8 +1477,8 @@ export class Simulation {
       type: 'kilnLit',
       owner,
       fire,
-      x: armory ? armory.cx + 1.5 : owner === 0 ? 6.5 : MAP_W - 6.5,
-      z: armory ? armory.cz + 1.5 : owner === 0 ? 6.5 : MAP_H - 6.5,
+      x: armory ? armory.cx + 1.5 : owner === 0 ? 6.5 : this.map.w - 6.5,
+      z: armory ? armory.cz + 1.5 : owner === 0 ? 6.5 : this.map.h - 6.5,
     });
     if (owner === 0) this.pushMilestone(DOCTRINE_LABEL[fire], 0, fire === 'lance' ? '#ff5a4a' : '#e6b15a');
     // Plate fire immediately reinforces living Ramparts (+20% max HP).
@@ -1463,16 +1547,16 @@ export class Simulation {
           : { type: 'harvestFeature', featureId: intent.featureId };
       } else if (intent.type === 'patrol') {
         const dest = formationTargets?.get(unit.id) ?? { x: intent.x, z: intent.z };
-        const bx = Math.max(0.5, Math.min(MAP_W - 0.5, dest.x));
-        const bz = Math.max(0.5, Math.min(MAP_H - 0.5, dest.z));
+        const bx = Math.max(0.5, Math.min(this.map.w - 0.5, dest.x));
+        const bz = Math.max(0.5, Math.min(this.map.h - 0.5, dest.z));
         unit.order = { type: 'patrol', ax: unit.x, az: unit.z, bx, bz, toB: true };
         if (unit.kind === 'courier' && unit.carry) unit.manualWait = true;
       } else {
         const dest = formationTargets?.get(unit.id) ?? { x: intent.x, z: intent.z };
         unit.order = {
           type: 'move',
-          x: Math.max(0.5, Math.min(MAP_W - 0.5, dest.x)),
-          z: Math.max(0.5, Math.min(MAP_H - 0.5, dest.z)),
+          x: Math.max(0.5, Math.min(this.map.w - 0.5, dest.x)),
+          z: Math.max(0.5, Math.min(this.map.h - 0.5, dest.z)),
           attackMove: unit.kind !== 'courier' && intent.attackMove,
         };
         if (unit.kind === 'courier' && unit.carry) unit.manualWait = true;
@@ -1511,11 +1595,11 @@ export class Simulation {
       const half = (row.length - 1) * 0.5;
       row.forEach((u, i) => {
         const side = (i - half) * spacing;
-        let gx = Math.max(1, Math.min(MAP_W - 2, tx + fx * forwardOff + rx * side));
-        let gz = Math.max(1, Math.min(MAP_H - 2, tz + fz * forwardOff + rz * side));
-        if (this.blocked[Math.floor(gz) * MAP_W + Math.floor(gx)]) {
-          gx = Math.max(1, Math.min(MAP_W - 2, tx));
-          gz = Math.max(1, Math.min(MAP_H - 2, tz));
+        let gx = Math.max(1, Math.min(this.map.w - 2, tx + fx * forwardOff + rx * side));
+        let gz = Math.max(1, Math.min(this.map.h - 2, tz + fz * forwardOff + rz * side));
+        if (this.blocked[Math.floor(gz) * this.map.w + Math.floor(gx)]) {
+          gx = Math.max(1, Math.min(this.map.w - 2, tx));
+          gz = Math.max(1, Math.min(this.map.h - 2, tz));
         }
         out.set(u.id, { x: gx, z: gz });
       });
@@ -1595,8 +1679,8 @@ export class Simulation {
   setRally(buildingId: number, x: number, z: number, nodeId?: number): void {
     const building = this.buildingById(buildingId);
     if (!building || !building.alive) return;
-    building.rallyX = Math.max(0.5, Math.min(MAP_W - 0.5, x));
-    building.rallyZ = Math.max(0.5, Math.min(MAP_H - 0.5, z));
+    building.rallyX = Math.max(0.5, Math.min(this.map.w - 0.5, x));
+    building.rallyZ = Math.max(0.5, Math.min(this.map.h - 0.5, z));
     building.rallyNodeId = nodeId;
   }
 
@@ -1671,10 +1755,19 @@ export class Simulation {
   /** Test hook. */
   debugPath(sx: number, sz: number, gx: number, gz: number): PathCell[] {
     this.syncGrid();
-    const packed = getNative().findPath(sx, sz, gx, gz);
+    const packed = this.computePath(sx, sz, gx, gz);
     const cells: PathCell[] = [];
     for (let i = 0; i < packed.length; i += 2) cells.push({ x: packed[i], z: packed[i + 1] });
     return smoothPath(cells, (x, z) => !this.isWalkable(x, z));
+  }
+
+  private computePath(sx: number, sz: number, gx: number, gz: number, coarseDirs?: Uint8Array | null): Int32Array {
+    if (this.hnav) {
+      return this.hnav.findPath(this.blocked, sx, sz, gx, gz, (csx, csz, cgx, cgz) =>
+        coarseDirs ? getNative().traceFlow(coarseDirs, csx, csz) : getNative().findPath(csx, csz, cgx, cgz),
+      );
+    }
+    return getNative().findPath(sx, sz, gx, gz);
   }
 
   private spawnStartingCouriers(owner: Owner): void {
@@ -2192,6 +2285,11 @@ export class Simulation {
       return;
     }
     const wp = unit.path[unit.pathI];
+    // On large maps, smoothly re-refine coarse legs before reaching distant waypoints.
+    if (this.hnav && unit.repathCd <= 0 && unit.pathI < unit.path.length - 1 && Math.hypot(wp.x - unit.x, wp.z - unit.z) > 22) {
+      unit.needsPath = true;
+      unit.repathCd = 0.5;
+    }
     unit.moving = true;
     unit.moveX = wp.x;
     unit.moveZ = wp.z;
@@ -2225,7 +2323,15 @@ export class Simulation {
       const comma = key.indexOf(',');
       const gx = Number(key.slice(0, comma));
       const gz = Number(key.slice(1 + comma));
-      const dirs = group.length >= 3 ? getNative().flowField(gx, gz) : null;
+      let dirs: Uint8Array | null = null;
+      if (group.length >= 3) {
+        if (this.hnav) {
+          const cg = this.hnav.nearestWalkableCoarse(this.hnav.toCoarseX(gx), this.hnav.toCoarseZ(gz));
+          if (cg) dirs = getNative().flowField(cg.x, cg.z);
+        } else {
+          dirs = getNative().flowField(gx, gz);
+        }
+      }
       for (const unit of group) {
         if (used >= budget) break;
         used++;
@@ -2236,7 +2342,11 @@ export class Simulation {
           unit.repathCd = 0.6;
           continue;
         }
-        const packed = dirs ? getNative().traceFlow(dirs, start.x, start.z) : getNative().findPath(start.x, start.z, gx, gz);
+        const packed = this.hnav
+          ? this.computePath(start.x, start.z, gx, gz, dirs)
+          : dirs
+            ? getNative().traceFlow(dirs, start.x, start.z)
+            : getNative().findPath(start.x, start.z, gx, gz);
         this.applyPackedPath(unit, packed, gx, gz);
         if (unit.path.length) this.follow(unit);
       }
@@ -2286,13 +2396,23 @@ export class Simulation {
 
   private rebuildFoeGrid(): void {
     for (const owner of [0, 1] as const) {
-      for (const bucket of this.foeBuckets[owner]) bucket.length = 0;
+      const dirty = this.foeDirtyBuckets[owner];
+      const buckets = this.foeBuckets[owner];
+      for (let i = 0; i < dirty.length; i++) buckets[dirty[i]].length = 0;
+      dirty.length = 0;
     }
+    const cs = this.foeCellSize;
+    const maxC = this.foeCols - 1;
+    const maxR = this.foeRows - 1;
+    const cols = this.foeCols;
     for (const unit of this.units) {
       if (!unit.alive) continue;
-      const gx = Math.max(0, Math.min(7, Math.floor(unit.x / 5)));
-      const gz = Math.max(0, Math.min(7, Math.floor(unit.z / 5)));
-      this.foeBuckets[unit.owner][gz * 8 + gx].push(unit);
+      const gx = Math.max(0, Math.min(maxC, Math.floor(unit.x / cs)));
+      const gz = Math.max(0, Math.min(maxR, Math.floor(unit.z / cs)));
+      const idx = gz * cols + gx;
+      const b = this.foeBuckets[unit.owner][idx];
+      if (b.length === 0) this.foeDirtyBuckets[unit.owner].push(idx);
+      b.push(unit);
     }
   }
 
@@ -2385,7 +2505,13 @@ export class Simulation {
   private syncGrid(): void {
     const gen = nativeGeneration();
     if (this.uploadedSerial === this.gridSerial && this.nativeGen === gen) return;
-    getNative().uploadBlocked(this.blocked, MAP_W, MAP_H);
+    if (this.hnav) {
+      this.hnav.rebuild(this.blocked);
+      getNative().uploadBlocked(this.hnav.coarseBlocked, this.hnav.coarseW, this.hnav.coarseH);
+      getNative().uploadFineBlocked(this.blocked, this.map.w, this.map.h);
+    } else {
+      getNative().uploadBlocked(this.blocked, this.map.w, this.map.h);
+    }
     this.uploadedSerial = this.gridSerial;
     this.nativeGen = gen;
   }
@@ -2563,6 +2689,15 @@ export class Simulation {
     if (this.boardTwist === 'open-table') {
       this.fog[0].fill(2);
       this.fog[1].fill(2);
+      this.fogFullReset = true;
+      this.fogChanged.length = 0;
+      this.refreshGhosts();
+      return;
+    }
+    const w = this.map.w;
+    const h = this.map.h;
+    if (w * h > DIRECT_NAV_CELLS) {
+      this.updateFogSparse(w, h);
       this.refreshGhosts();
       return;
     }
@@ -2593,8 +2728,8 @@ export class Simulation {
       }
       const next = getNative().updateFog(
         this.fog[owner],
-        MAP_W,
-        MAP_H,
+        w,
+        h,
         Int32Array.from(xs),
         Int32Array.from(zs),
         Float32Array.from(rs),
@@ -2602,6 +2737,75 @@ export class Simulation {
       this.fog[owner].set(next);
     }
     this.refreshGhosts();
+  }
+
+  /** O(lit) fog update for large maps — only decays previously visible discs and stamps current vision. */
+  private updateFogSparse(w: number, h: number): void {
+    const mark = this.fogMark;
+    for (const owner of [0, 1] as const) {
+      const fog = this.fog[owner];
+      const lit = this.litCells[owner];
+      const track = owner === 0 && !this.fogFullReset && mark !== null;
+      const prevLit = track ? lit.slice() : null;
+      for (let i = 0; i < lit.length; i++) {
+        const idx = lit[i];
+        if (fog[idx] === 2) {
+          fog[idx] = 1;
+          if (track) mark[idx] = 1;
+        }
+      }
+      lit.length = 0;
+      const stampDisc = (cx: number, cz: number, r: number) => {
+        const r2 = r * r;
+        const ri = Math.ceil(r);
+        const z0 = Math.max(0, cz - ri);
+        const z1 = Math.min(h - 1, cz + ri);
+        const x0 = Math.max(0, cx - ri);
+        const x1 = Math.min(w - 1, cx + ri);
+        for (let z = z0; z <= z1; z++) {
+          const dz = z - cz;
+          const dz2 = dz * dz;
+          const row = z * w;
+          for (let x = x0; x <= x1; x++) {
+            const dx = x - cx;
+            if (dx * dx + dz2 > r2) continue;
+            const idx = row + x;
+            if (fog[idx] !== 2) {
+              if (track) {
+                if (mark[idx] === 1) mark[idx] = 0;
+                else this.fogChanged.push(idx);
+              }
+              fog[idx] = 2;
+              lit.push(idx);
+            }
+          }
+        }
+      };
+      for (const unit of this.units) {
+        if (!unit.alive || unit.owner !== owner) continue;
+        const padBonus = this.surfaceAt(unit.x, unit.z) === SURFACE_RESONANT ? 2 : 0;
+        stampDisc(Math.floor(unit.x), Math.floor(unit.z), UNIT_STATS[unit.kind].sight + padBonus);
+      }
+      for (const building of this.buildings) {
+        if (!building.alive || building.owner !== owner) continue;
+        const stat = BUILDING_STATS[building.kind];
+        const center = this.centerOf(building.cx, building.cz, stat.w, stat.h);
+        stampDisc(Math.floor(center.x), Math.floor(center.z), stat.sight);
+      }
+      for (const flare of this.scanFlares) {
+        if (flare.owner !== owner) continue;
+        stampDisc(Math.floor(flare.x), Math.floor(flare.z), 7.5);
+      }
+      if (track && prevLit) {
+        for (let i = 0; i < prevLit.length; i++) {
+          const idx = prevLit[i];
+          if (mark[idx] === 1) {
+            mark[idx] = 0;
+            this.fogChanged.push(idx);
+          }
+        }
+      }
+    }
   }
 
   private refreshGhosts(): void {
@@ -2792,13 +2996,18 @@ export class Simulation {
   private forEachEnemyUnitNear(attackerOwner: Owner, x: number, z: number, radius: number, fn: (foe: Unit, d: number) => void): void {
     const enemyOwner: Owner = attackerOwner === 0 ? 1 : 0;
     const buckets = this.foeBuckets[enemyOwner];
-    const minGx = Math.max(0, Math.floor((x - radius) / 5));
-    const maxGx = Math.min(7, Math.floor((x + radius) / 5));
-    const minGz = Math.max(0, Math.floor((z - radius) / 5));
-    const maxGz = Math.min(7, Math.floor((z + radius) / 5));
+    const cs = this.foeCellSize;
+    const maxC = this.foeCols - 1;
+    const maxR = this.foeRows - 1;
+    const cols = this.foeCols;
+    const minGx = Math.max(0, Math.floor((x - radius) / cs));
+    const maxGx = Math.min(maxC, Math.floor((x + radius) / cs));
+    const minGz = Math.max(0, Math.floor((z - radius) / cs));
+    const maxGz = Math.min(maxR, Math.floor((z + radius) / cs));
     for (let gz = minGz; gz <= maxGz; gz++) {
+      const row = gz * cols;
       for (let gx = minGx; gx <= maxGx; gx++) {
-        for (const other of buckets[gz * 8 + gx]) {
+        for (const other of buckets[row + gx]) {
           if (!other.alive) continue;
           const d = Math.hypot(other.x - x, other.z - z);
           if (d <= radius) fn(other, d);
@@ -3128,7 +3337,7 @@ export class Simulation {
       const cells = this.adjacentCells(feat.cx, feat.cz, 1, 1);
       const spot = cells[0] ?? { x: feat.cx, z: feat.cz };
       const claimed = this.addUnit(owner, stat.harvestReward.unit, spot.x + 0.5, spot.z + 0.5);
-      claimed.yaw = Math.atan2(MAP_W / 2 - claimed.x, MAP_H / 2 - claimed.z);
+      claimed.yaw = Math.atan2(this.map.w / 2 - claimed.x, this.map.h / 2 - claimed.z);
     }
     feat.active = false;
     this.stats.featuresClaimed[owner] += 1;
@@ -3175,10 +3384,12 @@ export class Simulation {
   }
 
   private canPlaceNodePad(cx: number, cz: number): boolean {
-    if (cx < 2 || cz < 2 || cx + 2 > MAP_W - 2 || cz + 2 > MAP_H - 2) return false;
+    const w = this.map.w;
+    const h = this.map.h;
+    if (cx < 2 || cz < 2 || cx + 2 > w - 2 || cz + 2 > h - 2) return false;
     for (let z = cz; z < cz + 2; z++) {
       for (let x = cx; x < cx + 2; x++) {
-        if (this.map.terrainBlocked[z * MAP_W + x] || this.structureAt(x, z)) return false;
+        if (this.map.terrainBlocked[z * w + x] || this.structureAt(x, z)) return false;
       }
     }
     for (const unit of this.units) {
@@ -3189,7 +3400,7 @@ export class Simulation {
     for (let z = cz - 1; z <= cz + 2; z++) {
       for (let x = cx - 1; x <= cx + 2; x++) {
         if (x >= cx && x < cx + 2 && z >= cz && z < cz + 2) continue;
-        if (!this.map.terrainBlocked[z * MAP_W + x] && !this.structureAt(x, z)) approach++;
+        if (!this.map.terrainBlocked[z * w + x] && !this.structureAt(x, z)) approach++;
       }
     }
     return approach >= 2;
@@ -3313,7 +3524,7 @@ export class Simulation {
       for (let x = cx - 1; x <= cx + w; x++) {
         const inside = x >= cx && x < cx + w && z >= cz && z < cz + h;
         if (inside || !this.isWalkable(x, z)) continue;
-        const toward = (x + 0.5 - center.x) * (MAP_W / 2 - center.x) + (z + 0.5 - center.z) * (MAP_H / 2 - center.z);
+        const toward = (x + 0.5 - center.x) * (this.map.w / 2 - center.x) + (z + 0.5 - center.z) * (this.map.h / 2 - center.z);
         cells.push({ x, z, d: -toward });
       }
     }
@@ -3352,26 +3563,28 @@ export class Simulation {
   }
 
   private rebuildBlocked(): void {
+    const w = this.map.w;
+    const h = this.map.h;
     this.blocked.set(this.map.terrainBlocked);
     for (const node of this.nodes) {
       for (let z = 0; z < 2; z++) {
-        for (let x = 0; x < 2; x++) this.blocked[(node.cz + z) * MAP_W + node.cx + x] = 1;
+        for (let x = 0; x < 2; x++) this.blocked[(node.cz + z) * w + node.cx + x] = 1;
       }
     }
     for (const feat of this.features) {
-      this.blocked[feat.cz * MAP_W + feat.cx] = 1;
+      this.blocked[feat.cz * w + feat.cx] = 1;
     }
     for (const building of this.buildings) {
       if (!building.alive) continue;
       const stat = BUILDING_STATS[building.kind];
       for (let z = 0; z < stat.h; z++) {
-        for (let x = 0; x < stat.w; x++) this.blocked[(building.cz + z) * MAP_W + building.cx + x] = 1;
+        for (let x = 0; x < stat.w; x++) this.blocked[(building.cz + z) * w + building.cx + x] = 1;
       }
     }
     for (const bridge of this.tethers) {
       for (const cell of bridge.cells) {
-        if (cell.cx < 0 || cell.cz < 0 || cell.cx >= MAP_W || cell.cz >= MAP_H) continue;
-        const idx = cell.cz * MAP_W + cell.cx;
+        if (cell.cx < 0 || cell.cz < 0 || cell.cx >= w || cell.cz >= h) continue;
+        const idx = cell.cz * w + cell.cx;
         if (bridge.linked) {
           this.map.surfaces[idx] = SURFACE_CAUSEWAY;
           if (!this.structureAt(cell.cx, cell.cz) && !this.map.terrainBlocked[idx]) {

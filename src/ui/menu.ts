@@ -22,7 +22,9 @@ import {
   BUILDING_STATS,
   GUILD_LIVERIES,
   LIVERY_IDS,
+  MAP_SIZES,
   type BoardTwist,
+  type MapSize,
 } from '../sim/defs.ts';
 import { CAMPAIGN_TRIALS, loadCampaignProgress, type CampaignTrial } from '../sim/campaign.ts';
 import { SCENE_CATALOG } from '../training/catalog.ts';
@@ -61,6 +63,7 @@ function shortShardTag(map: MapPreset): string {
     case 'frost-rift': return '+15% ice stride';
     case 'mirror-atoll': return '+12% dry stride';
     case 'stepped-quarry': return '+15% high-ground dmg';
+    case 'grand-frontier': return '512×512 Grand Theater · Vast Expanse';
     default: return 'Skirmish sector';
   }
 }
@@ -282,7 +285,13 @@ export class FrontMenu {
   private stepShard(delta: number): void {
     this.selectedMapIndex = wrapIndex(this.selectedMapIndex, delta, MAP_PRESETS.length);
     this.seedOverride = null;
-    this.render();
+    const nextSize: MapSize = this.selectedMap.size ?? 40;
+    this.updateSettings({ mapSize: nextSize });
+  }
+
+  private stepMapSize(delta: number): void {
+    const cur = Math.max(0, MAP_SIZES.indexOf(this.settings.mapSize ?? (this.selectedMap.size ?? 40)));
+    this.updateSettings({ mapSize: MAP_SIZES[wrapIndex(cur, delta, MAP_SIZES.length)] });
   }
 
   private stepDiff(delta: number): void {
@@ -349,7 +358,7 @@ export class FrontMenu {
 
   private launchSelectedSkirmish(): void {
     const map = this.selectedMap;
-    this.onSelectMap({ ...map, seed: this.seedOverride ?? map.seed });
+    this.onSelectMap({ ...map, seed: this.seedOverride ?? map.seed, size: this.settings.mapSize ?? map.size ?? 40 });
   }
 
   private activate(action: string, value?: string): void {
@@ -396,6 +405,7 @@ export class FrontMenu {
     else if (action === 'music-next') this.stepMusic(1);
     else if (action === 'corps-next') this.stepCorps(1);
     else if (action === 'twist-next') this.stepTwist(1);
+    else if (action === 'size-next') this.stepMapSize(1);
     else if (action === 'new-seed') {
       this.seedOverride = Math.floor(1000 + Math.random() * 8999);
       this.render();
@@ -442,6 +452,7 @@ export class FrontMenu {
     else if (id === 'skirmish:ai') this.stepAi(1);
     else if (id === 'skirmish:rival') this.stepRival(1);
     else if (id === 'skirmish:twist') this.stepTwist(1);
+    else if (id === 'skirmish:size') this.stepMapSize(1);
     else if (id === 'skirmish:seed') {
       this.seedOverride = Math.floor(1000 + Math.random() * 8999);
       this.render();
@@ -664,6 +675,7 @@ export class FrontMenu {
           </div>
           <div class="slate-footer">
             <button type="button" class="slate-btn icon" data-action="twist-next" data-testid="skirmish-twist" title="Cycle match rule">Mode: ${BOARD_TWIST_LABEL[this.settings.boardTwist] ?? 'Classic'}</button>
+            <button type="button" class="slate-btn icon" data-action="size-next" data-testid="skirmish-size" title="Cycle map dimensions">${this.settings.mapSize ?? map.size ?? 40}×${this.settings.mapSize ?? map.size ?? 40}</button>
             <button type="button" class="slate-btn icon" data-action="new-seed" data-testid="maps-new-seed" title="Randomize shard seed">Seed ${seedLabel}</button>
             <button type="button" class="slate-btn primary" data-action="launch-skirmish" data-testid="skirmish-launch">Launch Drop</button>
           </div>
@@ -882,7 +894,9 @@ export class FrontMenu {
     if (this.view === 'maps') {
       const map = this.selectedMap;
       const rival = RIVALS[(this.settings.rival ?? 'varn') as RivalId] ?? RIVALS.varn;
-      this.makeButton('skirmish:shard', `Shard: ${map.name}`, shortShardTag(map), 0, 1.6, -1.25, false, 0.96, 0.14);
+      const mapSize = this.settings.mapSize ?? map.size ?? 40;
+      this.makeButton('skirmish:shard', `Shard: ${map.name}`, shortShardTag(map), -0.14, 1.6, -1.25, false, 0.68, 0.14);
+      this.makeButton('skirmish:size', `Size: ${mapSize}×${mapSize}`, 'Tap to cycle', 0.35, 1.6, -1.25, false, 0.26, 0.14);
       this.makeButton('skirmish:diff', `Difficulty: ${AI_DIFFICULTY_LABEL[this.settings.aiDifficulty]}`, `${AI_DIFFICULTY_APM[this.settings.aiDifficulty]} APM cap`, -0.25, 1.42, -1.25, false, 0.46, 0.15);
       this.makeButton('skirmish:ai', `Style: ${AI_TEMPERAMENT_LABEL[this.settings.aiTemperament]}`, 'Tap to cycle', 0.25, 1.42, -1.25, false, 0.46, 0.15);
       this.makeButton('skirmish:rival', `Rival: ${rival.short}`, map.sandbox ? 'Sandbox' : rival.name, -0.33, 1.24, -1.25, false, 0.3, 0.15);

@@ -52,6 +52,7 @@ export class DesktopControls {
   yaw = 0.72;
   pitch = 0.96;
   dist = 1.7;
+  maxDist = 4.4;
   panSpeed = 1;
   readonly target = new THREE.Vector3(0, 0.95, -0.45);
   readonly pointer = new THREE.Vector2(0, 0);
@@ -239,7 +240,7 @@ export class DesktopControls {
 
   zoom(factor: number): void {
     const min = this.trench ? 0.34 : 0.7;
-    this.dist = THREE.MathUtils.clamp(this.dist * factor, min, 4.4);
+    this.dist = THREE.MathUtils.clamp(this.dist * factor, min, this.maxDist);
   }
 
   /** Trench-level lets the orbit camera sit closer to the mesa. */

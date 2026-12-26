@@ -6,8 +6,9 @@ import {
   BOARD_TWIST_LABEL,
   BUILDING_STATS,
   isRelicKind,
-  MAP_H,
-  MAP_W,
+  MAP_SIZES,
+  MAX_BUILDINGS_PER_PLAYER,
+  MAX_UNITS_PER_PLAYER,
   resolveMatchLiveries,
   RESOURCE_LABEL,
   UNIT_STATS,
@@ -16,6 +17,7 @@ import {
   type GuildLivery,
   type KilnFire,
   type MapId,
+  type MapSize,
   type UnitKind,
 } from './sim/defs.ts';
 import { Opponent, type AiDifficulty, type AiTemperament } from './sim/ai.ts';
@@ -128,7 +130,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   const rim = new THREE.DirectionalLight('#66d8e4', 0.62);
   rim.position.set(-6, 4.5, -3);
   scene.add(rim);
-  const applyBiomeAtmosphere = (mapId: MapId | null) => {
+  const applyBiomeAtmosphere = (mapId: MapId | null, mapSpan = 40) => {
     if (!mapId) {
       scene.background = new THREE.Color('#121822');
       scene.fog = new THREE.Fog('#121822', 9, 22);
@@ -144,7 +146,10 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
     const theme = BIOME_THEMES[mapId];
     scene.background = new THREE.Color(theme.bgHex);
-    scene.fog = new THREE.Fog(theme.bgHex, 8, 22);
+    const fogScale = mapSpan > 40 ? Math.max(1.5, (mapSpan / 40) * 0.45) : 1;
+    if (!arSession || !renderer.xr.isPresenting) {
+      scene.fog = new THREE.Fog(theme.bgHex, 8 * fogScale, 22 * fogScale);
+    }
     hemi.color.set(theme.hemiSky);
     hemi.groundColor.set(theme.hemiGround);
     sun.color.set(theme.sunColor);
@@ -163,7 +168,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   floor.name = 'room-floor';
   scene.add(floor);
 
-  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.04, 50);
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.04, 160);
   const hud = new Hud(root);
 
   const [backend, assets] = await Promise.all([loadNative(), loadRegistry()]);
@@ -338,8 +343,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   session.onPauseChange = (paused) => {
     applySettings({ ...settings, pauseTraining: paused });
   };
-  session.onMapChange = (mapId) => {
-    if (mode === 'match') applyBiomeAtmosphere(mapId);
+  session.onMapChange = (mapId, mapSpan) => {
+    if (mode === 'match') applyBiomeAtmosphere(mapId, mapSpan);
   };
   let devMenu: DevToolsMenu | null = null;
   let devMenuPromise: Promise<DevToolsMenu> | null = null;
@@ -445,7 +450,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     } else if (next === 'match') {
       view.setPassthrough(false);
       renderer.setClearAlpha(1);
-      applyBiomeAtmosphere(session.mapId);
+      applyBiomeAtmosphere(session.mapId, session.mapSpan);
     } else if (next === 'gallery') {
       view.setPassthrough(false);
       renderer.setClearAlpha(1);
@@ -498,6 +503,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.startMatchWith({
       seed: map.seed,
       mapId: map.id,
+      mapSize: map.size,
       instantBuild: false,
       revealMap: false,
       pauseAi: false,
@@ -646,8 +652,11 @@ export async function boot(root: HTMLElement): Promise<void> {
         'mirror-atoll',
         'stepped-quarry',
         'sandbox-mesa',
+        'grand-frontier',
       ];
       const mapId: MapId | undefined = rawMap && validMaps.includes(rawMap as MapId) ? (rawMap as MapId) : undefined;
+      const rawSize = Number(params.get('size'));
+      const querySize: MapSize | undefined = MAP_SIZES.includes(rawSize as MapSize) ? (rawSize as MapSize) : undefined;
       const rawTwist = params.get('twist');
       if (rawTwist && BOARD_TWIST_IDS.includes(rawTwist as BoardTwist)) {
         session.setBoardTwist(rawTwist as BoardTwist);
@@ -657,6 +666,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         {
           seed: Number.isFinite(seedNum) && seedNum > 0 ? Math.floor(seedNum) : (preset?.seed ?? 1979),
           mapId,
+          mapSize: querySize ?? preset?.size,
           instantBuild: params.has('instantBuild'),
           revealMap: params.has('reveal'),
           pauseAi: params.has('pauseAi'),
@@ -787,7 +797,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     renderer.setClearAlpha(1);
     view.setPassthrough(false);
     floor.visible = mode !== 'gallery' && mode !== 'match';
-    if (mode === 'match') applyBiomeAtmosphere(session.mapId);
+    if (mode === 'match') applyBiomeAtmosphere(session.mapId, session.mapSpan);
     else if (mode === 'gallery') applyBiomeAtmosphere(null);
     else {
       scene.background = new THREE.Color('#12151c');
@@ -828,7 +838,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     contextLost = false;
     ctxBanner.style.display = 'none';
     resizeView();
-    if (mode === 'match') applyBiomeAtmosphere(session.mapId);
+    if (mode === 'match') applyBiomeAtmosphere(session.mapId, session.mapSpan);
     hud.toast('Graphics restored');
   });
 
@@ -1102,7 +1112,7 @@ class Match {
   activeTrial: CampaignTrial | null = null;
   private trialLatched = new Set<string>();
   onPauseChange?: (paused: boolean) => void;
-  onMapChange?: (mapId: MapId) => void;
+  onMapChange?: (mapId: MapId, mapSpan?: number) => void;
   private pauseAi = false;
   private revealMap = false;
   private strikeOnce = false;
@@ -1187,6 +1197,10 @@ class Match {
   private snapAccum = 0;
   private aiDifficulty: AiDifficulty = 'casual';
   private boardTwist: BoardTwist = 'classic';
+  private mapSize: MapSize = 40;
+  get mapSpan(): number {
+    return Math.max(this.sim.map.w, this.sim.map.h);
+  }
   private draftingTilt = false;
   private liveries: [GuildLivery, GuildLivery] = resolveMatchLiveries('sunburst', 'balanced');
 
@@ -1244,12 +1258,14 @@ class Match {
   startMatchWith(opts: DevMatchOptions, mapName = 'Fracture Shard'): void {
     this.mapName = mapName;
     this.mapId = opts.mapId ?? 'shattered-mesa';
+    const presetSize = MAP_PRESETS.find((m) => m.id === this.mapId)?.size ?? 40;
+    this.mapSize = opts.mapSize ?? presetSize;
     this.seed = opts.seed;
     this.harness.instantBuild = opts.instantBuild;
     this.pauseAi = opts.pauseAi;
     this.sim.pauseTunnels = opts.pauseAi;
     this.revealMap = opts.revealMap;
-    this.restart(opts.seed, this.mapId);
+    this.restart(opts.seed, this.mapId, this.mapSize);
     if (!this.activeTrial) {
       this.hud.setTrial(null);
       this.hud.setNextTrial(null);
@@ -1585,6 +1601,12 @@ class Match {
         crewUsed: this.sim.crewUsed(0),
         crewMax: this.sim.crewMax(0),
       },
+      mapW: this.sim.map.w,
+      mapH: this.sim.map.h,
+      unitCount: this.sim.unitCount(0),
+      maxUnits: MAX_UNITS_PER_PLAYER,
+      buildingCount: this.sim.buildingCount(0),
+      maxBuildings: MAX_BUILDINGS_PER_PLAYER,
       kiln: this.sim.kilnOf(0),
       dropCooldown: this.sim.dropCooldown[0],
       pendingDrops: this.sim.pendingDrops.map((drop) => ({ x: drop.x, z: drop.z, left: drop.left })),
@@ -2096,8 +2118,8 @@ class Match {
     const squad = this.playerUnits().filter((id) => this.sim.unitById(id)?.kind !== 'courier');
     if (!squad.length) return;
     const lead = this.sim.unitById(squad[0])!;
-    let targetX = MAP_W / 2;
-    let targetZ = MAP_H / 2;
+    let targetX = this.sim.map.w / 2;
+    let targetZ = this.sim.map.h / 2;
     let bestD = Infinity;
     for (const unit of this.sim.units) {
       if (!unit.alive || unit.owner === 0 || !this.sim.cellVisible(0, unit.x, unit.z)) continue;
@@ -2387,8 +2409,8 @@ class Match {
   }
 
   private handleRimMinimap(u: number, v: number, hand?: 'left' | 'right' | 'either' | 'none'): void {
-    const x = Math.max(1, Math.min(MAP_W - 1, u * MAP_W));
-    const z = Math.max(1, Math.min(MAP_H - 1, (1 - v) * MAP_H));
+    const x = Math.max(1, Math.min(this.sim.map.w - 1, u * this.sim.map.w));
+    const z = Math.max(1, Math.min(this.sim.map.h - 1, (1 - v) * this.sim.map.h));
     if (this.targetPower === 'scan') {
       this.castScanAt(x, z);
       return;
@@ -2531,14 +2553,17 @@ class Match {
     const idx = MAP_PRESETS.findIndex((m) => m.id === this.mapId);
     const next = MAP_PRESETS[(idx + 1) % MAP_PRESETS.length] ?? MAP_PRESETS[0];
     this.mapName = next.name;
-    this.restart(next.seed, next.id);
+    this.restart(next.seed, next.id, next.size ?? 40);
     this.note(`Next mesa: ${next.name}`);
   }
 
-  private restart(seed = this.seed, mapId = this.mapId): void {
+  private restart(seed = this.seed, mapId = this.mapId, mapSize?: MapSize): void {
     this.seed = seed;
     this.mapId = mapId;
-    this.sim = new Simulation(seed, mapId, this.boardTwist);
+    const size = mapSize ?? (mapId === 'grand-frontier' ? 512 : this.mapSize);
+    this.mapSize = size;
+    this.sim = new Simulation(seed, mapId, this.boardTwist, size, size);
+    this.desktop.maxDist = Math.max(4.4, Math.max(this.sim.map.w, this.sim.map.h) * 0.04 * 1.35);
     this.sim.rival = this.rival;
     this.sim.playerFaction = this.playerFaction;
     this.sfx.setTrenchScale(false);
@@ -2549,7 +2574,7 @@ class Match {
     this.view.bind(this.sim);
     this.sfx.setBiome(mapId);
     this.sfx.setTension(0);
-    this.onMapChange?.(mapId);
+    this.onMapChange?.(mapId, Math.max(this.sim.map.w, this.sim.map.h));
     const theme = BIOME_THEMES[mapId];
     const twistNote = this.boardTwist === 'classic' ? '' : ` · ${BOARD_TWIST_LABEL[this.boardTwist]}`;
     this.note(`${this.mapName}${twistNote} — ${theme.modifierLabel}: ${theme.modifierBlurb}`);
@@ -2578,6 +2603,11 @@ class Match {
     this.hud.setMatchPaused(false);
     this.groups = [[], [], []];
     this.menu.close();
+    if (this.sim.map.w > 40 || this.sim.map.h > 40) {
+      const f = this.sim.map.sites.playerFoundry;
+      this.focusMap(f.x + 1.5, f.z + 1.5);
+      this.desktop.dist = 1.9;
+    }
     this.sfx.select(); this.feel('select');
   }
 
@@ -3671,7 +3701,7 @@ class Match {
       if (n) return { x: x / n, z: z / n };
     }
     if (this.hover) return { x: this.hover.x, z: this.hover.z };
-    return { x: MAP_W / 2, z: MAP_H / 2 };
+    return { x: this.sim.map.w / 2, z: this.sim.map.h / 2 };
   }
 
   private trenchPose(): {
@@ -3693,7 +3723,7 @@ class Match {
       _earForward.y = 0;
       if (_earForward.lengthSq() < 1e-4) _earForward.set(0, 0, -1);
       else _earForward.normalize();
-      const local = new THREE.Vector3(focus.x - MAP_W / 2, 0.2, focus.z - MAP_H / 2).multiplyScalar(tableScale);
+      const local = new THREE.Vector3(focus.x - this.sim.map.w / 2, 0.2, focus.z - this.sim.map.h / 2).multiplyScalar(tableScale);
       local.applyQuaternion(this.view.table.quaternion);
       tablePos.set(
         _ear.x + _earForward.x * 0.42 - local.x,
@@ -3756,8 +3786,8 @@ class Match {
     }
     if (this.targetPower === 'scan') {
       const ob = this.sim.obelisk;
-      const tx = this.sim.cellVisible(0, ob.x, ob.z) ? MAP_W - 9 : ob.x;
-      const tz = this.sim.cellVisible(0, ob.x, ob.z) ? MAP_H - 9 : ob.z;
+      const tx = this.sim.cellVisible(0, ob.x, ob.z) ? this.sim.map.w - 9 : ob.x;
+      const tz = this.sim.cellVisible(0, ob.x, ob.z) ? this.sim.map.h - 9 : ob.z;
       this.castScanAt(tx, tz);
       return;
     }
@@ -3856,7 +3886,7 @@ class Match {
   /** Slide the table so a map cell sits at the default gaze point. The head stays put. */
   private bringToGaze(x: number, z: number): void {
     const table = this.view.table;
-    _proj.set(x - MAP_W / 2, 0, z - MAP_H / 2).multiplyScalar(table.scale.x);
+    _proj.set(x - this.sim.map.w / 2, 0, z - this.sim.map.h / 2).multiplyScalar(table.scale.x);
     _proj.applyQuaternion(table.quaternion);
     table.position.x = -_proj.x;
     table.position.z = -0.45 - _proj.z;
@@ -3870,8 +3900,15 @@ class Match {
     this.view.setLean(this.restingLean());
     this.desktop.yaw = 0.72;
     this.desktop.pitch = 0.96;
-    this.desktop.dist = 1.7;
-    this.desktop.target.set(0, 0.95, -0.45);
+    this.desktop.maxDist = Math.max(4.4, Math.max(this.sim.map.w, this.sim.map.h) * 0.04 * 1.35);
+    if (this.sim.map.w > 40 || this.sim.map.h > 40) {
+      const f = this.sim.map.sites.playerFoundry;
+      this.focusMap(f.x + 1.5, f.z + 1.5);
+      this.desktop.dist = 1.9;
+    } else {
+      this.desktop.dist = 1.7;
+      this.desktop.target.set(0, 0.95, -0.45);
+    }
     this.desktop.trench = false;
     this.trenchOn = false;
     this.trenchBlend = 0;

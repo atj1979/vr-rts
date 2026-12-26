@@ -11,6 +11,7 @@ import {
 export interface NativeNavigator {
   readonly backend: 'wasm' | 'js';
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void;
+  uploadFineBlocked(blocked: Uint8Array, w: number, h: number): void;
   findPath(sx: number, sz: number, gx: number, gz: number): Int32Array;
   flowField(gx: number, gz: number): Uint8Array;
   traceFlow(dirs: Uint8Array, sx: number, sz: number): Int32Array;
@@ -35,6 +36,7 @@ interface WasmExports {
   separateScratch(count: number): number;
   integrateScratch(count: number, dt: number): number;
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void;
+  uploadFineBlocked(blocked: Uint8Array, w: number, h: number): void;
   findPath(sx: number, sz: number, gx: number, gz: number): Int32Array;
   flowField(gx: number, gz: number): Uint8Array;
   traceFlow(dirs: Uint8Array, sx: number, sz: number): Int32Array;
@@ -57,11 +59,22 @@ class JsNavigator implements NativeNavigator {
   private blocked: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
   private w = 0;
   private h = 0;
+  private fineBlocked: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
+  private fineW = 0;
+  private fineH = 0;
 
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void {
     this.blocked = blocked;
     this.w = w;
     this.h = h;
+    this.fineW = 0;
+    this.fineH = 0;
+  }
+
+  uploadFineBlocked(blocked: Uint8Array, w: number, h: number): void {
+    this.fineBlocked = blocked;
+    this.fineW = w;
+    this.fineH = h;
   }
 
   findPath(sx: number, sz: number, gx: number, gz: number): Int32Array {
@@ -94,6 +107,9 @@ class JsNavigator implements NativeNavigator {
     speeds: Float32Array,
     dt: number,
   ): Float32Array {
+    if (this.fineW > 0 && this.fineH > 0) {
+      return integrateJs(this.fineBlocked, this.fineW, this.fineH, xs, zs, txs, tzs, sepX, sepZ, speeds, dt);
+    }
     return integrateJs(this.blocked, this.w, this.h, xs, zs, txs, tzs, sepX, sepZ, speeds, dt);
   }
 }
@@ -105,7 +121,7 @@ class WasmNavigator implements NativeNavigator {
   private readonly ptrs: number[];
   constructor(wasm: WasmExports) {
     this.wasm = wasm;
-    const rawCap = typeof wasm.SCRATCH_CAP === 'number' ? wasm.SCRATCH_CAP : wasm.SCRATCH_CAP?.value ?? 256;
+    const rawCap = typeof wasm.SCRATCH_CAP === 'number' ? wasm.SCRATCH_CAP : wasm.SCRATCH_CAP?.value ?? 512;
     this.cap = rawCap;
     this.ptrs = [];
     for (let i = 0; i < 9; i++) this.ptrs.push(wasm.getScratchPtr(i) >>> 0);
@@ -117,6 +133,10 @@ class WasmNavigator implements NativeNavigator {
 
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void {
     this.wasm.uploadBlocked(blocked, w, h);
+  }
+
+  uploadFineBlocked(blocked: Uint8Array, w: number, h: number): void {
+    this.wasm.uploadFineBlocked(blocked, w, h);
   }
 
   findPath(sx: number, sz: number, gx: number, gz: number): Int32Array {

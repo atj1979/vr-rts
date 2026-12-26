@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
-import type { BuildingKind, MapId } from '../sim/defs.ts';
+import type { BuildingKind, MapId, MapSize } from '../sim/defs.ts';
 import { SCENE_CATALOG, scenesForBuilding } from '../training/catalog.ts';
 import { FIELD_DRILL_CATALOG } from '../training/field-catalog.ts';
 
 export interface DevMatchOptions {
   seed: number;
   mapId?: MapId;
+  mapSize?: MapSize;
   instantBuild: boolean;
   revealMap: boolean;
   pauseAi: boolean;

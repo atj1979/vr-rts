@@ -30,6 +30,9 @@ export class Phase3Fx {
       linked: boolean;
     }
   >();
+  private readonly hull: THREE.Mesh;
+  private readonly underPlate: THREE.Mesh;
+  private readonly underCore: THREE.Mesh;
   private readonly coreRing: THREE.Mesh;
   private readonly previewLine: THREE.Line;
   private readonly deckRing: THREE.Mesh;
@@ -43,6 +46,8 @@ export class Phase3Fx {
   private readonly dummy = new THREE.Object3D();
   private time = 0;
   private deckFocus: DeckFocus = 'all';
+  private mapW = MAP_W;
+  private mapH = MAP_H;
 
   constructor(mapRoot: THREE.Object3D) {
     this.root.name = 'phase3-fx';
@@ -62,6 +67,7 @@ export class Phase3Fx {
     const hull = new THREE.Mesh(new THREE.ConeGeometry(MAP_W * 0.44, 4.4, 8), hullMat);
     hull.rotation.x = Math.PI;
     hull.position.set(MAP_W / 2, -3.55, MAP_H / 2);
+    this.hull = hull;
     this.root.add(hull);
 
     // Subtle underside deck backing plate so crawling green veins pop against dark slate
@@ -71,6 +77,7 @@ export class Phase3Fx {
     );
     underPlate.rotation.x = Math.PI / 2;
     underPlate.position.set(MAP_W / 2, -0.22, MAP_H / 2);
+    this.underPlate = underPlate;
     this.root.add(underPlate);
 
     const coreMat = new THREE.MeshBasicMaterial({
@@ -94,6 +101,7 @@ export class Phase3Fx {
       underCoreMat,
     );
     underCore.position.set(MAP_W / 2, -6.2, MAP_H / 2);
+    this.underCore = underCore;
     this.root.add(underCore);
 
     // 4 drifting sub-shard rocks suspended beneath the corners
@@ -195,13 +203,41 @@ export class Phase3Fx {
     });
   }
 
-  applyBiome(mapId: MapId): void {
+  applyBiome(mapId: MapId, w: number = MAP_W, h: number = MAP_H): void {
     const theme = BIOME_THEMES[mapId];
     this.hullMat.color.set(theme.underHullColor);
     this.hullMat.emissive.set(theme.skyHorizon);
     this.hullMat.emissiveIntensity = 0.45;
     this.coreMat.color.set(theme.underCoreColor);
     this.underCoreMat.color.set(theme.underCoreColor);
+    if (w !== this.mapW || h !== this.mapH) {
+      this.mapW = w;
+      this.mapH = h;
+      const sx = w / MAP_W;
+      const sz = h / MAP_H;
+      const hullDepth = Math.min(28, 4.4 * Math.sqrt(sx));
+      this.hull.geometry.dispose();
+      this.hull.geometry = new THREE.ConeGeometry(w * 0.44, hullDepth, 8);
+      this.hull.position.set(w / 2, -hullDepth * 0.5 - 1.35, h / 2);
+      this.underPlate.geometry.dispose();
+      this.underPlate.geometry = new THREE.PlaneGeometry(w * 0.96, h * 0.96);
+      this.underPlate.position.set(w / 2, -0.22, h / 2);
+      this.coreRing.position.set(w / 2, -1.85, h / 2);
+      this.coreRing.scale.set(sx, sz, 1);
+      this.underCore.position.set(w / 2, -hullDepth - 1.8, h / 2);
+      this.underGlow.position.set(w / 2, -0.75, h / 2);
+      this.underGlow.scale.set(sx, sz, 1);
+      const subBase: [number, number, number][] = [
+        [5, -3.4, 34],
+        [35, -3.9, 6],
+        [6, -4.2, 8],
+        [34, -3.6, 33],
+      ];
+      this.subShards.forEach((s, i) => {
+        const [bx, by, bz] = subBase[i % subBase.length];
+        s.mesh.position.set(bx * sx, by, bz * sz);
+      });
+    }
   }
 
   setCurveSmoothness(mult: number): void {
@@ -232,11 +268,14 @@ export class Phase3Fx {
       return;
     }
     if (focus === 'upper') {
-      let hiX = MAP_W / 2;
-      let hiZ = MAP_H / 2;
+      const w = sim.map.w;
+      const h = sim.map.h;
+      const step = Math.max(2, Math.floor(w / 20));
+      let hiX = w / 2;
+      let hiZ = h / 2;
       let hiY = -Infinity;
-      for (let z = 4; z <= MAP_H - 4; z += 2) {
-        for (let x = 4; x <= MAP_W - 4; x += 2) {
+      for (let z = 4; z <= h - 4; z += step) {
+        for (let x = 4; x <= w - 4; x += step) {
           const y = sim.sampleHeight(x, z);
           if (y > hiY) {
             hiY = y;
@@ -249,7 +288,7 @@ export class Phase3Fx {
       (this.deckRing.material as THREE.MeshBasicMaterial).color.set('#ffe066');
       this.deckRing.visible = true;
     } else {
-      this.deckRing.position.set(MAP_W / 2, sim.sampleHeight(MAP_W / 2, MAP_H / 2) + 0.14, MAP_H / 2);
+      this.deckRing.position.set(sim.map.w / 2, sim.sampleHeight(sim.map.w / 2, sim.map.h / 2) + 0.14, sim.map.h / 2);
       (this.deckRing.material as THREE.MeshBasicMaterial).color.set('#7ef0e4');
       this.deckRing.visible = true;
     }

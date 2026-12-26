@@ -8,7 +8,7 @@
       "shrinkLevel": 1,
       "noAssert": true,
       "initialMemory": 2,
-      "maximumMemory": 16
+      "maximumMemory": 64
     }
   }
 }
