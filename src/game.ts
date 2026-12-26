@@ -1028,6 +1028,9 @@ class Match {
     this.marquee.frustumCulled = false;
     this.view.mapRoot.add(this.marquee);
     this.pauseMatch = readPause();
+    this.view.onUnitExplode = (x, z) => {
+      this.sfx.shot(this.cueAt(x, z), 'siege');
+    };
     this.bindActions();
     this.haptics = new Haptics(() => this.renderer.xr.getSession() ?? null);
     this.coach = new Coach();

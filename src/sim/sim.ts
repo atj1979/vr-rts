@@ -122,6 +122,7 @@ export interface Unit {
   animPhase: number;
   alive: boolean;
   deathT: number;
+  deathVariant: 0 | 1 | 2 | 3 | 4;
   /** Human could see this unit on the frame it died, so the sink plays. */
   deathVisible: boolean;
   stuckT: number;
@@ -231,7 +232,7 @@ export type Order =
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number; x: number; z: number }
   | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +10%' | 'HIGH +15%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
-  | { type: 'death'; owner: Owner; kind: string; x: number; z: number }
+  | { type: 'death'; owner: Owner; kind: string; x: number; z: number; variant?: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind; buildingId: number; x: number; z: number }
   | { type: 'kilnLit'; owner: Owner; fire: KilnFire; x: number; z: number }
@@ -2502,9 +2503,12 @@ export class Simulation {
       attacker.kills += 1;
     }
     const point = this.aimPoint(target);
+    let deathVariant: number | undefined;
     if (this.isUnit(target)) {
       target.deathT = 0;
       target.deathVisible = target.owner === 0 || this.cellVisible(0, target.x, target.z);
+      target.deathVariant = ((((target.id * 2654435761) ^ Math.floor(this.time * 97)) >>> 0) % 5) as 0 | 1 | 2 | 3 | 4;
+      deathVariant = target.deathVariant;
       target.anim = 'death';
       target.order = null;
     } else {
@@ -2526,7 +2530,7 @@ export class Simulation {
         );
       }
     }
-    this.events.push({ type: 'death', owner: target.owner, kind: target.kind, x: point.x, z: point.z });
+    this.events.push({ type: 'death', owner: target.owner, kind: target.kind, x: point.x, z: point.z, variant: deathVariant });
     if (!this.isUnit(target) && target.kind === 'foundry') this.checkWin();
   }
 
@@ -2625,7 +2629,7 @@ export class Simulation {
   private cullUnits(): void {
     for (let i = this.units.length - 1; i >= 0; i--) {
       const unit = this.units[i];
-      if (!unit.alive && unit.deathT > 1.25) {
+      if (!unit.alive && unit.deathT > 1.8) {
         this.units.splice(i, 1);
         this.unitMap.delete(unit.id);
       }
@@ -2683,6 +2687,7 @@ export class Simulation {
       animPhase: this.nextId * 0.37,
       alive: true,
       deathT: 0,
+      deathVariant: 0,
       deathVisible: true,
       stuckT: 0,
       hold: false,

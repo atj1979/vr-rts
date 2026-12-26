@@ -746,3 +746,64 @@ export function solve3DLegIK(
   const qFoot = qKneeWorld.clone().invert().multiply(qFootWorld);
   return { qHip, qKnee, qFoot };
 }
+
+export const DEATH_CLIP_NAMES = ['death', 'death_2', 'death_3', 'death_4', 'death_explode'] as const;
+export type DeathClipName = (typeof DEATH_CLIP_NAMES)[number];
+
+/** Detonation timestamp (seconds into `death_explode`) per unit kind for synced VFX/audio. */
+export const DEATH_EXPLODE_AT: Record<string, number> = {
+  courier: 0.35,
+  dart: 0.34,
+  rampart: 0.40,
+  bastion: 0.44,
+  prism: 0.36,
+  warden: 0.40,
+};
+
+/**
+ * Gravity-accelerated fall from 0 -> 1 over `[startT, impactT]`, followed by a damped
+ * impact bounce settling smoothly at 1.0.
+ */
+export function impactFall(t: number, startT: number, impactT: number, bounce = 0.08): number {
+  if (t <= startT) return 0;
+  if (t <= impactT) {
+    const u = (t - startT) / Math.max(1e-4, impactT - startT);
+    return u * u;
+  }
+  const v = Math.min(1, (t - impactT) / Math.max(0.08, 0.32));
+  return 1 - bounce * Math.sin(v * Math.PI) * Math.exp(-3.5 * v);
+}
+
+/**
+ * Ballistic debris offset `(dx, dy, dz)` relative to bone origin for explosion fragments.
+ * Launches parabolically for `tau > 0`, bounces once on the ground plane (`dy = -groundDrop`),
+ * and damps horizontally to rest cleanly ON the ground.
+ */
+export function ballisticOffset(
+  tau: number,
+  vx: number,
+  vy: number,
+  vz: number,
+  groundDrop: number,
+  g = 7.5,
+): [number, number, number] {
+  if (tau <= 0) return [0, 0, 0];
+  const drop = Math.max(0.0, groundDrop);
+  const disc = Math.max(0, vy * vy + 2 * g * drop);
+  const tHit = (vy + Math.sqrt(disc)) / g;
+  if (tau <= tHit) {
+    return [vx * tau, vy * tau - 0.5 * g * tau * tau, vz * tau];
+  }
+  // Single damped ground bounce then slide to rest flush at -groundDrop
+  const rest = 0.28;
+  const vy1 = Math.abs(vy - g * tHit) * rest;
+  const tBounce = (2 * vy1) / g;
+  const tb = tau - tHit;
+  const drag = Math.exp(-tb * 4.5);
+  const horiz = tHit + ((1 - drag) / 4.5) * 0.85;
+  if (tb <= tBounce && tBounce > 0.01) {
+    const y = Math.max(-drop, -drop + vy1 * tb - 0.5 * g * tb * tb);
+    return [vx * horiz, y, vz * horiz];
+  }
+  return [vx * horiz, -drop, vz * horiz];
+}

@@ -3,10 +3,13 @@ import type { AttachmentMap } from '../../sim/defs.ts';
 import {
   along,
   assembleSkinnedUnit,
+  ballisticOffset,
   bell,
   box,
   cyl,
+  DEATH_EXPLODE_AT,
   frames,
+  impactFall,
   makeSkeleton,
   makeUnitMaterials,
   maxHipYForReach,
@@ -515,7 +518,7 @@ function buildClips(profile: RampartProfile): THREE.AnimationClip[] {
     clipGather(),
     clipBuild(),
     clipWork(),
-    clipDeath(profile),
+    ...buildDeathClips(),
   ];
 }
 
@@ -693,47 +696,234 @@ function clipWork(): THREE.AnimationClip {
   return new THREE.AnimationClip('work', 1.4, [quatTrack('chest', times, chest)]);
 }
 
-function clipDeath(profile: RampartProfile): THREE.AnimationClip {
-  const times = frames(1.6);
+function localOff(bone: BoneName, dx: number, dy: number, dz: number): [number, number, number] {
+  const p = PARENT[bone];
+  const w = WORLD[bone];
+  const pw = p ? WORLD[p] : [0, 0, 0];
+  return [w[0] - pw[0] + dx, w[1] - pw[1] + dy, w[2] - pw[2] + dz];
+}
+
+function buildDeathClips(): THREE.AnimationClip[] {
+  const dur = 1.25;
+  const times = frames(dur);
   const n = times.length;
-  const pelvis: number[] = [];
-  const chest: Array<[number, number, number]> = [];
-  const shieldL: Array<[number, number, number]> = [];
-  const shieldR: Array<[number, number, number]> = [];
-  const hipL: Array<[number, number, number]> = [];
-  const hipR: Array<[number, number, number]> = [];
-  const kneeL: Array<[number, number, number]> = [];
-  const kneeR: Array<[number, number, number]> = [];
-  for (let i = 0; i < n; i++) {
-    const fall = smooth(i / (n - 1), 0.1, 0.72);
-    if (profile.tier === 0) {
-      pelvis.push(0, WORLD.pelvis[1] - fall * 0.22, fall * 0.06);
-      chest.push([fall * 0.85, 0, fall * 0.15]);
-      shieldL.push([0, 0, fall * 0.45]);
-      shieldR.push([0, 0, -fall * 0.45]);
-      kneeL.push([fall * 1.0, 0, 0]);
-      kneeR.push([fall * 1.0, 0, 0]);
-    } else {
-      pelvis.push(0, WORLD.pelvis[1] - fall * (profile.tier >= 3 ? 0.245 : 0.22), fall * 0.04);
-      chest.push([fall * (profile.tier >= 3 ? 0.64 : 0.5), fall * 0.16, fall * (profile.tier >= 2 ? 0.28 : 0.32)]);
-      shieldL.push([-fall * 0.22, -fall * 0.35, fall * 0.38]);
-      shieldR.push([fall * 0.18, fall * 0.42, -fall * (profile.tier >= 2 ? 0.62 : 0.55)]);
-      hipL.push([-fall * 0.65, 0, fall * 0.38]);
-      hipR.push([-fall * 0.65, 0, -fall * 0.38]);
-      kneeL.push([fall * 0.95, 0, 0]);
-      kneeR.push([fall * 0.95, 0, 0]);
+  const explodeAt = DEATH_EXPLODE_AT.rampart;
+
+  // 1. death — Heavy forward shield-wall crash
+  const fwdClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const shieldL: Array<[number, number, number]> = [];
+    const shieldR: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.14, 0.72, 0.08);
+      const stag = bell(t, 0, 0.28);
+      pelvisPos.push(0, WORLD.pelvis[1] - f * 0.06, stag * -0.04 + f * 0.14);
+      pelvisRot.push([f * 1.18 - stag * 0.14, 0, f * 0.05]);
+      chest.push([f * 0.14, 0, 0]);
+      shieldL.push([0, f * 0.28, f * 0.55]);
+      shieldR.push([0, -f * 0.28, -f * 0.55]);
+      hipL.push([-f * 0.28, 0, f * 0.18]);
+      hipR.push([-f * 0.18, 0, -f * 0.18]);
+      kneeL.push([f * 0.52, 0, 0]);
+      kneeR.push([f * 0.42, 0, 0]);
     }
-  }
-  const tracks: THREE.KeyframeTrack[] = [
-    posTrack('pelvis', times, pelvis),
-    quatTrack('chest', times, chest),
-    quatTrack('shieldL', times, shieldL),
-    quatTrack('shieldR', times, shieldR),
-    quatTrack('kneeL', times, kneeL),
-    quatTrack('kneeR', times, kneeR),
-  ];
-  if (profile.tier >= 1) {
-    tracks.push(quatTrack('hipL', times, hipL), quatTrack('hipR', times, hipR));
-  }
-  return new THREE.AnimationClip('death', 1.6, tracks);
+    return new THREE.AnimationClip('death', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('shieldL', times, shieldL),
+      quatTrack('shieldR', times, shieldR),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+    ]);
+  })();
+
+  // 2. death_2 — Monolith backward timber-fall
+  const backClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const shieldL: Array<[number, number, number]> = [];
+    const shieldR: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.1, 0.72, 0.08);
+      pelvisPos.push(0, WORLD.pelvis[1] - f * 0.10, -f * 0.18);
+      pelvisRot.push([-f * 1.42, f * 0.08, 0]);
+      chest.push([-f * 0.08, 0, 0]);
+      shieldL.push([-f * 0.2, -f * 0.52, f * 0.65]);
+      shieldR.push([-f * 0.2, f * 0.52, -f * 0.65]);
+      hipL.push([f * 0.16, 0, -f * 0.14]);
+      hipR.push([f * 0.22, 0, f * 0.14]);
+      kneeL.push([f * 0.25, 0, 0]);
+      kneeR.push([f * 0.18, 0, 0]);
+    }
+    return new THREE.AnimationClip('death_2', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('shieldL', times, shieldL),
+      quatTrack('shieldR', times, shieldR),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+    ]);
+  })();
+
+  // 3. death_3 — Heavy one-knee last stand
+  const kneelClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const head: Array<[number, number, number]> = [];
+    const coreScale: number[] = [];
+    const shieldL: Array<[number, number, number]> = [];
+    const shieldR: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.12, 0.78, 0.05);
+      pelvisPos.push(0, WORLD.pelvis[1] - f * 0.11, f * 0.02);
+      pelvisRot.push([f * 0.30, f * 0.15, f * -0.05]);
+      chest.push([f * 0.62, -f * 0.14, 0]);
+      head.push([f * 0.58, f * 0.12, 0]);
+      shieldL.push([f * 0.18, f * 0.15, f * 0.2]);
+      shieldR.push([f * 0.28, -f * 0.22, -f * 0.52]);
+      hipL.push([-f * 0.85, 0, f * 0.12]);
+      kneeL.push([f * 1.0, 0, 0]);
+      hipR.push([f * 0.35, 0, -f * 0.14]);
+      kneeR.push([f * 1.05, 0, 0]);
+      const cs = Math.max(0.08, 1 - smooth(t, 0.35, 0.9) * 0.92);
+      coreScale.push(cs, cs, cs);
+    }
+    return new THREE.AnimationClip('death_3', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('head', times, head),
+      scaleTrack('core', times, coreScale),
+      quatTrack('shieldL', times, shieldL),
+      quatTrack('shieldR', times, shieldR),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+    ]);
+  })();
+
+  // 4. death_4 — Side-topple shield roll
+  const sideClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const shieldL: Array<[number, number, number]> = [];
+    const shieldR: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.1, 0.72, 0.08);
+      pelvisPos.push(f * 0.1, WORLD.pelvis[1] + f * 0.10, 0);
+      pelvisRot.push([f * 0.06, f * 0.2, f * 1.54]);
+      chest.push([f * 0.14, -f * 0.18, f * 0.08]);
+      shieldL.push([0, f * 0.22, f * 0.3]);
+      shieldR.push([f * 0.85, -f * 0.42, f * 0.55]);
+      hipL.push([-f * 0.48, 0, f * 0.15]);
+      hipR.push([f * 0.22, 0, -f * 0.15]);
+      kneeL.push([f * 0.85, 0, 0]);
+      kneeR.push([f * 0.35, 0, 0]);
+    }
+    return new THREE.AnimationClip('death_4', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('shieldL', times, shieldL),
+      quatTrack('shieldR', times, shieldR),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+    ]);
+  })();
+
+  // 5. death_explode — Reactor core breach (blast doors blow outward)
+  const explodeClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const coreScale: number[] = [];
+    const shieldLPos: number[] = [];
+    const shieldLRot: Array<[number, number, number]> = [];
+    const shieldRPos: number[] = [];
+    const shieldRRot: Array<[number, number, number]> = [];
+    const headPos: number[] = [];
+    const headRot: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const pre = t < explodeAt;
+      const vib = pre ? Math.sin(t * 82) * 0.02 * (t / explodeAt) : 0;
+      const tau = Math.max(0, t - explodeAt);
+      const drop = impactFall(t, explodeAt, explodeAt + 0.36, 0.08);
+      pelvisPos.push(vib, WORLD.pelvis[1] - drop * 0.19, 0);
+      pelvisRot.push([drop * 0.18, 0, vib * 1.1]);
+      hipL.push([-drop * 0.72, 0, drop * 0.32]);
+      hipR.push([-drop * 0.72, 0, -drop * 0.32]);
+      kneeL.push([drop * 0.98, 0, 0]);
+      kneeR.push([drop * 0.98, 0, 0]);
+
+      const cs = pre ? 1 + (t / explodeAt) * 1.15 : Math.max(0.05, 1.8 - tau * 4.5);
+      coreScale.push(cs, cs, cs);
+
+      const slOff = ballisticOffset(tau, -0.95, 1.65, 0.45, 0.18);
+      shieldLPos.push(...localOff('shieldL', slOff[0], slOff[1], slOff[2]));
+      shieldLRot.push([tau * 3.8, tau * -4.2, pre ? -0.18 * (t / explodeAt) : tau * 3.2]);
+
+      const srOff = ballisticOffset(tau, 0.95, 1.72, 0.42, 0.18);
+      shieldRPos.push(...localOff('shieldR', srOff[0], srOff[1], srOff[2]));
+      shieldRRot.push([tau * -3.6, tau * 4.4, pre ? 0.18 * (t / explodeAt) : tau * -3.4]);
+
+      const hOff = ballisticOffset(tau, 0.15, 2.25, -0.58, 0.42);
+      headPos.push(...localOff('head', hOff[0], hOff[1], hOff[2]));
+      headRot.push([tau * 5.8, tau * 2.4, tau * 3.1]);
+    }
+    return new THREE.AnimationClip('death_explode', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      scaleTrack('core', times, coreScale),
+      posTrack('shieldL', times, shieldLPos),
+      quatTrack('shieldL', times, shieldLRot),
+      posTrack('shieldR', times, shieldRPos),
+      quatTrack('shieldR', times, shieldRRot),
+      posTrack('head', times, headPos),
+      quatTrack('head', times, headRot),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+    ]);
+  })();
+
+  return [fwdClip, backClip, kneelClip, sideClip, explodeClip];
 }

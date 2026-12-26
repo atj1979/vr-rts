@@ -148,14 +148,14 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
           event.kind === 'armory' ||
           event.kind === 'waystation' ||
           event.kind === 'spire';
-        const r = isHall ? 2.1 : 0.85;
+        const r = isHall ? 2.1 : 0.65;
         const liv = ctx.liveries[event.owner];
         const deadSkin = skinForOwner(event.owner, sim.rival, sim.playerFaction);
         const shardHex = deadSkin === 'varn' ? '#3ddc7a' : deadSkin === 'aegis' ? '#f0c56a' : liv.color;
         const waveHex = deadSkin === 'varn' ? '#7dff9a' : deadSkin === 'aegis' ? '#ffe2a8' : liv.bolt;
-        view.addWave(event.x, event.z, r, waveHex, 0.42);
-        view.addScar(event.x, event.z, isHall ? 2.2 : 0.7, isHall ? '#18141a' : '#262024', isHall ? 180 : 95);
-        view.addBurst(event.x, event.z, isHall ? 24 : 10, shardHex, isHall ? 3.8 : 2.5, isHall ? 1.2 : 0.85);
+        view.addWave(event.x, event.z, r, waveHex, isHall ? 0.42 : 0.32);
+        view.addScar(event.x, event.z, isHall ? 2.2 : 0.65, isHall ? '#18141a' : '#262024', isHall ? 180 : 95);
+        view.addBurst(event.x, event.z, isHall ? 24 : 8, shardHex, isHall ? 3.8 : 2.3, isHall ? 1.2 : 0.8);
         if (isHall) {
           view.addWave(event.x, event.z, 3.1, '#ff9f66', 0.65);
           view.addSmoke(event.x, event.z, 8, '#261f24', 1.45);

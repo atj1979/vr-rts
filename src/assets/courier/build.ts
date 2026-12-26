@@ -3,11 +3,14 @@ import type { AttachmentMap } from '../../sim/defs.ts';
 import {
   along,
   assembleSkinnedUnit,
+  ballisticOffset,
   bell,
   box,
   cone,
   cyl,
+  DEATH_EXPLODE_AT,
   frames,
+  impactFall,
   makeUnitMaterials,
   maxHipYForReach,
   poseModel,
@@ -828,7 +831,7 @@ function buildClips(profile: Profile): THREE.AnimationClip[] {
     clipGather(profile),
     clipBuild(profile),
     clipWork(),
-    clipDeath(refine),
+    ...buildDeathClips(refine),
     clipAttack(refine),
   ];
 }
@@ -1024,47 +1027,297 @@ function clipWork(): THREE.AnimationClip {
   ]);
 }
 
-function clipDeath(refine: boolean): THREE.AnimationClip {
-  const times = frames(1.6);
+function localOff(bone: BoneName, dx: number, dy: number, dz: number): [number, number, number] {
+  const p = PARENT[bone];
+  const w = WORLD[bone];
+  const pw = p ? WORLD[p] : [0, 0, 0];
+  return [w[0] - pw[0] + dx, w[1] - pw[1] + dy, w[2] - pw[2] + dz];
+}
+
+function buildDeathClips(refine: boolean): THREE.AnimationClip[] {
+  const dur = 1.25;
+  const times = frames(dur);
   const n = times.length;
-  const pelvis: number[] = [];
-  const chest: Array<[number, number, number]> = [];
-  const kneeL: Array<[number, number, number]> = [];
-  const kneeR: Array<[number, number, number]> = [];
-  const hipL: Array<[number, number, number]> = [];
-  const hipR: Array<[number, number, number]> = [];
-  const tool: Array<[number, number, number]> = [];
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    const fall = smooth(t, 0.15, 0.7);
-    if (refine) {
-      pelvis.push(0, WORLD.pelvis[1] - fall * 0.25, fall * 0.04);
-      chest.push([fall * 0.58, fall * 0.24, fall * 0.46]);
-      kneeL.push([fall * 0.85, 0, 0]);
-      kneeR.push([fall * 0.95, 0, 0]);
-      hipL.push([-fall * 0.52, 0, fall * 0.3]);
-      hipR.push([-fall * 0.48, 0, -fall * 0.28]);
-      tool.push([fall * 0.6, 0, fall * 0.45]);
-    } else {
-      pelvis.push(0, WORLD.pelvis[1] - fall * 0.22, fall * 0.06);
-      chest.push([fall * 1.15, 0, fall * 0.2]);
-      kneeL.push([fall * 1.35, 0, 0]);
-      kneeR.push([fall * 1.2, 0, 0]);
-      hipL.push([fall * 0.4, 0, 0]);
-      hipR.push([fall * 0.2, 0, fall * 0.15]);
-      tool.push([fall * 0.9, 0, fall * 0.5]);
+  const explodeAt = DEATH_EXPLODE_AT.courier;
+
+  // 1. death — Forward kneel & faceplant
+  const fwdClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const head: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const footL: Array<[number, number, number]> = [];
+    const footR: Array<[number, number, number]> = [];
+    const tool: Array<[number, number, number]> = [];
+    const yoke: Array<[number, number, number]> = [];
+    const lamp: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.08, 0.62, 0.1);
+      pelvisPos.push(0, WORLD.pelvis[1] - f * 0.14, f * 0.08);
+      pelvisRot.push([f * 1.08, 0, f * 0.06]);
+      chest.push([f * 0.25, f * 0.12, f * 0.08]);
+      head.push([-f * 0.18, f * 0.18, 0]);
+      hipL.push([-f * 0.72, 0, f * 0.18]);
+      hipR.push([-f * 0.65, 0, -f * 0.18]);
+      kneeL.push([f * 1.05, 0, 0]);
+      kneeR.push([f * 0.95, 0, 0]);
+      footL.push([f * 0.25, 0, 0]);
+      footR.push([f * 0.25, 0, 0]);
+      tool.push([f * 0.75, 0, f * 0.55]);
+      yoke.push([f * 0.22, f * 0.18, -f * 0.16]);
+      const ls = Math.max(0.08, 1 - smooth(t, 0.45, 0.95) * 0.92);
+      lamp.push(ls, ls, ls);
     }
-  }
-  return new THREE.AnimationClip('death', 1.6, [
-    posTrack('pelvis', times, pelvis),
-    quatTrack('chest', times, chest),
-    quatTrack('kneeL', times, kneeL),
-    quatTrack('kneeR', times, kneeR),
-    quatTrack('hipL', times, hipL),
-    quatTrack('hipR', times, hipR),
-    quatTrack('tool', times, tool),
-    hiddenLoad(times),
-  ]);
+    return new THREE.AnimationClip('death', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('head', times, head),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+      quatTrack('footL', times, footL),
+      quatTrack('footR', times, footR),
+      quatTrack('tool', times, tool),
+      quatTrack('yoke', times, yoke),
+      scaleTrack('lamp', times, lamp),
+      hiddenLoad(times),
+    ]);
+  })();
+
+  // 2. death_2 — Backward blowback sprawl
+  const backClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const head: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const tool: Array<[number, number, number]> = [];
+    const yoke: Array<[number, number, number]> = [];
+    const lamp: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.05, 0.58, 0.09);
+      const kick = bell(t, 0.05, 0.65);
+      pelvisPos.push(0, WORLD.pelvis[1] - f * 0.27 + kick * 0.08, -f * 0.14);
+      pelvisRot.push([-f * 1.42, f * 0.1, 0]);
+      chest.push([-f * 0.08, -f * 0.12, 0]);
+      head.push([-f * 0.22, -f * 0.35, f * 0.18]);
+      hipL.push([-kick * 0.55 - f * 0.12, 0, -f * 0.2]);
+      hipR.push([-kick * 0.35 - f * 0.08, 0, f * 0.22]);
+      kneeL.push([kick * 0.72 + f * 0.18, 0, 0]);
+      kneeR.push([kick * 0.58 + f * 0.28, 0, 0]);
+      tool.push([-f * 0.85, f * 0.25, -f * 0.65]);
+      yoke.push([-f * 0.15, -f * 0.22, f * 0.2]);
+      const ls = Math.max(0.08, 1 - smooth(t, 0.35, 0.85) * 0.92);
+      lamp.push(ls, ls, ls);
+    }
+    return new THREE.AnimationClip('death_2', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('head', times, head),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+      quatTrack('tool', times, tool),
+      quatTrack('yoke', times, yoke),
+      scaleTrack('lamp', times, lamp),
+      hiddenLoad(times),
+    ]);
+  })();
+
+  // 3. death_3 — Spin-out side collapse
+  const spinClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const head: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const tool: Array<[number, number, number]> = [];
+    const yoke: Array<[number, number, number]> = [];
+    const lamp: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.08, 0.72, 0.08);
+      const spin = smooth(t, 0.02, 0.68);
+      pelvisPos.push(f * 0.08, WORLD.pelvis[1] + f * 0.04, 0);
+      pelvisRot.push([f * 0.10, spin * 2.05, f * 1.38]);
+      chest.push([f * 0.18, f * 0.18, f * 0.10]);
+      head.push([f * 0.16, -f * 0.25, f * 0.14]);
+      hipL.push([-f * 0.58, 0, f * 0.20]);
+      hipR.push([-f * 0.20, 0, -f * 0.16]);
+      kneeL.push([f * 1.05, 0, 0]);
+      kneeR.push([f * 0.62, 0, 0]);
+      tool.push([f * 0.32, 0, f * 0.45]);
+      yoke.push([f * 0.18, 0, -f * 0.32]);
+      const ls = Math.max(0.08, 1 - smooth(t, 0.4, 0.9) * 0.92);
+      lamp.push(ls, ls, ls);
+    }
+    return new THREE.AnimationClip('death_3', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('head', times, head),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+      quatTrack('tool', times, tool),
+      quatTrack('yoke', times, yoke),
+      scaleTrack('lamp', times, lamp),
+      hiddenLoad(times),
+    ]);
+  })();
+
+  // 4. death_4 — Electrical power-down slump
+  const slumpClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const head: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const tool: Array<[number, number, number]> = [];
+    const yoke: Array<[number, number, number]> = [];
+    const lamp: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const jitter = t < 0.32 ? Math.sin(t * 72) * (1 - t / 0.32) : 0;
+      const slump = impactFall(t, 0.24, 0.85, 0.05);
+      pelvisPos.push(jitter * 0.018, WORLD.pelvis[1] - slump * 0.10, -slump * 0.04);
+      pelvisRot.push([slump * 0.14, jitter * 0.08, slump * -0.10]);
+      chest.push([slump * 0.42 + jitter * 0.08, slump * -0.18, slump * -0.08]);
+      head.push([slump * 0.58 + jitter * 0.14, slump * 0.24, slump * 0.18]);
+      hipL.push([-slump * 0.95, 0, slump * 0.20]);
+      hipR.push([-slump * 0.85, 0, -slump * 0.20]);
+      kneeL.push([slump * 1.35, 0, 0]);
+      kneeR.push([slump * 1.25, 0, 0]);
+      tool.push([slump * 0.58 + jitter * 0.22, 0, slump * 0.24]);
+      yoke.push([slump * 0.32, 0, -slump * 0.22]);
+      const flicker = t < 0.32 ? 0.4 + 0.6 * Math.abs(Math.sin(t * 58)) : Math.max(0.06, 1 - smooth(t, 0.32, 0.65) * 0.94);
+      lamp.push(flicker, flicker, flicker);
+    }
+    return new THREE.AnimationClip('death_4', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('head', times, head),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+      quatTrack('tool', times, tool),
+      quatTrack('yoke', times, yoke),
+      scaleTrack('lamp', times, lamp),
+      hiddenLoad(times),
+    ]);
+  })();
+
+  // 5. death_explode — Crucible overpressure detonation
+  const explodeClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chestPos: number[] = [];
+    const chestScale: number[] = [];
+    const headPos: number[] = [];
+    const headRot: Array<[number, number, number]> = [];
+    const lampScale: number[] = [];
+    const toolPos: number[] = [];
+    const toolRot: Array<[number, number, number]> = [];
+    const yokePos: number[] = [];
+    const yokeRot: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const dropOffset = WORLD.pelvis[1] - 0.28;
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const pre = t < explodeAt;
+      const vib = pre ? Math.sin(t * 88) * 0.02 * (t / explodeAt) : 0;
+      const swell = pre ? 1 + (t / explodeAt) * 0.36 : 0.72;
+      const tau = Math.max(0, t - explodeAt);
+      const drop = impactFall(t, explodeAt, explodeAt + 0.34, 0.09);
+
+      pelvisPos.push(vib, WORLD.pelvis[1] - drop * dropOffset, -drop * 0.06);
+      pelvisRot.push([-drop * 0.25, 0, vib * 1.4]);
+      hipL.push([-drop * 0.85, 0, drop * 0.48]);
+      hipR.push([-drop * 0.72, 0, -drop * 0.46]);
+      kneeL.push([drop * 1.15, 0, 0]);
+      kneeR.push([drop * 1.05, 0, 0]);
+
+      chestPos.push(...localOff('chest', 0, -drop * 0.08, 0));
+      chestScale.push(swell, swell, swell);
+
+      const hOff = ballisticOffset(tau, -0.42, 2.25, 0.68, 0.22);
+      headPos.push(...localOff('head', hOff[0], hOff[1], hOff[2]));
+      headRot.push([tau * 5.2, tau * 2.8, tau * 3.1]);
+      const ls = pre ? 1 + (t / explodeAt) * 0.95 : Math.max(0.05, 1.8 - tau * 4.5);
+      lampScale.push(ls, ls, ls);
+
+      const tOff = ballisticOffset(tau, 1.05, 1.75, 0.72, 0.12);
+      toolPos.push(...localOff('tool', tOff[0], tOff[1], tOff[2]));
+      toolRot.push([tau * 6.4, tau * -2.2, tau * 5.1]);
+
+      const yOff = ballisticOffset(tau, -1.02, 1.65, -0.68, 0.10);
+      yokePos.push(...localOff('yoke', yOff[0], yOff[1], yOff[2]));
+      yokeRot.push([tau * -4.2, tau * 4.8, tau * 3.6]);
+    }
+    if (refine) {
+      return new THREE.AnimationClip('death_explode', dur, [
+        posTrack('pelvis', times, pelvisPos),
+        quatTrack('pelvis', times, pelvisRot),
+        posTrack('chest', times, chestPos),
+        scaleTrack('chest', times, chestScale),
+        posTrack('head', times, headPos),
+        quatTrack('head', times, headRot),
+        scaleTrack('lamp', times, lampScale),
+        posTrack('tool', times, toolPos),
+        quatTrack('tool', times, toolRot),
+        posTrack('yoke', times, yokePos),
+        quatTrack('yoke', times, yokeRot),
+        quatTrack('hipL', times, hipL),
+        quatTrack('hipR', times, hipR),
+        quatTrack('kneeL', times, kneeL),
+        quatTrack('kneeR', times, kneeR),
+        hiddenLoad(times),
+      ]);
+    }
+    return new THREE.AnimationClip('death_explode', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      scaleTrack('chest', times, chestScale),
+      posTrack('head', times, headPos),
+      quatTrack('head', times, headRot),
+      posTrack('tool', times, toolPos),
+      quatTrack('tool', times, toolRot),
+      posTrack('yoke', times, yokePos),
+      quatTrack('yoke', times, yokeRot),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+      hiddenLoad(times),
+    ]);
+  })();
+
+  return [fwdClip, backClip, spinClip, slumpClip, explodeClip];
 }
 
 function clipAttack(refine: boolean): THREE.AnimationClip {

@@ -3,11 +3,14 @@ import { ATTACHMENTS, type AttachmentMap } from '../../sim/defs.ts';
 import {
   along,
   assembleSkinnedUnit,
+  ballisticOffset,
   bell,
   box,
   cone,
   cyl,
+  DEATH_EXPLODE_AT,
   frames,
+  impactFall,
   makeSkeleton,
   makeUnitMaterials,
   posTrack,
@@ -466,7 +469,7 @@ function buildV3Plus(p: BastionProfile, low: boolean): Chunk[] {
   return parts;
 }
 
-function buildClips(tier: number): THREE.AnimationClip[] {
+function buildClips(_tier: number): THREE.AnimationClip[] {
   const localPos = (bone: BoneName, dx: number, dy: number, dz: number): [number, number, number] => {
     const p = PARENT[bone];
     const w = WORLD[bone];
@@ -587,78 +590,227 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     ]);
   })();
 
-  const deathClip = (() => {
-    const dur = 0.9;
+  const deathClips = (() => {
+    const dur = 1.25;
     const times = frames(dur);
-    const chassisPos: number[] = [];
-    const chassisRot: [number, number, number][] = [];
-    const torsoRot: [number, number, number][] = [];
-    const armLRot: [number, number, number][] = [];
-    const armRRot: [number, number, number][] = [];
-    const flRot: [number, number, number][] = [];
-    const frRot: [number, number, number][] = [];
-    const kflRot: [number, number, number][] = [];
-    const kfrRot: [number, number, number][] = [];
-    const torsoScale: number[] = [];
-    for (const t of times) {
-      const u = smooth(t, 0, dur);
-      if (tier === 1) {
-        chassisPos.push(...localPos('chassis', 0, -u * 0.18, 0));
-        chassisRot.push([u * 0.35, 0, u * 0.22]);
-        armLRot.push([u * 0.65, 0, -u * 0.4]);
-        armRRot.push([u * 0.65, 0, u * 0.4]);
-        const s = 1 - u * 0.15;
-        torsoScale.push(s, s, s);
-      } else {
-        // Dramatic heavy siege collapse: pelvis drops, front legs buckle, torso slams forward, gauntlets hit ground
-        chassisPos.push(...localPos('chassis', 0, -u * 0.17, u * 0.05));
-        chassisRot.push([u * 0.22, u * 0.12, u * 0.18]);
-        torsoRot.push([u * 0.62, 0, u * 0.14]);
-        armLRot.push([u * 0.85, 0, -u * 0.45]);
-        armRRot.push([u * 0.85, 0, u * 0.45]);
-        flRot.push([-u * 0.55, 0, -u * 0.32]);
-        frRot.push([-u * 0.55, 0, u * 0.32]);
-        kflRot.push([u * 0.65, 0, 0]);
-        kfrRot.push([u * 0.65, 0, 0]);
-        const s = 1 - u * 0.1;
-        torsoScale.push(s, s, s);
+    const explodeAt = DEATH_EXPLODE_AT.bastion;
+
+    // 1. death — Hydraulic 4-leg splay collapse
+    const splayClip = (() => {
+      const chassisPos: number[] = [];
+      const chassisRot: [number, number, number][] = [];
+      const torsoRot: [number, number, number][] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRRot: [number, number, number][] = [];
+      const flRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const blRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      const kflRot: [number, number, number][] = [];
+      const kfrRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.08, 0.68, 0.08);
+        chassisPos.push(...localPos('chassis', 0, -f * 0.10, 0));
+        chassisRot.push([f * 0.12, 0, f * 0.06]);
+        torsoRot.push([-f * 0.12, 0, f * 0.06]);
+        armLRot.push([f * 0.35, 0, -f * 0.35]);
+        armRRot.push([f * 0.35, 0, f * 0.35]);
+        flRot.push([-f * 0.48, 0, -f * 0.45]);
+        frRot.push([-f * 0.48, 0, f * 0.45]);
+        blRot.push([f * 0.42, 0, -f * 0.42]);
+        brRot.push([f * 0.42, 0, f * 0.42]);
+        kflRot.push([f * 0.55, 0, 0]);
+        kfrRot.push([f * 0.55, 0, 0]);
       }
-    }
-    if (tier === 1) {
       return new THREE.AnimationClip('death', dur, [
         posTrack('chassis', times, chassisPos),
         quatTrack('chassis', times, chassisRot),
+        quatTrack('torso', times, torsoRot),
         quatTrack('armL', times, armLRot),
         quatTrack('armR', times, armRRot),
-        scaleTrack('torso', times, torsoScale),
+        quatTrack('legFL', times, flRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBL', times, blRot),
+        quatTrack('legBR', times, brRot),
+        quatTrack('kneeFL', times, kflRot),
+        quatTrack('kneeFR', times, kfrRot),
       ]);
-    }
-    return new THREE.AnimationClip('death', dur, [
-      posTrack('chassis', times, chassisPos),
-      quatTrack('chassis', times, chassisRot),
-      quatTrack('torso', times, torsoRot),
-      quatTrack('armL', times, armLRot),
-      quatTrack('armR', times, armRRot),
-      quatTrack('legFL', times, flRot),
-      quatTrack('legFR', times, frRot),
-      quatTrack('kneeFL', times, kflRot),
-      quatTrack('kneeFR', times, kfrRot),
-      scaleTrack('torso', times, torsoScale),
-    ]);
+    })();
+
+    // 2. death_2 — Flank roll-over
+    const rollClip = (() => {
+      const chassisPos: number[] = [];
+      const chassisRot: [number, number, number][] = [];
+      const torsoRot: [number, number, number][] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.08, 0.74, 0.09);
+        chassisPos.push(...localPos('chassis', f * 0.14, f * 0.14, 0));
+        chassisRot.push([0, f * 0.18, -f * 1.48]);
+        torsoRot.push([f * 0.08, -f * 0.35, -f * 0.1]);
+        armLRot.push([f * 0.55, 0, f * 1.35]);
+        armRRot.push([f * 0.45, 0, f * 0.32]);
+        frRot.push([0, 0, f * 0.65]);
+        brRot.push([0, 0, f * 0.65]);
+      }
+      return new THREE.AnimationClip('death_2', dur, [
+        posTrack('chassis', times, chassisPos),
+        quatTrack('chassis', times, chassisRot),
+        quatTrack('torso', times, torsoRot),
+        quatTrack('armL', times, armLRot),
+        quatTrack('armR', times, armRRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBR', times, brRot),
+      ]);
+    })();
+
+    // 3. death_3 — Forward battering-ram faceplant
+    const fwdClip = (() => {
+      const chassisPos: number[] = [];
+      const chassisRot: [number, number, number][] = [];
+      const torsoRot: [number, number, number][] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRRot: [number, number, number][] = [];
+      const flRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const blRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.06, 0.64, 0.08);
+        chassisPos.push(...localPos('chassis', 0, f * 0.08, f * 0.14));
+        chassisRot.push([f * 0.92, 0, 0]);
+        torsoRot.push([f * 0.48, 0, 0]);
+        armLRot.push([f * 0.22, 0, -f * 0.28]);
+        armRRot.push([f * 0.22, 0, f * 0.28]);
+        flRot.push([-f * 0.65, 0, 0]);
+        frRot.push([-f * 0.65, 0, 0]);
+        blRot.push([f * 0.32, 0, 0]);
+        brRot.push([f * 0.32, 0, 0]);
+      }
+      return new THREE.AnimationClip('death_3', dur, [
+        posTrack('chassis', times, chassisPos),
+        quatTrack('chassis', times, chassisRot),
+        quatTrack('torso', times, torsoRot),
+        quatTrack('armL', times, armLRot),
+        quatTrack('armR', times, armRRot),
+        quatTrack('legFL', times, flRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBL', times, blRot),
+        quatTrack('legBR', times, brRot),
+      ]);
+    })();
+
+    // 4. death_4 — Waist-turret spin-out shutdown
+    const spinClip = (() => {
+      const chassisPos: number[] = [];
+      const torsoRot: [number, number, number][] = [];
+      const headRot: [number, number, number][] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRRot: [number, number, number][] = [];
+      const flRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const blRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      for (const t of times) {
+        const spin = smooth(t, 0.02, 0.85);
+        const drop = impactFall(t, 0.28, 0.88, 0.06);
+        const flail = Math.sin(t * 24) * (1 - smooth(t, 0.62, 0.92));
+        chassisPos.push(...localPos('chassis', 0, -drop * 0.10, 0));
+        torsoRot.push([drop * 0.04, spin * 2.85, 0]);
+        headRot.push([drop * 0.58, 0, 0]);
+        armLRot.push([flail * 0.65 + drop * 0.55, 0, -0.32]);
+        armRRot.push([-flail * 0.65 + drop * 0.55, 0, 0.32]);
+        flRot.push([-drop * 0.35, 0, -drop * 0.35]);
+        frRot.push([-drop * 0.35, 0, drop * 0.35]);
+        blRot.push([drop * 0.35, 0, -drop * 0.35]);
+        brRot.push([drop * 0.35, 0, drop * 0.35]);
+      }
+      return new THREE.AnimationClip('death_4', dur, [
+        posTrack('chassis', times, chassisPos),
+        quatTrack('torso', times, torsoRot),
+        quatTrack('head', times, headRot),
+        quatTrack('armL', times, armLRot),
+        quatTrack('armR', times, armRRot),
+        quatTrack('legFL', times, flRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBL', times, blRot),
+        quatTrack('legBR', times, brRot),
+      ]);
+    })();
+
+    // 5. death_explode — Kiln boiler cook-off (turret head pops skyward, gauntlets blast wide)
+    const explodeClip = (() => {
+      const chassisPos: number[] = [];
+      const torsoScale: number[] = [];
+      const headPos: number[] = [];
+      const headRot: [number, number, number][] = [];
+      const armLPos: number[] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRPos: number[] = [];
+      const armRRot: [number, number, number][] = [];
+      const flRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const blRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      for (const t of times) {
+        const pre = t < explodeAt;
+        const vib = pre ? Math.sin(t * 78) * 0.022 * (t / explodeAt) : 0;
+        const tau = Math.max(0, t - explodeAt);
+        const drop = impactFall(t, explodeAt, explodeAt + 0.36, 0.09);
+        chassisPos.push(...localPos('chassis', vib, -drop * 0.14, 0));
+        flRot.push([-drop * 0.48, 0, -drop * 0.45]);
+        frRot.push([-drop * 0.48, 0, drop * 0.45]);
+        blRot.push([drop * 0.48, 0, -drop * 0.45]);
+        brRot.push([drop * 0.48, 0, drop * 0.45]);
+        const ts = pre ? 1 + (t / explodeAt) * 0.18 : Math.max(0.84, 1.12 - tau * 0.5);
+        torsoScale.push(ts, ts, ts);
+
+        const hOff = ballisticOffset(tau, -0.2, 2.55, 0.35, 0.52);
+        headPos.push(...localPos('head', hOff[0], hOff[1], hOff[2]));
+        headRot.push([tau * 5.2, tau * 3.8, tau * -2.9]);
+
+        const alOff = ballisticOffset(tau, -0.95, 1.65, 0.42, 0.38);
+        armLPos.push(...localPos('armL', alOff[0], alOff[1], alOff[2]));
+        armLRot.push([tau * 4.2, tau * -2.6, tau * -4.8]);
+
+        const arOff = ballisticOffset(tau, 0.95, 1.72, -0.35, 0.38);
+        armRPos.push(...localPos('armR', arOff[0], arOff[1], arOff[2]));
+        armRRot.push([tau * -4.0, tau * 2.8, tau * 4.8]);
+      }
+      return new THREE.AnimationClip('death_explode', dur, [
+        posTrack('chassis', times, chassisPos),
+        scaleTrack('torso', times, torsoScale),
+        posTrack('head', times, headPos),
+        quatTrack('head', times, headRot),
+        posTrack('armL', times, armLPos),
+        quatTrack('armL', times, armLRot),
+        posTrack('armR', times, armRPos),
+        quatTrack('armR', times, armRRot),
+        quatTrack('legFL', times, flRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBL', times, blRot),
+        quatTrack('legBR', times, brRot),
+      ]);
+    })();
+
+    return [splayClip, rollClip, fwdClip, spinClip, explodeClip];
   })();
 
-  return [
+  const baseNames = ['idle', 'walk', 'run', 'attack', 'build', 'gather', 'work'];
+  const baseClips = [
     idleClip,
     makeStride('walk', 0.95, 0.34),
     makeStride('run', 0.72, 0.44),
     attackClip,
-    deathClip,
     idleClip.clone().resetDuration(),
     new THREE.AnimationClip('gather', idleClip.duration, idleClip.tracks),
     new THREE.AnimationClip('work', idleClip.duration, idleClip.tracks),
   ].map((clip, i) => {
-    const names = ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work'];
-    clip.name = names[i];
+    clip.name = baseNames[i];
     return clip;
   });
+  return [...baseClips, ...deathClips];
 }

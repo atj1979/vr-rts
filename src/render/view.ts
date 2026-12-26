@@ -20,7 +20,7 @@ import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFeatureModel } from '../assets/flora/build.ts';
-import { WALK_STRIDE_CYCLE_LOCAL } from '../assets/rigkit.ts';
+import { DEATH_CLIP_NAMES, DEATH_EXPLODE_AT, WALK_STRIDE_CYCLE_LOCAL } from '../assets/rigkit.ts';
 import {
   crackHeight,
   createHoverHighlightMaterial,
@@ -194,6 +194,7 @@ interface UnitPose {
   slopePitch: number;
   slopeRoll: number;
   walkCycleNorm: number;
+  exploded: boolean;
 }
 
 interface Flare {
@@ -288,6 +289,7 @@ export class Battlefield {
   private shadowCursor = 0;
   private prevShadowCount = 0;
   private readonly unitPoses = new Map<number, UnitPose>();
+  onUnitExplode: ((x: number, z: number, kind: UnitKind) => void) | null = null;
   private weldSparkT = 0;
   private resonantPadMeshes: THREE.Mesh[] = [];
   private orderLines: THREE.LineSegments;
@@ -2336,6 +2338,7 @@ export class Battlefield {
             slopePitch: 0,
             slopeRoll: 0,
             walkCycleNorm: (unit.id * 0.37) % 1,
+            exploded: false,
           };
           this.unitPoses.set(unit.id, pose);
         } else {
@@ -2364,11 +2367,18 @@ export class Battlefield {
           const hB = this.sim.sampleHeight(unit.x - sy * probe, unit.z - cy * probe);
           const hR = this.sim.sampleHeight(unit.x + cy * probe, unit.z - sy * probe);
           const hL = this.sim.sampleHeight(unit.x - cy * probe, unit.z + sy * probe);
-          const maxSlope = unit.kind === 'bastion' ? 0.38 : unit.kind === 'prism' || unit.kind === 'warden' ? 0.28 : 0.22;
+          const maxSlope = !unit.alive
+            ? 0.58
+            : unit.kind === 'bastion'
+              ? 0.38
+              : unit.kind === 'prism' || unit.kind === 'warden'
+                ? 0.28
+                : 0.22;
           const targetPitch = Math.max(-maxSlope, Math.min(maxSlope, Math.atan2(hB - hF, probe * 2)));
           const targetRoll = Math.max(-maxSlope, Math.min(maxSlope, Math.atan2(hR - hL, probe * 2)));
-          pose.slopePitch += (targetPitch - pose.slopePitch) * tiltAlpha;
-          pose.slopeRoll += (targetRoll - pose.slopeRoll) * tiltAlpha;
+          const corpseAlpha = !unit.alive ? Math.min(1, tiltAlpha * 1.45) : tiltAlpha;
+          pose.slopePitch += (targetPitch - pose.slopePitch) * corpseAlpha;
+          pose.slopeRoll += (targetRoll - pose.slopeRoll) * corpseAlpha;
 
           if (unit.flash > pose.lastFlash + 0.01 || (unit.anim === 'attack' && unit.attackT > pose.lastAttackT + 0.05)) {
             pose.recoil = 1;
@@ -2646,17 +2656,29 @@ export class Battlefield {
       const renderYaw = pose ? pose.yaw : unit.yaw;
       const recoilPitch = pose ? -pose.recoil * 0.22 : 0;
       const y = this.sim.sampleHeight(unit.x, unit.z);
-      const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
-      const fallRoll = unit.alive ? 0 : Math.min(Math.PI * 0.48, sink * 1.55) * (unit.id % 2 === 0 ? 1 : -1);
-      const size = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
+      const fade = unit.alive ? 0 : Math.max(0, Math.min(1, (unit.deathT - 1.38) / 0.42));
+      const size = (unit.alive ? 1 : Math.max(0.15, 1 - fade * 0.85)) * unitScaleFor(unit.kind);
       const isHover = unit.kind === 'prism' || unit.kind === 'warden';
-      const hoverPitch = isHover && pose ? Math.min(0.18, pose.speedSmooth * 0.032) : 0;
-      const turnBank = isHover && pose ? Math.max(-0.22, Math.min(0.22, -pose.yawRate * 0.06)) : 0;
-      const slopePitch = unit.alive && pose ? pose.slopePitch : 0;
-      const slopeRoll = unit.alive && pose ? pose.slopeRoll : 0;
-      slot.root.position.set(unit.x, y - sink * 0.45, unit.z);
-      slot.root.rotation.set(recoilPitch + slopePitch + hoverPitch, renderYaw, fallRoll + slopeRoll + turnBank, 'YXZ');
+      const hoverPitch = unit.alive && isHover && pose ? Math.min(0.18, pose.speedSmooth * 0.032) : 0;
+      const turnBank = unit.alive && isHover && pose ? Math.max(-0.22, Math.min(0.22, -pose.yawRate * 0.06)) : 0;
+      const slopePitch = pose ? pose.slopePitch : 0;
+      const slopeRoll = pose ? pose.slopeRoll : 0;
+      slot.root.position.set(unit.x, y - fade * 0.35, unit.z);
+      slot.root.rotation.set(recoilPitch + slopePitch + hoverPitch, renderYaw, slopeRoll + turnBank, 'YXZ');
       slot.root.scale.setScalar(size);
+      if (!unit.alive && unit.deathVariant === 4 && pose && !pose.exploded) {
+        const explodeAt = DEATH_EXPLODE_AT[unit.kind] ?? 0.36;
+        if (unit.deathT >= explodeAt) {
+          pose.exploded = true;
+          this.addWave(unit.x, unit.z, 1.65, '#ff9f43', 0.48);
+          this.addWave(unit.x, unit.z, 0.95, '#fff3c4', 0.28);
+          this.addBurst(unit.x, unit.z, 26, '#ff6b2b', 4.0, 1.1);
+          this.addBurst(unit.x, unit.z, 14, TEAM[unit.owner].getStyle(), 3.2, 0.9);
+          this.addSmoke(unit.x, unit.z, 6, '#261f24', 1.25);
+          this.addScar(unit.x, unit.z, 1.25, '#191418', 130);
+          this.onUnitExplode?.(unit.x, unit.z, unit.kind);
+        }
+      }
       const flashing = unit.flash > 0;
       const frac = unit.alive && unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
       const woundStep = Math.round((1 - Math.min(1, frac)) * 8);
@@ -2700,21 +2722,24 @@ export class Battlefield {
         }
       }
       setSelectionHighlight(slot.root, selected.has(unit.id), 0.5 + 0.5 * Math.sin(this.time * 6));
-      const clipName = unit.anim;
+      const clipName = unit.anim === 'death' ? DEATH_CLIP_NAMES[unit.deathVariant ?? 0] : unit.anim;
       const strideLocal = WALK_STRIDE_CYCLE_LOCAL[unit.kind];
-      const clip = THREE.AnimationClip.findByName(batch.asset.clips, clipName) || batch.asset.clips[0];
+      const clip =
+        THREE.AnimationClip.findByName(batch.asset.clips, clipName) ||
+        THREE.AnimationClip.findByName(batch.asset.clips, unit.anim) ||
+        batch.asset.clips[0];
       if (slot.action !== clipName) {
         const prevAction = slot.activeAction;
         if (clip) {
           const action = slot.mixer.clipAction(clip);
           action.reset();
-          action.clampWhenFinished = clipName === 'death';
-          action.setLoop(clipName === 'death' ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+          action.clampWhenFinished = unit.anim === 'death';
+          action.setLoop(unit.anim === 'death' ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
           if (clipName === 'walk' && strideLocal && pose) {
             action.time = pose.walkCycleNorm * clip.duration;
           }
           action.play();
-          if (prevAction && prevAction !== action && clipName !== 'death') {
+          if (prevAction && prevAction !== action && unit.anim !== 'death') {
             action.crossFadeFrom(prevAction, 0.14, false);
           } else if (prevAction && prevAction !== action) {
             prevAction.stop();
