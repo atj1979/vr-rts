@@ -3,17 +3,23 @@ import type { AttachmentMap } from '../../sim/defs.ts';
 import {
   along,
   assembleSkinnedUnit,
+  ballisticOffset,
   bell,
   box,
   cone,
   cyl,
+  DEATH_EXPLODE_AT,
   frames,
+  impactFall,
   makeSkeleton,
   makeUnitMaterials,
+  maxHipYForReach,
   posTrack,
   quatTrack,
+  sampleFootCycle,
   scaleTrack,
   smooth,
+  solveSagittalLegIK,
   sph,
   sweptBlade,
   taperBox,
@@ -505,7 +511,7 @@ function buildClips(profile: DartProfile): THREE.AnimationClip[] {
     clipGather(),
     clipBuild(),
     clipWork(),
-    clipDeath(profile),
+    ...buildDeathClips(profile),
   ];
 }
 
@@ -539,7 +545,8 @@ function clipIdle(profile: DartProfile): THREE.AnimationClip {
   ]);
 }
 
-function clipWalk(name: string, duration: number, stride: number, bob: number, roll: number, levelHead: boolean): THREE.AnimationClip {
+function clipWalk(name: string, duration: number, _stride: number, bob: number, roll: number, levelHead: boolean): THREE.AnimationClip {
+  const isRun = name === 'run';
   const times = frames(duration);
   const n = times.length;
   const hipL: Array<[number, number, number]> = [];
@@ -554,23 +561,51 @@ function clipWalk(name: string, duration: number, stride: number, bob: number, r
   const vaneL: Array<[number, number, number]> = [];
   const vaneR: Array<[number, number, number]> = [];
   const pelvis: number[] = [];
+  const gait = {
+    stanceFrac: isRun ? 0.40 : 0.46,
+    halfStride: isRun ? 0.25 : 0.22,
+    centerZ: 0.01,
+    restY: WORLD.footL[1],
+    lift: isRun ? 0.135 : 0.115,
+    heelStrikePitch: -0.16,
+    toeOffPitch: 0.30,
+  };
+  const hipOffsetY = WORLD.hipL[1] - WORLD.pelvis[1];
+  const hipOffsetZ = WORLD.hipL[2] - WORLD.pelvis[2];
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
-    const l = strideAt(t, 0);
-    const r = strideAt(t, 0.5);
-    hipL.push([l.hip * stride, 0, 0]);
-    hipR.push([r.hip * stride, 0, 0]);
-    kneeL.push([-l.knee, 0, 0]);
-    kneeR.push([-r.knee, 0, 0]);
-    footL.push([l.foot * stride, 0, 0]);
-    footR.push([r.foot * stride, 0, 0]);
+    const l = sampleFootCycle(t, gait);
+    const r = sampleFootCycle(t + 0.5, gait);
+    const pelvisZ = WORLD.pelvis[2];
+    const hipZ = pelvisZ + hipOffsetZ;
+    const pendulum = 0.5 - 0.5 * Math.cos(t * Math.PI * 4);
+    let desiredHipY = WORLD.hipL[1] - 0.02 + pendulum * (bob * 1.15);
+    const maxReachL = maxHipYForReach(WORLD.hipL, WORLD.kneeL, WORLD.footL, hipZ, l.z, l.y, 0.992);
+    const maxReachR = maxHipYForReach(WORLD.hipR, WORLD.kneeR, WORLD.footR, hipZ, r.z, r.y, 0.992);
+    if (l.stance) desiredHipY = Math.min(desiredHipY, maxReachL);
+    if (r.stance) desiredHipY = Math.min(desiredHipY, maxReachR);
+    desiredHipY = Math.min(desiredHipY, maxReachL, maxReachR);
+    const pelvisY = desiredHipY - hipOffsetY;
+    const pelvisX = Math.sin(t * Math.PI * 2) * (isRun ? 0.014 : 0.011);
+
+    // Digitigrade reverse knee bends toward -Z (bendSign = +1).
+    const ikL = solveSagittalLegIK(WORLD.hipL, WORLD.kneeL, WORLD.footL, desiredHipY, hipZ, l.y, l.z, 1, l.pitch);
+    const ikR = solveSagittalLegIK(WORLD.hipR, WORLD.kneeR, WORLD.footR, desiredHipY, hipZ, r.y, r.z, 1, r.pitch);
+    hipL.push([ikL.hipRx, 0, 0]);
+    kneeL.push([ikL.kneeRx, 0, 0]);
+    footL.push([ikL.footRx, 0, 0]);
+    hipR.push([ikR.hipRx, 0, 0]);
+    kneeR.push([ikR.kneeRx, 0, 0]);
+    footR.push([ikR.footRx, 0, 0]);
+
     const bounce = Math.abs(Math.sin(t * Math.PI * 2));
-    chest.push([0.12 + bounce * 0.05, l.hip * 0.12, l.hip * roll * 0.4]);
-    head.push([-0.1 - bounce * 0.04, -l.hip * 0.09, 0]);
-    lance.push([-0.06, -l.hip * 0.08, 0]);
-    vaneL.push([0, 0, bounce * roll * 0.8]);
-    vaneR.push([0, 0, -bounce * roll * 0.8]);
-    pelvis.push(0, WORLD.pelvis[1] + bounce * bob, -0.02);
+    const sway = Math.sin(t * Math.PI * 2);
+    chest.push([(isRun ? 0.16 : 0.11) + bounce * 0.04, sway * 0.11, sway * roll * 0.35]);
+    head.push([(isRun ? -0.14 : -0.09) - bounce * 0.035, -sway * 0.09, 0]);
+    lance.push([-0.06, -sway * 0.08, 0]);
+    vaneL.push([0, 0, bounce * roll * 0.85]);
+    vaneR.push([0, 0, -bounce * roll * 0.85]);
+    pelvis.push(pelvisX, pelvisY, pelvisZ);
   }
   const tracks: THREE.KeyframeTrack[] = [
     quatTrack('hipL', times, hipL),
@@ -587,11 +622,6 @@ function clipWalk(name: string, duration: number, stride: number, bob: number, r
   ];
   if (levelHead) tracks.push(quatTrack('head', times, head));
   return new THREE.AnimationClip(name, duration, tracks);
-}
-
-function strideAt(t: number, phase: number): { hip: number; knee: number; foot: number } {
-  const s = Math.sin((t + phase) * Math.PI * 2);
-  return { hip: -s, knee: Math.max(0, -s) * 0.9, foot: s * 0.3 };
 }
 
 function clipAttack(profile: DartProfile): THREE.AnimationClip {
@@ -657,57 +687,246 @@ function clipWork(): THREE.AnimationClip {
   return new THREE.AnimationClip('work', 1.4, [quatTrack('vaneL', times, vaneL), quatTrack('vaneR', times, vaneR)]);
 }
 
-function clipDeath(profile: DartProfile): THREE.AnimationClip {
-  const times = frames(1.6);
+function localOff(bone: BoneName, dx: number, dy: number, dz: number): [number, number, number] {
+  const p = PARENT[bone];
+  const w = WORLD[bone];
+  const pw = p ? WORLD[p] : [0, 0, 0];
+  return [w[0] - pw[0] + dx, w[1] - pw[1] + dy, w[2] - pw[2] + dz];
+}
+
+function buildDeathClips(profile: DartProfile): THREE.AnimationClip[] {
+  const dur = 1.25;
+  const times = frames(dur);
   const n = times.length;
-  const pelvis: number[] = [];
-  const chest: Array<[number, number, number]> = [];
-  const hipL: Array<[number, number, number]> = [];
-  const hipR: Array<[number, number, number]> = [];
-  const kneeL: Array<[number, number, number]> = [];
-  const kneeR: Array<[number, number, number]> = [];
-  const vaneL: Array<[number, number, number]> = [];
-  const vaneR: Array<[number, number, number]> = [];
-  for (let i = 0; i < n; i++) {
-    const fall = smooth(i / (n - 1), 0.1, 0.72);
-    if (!profile.sculpted) {
-      pelvis.push(0, WORLD.pelvis[1] - fall * 0.24, -0.02 + fall * 0.08);
-      chest.push([fall * 0.6, 0, fall * 0.25]);
-      hipL.push([-fall * 0.7, 0, 0]);
-      hipR.push([-fall * 0.55, 0, 0]);
-      kneeL.push([fall * 1.1, 0, 0]);
-      kneeR.push([fall * 0.95, 0, 0]);
-    } else {
-      const upPitch = profile.tier >= 3 ? -fall * 0.16 : -fall * 0.08;
-      const drop = profile.tier >= 3 ? fall * 0.21 : fall * 0.25;
-      pelvis.push(0, WORLD.pelvis[1] - drop, -0.02 + fall * 0.04);
-      chest.push([upPitch, fall * 0.2, fall * 0.48]);
-      hipL.push([-fall * 0.55, 0, fall * 0.42]);
-      hipR.push([-fall * 0.72, 0, -fall * 0.28]);
-      kneeL.push([fall * 0.88, 0, 0]);
-      kneeR.push([fall * 0.98, 0, 0]);
-      if (profile.tier >= 3) {
-        vaneL.push([0, 0, fall * 0.26]);
-        vaneR.push([0, 0, -fall * 0.74]);
-      } else if (profile.tier >= 2) {
-        vaneL.push([0, 0, fall * 0.32]);
-        vaneR.push([0, 0, -fall * 0.56]);
-      } else {
-        vaneL.push([0, 0, -fall * 0.25]);
-        vaneR.push([0, 0, fall * 0.35]);
-      }
+  const explodeAt = DEATH_EXPLODE_AT.dart;
+
+  // 1. death — Skidding forward nose-dive
+  const diveClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const vaneL: Array<[number, number, number]> = [];
+    const vaneR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.06, 0.56, 0.08);
+      pelvisPos.push(0, WORLD.pelvis[1] - f * 0.16, -0.02 + f * 0.14);
+      pelvisRot.push([f * 0.08, f * 0.12, f * 0.12]);
+      chest.push([f * 0.10, f * 0.10, f * 0.08]);
+      hipL.push([f * 0.62, 0, f * 0.22]);
+      hipR.push([f * 0.48, 0, -f * 0.2]);
+      kneeL.push([-f * 0.72, 0, 0]);
+      kneeR.push([-f * 0.62, 0, 0]);
+      vaneL.push([0, 0, f * 0.28]);
+      vaneR.push([0, 0, -f * 0.28]);
     }
-  }
-  const tracks = [
-    posTrack('pelvis', times, pelvis),
-    quatTrack('chest', times, chest),
-    quatTrack('hipL', times, hipL),
-    quatTrack('hipR', times, hipR),
-    quatTrack('kneeL', times, kneeL),
-    quatTrack('kneeR', times, kneeR),
-  ];
-  if (profile.sculpted) {
-    tracks.push(quatTrack('vaneL', times, vaneL), quatTrack('vaneR', times, vaneR));
-  }
-  return new THREE.AnimationClip('death', 1.6, tracks);
+    const tracks = [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+    ];
+    if (profile.sculpted) tracks.push(quatTrack('vaneL', times, vaneL), quatTrack('vaneR', times, vaneR));
+    return new THREE.AnimationClip('death', dur, tracks);
+  })();
+
+  // 2. death_2 — Lateral flank roll
+  const sideClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const vaneL: Array<[number, number, number]> = [];
+    const vaneR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.06, 0.62, 0.09);
+      pelvisPos.push(-f * 0.08, WORLD.pelvis[1] - f * 0.12, -0.02);
+      pelvisRot.push([f * 0.04, -f * 0.25, -f * 1.15]);
+      chest.push([-f * 0.04, f * 0.18, -f * 0.10]);
+      hipL.push([-f * 0.48, 0, f * 0.18]);
+      hipR.push([f * 0.32, 0, -f * 0.16]);
+      kneeL.push([f * 0.60, 0, 0]);
+      kneeR.push([-f * 0.42, 0, 0]);
+      vaneL.push([0, 0, f * 0.95]);
+      vaneR.push([0, 0, f * 0.45]);
+    }
+    return new THREE.AnimationClip('death_2', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+      quatTrack('vaneL', times, vaneL),
+      quatTrack('vaneR', times, vaneR),
+    ]);
+  })();
+
+  // 3. death_3 — Inverted turtle flip onto dorsal carapace
+  const flipClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const vaneL: Array<[number, number, number]> = [];
+    const vaneR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const f = impactFall(t, 0.04, 0.62, 0.1);
+      const hop = bell(t, 0.04, 0.52);
+      pelvisPos.push(0, WORLD.pelvis[1] - f * 0.10 + hop * 0.22, -0.02 - f * 0.14);
+      pelvisRot.push([f * 0.08, f * 0.14, f * 2.95]);
+      chest.push([f * 0.08, -f * 0.1, 0]);
+      hipL.push([-f * 0.42, 0, -f * 0.22]);
+      hipR.push([-f * 0.35, 0, f * 0.22]);
+      kneeL.push([-f * 0.48, 0, 0]);
+      kneeR.push([-f * 0.55, 0, 0]);
+      vaneL.push([0, 0, f * 0.22]);
+      vaneR.push([0, 0, -f * 0.22]);
+    }
+    return new THREE.AnimationClip('death_3', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+      quatTrack('vaneL', times, vaneL),
+      quatTrack('vaneR', times, vaneR),
+    ]);
+  })();
+
+  // 4. death_4 — Coil short-circuit & kneel-collapse
+  const shortClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chest: Array<[number, number, number]> = [];
+    const head: Array<[number, number, number]> = [];
+    const coilScale: number[] = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    const vaneL: Array<[number, number, number]> = [];
+    const vaneR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const stutter = t < 0.38 ? Math.sin(t * 76) * (1 - t / 0.38) : 0;
+      const f = impactFall(t, 0.26, 0.84, 0.06);
+      pelvisPos.push(stutter * 0.016, WORLD.pelvis[1] - f * 0.10, -0.02);
+      pelvisRot.push([f * 0.04, stutter * 0.12, f * -0.06]);
+      chest.push([f * 0.06 + stutter * 0.08, -f * 0.14, 0]);
+      head.push([f * 0.12 + stutter * 0.1, f * 0.22, 0]);
+      hipL.push([-f * 0.25, 0, f * 0.55]);
+      hipR.push([-f * 0.25, 0, -f * 0.55]);
+      kneeL.push([f * 0.45, 0, 0]);
+      kneeR.push([f * 0.45, 0, 0]);
+      vaneL.push([0, 0, f * 0.45]);
+      vaneR.push([0, 0, -f * 0.45]);
+      const cs = t < 0.42 ? 0.55 + Math.abs(Math.sin(t * 48)) * 0.95 : Math.max(0.08, 1 - smooth(t, 0.42, 0.72) * 0.92);
+      coilScale.push(cs, cs, cs);
+    }
+    return new THREE.AnimationClip('death_4', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      quatTrack('chest', times, chest),
+      quatTrack('head', times, head),
+      scaleTrack('coil', times, coilScale),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+      quatTrack('vaneL', times, vaneL),
+      quatTrack('vaneR', times, vaneR),
+    ]);
+  })();
+
+  // 5. death_explode — Rail-coil meltdown detonation
+  const explodeClip = (() => {
+    const pelvisPos: number[] = [];
+    const pelvisRot: Array<[number, number, number]> = [];
+    const chestPos: number[] = [];
+    const coilScale: number[] = [];
+    const lancePos: number[] = [];
+    const lanceRot: Array<[number, number, number]> = [];
+    const headPos: number[] = [];
+    const headRot: Array<[number, number, number]> = [];
+    const vaneLPos: number[] = [];
+    const vaneLRot: Array<[number, number, number]> = [];
+    const vaneRPos: number[] = [];
+    const vaneRRot: Array<[number, number, number]> = [];
+    const hipL: Array<[number, number, number]> = [];
+    const hipR: Array<[number, number, number]> = [];
+    const kneeL: Array<[number, number, number]> = [];
+    const kneeR: Array<[number, number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      const t = times[i];
+      const pre = t < explodeAt;
+      const vib = pre ? Math.sin(t * 92) * 0.022 * (t / explodeAt) : 0;
+      const tau = Math.max(0, t - explodeAt);
+      const drop = impactFall(t, explodeAt, explodeAt + 0.34, 0.08);
+      pelvisPos.push(vib, WORLD.pelvis[1] - drop * 0.08, -0.02 - drop * 0.14);
+      pelvisRot.push([-drop * 0.14, 0, vib * 1.4]);
+      hipL.push([-drop * 0.42, 0, drop * 0.44]);
+      hipR.push([-drop * 0.38, 0, -drop * 0.44]);
+      kneeL.push([drop * 0.62, 0, 0]);
+      kneeR.push([drop * 0.58, 0, 0]);
+      chestPos.push(...localOff('chest', 0, -drop * 0.06, 0));
+
+      const cs = pre ? 1 + (t / explodeAt) * 1.25 : Math.max(0.05, 1.8 - tau * 5.0);
+      coilScale.push(cs, cs, cs);
+
+      const lOff = ballisticOffset(tau, 0.12, 1.85, 0.92, 0.04);
+      lancePos.push(...localOff('lance', lOff[0], lOff[1], lOff[2]));
+      lanceRot.push([tau * 4.5, tau * 2.1, tau * 3.8]);
+
+      const hOff = ballisticOffset(tau, -0.22, 2.05, 0.35, 0.06);
+      headPos.push(...localOff('head', hOff[0], hOff[1], hOff[2]));
+      headRot.push([tau * -5.4, tau * 3.6, tau * 4.1]);
+
+      const vlOff = ballisticOffset(tau, -1.12, 1.65, -0.25, 0.06);
+      vaneLPos.push(...localOff('vaneL', vlOff[0], vlOff[1], vlOff[2]));
+      vaneLRot.push([tau * 3.6, tau * -4.2, pre ? (t / explodeAt) * 0.5 : tau * -6.0]);
+
+      const vrOff = ballisticOffset(tau, 1.12, 1.7, -0.32, 0.06);
+      vaneRPos.push(...localOff('vaneR', vrOff[0], vrOff[1], vrOff[2]));
+      vaneRRot.push([tau * -3.8, tau * 4.4, pre ? -(t / explodeAt) * 0.5 : tau * 6.0]);
+    }
+    return new THREE.AnimationClip('death_explode', dur, [
+      posTrack('pelvis', times, pelvisPos),
+      quatTrack('pelvis', times, pelvisRot),
+      posTrack('chest', times, chestPos),
+      scaleTrack('coil', times, coilScale),
+      posTrack('lance', times, lancePos),
+      quatTrack('lance', times, lanceRot),
+      posTrack('head', times, headPos),
+      quatTrack('head', times, headRot),
+      posTrack('vaneL', times, vaneLPos),
+      quatTrack('vaneL', times, vaneLRot),
+      posTrack('vaneR', times, vaneRPos),
+      quatTrack('vaneR', times, vaneRRot),
+      quatTrack('hipL', times, hipL),
+      quatTrack('hipR', times, hipR),
+      quatTrack('kneeL', times, kneeL),
+      quatTrack('kneeR', times, kneeR),
+    ]);
+  })();
+
+  return [diveClip, sideClip, flipClip, shortClip, explodeClip];
 }

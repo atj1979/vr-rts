@@ -93,9 +93,13 @@ function checkUnit(
     }
     check(drift < 0.001, `${kind} ${version} rest pose is bound (${drift.toFixed(4)})`);
 
-    poseModel(model, 'walk', 0.2);
-    const hip = model.root.getObjectByName('hipL') as THREE.Bone;
-    check(Math.abs(hip.rotation.x) > 0.12, `${kind} ${version} walk swings a leg`);
+    let maxHipSwing = 0;
+    for (const sampleT of [0, 0.18, 0.36]) {
+      poseModel(model, 'walk', sampleT);
+      const hip = model.root.getObjectByName('hipL') as THREE.Bone;
+      maxHipSwing = Math.max(maxHipSwing, Math.abs(hip.rotation.x));
+    }
+    check(maxHipSwing > 0.12, `${kind} ${version} walk swings a leg`);
   }
   return models;
 }

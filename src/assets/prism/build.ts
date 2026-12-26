@@ -3,11 +3,14 @@ import { ATTACHMENTS, type AttachmentMap } from '../../sim/defs.ts';
 import {
   along,
   assembleSkinnedUnit,
+  ballisticOffset,
   bell,
   box,
   cone,
   cyl,
+  DEATH_EXPLODE_AT,
   frames,
+  impactFall,
   makeSkeleton,
   makeUnitMaterials,
   posTrack,
@@ -398,9 +401,10 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     const baseRot: [number, number, number][] = [];
     const outerRot: [number, number, number][] = [];
     const innerRot: [number, number, number][] = [];
+    const liftBias = name === 'walk' || name === 'run' ? 0.025 : 0;
     for (const t of times) {
       const p = (t / dur) * Math.PI * 2;
-      basePos.push(...localPos('base', 0, Math.sin(p) * 0.03, 0));
+      basePos.push(...localPos('base', 0, liftBias + Math.sin(p) * 0.03, 0));
       baseRot.push([tilt + Math.sin(p) * 0.035, 0, Math.cos(p) * 0.025]);
       outerRot.push([Math.sin(p) * 0.14, p * spinMul, Math.cos(p) * 0.12]);
       innerRot.push([Math.cos(p) * 0.2, -p * spinMul * 1.5, Math.sin(p) * 0.18]);
@@ -445,48 +449,206 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     ]);
   })();
 
-  const deathClip = (() => {
-    const dur = 0.8;
+  const deathClips = (() => {
+    const dur = 1.25;
     const times = frames(dur);
-    const basePos: number[] = [];
-    const baseRot: [number, number, number][] = [];
-    const corePos: number[] = [];
-    const coreRot: [number, number, number][] = [];
-    const coreScale: number[] = [];
-    const outerRot: [number, number, number][] = [];
-    for (const t of times) {
-      const u = smooth(t, 0, dur);
-      if (tier === 1) {
-        basePos.push(...localPos('base', 0, -u * 0.14, 0));
-        baseRot.push([u * 0.42, u * 1.1, u * 0.35]);
-        const s = Math.max(0.1, 1 - u * 0.85);
+    const explodeAt = DEATH_EXPLODE_AT.prism;
+
+    // 1. death — Grav-drive stall & crash
+    const stallClip = (() => {
+      const basePos: number[] = [];
+      const baseRot: [number, number, number][] = [];
+      const corePos: number[] = [];
+      const coreRot: [number, number, number][] = [];
+      const coreScale: number[] = [];
+      const outerRot: [number, number, number][] = [];
+      const finLRot: [number, number, number][] = [];
+      const finRRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.06, 0.60, 0.1);
+        basePos.push(...localPos('base', 0, -f * 0.055, 0));
+        baseRot.push([f * 0.12, f * 0.28, f * 0.08]);
+        corePos.push(...localPos('core', 0, -f * 0.18, f * 0.05));
+        coreRot.push([f * 0.58, 0, f * 0.26]);
+        const s = Math.max(0.24, 1 - smooth(t, 0.2, 0.85) * 0.76);
         coreScale.push(s, s, s);
-      } else {
-        // Settle flat onto the mesa while the crystal core collapses & tilts into the cradle
-        basePos.push(...localPos('base', 0, -u * 0.06, 0));
-        baseRot.push([u * 0.08, u * 0.28, u * 0.06]);
-        corePos.push(...localPos('core', 0, -u * 0.18, u * 0.05));
-        coreRot.push([u * 0.58, 0, u * 0.26]);
-        const s = Math.max(0.28, 1 - u * 0.65);
-        coreScale.push(s, s, s);
-        outerRot.push([u * 0.72, u * 0.4, u * 0.35]);
+        outerRot.push([f * 0.78, f * 0.42, f * 0.35]);
+        finLRot.push([0, 0, -f * 0.28]);
+        finRRot.push([0, 0, f * 0.28]);
       }
-    }
-    if (tier === 1) {
       return new THREE.AnimationClip('death', dur, [
         posTrack('base', times, basePos),
         quatTrack('base', times, baseRot),
+        posTrack('core', times, corePos),
+        quatTrack('core', times, coreRot),
+        scaleTrack('core', times, coreScale),
+        quatTrack('gyroOuter', times, outerRot),
+        quatTrack('finL', times, finLRot),
+        quatTrack('finR', times, finRRot),
+      ]);
+    })();
+
+    // 2. death_2 — Gyro tailspin crash
+    const spinClip = (() => {
+      const basePos: number[] = [];
+      const baseRot: [number, number, number][] = [];
+      const outerRot: [number, number, number][] = [];
+      const innerRot: [number, number, number][] = [];
+      const coreScale: number[] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.04, 0.78, 0.08);
+        const spin = smooth(t, 0.02, 0.82);
+        basePos.push(...localPos('base', 0, -f * 0.03, f * 0.08));
+        baseRot.push([f * 0.26, spin * 6.8, f * 0.12]);
+        outerRot.push([f * 1.1, spin * 4.0, f * 0.45]);
+        innerRot.push([-f * 1.2, -spin * 5.0, -f * 0.45]);
+        const s = Math.max(0.18, 1 - smooth(t, 0.4, 1.0) * 0.82);
+        coreScale.push(s, s, s);
+      }
+      return new THREE.AnimationClip('death_2', dur, [
+        posTrack('base', times, basePos),
+        quatTrack('base', times, baseRot),
+        quatTrack('gyroOuter', times, outerRot),
+        quatTrack('gyroInner', times, innerRot),
         scaleTrack('core', times, coreScale),
       ]);
-    }
-    return new THREE.AnimationClip('death', dur, [
-      posTrack('base', times, basePos),
-      quatTrack('base', times, baseRot),
-      posTrack('core', times, corePos),
-      quatTrack('core', times, coreRot),
-      scaleTrack('core', times, coreScale),
-      quatTrack('gyroOuter', times, outerRot),
-    ]);
+    })();
+
+    // 3. death_3 — Inverted turtle flip
+    const flipClip = (() => {
+      const basePos: number[] = [];
+      const baseRot: [number, number, number][] = [];
+      const prongLRot: [number, number, number][] = [];
+      const prongRRot: [number, number, number][] = [];
+      const outerRot: [number, number, number][] = [];
+      const coreScale: number[] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.06, 0.68, 0.09);
+        const hop = bell(t, 0.06, 0.56);
+        basePos.push(...localPos('base', 0, hop * 0.24 + f * 0.30, 0));
+        baseRot.push([f * 0.18, 0, f * 3.0]);
+        prongLRot.push([0, f * 0.35, 0]);
+        prongRRot.push([0, -f * 0.35, 0]);
+        outerRot.push([f * 0.45, 0, f * 0.85]);
+        const s = Math.max(0.18, 1 - smooth(t, 0.35, 0.9) * 0.82);
+        coreScale.push(s, s, s);
+      }
+      return new THREE.AnimationClip('death_3', dur, [
+        posTrack('base', times, basePos),
+        quatTrack('base', times, baseRot),
+        quatTrack('prongL', times, prongLRot),
+        quatTrack('prongR', times, prongRRot),
+        quatTrack('gyroOuter', times, outerRot),
+        scaleTrack('core', times, coreScale),
+      ]);
+    })();
+
+    // 4. death_4 — Core implosion shutdown
+    const implodeClip = (() => {
+      const basePos: number[] = [];
+      const coreScale: number[] = [];
+      const outerRot: [number, number, number][] = [];
+      const innerRot: [number, number, number][] = [];
+      const prongLRot: [number, number, number][] = [];
+      const prongRRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.22, 0.82, 0.05);
+        basePos.push(...localPos('base', 0, -f * 0.06, 0));
+        outerRot.push([f * 1.35, 0, f * 0.78]);
+        innerRot.push([-f * 1.35, 0, -f * 0.78]);
+        prongLRot.push([0, -f * 0.42, 0]);
+        prongRRot.push([0, f * 0.42, 0]);
+        const s = t < 0.28 ? 1 + Math.sin(t * 26) * 0.14 : Math.max(0.06, 1 - smooth(t, 0.28, 0.72) * 0.94);
+        coreScale.push(s, s, s);
+      }
+      return new THREE.AnimationClip('death_4', dur, [
+        posTrack('base', times, basePos),
+        scaleTrack('core', times, coreScale),
+        quatTrack('gyroOuter', times, outerRot),
+        quatTrack('gyroInner', times, innerRot),
+        quatTrack('prongL', times, prongLRot),
+        quatTrack('prongR', times, prongRRot),
+      ]);
+    })();
+
+    // 5. death_explode — Refractive prism shatterburst
+    const explodeClip = (() => {
+      const basePos: number[] = [];
+      const coreScale: number[] = [];
+      const innerScale: number[] = [];
+      const outerPos: number[] = [];
+      const outerRot: [number, number, number][] = [];
+      const innerPos: number[] = [];
+      const innerRot: [number, number, number][] = [];
+      const prongLPos: number[] = [];
+      const prongLRot: [number, number, number][] = [];
+      const prongRPos: number[] = [];
+      const prongRRot: [number, number, number][] = [];
+      const finLPos: number[] = [];
+      const finLRot: [number, number, number][] = [];
+      const finRPos: number[] = [];
+      const finRRot: [number, number, number][] = [];
+      const finBPos: number[] = [];
+      const finBRot: [number, number, number][] = [];
+      for (const t of times) {
+        const pre = t < explodeAt;
+        const tau = Math.max(0, t - explodeAt);
+        const drop = impactFall(t, explodeAt, explodeAt + 0.34, 0.08);
+        basePos.push(...localPos('base', 0, -drop * 0.055, 0));
+        const cs = pre ? 1 + (t / explodeAt) * 0.85 : Math.max(0.04, 1.8 - tau * 5.0);
+        coreScale.push(cs, cs, cs);
+        innerScale.push(pre ? cs : 1, pre ? cs : 1, pre ? cs : 1);
+
+        const oOff = ballisticOffset(tau, -0.45, 2.35, -0.65, 0.42);
+        outerPos.push(...localPos('gyroOuter', oOff[0], oOff[1], oOff[2]));
+        outerRot.push([tau * 5.5, pre ? t * 14 : tau * 4.2, tau * 3.1]);
+
+        const iOff = ballisticOffset(tau, 0.55, 2.55, 0.52, 0.42);
+        innerPos.push(...localPos('gyroInner', iOff[0], iOff[1], iOff[2]));
+        innerRot.push([tau * -6.0, pre ? -t * 16 : tau * -4.8, tau * 4.4]);
+
+        const plOff = ballisticOffset(tau, -0.92, 1.75, 0.78, 0.30);
+        prongLPos.push(...localPos('prongL', plOff[0], plOff[1], plOff[2]));
+        prongLRot.push([tau * 4.2, tau * -3.5, tau * 3.2]);
+
+        const prOff = ballisticOffset(tau, 0.92, 1.8, 0.74, 0.30);
+        prongRPos.push(...localPos('prongR', prOff[0], prOff[1], prOff[2]));
+        prongRRot.push([tau * -4.4, tau * 3.6, tau * -3.4]);
+
+        const flOff = ballisticOffset(tau, -1.05, 1.48, -0.22, 0.14);
+        finLPos.push(...localPos('finL', flOff[0], flOff[1], flOff[2]));
+        finLRot.push([tau * 3.2, tau * -2.8, tau * 5.1]);
+
+        const frOff = ballisticOffset(tau, 1.05, 1.52, -0.25, 0.14);
+        finRPos.push(...localPos('finR', frOff[0], frOff[1], frOff[2]));
+        finRRot.push([tau * -3.4, tau * 2.9, tau * -5.2]);
+
+        const fbOff = ballisticOffset(tau, 0.12, 1.65, -0.98, 0.16);
+        finBPos.push(...localPos('finBack', fbOff[0], fbOff[1], fbOff[2]));
+        finBRot.push([tau * 5.4, tau * 1.8, tau * 2.2]);
+      }
+      return new THREE.AnimationClip('death_explode', dur, [
+        posTrack('base', times, basePos),
+        scaleTrack('core', times, coreScale),
+        scaleTrack('gyroInner', times, innerScale),
+        posTrack('gyroOuter', times, outerPos),
+        quatTrack('gyroOuter', times, outerRot),
+        posTrack('gyroInner', times, innerPos),
+        quatTrack('gyroInner', times, innerRot),
+        posTrack('prongL', times, prongLPos),
+        quatTrack('prongL', times, prongLRot),
+        posTrack('prongR', times, prongRPos),
+        quatTrack('prongR', times, prongRRot),
+        posTrack('finL', times, finLPos),
+        quatTrack('finL', times, finLRot),
+        posTrack('finR', times, finRPos),
+        quatTrack('finR', times, finRRot),
+        posTrack('finBack', times, finBPos),
+        quatTrack('finBack', times, finBRot),
+      ]);
+    })();
+
+    return [stallClip, spinClip, flipClip, implodeClip, explodeClip];
   })();
 
   return [
@@ -494,7 +656,7 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     makeHoverClip('walk', 0.9, 0.14, 1.5),
     makeHoverClip('run', 0.7, 0.22, 2.0),
     attackClip,
-    deathClip,
+    ...deathClips,
     makeHoverClip('build', 1.2, 0.05, 1.4),
     makeHoverClip('gather', 1.2, 0.05, 1.4),
     makeHoverClip('work', 1.2, 0.05, 1.6),

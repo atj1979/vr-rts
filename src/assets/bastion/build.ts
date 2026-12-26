@@ -3,17 +3,23 @@ import { ATTACHMENTS, type AttachmentMap } from '../../sim/defs.ts';
 import {
   along,
   assembleSkinnedUnit,
+  ballisticOffset,
   bell,
   box,
   cone,
   cyl,
+  DEATH_EXPLODE_AT,
   frames,
+  impactFall,
   makeSkeleton,
   makeUnitMaterials,
   posTrack,
+  quatListTrack,
   quatTrack,
+  sampleFootCycle,
   scaleTrack,
   smooth,
+  solve3DLegIK,
   sph,
   taperBox,
   torus,
@@ -89,9 +95,17 @@ const BONES = [
   'armL',
   'armR',
   'legFL',
+  'kneeFL',
+  'footFL',
   'legFR',
+  'kneeFR',
+  'footFR',
   'legBL',
+  'kneeBL',
+  'footBL',
   'legBR',
+  'kneeBR',
+  'footBR',
 ] as const;
 
 type BoneName = (typeof BONES)[number];
@@ -105,9 +119,17 @@ const PARENT: Record<BoneName, BoneName | null> = {
   armL: 'torso',
   armR: 'torso',
   legFL: 'chassis',
+  kneeFL: 'legFL',
+  footFL: 'kneeFL',
   legFR: 'chassis',
+  kneeFR: 'legFR',
+  footFR: 'kneeFR',
   legBL: 'chassis',
+  kneeBL: 'legBL',
+  footBL: 'kneeBL',
   legBR: 'chassis',
+  kneeBR: 'legBR',
+  footBR: 'kneeBR',
 };
 
 const WORLD: Record<BoneName, [number, number, number]> = {
@@ -117,10 +139,18 @@ const WORLD: Record<BoneName, [number, number, number]> = {
   head: [0, 0.78, 0.04],
   armL: [-0.34, 0.56, 0.08],
   armR: [0.34, 0.56, 0.08],
-  legFL: [-0.26, 0.26, 0.22],
-  legFR: [0.26, 0.26, 0.22],
-  legBL: [-0.26, 0.26, -0.22],
-  legBR: [0.26, 0.26, -0.22],
+  legFL: [-0.22, 0.27, 0.19],
+  kneeFL: [-0.36, 0.20, 0.28],
+  footFL: [-0.34, 0.032, 0.27],
+  legFR: [0.22, 0.27, 0.19],
+  kneeFR: [0.36, 0.20, 0.28],
+  footFR: [0.34, 0.032, 0.27],
+  legBL: [-0.22, 0.27, -0.19],
+  kneeBL: [-0.36, 0.20, -0.28],
+  footBL: [-0.34, 0.032, -0.27],
+  legBR: [0.22, 0.27, -0.19],
+  kneeBR: [0.36, 0.20, -0.28],
+  footBR: [0.34, 0.032, -0.27],
 };
 
 export function buildBastion(version = 'v1'): BuiltModel {
@@ -161,24 +191,24 @@ function buildV1(low: boolean): Chunk[] {
   push(taperBox(0.46, 0.36, 0.16, 0.46, 0.36, 0, 0.28, 0, 0, 0, 0), 'chassis', false);
   push(cyl(0.18, 0.22, 0.12, seg, 0, 0.38, 0, 0, 0, 0), 'chassis', false);
 
-  const legs: Array<[BoneName, number, number]> = [
-    ['legFL', -1, 1],
-    ['legFR', 1, 1],
-    ['legBL', -1, -1],
-    ['legBR', 1, -1],
+  const legs: Array<[BoneName, BoneName, BoneName, number, number]> = [
+    ['legFL', 'kneeFL', 'footFL', -1, 1],
+    ['legFR', 'kneeFR', 'footFR', 1, 1],
+    ['legBL', 'kneeBL', 'footBL', -1, -1],
+    ['legBR', 'kneeBR', 'footBR', 1, -1],
   ];
-  for (const [bone, sx, sz] of legs) {
+  for (const [hipBone, kneeBone, footBone, sx, sz] of legs) {
     const hx = sx * 0.24;
     const hz = sz * 0.2;
     const kx = sx * 0.34;
     const kz = sz * 0.28;
     const fx = sx * 0.32;
     const fz = sz * 0.26;
-    push(along([hx, 0.26, hz], [kx, 0.18, kz], 0.068, seg), bone, false);
-    push(along([kx, 0.18, kz], [fx, 0.04, fz], 0.062, seg), bone, false);
-    push(taperBox(0.13, 0.16, 0.06, 0.16, 0.18, fx, 0.035, fz, 0, 0, 0), bone, false);
+    parts.push({ geo: along([hx, 0.26, hz], [kx, 0.18, kz], 0.068, seg), bone: hipBone, team: false });
+    parts.push({ geo: along([kx, 0.18, kz], [fx, 0.04, fz], 0.062, seg), bone: kneeBone, team: false });
+    push(taperBox(0.13, 0.16, 0.06, 0.16, 0.18, fx, 0.035, fz, 0, 0, 0), footBone, false);
     if (!low) {
-      push(sph(0.068, 6, 5, kx, 0.18, kz), bone, true);
+      push(sph(0.068, 6, 5, kx, 0.18, kz), kneeBone, true);
     }
   }
 
@@ -229,29 +259,29 @@ function buildV2(low: boolean): Chunk[] {
   }
 
   // Heavy articulated quad walker legs with armored thigh shields, glowing knee drums & splayed anchor toes
-  const legs: Array<[BoneName, number, number]> = [
-    ['legFL', -1, 1],
-    ['legFR', 1, 1],
-    ['legBL', -1, -1],
-    ['legBR', 1, -1],
+  const legs: Array<[BoneName, BoneName, BoneName, number, number]> = [
+    ['legFL', 'kneeFL', 'footFL', -1, 1],
+    ['legFR', 'kneeFR', 'footFR', 1, 1],
+    ['legBL', 'kneeBL', 'footBL', -1, -1],
+    ['legBR', 'kneeBR', 'footBR', 1, -1],
   ];
-  for (const [bone, sx, sz] of legs) {
+  for (const [hipBone, kneeBone, footBone, sx, sz] of legs) {
     const hx = sx * 0.22;
     const hz = sz * 0.19;
     const kx = sx * 0.35;
     const kz = sz * 0.28;
     const fx = sx * 0.34;
     const fz = sz * 0.27;
-    push(along([hx, 0.27, hz], [kx, 0.2, kz], 0.072, low ? 4 : 8), bone, false);
-    push(along([kx, 0.2, kz], [fx, 0.05, fz], 0.068, low ? 4 : 8), bone, false);
+    parts.push({ geo: along([hx, 0.27, hz], [kx, 0.2, kz], 0.072, low ? 4 : 8), bone: hipBone, team: false });
+    parts.push({ geo: along([kx, 0.2, kz], [fx, 0.05, fz], 0.068, low ? 4 : 8), bone: kneeBone, team: false });
     // Beveled armored shin greave & splayed siege foot
     if (!low) {
-      push(taperBox(0.11, 0.15, 0.12, 0.15, 0.17, fx, 0.09, fz + sz * 0.02, sz * 0.14, 0, sx * -0.1), bone, false);
+      push(taperBox(0.105, 0.11, 0.12, 0.12, 0.14, fx, 0.125, fz + sz * 0.02, sz * 0.1, 0, sx * -0.08), kneeBone, false);
     }
-    push(taperBox(0.13, 0.17, 0.055, 0.18, 0.21, fx, 0.032, fz + sz * 0.02, 0, 0, 0), bone, false);
+    push(taperBox(0.13, 0.17, 0.055, 0.18, 0.21, fx, 0.032, fz + sz * 0.02, 0, 0, 0), footBone, false);
     if (!low) {
-      push(cyl(0.058, 0.058, 0.1, 8, kx, 0.2, kz, 0, 0, Math.PI / 2), bone, true);
-      push(box(0.08, 0.04, 0.05, fx, 0.035, fz + sz * 0.11, 0, 0, 0), bone, true);
+      push(cyl(0.058, 0.058, 0.1, 8, kx, 0.2, kz, 0, 0, Math.PI / 2), kneeBone, true);
+      push(box(0.08, 0.04, 0.05, fx, 0.035, fz + sz * 0.11, 0, 0, 0), footBone, true);
     }
   }
 
@@ -326,28 +356,28 @@ function buildV3Plus(p: BastionProfile, low: boolean): Chunk[] {
   }
 
   // Heavy articulated quad walker legs with armored shin plates, glowing knees & splayed anchor toes
-  const legs: Array<[BoneName, number, number]> = [
-    ['legFL', -1, 1],
-    ['legFR', 1, 1],
-    ['legBL', -1, -1],
-    ['legBR', 1, -1],
+  const legs: Array<[BoneName, BoneName, BoneName, number, number]> = [
+    ['legFL', 'kneeFL', 'footFL', -1, 1],
+    ['legFR', 'kneeFR', 'footFR', 1, 1],
+    ['legBL', 'kneeBL', 'footBL', -1, -1],
+    ['legBR', 'kneeBR', 'footBR', 1, -1],
   ];
-  for (const [bone, sx, sz] of legs) {
+  for (const [hipBone, kneeBone, footBone, sx, sz] of legs) {
     const hx = sx * (p.tier >= 5 ? 0.17 : 0.22);
     const hz = sz * (p.tier >= 5 ? 0.14 : 0.19);
     const kx = sx * 0.36;
     const kz = sz * 0.28;
     const fx = sx * 0.34;
     const fz = sz * 0.27;
-    push(along([hx, 0.27, hz], [kx, 0.2, kz], 0.072, low ? 4 : 8), bone, false);
-    push(along([kx, 0.2, kz], [fx, 0.05, fz], 0.068, low ? 4 : 8), bone, false);
+    parts.push({ geo: along([hx, 0.27, hz], [kx, 0.2, kz], 0.072, low ? 4 : 8), bone: hipBone, team: false });
+    parts.push({ geo: along([kx, 0.2, kz], [fx, 0.05, fz], 0.068, low ? 4 : 8), bone: kneeBone, team: false });
     if (!low) {
       // Sloped outer shin shield + glowing knee drum + toe claw bumper
-      push(taperBox(0.1, 0.11, 0.13, 0.14, 0.11, fx, 0.11, fz + sz * 0.03, sz * 0.14, 0, sx * -0.1), bone, false);
-      push(cyl(0.056, 0.056, 0.1, 8, kx, 0.2, kz, 0, 0, Math.PI / 2), bone, true);
-      push(box(0.08, 0.04, 0.05, fx, 0.035, fz + sz * 0.11, 0, 0, 0), bone, true);
+      push(taperBox(0.1, 0.095, 0.125, 0.115, 0.1, fx, 0.132, fz + sz * 0.025, sz * 0.1, 0, sx * -0.08), kneeBone, false);
+      push(cyl(0.056, 0.056, 0.1, 8, kx, 0.2, kz, 0, 0, Math.PI / 2), kneeBone, true);
+      push(box(0.08, 0.04, 0.05, fx, 0.035, fz + sz * 0.11, 0, 0, 0), footBone, true);
     }
-    push(taperBox(0.15, 0.05, 0.17, 0.06, 0.2, fx, 0.032, fz + sz * 0.02, 0, 0, 0), bone, false);
+    push(taperBox(0.15, 0.05, 0.17, 0.06, 0.2, fx, 0.032, fz + sz * 0.02, 0, 0, 0), footBone, false);
   }
 
   // Broad, muscular sloped fortress torso (true wFront/hFront/wBack/hBack/depth -> sits cleanly under the head!)
@@ -439,7 +469,7 @@ function buildV3Plus(p: BastionProfile, low: boolean): Chunk[] {
   return parts;
 }
 
-function buildClips(tier: number): THREE.AnimationClip[] {
+function buildClips(_tier: number): THREE.AnimationClip[] {
   const localPos = (bone: BoneName, dx: number, dy: number, dz: number): [number, number, number] => {
     const p = PARENT[bone];
     const w = WORLD[bone];
@@ -466,32 +496,77 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     ]);
   })();
 
-  const makeStride = (name: string, dur: number, swing: number) => {
+  const makeStride = (name: string, dur: number, swingScale: number) => {
+    const isRun = name === 'run';
     const times = frames(dur);
     const chassisPos: number[] = [];
-    const fl: [number, number, number][] = [];
-    const fr: [number, number, number][] = [];
-    const bl: [number, number, number][] = [];
-    const br: [number, number, number][] = [];
     const torsoRot: [number, number, number][] = [];
-    for (const t of times) {
-      const p = (t / dur) * Math.PI * 2;
-      const s = Math.sin(p) * swing;
-      chassisPos.push(...localPos('chassis', 0, Math.abs(Math.sin(p)) * 0.025, 0));
-      fl.push([s, 0, 0]);
-      br.push([s, 0, 0]);
-      fr.push([-s, 0, 0]);
-      bl.push([-s, 0, 0]);
-      torsoRot.push([0.05, Math.sin(p) * 0.07, Math.cos(p) * 0.04]);
+    const armLRot: [number, number, number][] = [];
+    const armRRot: [number, number, number][] = [];
+    type LegBone =
+      | 'legFL' | 'kneeFL' | 'footFL'
+      | 'legFR' | 'kneeFR' | 'footFR'
+      | 'legBL' | 'kneeBL' | 'footBL'
+      | 'legBR' | 'kneeBR' | 'footBR';
+    const qTracks: Record<LegBone, THREE.Quaternion[]> = {
+      legFL: [], kneeFL: [], footFL: [],
+      legFR: [], kneeFR: [], footFR: [],
+      legBL: [], kneeBL: [], footBL: [],
+      legBR: [], kneeBR: [], footBR: [],
+    };
+    const legSpecs: Array<[LegBone, LegBone, LegBone, number, number, number]> = [
+      ['legFL', 'kneeFL', 'footFL', -1, 1, 0.25],
+      ['legFR', 'kneeFR', 'footFR', 1, 1, 0.75],
+      ['legBL', 'kneeBL', 'footBL', -1, -1, 0.0],
+      ['legBR', 'kneeBR', 'footBR', 1, -1, 0.5],
+    ];
+    const halfStride = 0.11 * (isRun ? 1.12 : swingScale / 0.34);
+    const stanceFrac = isRun ? 0.56 : 0.62;
+    const lift = isRun ? 0.082 : 0.068;
+    for (let i = 0; i < times.length; i++) {
+      const u = i / (times.length - 1);
+      const p = u * Math.PI * 2;
+      const heave = Math.sin(p * 2) * 0.014;
+      const chassisDy = -0.022 + heave;
+      chassisPos.push(...localPos('chassis', 0, chassisDy, 0));
+      for (const [hipBone, kneeBone, footBone, sx, sz, phase] of legSpecs) {
+        const footRest = WORLD[footBone];
+        const sample = sampleFootCycle(u + phase, {
+          stanceFrac,
+          halfStride,
+          centerZ: footRest[2] + sz * 0.02,
+          restY: footRest[1],
+          lift,
+          heelStrikePitch: -0.08,
+          toeOffPitch: 0.10,
+        });
+        const hipRest = WORLD[hipBone];
+        const hipCur: [number, number, number] = [hipRest[0], hipRest[1] + chassisDy, hipRest[2]];
+        const footTarget: [number, number, number] = [footRest[0], sample.y, sample.z];
+        const poleDir: [number, number, number] = [sx * 0.75, 0.90, sz * 0.55];
+        const ik = solve3DLegIK(hipRest, WORLD[kneeBone], footRest, hipCur, footTarget, poleDir, sample.pitch);
+        qTracks[hipBone].push(ik.qHip);
+        qTracks[kneeBone].push(ik.qKnee);
+        qTracks[footBone].push(ik.qFoot);
+      }
+      torsoRot.push([0.045, Math.sin(p) * 0.055, Math.cos(p) * 0.032]);
+      armLRot.push([Math.sin(p) * 0.08, 0, -0.04]);
+      armRRot.push([-Math.sin(p) * 0.08, 0, 0.04]);
     }
-    return new THREE.AnimationClip(name, dur, [
+    const tracks: THREE.KeyframeTrack[] = [
       posTrack('chassis', times, chassisPos),
-      quatTrack('legFL', times, fl),
-      quatTrack('legFR', times, fr),
-      quatTrack('legBL', times, bl),
-      quatTrack('legBR', times, br),
       quatTrack('torso', times, torsoRot),
-    ]);
+      quatTrack('armL', times, armLRot),
+      quatTrack('armR', times, armRRot),
+    ];
+    for (const [hipBone, kneeBone, footBone] of legSpecs) {
+      tracks.push(
+        quatListTrack(hipBone, times, qTracks[hipBone]),
+        quatListTrack(kneeBone, times, qTracks[kneeBone]),
+        quatListTrack(footBone, times, qTracks[footBone]),
+      );
+    }
+    return new THREE.AnimationClip(name, dur, tracks);
   };
 
   const attackClip = (() => {
@@ -515,72 +590,227 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     ]);
   })();
 
-  const deathClip = (() => {
-    const dur = 0.9;
+  const deathClips = (() => {
+    const dur = 1.25;
     const times = frames(dur);
-    const chassisPos: number[] = [];
-    const chassisRot: [number, number, number][] = [];
-    const torsoRot: [number, number, number][] = [];
-    const armLRot: [number, number, number][] = [];
-    const armRRot: [number, number, number][] = [];
-    const flRot: [number, number, number][] = [];
-    const frRot: [number, number, number][] = [];
-    const torsoScale: number[] = [];
-    for (const t of times) {
-      const u = smooth(t, 0, dur);
-      if (tier === 1) {
-        chassisPos.push(...localPos('chassis', 0, -u * 0.18, 0));
-        chassisRot.push([u * 0.35, 0, u * 0.22]);
-        armLRot.push([u * 0.65, 0, -u * 0.4]);
-        armRRot.push([u * 0.65, 0, u * 0.4]);
-        const s = 1 - u * 0.15;
-        torsoScale.push(s, s, s);
-      } else {
-        // Dramatic heavy siege collapse: pelvis drops, front legs buckle, torso slams forward, gauntlets hit ground
-        chassisPos.push(...localPos('chassis', 0, -u * 0.17, u * 0.05));
-        chassisRot.push([u * 0.22, u * 0.12, u * 0.18]);
-        torsoRot.push([u * 0.62, 0, u * 0.14]);
-        armLRot.push([u * 0.85, 0, -u * 0.45]);
-        armRRot.push([u * 0.85, 0, u * 0.45]);
-        flRot.push([-u * 0.55, 0, -u * 0.32]);
-        frRot.push([-u * 0.55, 0, u * 0.32]);
-        const s = 1 - u * 0.1;
-        torsoScale.push(s, s, s);
+    const explodeAt = DEATH_EXPLODE_AT.bastion;
+
+    // 1. death — Hydraulic 4-leg splay collapse
+    const splayClip = (() => {
+      const chassisPos: number[] = [];
+      const chassisRot: [number, number, number][] = [];
+      const torsoRot: [number, number, number][] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRRot: [number, number, number][] = [];
+      const flRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const blRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      const kflRot: [number, number, number][] = [];
+      const kfrRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.08, 0.68, 0.08);
+        chassisPos.push(...localPos('chassis', 0, -f * 0.10, 0));
+        chassisRot.push([f * 0.12, 0, f * 0.06]);
+        torsoRot.push([-f * 0.12, 0, f * 0.06]);
+        armLRot.push([f * 0.35, 0, -f * 0.35]);
+        armRRot.push([f * 0.35, 0, f * 0.35]);
+        flRot.push([-f * 0.48, 0, -f * 0.45]);
+        frRot.push([-f * 0.48, 0, f * 0.45]);
+        blRot.push([f * 0.42, 0, -f * 0.42]);
+        brRot.push([f * 0.42, 0, f * 0.42]);
+        kflRot.push([f * 0.55, 0, 0]);
+        kfrRot.push([f * 0.55, 0, 0]);
       }
-    }
-    if (tier === 1) {
       return new THREE.AnimationClip('death', dur, [
         posTrack('chassis', times, chassisPos),
         quatTrack('chassis', times, chassisRot),
+        quatTrack('torso', times, torsoRot),
         quatTrack('armL', times, armLRot),
         quatTrack('armR', times, armRRot),
-        scaleTrack('torso', times, torsoScale),
+        quatTrack('legFL', times, flRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBL', times, blRot),
+        quatTrack('legBR', times, brRot),
+        quatTrack('kneeFL', times, kflRot),
+        quatTrack('kneeFR', times, kfrRot),
       ]);
-    }
-    return new THREE.AnimationClip('death', dur, [
-      posTrack('chassis', times, chassisPos),
-      quatTrack('chassis', times, chassisRot),
-      quatTrack('torso', times, torsoRot),
-      quatTrack('armL', times, armLRot),
-      quatTrack('armR', times, armRRot),
-      quatTrack('legFL', times, flRot),
-      quatTrack('legFR', times, frRot),
-      scaleTrack('torso', times, torsoScale),
-    ]);
+    })();
+
+    // 2. death_2 — Flank roll-over
+    const rollClip = (() => {
+      const chassisPos: number[] = [];
+      const chassisRot: [number, number, number][] = [];
+      const torsoRot: [number, number, number][] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.08, 0.74, 0.09);
+        chassisPos.push(...localPos('chassis', f * 0.14, f * 0.14, 0));
+        chassisRot.push([0, f * 0.18, -f * 1.48]);
+        torsoRot.push([f * 0.08, -f * 0.35, -f * 0.1]);
+        armLRot.push([f * 0.55, 0, f * 1.35]);
+        armRRot.push([f * 0.45, 0, f * 0.32]);
+        frRot.push([0, 0, f * 0.65]);
+        brRot.push([0, 0, f * 0.65]);
+      }
+      return new THREE.AnimationClip('death_2', dur, [
+        posTrack('chassis', times, chassisPos),
+        quatTrack('chassis', times, chassisRot),
+        quatTrack('torso', times, torsoRot),
+        quatTrack('armL', times, armLRot),
+        quatTrack('armR', times, armRRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBR', times, brRot),
+      ]);
+    })();
+
+    // 3. death_3 — Forward battering-ram faceplant
+    const fwdClip = (() => {
+      const chassisPos: number[] = [];
+      const chassisRot: [number, number, number][] = [];
+      const torsoRot: [number, number, number][] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRRot: [number, number, number][] = [];
+      const flRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const blRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.06, 0.64, 0.08);
+        chassisPos.push(...localPos('chassis', 0, f * 0.08, f * 0.14));
+        chassisRot.push([f * 0.92, 0, 0]);
+        torsoRot.push([f * 0.48, 0, 0]);
+        armLRot.push([f * 0.22, 0, -f * 0.28]);
+        armRRot.push([f * 0.22, 0, f * 0.28]);
+        flRot.push([-f * 0.65, 0, 0]);
+        frRot.push([-f * 0.65, 0, 0]);
+        blRot.push([f * 0.32, 0, 0]);
+        brRot.push([f * 0.32, 0, 0]);
+      }
+      return new THREE.AnimationClip('death_3', dur, [
+        posTrack('chassis', times, chassisPos),
+        quatTrack('chassis', times, chassisRot),
+        quatTrack('torso', times, torsoRot),
+        quatTrack('armL', times, armLRot),
+        quatTrack('armR', times, armRRot),
+        quatTrack('legFL', times, flRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBL', times, blRot),
+        quatTrack('legBR', times, brRot),
+      ]);
+    })();
+
+    // 4. death_4 — Waist-turret spin-out shutdown
+    const spinClip = (() => {
+      const chassisPos: number[] = [];
+      const torsoRot: [number, number, number][] = [];
+      const headRot: [number, number, number][] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRRot: [number, number, number][] = [];
+      const flRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const blRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      for (const t of times) {
+        const spin = smooth(t, 0.02, 0.85);
+        const drop = impactFall(t, 0.28, 0.88, 0.06);
+        const flail = Math.sin(t * 24) * (1 - smooth(t, 0.62, 0.92));
+        chassisPos.push(...localPos('chassis', 0, -drop * 0.10, 0));
+        torsoRot.push([drop * 0.04, spin * 2.85, 0]);
+        headRot.push([drop * 0.58, 0, 0]);
+        armLRot.push([flail * 0.65 + drop * 0.55, 0, -0.32]);
+        armRRot.push([-flail * 0.65 + drop * 0.55, 0, 0.32]);
+        flRot.push([-drop * 0.35, 0, -drop * 0.35]);
+        frRot.push([-drop * 0.35, 0, drop * 0.35]);
+        blRot.push([drop * 0.35, 0, -drop * 0.35]);
+        brRot.push([drop * 0.35, 0, drop * 0.35]);
+      }
+      return new THREE.AnimationClip('death_4', dur, [
+        posTrack('chassis', times, chassisPos),
+        quatTrack('torso', times, torsoRot),
+        quatTrack('head', times, headRot),
+        quatTrack('armL', times, armLRot),
+        quatTrack('armR', times, armRRot),
+        quatTrack('legFL', times, flRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBL', times, blRot),
+        quatTrack('legBR', times, brRot),
+      ]);
+    })();
+
+    // 5. death_explode — Kiln boiler cook-off (turret head pops skyward, gauntlets blast wide)
+    const explodeClip = (() => {
+      const chassisPos: number[] = [];
+      const torsoScale: number[] = [];
+      const headPos: number[] = [];
+      const headRot: [number, number, number][] = [];
+      const armLPos: number[] = [];
+      const armLRot: [number, number, number][] = [];
+      const armRPos: number[] = [];
+      const armRRot: [number, number, number][] = [];
+      const flRot: [number, number, number][] = [];
+      const frRot: [number, number, number][] = [];
+      const blRot: [number, number, number][] = [];
+      const brRot: [number, number, number][] = [];
+      for (const t of times) {
+        const pre = t < explodeAt;
+        const vib = pre ? Math.sin(t * 78) * 0.022 * (t / explodeAt) : 0;
+        const tau = Math.max(0, t - explodeAt);
+        const drop = impactFall(t, explodeAt, explodeAt + 0.36, 0.09);
+        chassisPos.push(...localPos('chassis', vib, -drop * 0.14, 0));
+        flRot.push([-drop * 0.48, 0, -drop * 0.45]);
+        frRot.push([-drop * 0.48, 0, drop * 0.45]);
+        blRot.push([drop * 0.48, 0, -drop * 0.45]);
+        brRot.push([drop * 0.48, 0, drop * 0.45]);
+        const ts = pre ? 1 + (t / explodeAt) * 0.18 : Math.max(0.84, 1.12 - tau * 0.5);
+        torsoScale.push(ts, ts, ts);
+
+        const hOff = ballisticOffset(tau, -0.2, 2.55, 0.35, 0.52);
+        headPos.push(...localPos('head', hOff[0], hOff[1], hOff[2]));
+        headRot.push([tau * 5.2, tau * 3.8, tau * -2.9]);
+
+        const alOff = ballisticOffset(tau, -0.95, 1.65, 0.42, 0.38);
+        armLPos.push(...localPos('armL', alOff[0], alOff[1], alOff[2]));
+        armLRot.push([tau * 4.2, tau * -2.6, tau * -4.8]);
+
+        const arOff = ballisticOffset(tau, 0.95, 1.72, -0.35, 0.38);
+        armRPos.push(...localPos('armR', arOff[0], arOff[1], arOff[2]));
+        armRRot.push([tau * -4.0, tau * 2.8, tau * 4.8]);
+      }
+      return new THREE.AnimationClip('death_explode', dur, [
+        posTrack('chassis', times, chassisPos),
+        scaleTrack('torso', times, torsoScale),
+        posTrack('head', times, headPos),
+        quatTrack('head', times, headRot),
+        posTrack('armL', times, armLPos),
+        quatTrack('armL', times, armLRot),
+        posTrack('armR', times, armRPos),
+        quatTrack('armR', times, armRRot),
+        quatTrack('legFL', times, flRot),
+        quatTrack('legFR', times, frRot),
+        quatTrack('legBL', times, blRot),
+        quatTrack('legBR', times, brRot),
+      ]);
+    })();
+
+    return [splayClip, rollClip, fwdClip, spinClip, explodeClip];
   })();
 
-  return [
+  const baseNames = ['idle', 'walk', 'run', 'attack', 'build', 'gather', 'work'];
+  const baseClips = [
     idleClip,
     makeStride('walk', 0.95, 0.34),
     makeStride('run', 0.72, 0.44),
     attackClip,
-    deathClip,
     idleClip.clone().resetDuration(),
     new THREE.AnimationClip('gather', idleClip.duration, idleClip.tracks),
     new THREE.AnimationClip('work', idleClip.duration, idleClip.tracks),
   ].map((clip, i) => {
-    const names = ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work'];
-    clip.name = names[i];
+    clip.name = baseNames[i];
     return clip;
   });
+  return [...baseClips, ...deathClips];
 }

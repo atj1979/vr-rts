@@ -105,6 +105,7 @@ export class FrontMenu {
     this.group.name = 'front-menu';
 
     this.root.addEventListener('click', (ev) => {
+      if (ev.target instanceof HTMLInputElement) return;
       const target = (ev.target as HTMLElement).closest<HTMLElement>('[data-action]');
       if (!target) return;
       ev.stopPropagation();
@@ -114,13 +115,17 @@ export class FrontMenu {
       const input = ev.target;
       if (!(input instanceof HTMLInputElement)) return;
       if (input.dataset.action === 'volume') {
-        this.updateSettings({ sfxVolume: Math.max(0, Math.min(1, Number(input.value) / 100)) });
+        const pct = Math.max(0, Math.min(100, Math.round(Number(input.value))));
+        this.settings = { ...this.settings, sfxVolume: pct / 100 };
+        const readout = this.root.querySelector<HTMLElement>('[data-testid="volume-readout"]');
+        if (readout) readout.textContent = this.settings.muted ? 'Off' : `${pct}%`;
+        this.onSettingsChange({ ...this.settings });
       } else if (input.dataset.action === 'ring-smoothness') {
         const val = Math.max(1, Math.min(10, Math.round(Number(input.value))));
         this.settings = { ...this.settings, ringSmoothness: val };
         const readout = this.root.querySelector<HTMLElement>('[data-testid="ring-smoothness-readout"]');
         if (readout) readout.textContent = `${val}×`;
-        this.onSettingsChange(this.settings);
+        this.onSettingsChange({ ...this.settings });
       }
     });
     this.root.addEventListener('change', (ev) => {
@@ -156,8 +161,36 @@ export class FrontMenu {
   }
 
   setSettings(next: GameSettings): void {
+    const sliderOnly = this.nonSliderSettingsEqual(this.settings, next);
     this.settings = { ...next };
+    if (sliderOnly && this.root.childElementCount > 0) {
+      this.syncSlidersInPlace();
+      this.renderVr();
+      return;
+    }
     this.render();
+  }
+
+  private nonSliderSettingsEqual(a: GameSettings, b: GameSettings): boolean {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof GameSettings>;
+    for (const k of keys) {
+      if (k === 'sfxVolume' || k === 'ringSmoothness') continue;
+      if (a[k] !== b[k]) return false;
+    }
+    return true;
+  }
+
+  private syncSlidersInPlace(): void {
+    const volPct = Math.round(this.settings.sfxVolume * 100);
+    const volInput = this.root.querySelector<HTMLInputElement>('[data-testid="settings-volume"]');
+    if (volInput && document.activeElement !== volInput) volInput.value = String(volPct);
+    const volReadout = this.root.querySelector<HTMLElement>('[data-testid="volume-readout"]');
+    if (volReadout) volReadout.textContent = this.settings.muted ? 'Off' : `${volPct}%`;
+    const smooth = this.settings.ringSmoothness ?? 1;
+    const smoothInput = this.root.querySelector<HTMLInputElement>('[data-testid="settings-ring-smoothness"]');
+    if (smoothInput && document.activeElement !== smoothInput) smoothInput.value = String(smooth);
+    const smoothReadout = this.root.querySelector<HTMLElement>('[data-testid="ring-smoothness-readout"]');
+    if (smoothReadout) smoothReadout.textContent = `${smooth}×`;
   }
 
   handleEscape(): boolean {
@@ -681,8 +714,8 @@ export class FrontMenu {
               <span class="slate-row-label">Sound</span>
               <div class="slate-inline">
                 <label class="slate-toggle"><input type="checkbox" data-action="mute" data-testid="settings-mute" ${this.settings.muted ? 'checked' : ''} /> Mute</label>
-                <input type="range" min="0" max="100" step="5" value="${volPct}" data-action="volume" data-testid="settings-volume" aria-label="Sound volume" />
-                <b class="slate-vol-readout">${this.settings.muted ? 'Off' : `${volPct}%`}</b>
+                <input type="range" min="0" max="100" step="1" value="${volPct}" data-action="volume" data-testid="settings-volume" aria-label="Sound volume" />
+                <b class="slate-vol-readout" data-testid="volume-readout">${this.settings.muted ? 'Off' : `${volPct}%`}</b>
               </div>
             </div>
             <div class="slate-row">

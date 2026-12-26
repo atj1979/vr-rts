@@ -1598,7 +1598,7 @@ html, body {
   touch-action: none;
 }
 
-button, select, label, input[type="checkbox"], input[type="range"] {
+button, select, label, input[type="checkbox"] {
   touch-action: manipulation;
 }
 
@@ -1612,6 +1612,17 @@ button, select, label, input[type="checkbox"], input[type="range"] {
 input, textarea {
   -webkit-user-select: text;
   user-select: text;
+}
+
+input[type="range"] {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+
+input[type="range"]:active {
+  cursor: grabbing;
 }
 
 /* Hold-to-command feedback. The ring appears once a press has been held long enough. */

@@ -283,6 +283,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.setSnapTurn(s.snapTurnDeg ?? 0);
   };
   const applySettings = (next: GameSettings) => {
+    const prev = settings;
     settings = { ...next };
     saveSettings(settings);
     sfx.setOutput(settings.sfxVolume, settings.muted);
@@ -296,7 +297,15 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.setAiTemperament(settings.aiTemperament);
     session.setAiDifficulty(settings.aiDifficulty);
     session.setBoardTwist(settings.boardTwist);
-    syncLiveries(settings);
+    if (
+      prev.playerLivery !== settings.playerLivery ||
+      prev.aiTemperament !== settings.aiTemperament ||
+      prev.playerFaction !== settings.playerFaction ||
+      prev.rival !== settings.rival ||
+      prev.snapTurnDeg !== settings.snapTurnDeg
+    ) {
+      syncLiveries(settings);
+    }
     controls.muted = settings.muted;
     hud.setPause(settings.pauseTraining);
     front.setSettings(settings);
@@ -1019,6 +1028,9 @@ class Match {
     this.marquee.frustumCulled = false;
     this.view.mapRoot.add(this.marquee);
     this.pauseMatch = readPause();
+    this.view.onUnitExplode = (x, z) => {
+      this.sfx.shot(this.cueAt(x, z), 'siege');
+    };
     this.bindActions();
     this.haptics = new Haptics(() => this.renderer.xr.getSession() ?? null);
     this.coach = new Coach();

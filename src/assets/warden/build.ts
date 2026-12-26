@@ -3,11 +3,14 @@ import { ATTACHMENTS, type AttachmentMap } from '../../sim/defs.ts';
 import {
   along,
   assembleSkinnedUnit,
+  ballisticOffset,
   bell,
   box,
   cone,
   cyl,
+  DEATH_EXPLODE_AT,
   frames,
+  impactFall,
   makeSkeleton,
   makeUnitMaterials,
   posTrack,
@@ -460,51 +463,206 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     ]);
   })();
 
-  const deathClip = (() => {
-    const dur = 0.85;
+  const deathClips = (() => {
+    const dur = 1.25;
     const times = frames(dur);
-    const plinthPos: number[] = [];
-    const torsoRot: [number, number, number][] = [];
-    const headRot: [number, number, number][] = [];
-    const lanceLRot: [number, number, number][] = [];
-    const lanceRRot: [number, number, number][] = [];
-    const haloRot: [number, number, number][] = [];
-    const haloScale: number[] = [];
-    for (const t of times) {
-      const u = smooth(t, 0, dur);
-      if (tier === 1) {
-        plinthPos.push(...localPos('plinth', 0, -u * 0.18, 0));
-        torsoRot.push([u * 0.5, u * 0.7, u * 0.25]);
-        const s = Math.max(0.08, 1 - u * 0.85);
-        haloScale.push(s, s, s);
-      } else {
-        // Dramatic fallen-guardian kneel: sinks onto hover plinth, torso bows forward, lances droop, halo tilts & fades
-        plinthPos.push(...localPos('plinth', 0, -u * 0.12, 0));
-        torsoRot.push([u * 0.65, u * 0.25, u * 0.14]);
-        headRot.push([u * 0.42, 0, 0]);
-        lanceLRot.push([u * 0.85, 0, -u * 0.35]);
-        lanceRRot.push([u * 0.85, 0, u * 0.35]);
-        haloRot.push([-u * 0.75, 0, u * 0.9]);
-        const s = Math.max(0.18, 1 - u * 0.72);
+    const explodeAt = DEATH_EXPLODE_AT.warden;
+
+    // 1. death — Fallen-guardian bow
+    const bowClip = (() => {
+      const plinthPos: number[] = [];
+      const torsoRot: [number, number, number][] = [];
+      const headRot: [number, number, number][] = [];
+      const lanceLRot: [number, number, number][] = [];
+      const lanceRRot: [number, number, number][] = [];
+      const haloRot: [number, number, number][] = [];
+      const haloScale: number[] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.08, 0.74, 0.06);
+        plinthPos.push(...localPos('plinth', 0, -f * 0.01, 0));
+        torsoRot.push([f * 0.62, f * 0.18, f * 0.06]);
+        headRot.push([f * 0.36, 0, 0]);
+        lanceLRot.push([f * 0.08, 0, -f * 0.42]);
+        lanceRRot.push([f * 0.08, 0, f * 0.42]);
+        haloRot.push([-f * 0.82, 0, f * 0.9]);
+        const s = Math.max(0.14, 1 - smooth(t, 0.3, 0.95) * 0.86);
         haloScale.push(s, s, s);
       }
-    }
-    if (tier === 1) {
       return new THREE.AnimationClip('death', dur, [
         posTrack('plinth', times, plinthPos),
         quatTrack('torso', times, torsoRot),
+        quatTrack('head', times, headRot),
+        quatTrack('lanceL', times, lanceLRot),
+        quatTrack('lanceR', times, lanceRRot),
+        quatTrack('halo', times, haloRot),
         scaleTrack('halo', times, haloScale),
       ]);
-    }
-    return new THREE.AnimationClip('death', dur, [
-      posTrack('plinth', times, plinthPos),
-      quatTrack('torso', times, torsoRot),
-      quatTrack('head', times, headRot),
-      quatTrack('lanceL', times, lanceLRot),
-      quatTrack('lanceR', times, lanceRRot),
-      quatTrack('halo', times, haloRot),
-      scaleTrack('halo', times, haloScale),
-    ]);
+    })();
+
+    // 2. death_2 — Backward ascension collapse
+    const backClip = (() => {
+      const plinthPos: number[] = [];
+      const plinthRot: [number, number, number][] = [];
+      const torsoRot: [number, number, number][] = [];
+      const mantleLRot: [number, number, number][] = [];
+      const mantleRRot: [number, number, number][] = [];
+      const lanceLRot: [number, number, number][] = [];
+      const lanceRRot: [number, number, number][] = [];
+      const haloScale: number[] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.08, 0.72, 0.08);
+        plinthPos.push(...localPos('plinth', 0, f * 0.06, -f * 0.08));
+        plinthRot.push([-f * 1.28, 0, 0]);
+        torsoRot.push([-f * 0.28, 0, 0]);
+        mantleLRot.push([0, 0, f * 0.42]);
+        mantleRRot.push([0, 0, -f * 0.42]);
+        lanceLRot.push([f * 1.42, -f * 0.25, -f * 0.35]);
+        lanceRRot.push([f * 1.42, f * 0.25, f * 0.35]);
+        const s = Math.max(0.12, 1 - smooth(t, 0.35, 0.9) * 0.88);
+        haloScale.push(s, s, s);
+      }
+      return new THREE.AnimationClip('death_2', dur, [
+        posTrack('plinth', times, plinthPos),
+        quatTrack('plinth', times, plinthRot),
+        quatTrack('torso', times, torsoRot),
+        quatTrack('mantleL', times, mantleLRot),
+        quatTrack('mantleR', times, mantleRRot),
+        quatTrack('lanceL', times, lanceLRot),
+        quatTrack('lanceR', times, lanceRRot),
+        scaleTrack('halo', times, haloScale),
+      ]);
+    })();
+
+    // 3. death_3 — Corkscrew flank fall
+    const corkClip = (() => {
+      const plinthPos: number[] = [];
+      const plinthRot: [number, number, number][] = [];
+      const torsoRot: [number, number, number][] = [];
+      const mantleLRot: [number, number, number][] = [];
+      const mantleRRot: [number, number, number][] = [];
+      const haloScale: number[] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.06, 0.74, 0.08);
+        const spin = smooth(t, 0.02, 0.72);
+        plinthPos.push(...localPos('plinth', f * 0.08, f * 0.12, 0));
+        plinthRot.push([f * 0.14, spin * 3.15, f * 1.38]);
+        torsoRot.push([f * 0.18, 0, f * 0.16]);
+        mantleLRot.push([0, 0, -f * 0.38]);
+        mantleRRot.push([0, 0, f * 0.52]);
+        const s = Math.max(0.14, 1 - smooth(t, 0.4, 0.95) * 0.86);
+        haloScale.push(s, s, s);
+      }
+      return new THREE.AnimationClip('death_3', dur, [
+        posTrack('plinth', times, plinthPos),
+        quatTrack('plinth', times, plinthRot),
+        quatTrack('torso', times, torsoRot),
+        quatTrack('mantleL', times, mantleLRot),
+        quatTrack('mantleR', times, mantleRRot),
+        scaleTrack('halo', times, haloScale),
+      ]);
+    })();
+
+    // 4. death_4 — Halo fracture & statue lock
+    const statueClip = (() => {
+      const plinthPos: number[] = [];
+      const haloPos: number[] = [];
+      const haloRot: [number, number, number][] = [];
+      const headRot: [number, number, number][] = [];
+      const mantleLRot: [number, number, number][] = [];
+      const mantleRRot: [number, number, number][] = [];
+      const lanceLRot: [number, number, number][] = [];
+      const lanceRRot: [number, number, number][] = [];
+      for (const t of times) {
+        const f = impactFall(t, 0.16, 0.76, 0.07);
+        const vib = t < 0.25 ? Math.sin(t * 72) * 0.015 : 0;
+        plinthPos.push(...localPos('plinth', 0, -f * 0.09, 0));
+        haloPos.push(...localPos('halo', vib, -f * 0.24, f * 0.06));
+        haloRot.push([f * 1.48, f * 0.25, vib * 2.0]);
+        headRot.push([f * 0.52, 0, 0]);
+        mantleLRot.push([0, 0, -f * 0.34]);
+        mantleRRot.push([0, 0, f * 0.34]);
+        lanceLRot.push([f * 0.42, f * 0.18, 0]);
+        lanceRRot.push([f * 0.42, -f * 0.18, 0]);
+      }
+      return new THREE.AnimationClip('death_4', dur, [
+        posTrack('plinth', times, plinthPos),
+        posTrack('halo', times, haloPos),
+        quatTrack('halo', times, haloRot),
+        quatTrack('head', times, headRot),
+        quatTrack('mantleL', times, mantleLRot),
+        quatTrack('mantleR', times, mantleRRot),
+        quatTrack('lanceL', times, lanceLRot),
+        quatTrack('lanceR', times, lanceRRot),
+      ]);
+    })();
+
+    // 5. death_explode — Aegis relic supernova
+    const explodeClip = (() => {
+      const plinthPos: number[] = [];
+      const haloPos: number[] = [];
+      const haloRot: [number, number, number][] = [];
+      const haloScale: number[] = [];
+      const headPos: number[] = [];
+      const headRot: [number, number, number][] = [];
+      const mantleLPos: number[] = [];
+      const mantleLRot: [number, number, number][] = [];
+      const mantleRPos: number[] = [];
+      const mantleRRot: [number, number, number][] = [];
+      const lanceLPos: number[] = [];
+      const lanceLRot: [number, number, number][] = [];
+      const lanceRPos: number[] = [];
+      const lanceRRot: [number, number, number][] = [];
+      for (const t of times) {
+        const pre = t < explodeAt;
+        const tau = Math.max(0, t - explodeAt);
+        const drop = impactFall(t, explodeAt, explodeAt + 0.36, 0.08);
+        plinthPos.push(...localPos('plinth', 0, -drop * 0.09, 0));
+
+        const hs = pre ? 1 + (t / explodeAt) * 1.0 : Math.max(0.28, 1.8 - tau * 2.4);
+        haloScale.push(hs, hs, hs);
+        const ho = ballisticOffset(tau, -0.28, 2.55, -0.58, 0.42);
+        haloPos.push(...localPos('halo', ho[0], ho[1], ho[2]));
+        haloRot.push([tau * 4.8, tau * 2.4, pre ? t * 18 : tau * 6.0]);
+
+        const hd = ballisticOffset(tau, 0.22, 2.15, 0.42, 0.44);
+        headPos.push(...localPos('head', hd[0], hd[1], hd[2]));
+        headRot.push([tau * 5.2, tau * -3.1, tau * 4.2]);
+
+        const ml = ballisticOffset(tau, -0.98, 1.65, 0.28, 0.30);
+        mantleLPos.push(...localPos('mantleL', ml[0], ml[1], ml[2]));
+        mantleLRot.push([tau * 3.8, tau * -3.2, pre ? (t / explodeAt) * -0.25 : tau * 4.4]);
+
+        const mr = ballisticOffset(tau, 0.98, 1.68, -0.28, 0.30);
+        mantleRPos.push(...localPos('mantleR', mr[0], mr[1], mr[2]));
+        mantleRRot.push([tau * -3.8, tau * 3.2, pre ? (t / explodeAt) * 0.25 : tau * -4.4]);
+
+        const ll = ballisticOffset(tau, -0.32, 1.35, 0.85, 0.06);
+        lanceLPos.push(...localPos('lanceL', ll[0], ll[1], ll[2]));
+        lanceLRot.push([tau * 5.1, tau * -2.2, tau * 2.9]);
+
+        const lr = ballisticOffset(tau, 0.32, 1.42, 0.82, 0.06);
+        lanceRPos.push(...localPos('lanceR', lr[0], lr[1], lr[2]));
+        lanceRRot.push([tau * -4.9, tau * 2.5, tau * -2.8]);
+      }
+      return new THREE.AnimationClip('death_explode', dur, [
+        posTrack('plinth', times, plinthPos),
+        posTrack('halo', times, haloPos),
+        quatTrack('halo', times, haloRot),
+        scaleTrack('halo', times, haloScale),
+        posTrack('head', times, headPos),
+        quatTrack('head', times, headRot),
+        posTrack('mantleL', times, mantleLPos),
+        quatTrack('mantleL', times, mantleLRot),
+        posTrack('mantleR', times, mantleRPos),
+        quatTrack('mantleR', times, mantleRRot),
+        posTrack('lanceL', times, lanceLPos),
+        quatTrack('lanceL', times, lanceLRot),
+        posTrack('lanceR', times, lanceRPos),
+        quatTrack('lanceR', times, lanceRRot),
+      ]);
+    })();
+
+    return [bowClip, backClip, corkClip, statueClip, explodeClip];
   })();
 
   return [
@@ -512,7 +670,7 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     makeFloat('walk', 0.95, 0.14, 1.5),
     makeFloat('run', 0.72, 0.22, 2.0),
     attackClip,
-    deathClip,
+    ...deathClips,
     makeFloat('build', 1.3, 0.05, 1.4),
     makeFloat('gather', 1.3, 0.05, 1.4),
     makeFloat('work', 1.3, 0.05, 1.5),

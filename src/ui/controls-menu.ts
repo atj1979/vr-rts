@@ -116,12 +116,15 @@ export class ControlsMenu {
       const input = ev.target;
       if (!(input instanceof HTMLInputElement)) return;
       if (input.dataset.menuInput === 'volume') {
-        this.patchSettings({ sfxVolume: Math.max(0, Math.min(1, Number(input.value) / 100)) });
+        const pct = Math.max(0, Math.min(100, Math.round(Number(input.value))));
+        const readout = this.root.querySelector<HTMLElement>('[data-testid="volume-readout"]');
+        if (readout) readout.textContent = this.muted ? 'Off' : `${pct}%`;
+        this.patchSettings({ sfxVolume: pct / 100 }, true);
       } else if (input.dataset.menuInput === 'ring-smoothness') {
         const val = Math.max(1, Math.min(10, Math.round(Number(input.value))));
         const readout = this.root.querySelector<HTMLElement>('[data-testid="ring-smoothness-readout"]');
         if (readout) readout.textContent = `${val}×`;
-        this.patchSettings({ ringSmoothness: val });
+        this.patchSettings({ ringSmoothness: val }, true);
       }
     });
     this.root.addEventListener('change', (ev) => {
@@ -520,12 +523,25 @@ export class ControlsMenu {
     if (id.startsWith('bind:')) this.beginCapture(id.slice(5));
   }
 
-  private patchSettings(patch: Partial<GameSettings>): void {
+  private patchSettings(patch: Partial<GameSettings>, preserveDom = false): void {
     const next = { ...this.getSettings(), ...patch };
     this.muted = next.muted;
     this.onSettingsChange(next);
-    this.signature = '';
+    if (!preserveDom) this.signature = '';
     this.draw();
+  }
+
+  private syncSlidersInPlace(settings: GameSettings): void {
+    const volPct = Math.round(settings.sfxVolume * 100);
+    const volInput = this.root.querySelector<HTMLInputElement>('[data-testid="settings-volume"]');
+    if (volInput && document.activeElement !== volInput) volInput.value = String(volPct);
+    const volReadout = this.root.querySelector<HTMLElement>('[data-testid="volume-readout"]');
+    if (volReadout) volReadout.textContent = settings.muted ? 'Off' : `${volPct}%`;
+    const smooth = settings.ringSmoothness ?? 1;
+    const smoothInput = this.root.querySelector<HTMLInputElement>('[data-testid="settings-ring-smoothness"]');
+    if (smoothInput && document.activeElement !== smoothInput) smoothInput.value = String(smooth);
+    const smoothReadout = this.root.querySelector<HTMLElement>('[data-testid="ring-smoothness-readout"]');
+    if (smoothReadout) smoothReadout.textContent = `${smooth}×`;
   }
 
   draw(): void {
@@ -630,6 +646,7 @@ export class ControlsMenu {
   }
 
   private syncDom(store: ControlsStore, profile: ControlProfile, settings: GameSettings, totalPages: number): void {
+    const { sfxVolume: _v, ringSmoothness: _r, ...structuralSettings } = settings;
     const signature = JSON.stringify({
       open: this.open,
       screen: this.screen,
@@ -642,9 +659,12 @@ export class ControlsMenu {
       conflict: this.conflict ? inputLabel(this.conflict.input) : '',
       message: this.message,
       bindings: profile.layers[this.editContext].length,
-      settings,
+      settings: structuralSettings,
     });
-    if (signature === this.signature) return;
+    if (signature === this.signature) {
+      this.syncSlidersInPlace(settings);
+      return;
+    }
     this.signature = signature;
 
     if (this.screen === 'pause') {
@@ -748,8 +768,8 @@ export class ControlsMenu {
               <span class="slate-row-label">Sound</span>
               <div class="slate-inline">
                 <label class="slate-toggle"><input type="checkbox" data-menu-toggle="mute" data-testid="settings-mute" ${settings.muted ? 'checked' : ''} /> Mute</label>
-                <input type="range" min="0" max="100" step="5" value="${volPct}" data-menu-input="volume" data-testid="settings-volume" aria-label="Sound volume" />
-                <b class="slate-vol-readout">${settings.muted ? 'Off' : `${volPct}%`}</b>
+                <input type="range" min="0" max="100" step="1" value="${volPct}" data-menu-input="volume" data-testid="settings-volume" aria-label="Sound volume" />
+                <b class="slate-vol-readout" data-testid="volume-readout">${settings.muted ? 'Off' : `${volPct}%`}</b>
               </div>
             </div>
             <div class="slate-row">
