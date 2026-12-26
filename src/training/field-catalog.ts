@@ -158,9 +158,9 @@ export const FIELD_DRILL_CATALOG: readonly FieldDrillMeta[] = [
     mechanic: 'weld',
     duration: 15,
     dragPlane: 'bench',
-    instruction: 'Weld both anchor clamps, then pull the tension lever.',
-    escalation: 'Cable taut — finish the weld to lock the span!',
-    rewardHint: 'Links Tether Bridge free + 15 Crystal',
+    instruction: 'Line up the anchor bracket flush, then weld the seam with the stick rod!',
+    escalation: 'Anchor locked! Fit and weld the next bridge bracket for a clean bead!',
+    rewardHint: 'Links Tether Bridge free + Crystal bonus (graded S/A/B/C)',
   },
   {
     id: 'field-seismic-stakes',

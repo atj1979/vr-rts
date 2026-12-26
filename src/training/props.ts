@@ -481,6 +481,15 @@ export function propTemplate(id: string): THREE.Group {
       break;
     }
 
+    case 'field-welder': {
+      // Stick arc welder stinger: orange insulated grip, copper clamp jaw, gray flux rod + bright arc tip
+      add(mesh(new THREE.CylinderGeometry(0.017, 0.02, 0.12, 8), metal('#e86a24', 0.55, 0.2), 0, -0.01, -0.06, Math.PI / 2));
+      add(mesh(new THREE.BoxGeometry(0.032, 0.026, 0.052), brass, 0, 0.008, 0.02));
+      add(mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.16, 6), metal('#8c96a2', 0.68, 0.35), 0, -0.012, 0.095, Math.PI / 2.4));
+      add(mesh(new THREE.SphereGeometry(0.015, 8, 6), glass('#d8f8ff', '#58dcff', 1.0, 1.5), 0, -0.032, 0.172));
+      break;
+    }
+
     case 'field-lead': {
       // Splice jumper lead: glowing cyan connector plug + brass collar + short cable tail
       add(mesh(new THREE.SphereGeometry(0.036, 10, 8), glass('#7ef0e4', '#28e0d0', 0.95, 1.25), 0, 0, 0.03));

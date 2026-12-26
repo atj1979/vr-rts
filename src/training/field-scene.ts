@@ -393,7 +393,29 @@ export class FieldScene implements TrainingScene {
   private cipherCelebrateT = 0;
   private cipherMissFlash = 0;
   private dishBeam: THREE.Mesh | null = null;
+  private dishYoke: THREE.Group | null = null;
   private dishLockT = 0;
+  private weldCable: THREE.Mesh | null = null;
+  private readonly weldCableAnchor = new THREE.Vector3(0.41, 1.28, -0.58);
+  private weldRodMesh: THREE.Mesh | null = null;
+  private weldArcFlash: THREE.Group | null = null;
+  private weldGuide: THREE.Group | null = null;
+  private weldSeamMarkerGroup: THREE.Group | null = null;
+  private weldBeads: {
+    x: number;
+    mesh: THREE.Mesh;
+    mat: THREE.MeshStandardMaterial;
+    fill: number;
+    heat: number;
+    driftSum: number;
+    samples: number;
+  }[] = [];
+  private weldAligned = false;
+  private weldSparkT = 0;
+  private weldAudioT = 0;
+  private weldInspectT = 0;
+  private readonly _weldTip = new THREE.Vector3();
+  private readonly _weldButt = new THREE.Vector3();
   private spliceCables: { mesh: THREE.Mesh; anchor: THREE.Vector3; leadId: string }[] = [];
   private rivetHatch: THREE.Mesh | null = null;
   private wardenVisorMat: THREE.MeshStandardMaterial | null = null;
@@ -965,22 +987,168 @@ export class FieldScene implements TrainingScene {
       return;
     }
 
-    // 8. WELD: Weld 2 anchor clamps, then pull tension lever
+    // 8. WELD: Fit-up anchor bracket flush against baseplate + stick arc weld seam + grade output
     if (mech === 'weld') {
-      const torch = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.032, 0.22, 6), makeMat('#6fe6dc', '#28e0d0', 1.0));
-      torch.position.set(-0.38, 1.3, -0.4);
-      this.addItem({ id: 'welder', role: 'grabbable', obj: torch, home: torch.position.clone(), holder: null, done: false, progress: 0, primary: true, group: 'tool' });
+      const steelMat = makeMat('#424c58', '#0e141c', 0.14, 0.45, 0.78);
+      const darkMat = makeMat('#2b323c', '#000000', 0, 0.58, 0.65);
+      const brassMat = makeMat('#d4aa5a', '#442c08', 0.24, 0.35, 0.65);
+      const chevronMat = makeMat('#7ef0e4', '#28e0d0', 0.95);
 
-      const clamps: [number, number, number][] = [[-0.18, 1.26, -0.54], [0.16, 1.26, -0.54]];
-      clamps.forEach(([x, y, z], i) => {
-        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.08), makeMat('#ffb14a', '#ff7a18', 0.85));
-        seam.position.set(x, y, z);
-        this.addItem({ id: `clamp-${i}`, role: 'socket', obj: seam, home: seam.position.clone(), holder: null, done: false, progress: 0, primary: i === 0, group: 'clamp' });
-      });
+      // Fixed Anchor Baseplate + rear Tether Cable Drum (bolted at z = -0.63)
+      const baseGroup = new THREE.Group();
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.14), steelMat);
+      baseGroup.add(plate);
+      for (const bx of [-0.17, 0.17]) {
+        for (const bz of [-0.045, 0.045]) {
+          const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.016, 6), brassMat);
+          bolt.position.set(bx, 0.036, bz);
+          baseGroup.add(bolt);
+        }
+      }
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.18, 12), darkMat);
+      drum.rotation.z = Math.PI / 2;
+      drum.position.set(0, 0.05, -0.1);
+      baseGroup.add(drum);
+      const cableSpan = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 8), darkMat);
+      cableSpan.rotation.x = Math.PI / 2.2;
+      cableSpan.position.set(0, 0.08, -0.32);
+      baseGroup.add(cableSpan);
+      for (const cx of [-0.09, 0.09]) {
+        const chev = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.032, 3), chevronMat);
+        chev.rotation.x = Math.PI / 2;
+        chev.position.set(cx, 0.035, 0.065);
+        baseGroup.add(chev);
+      }
+      baseGroup.position.set(0, 1.23, -0.63);
+      this.root.add(baseGroup);
 
-      const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.22, 8), makeMat('#45f086', '#22d062', 0.8));
-      lever.position.set(0.36, 1.34, -0.46);
-      this.addItem({ id: 'tension-lever', role: 'socket', obj: lever, home: lever.position.clone(), holder: null, done: false, progress: 0, primary: false, group: 'lever' });
+      // Field Arc Welder Power Box on right bench
+      const boxGroup = new THREE.Group();
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.15, 0.16), makeMat('#d49e2a', '#3b2406', 0.18, 0.42, 0.35));
+      const face = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.015), darkMat);
+      face.position.set(0, 0, 0.076);
+      const led = new THREE.Mesh(new THREE.SphereGeometry(0.01, 6, 6), makeMat('#45f086', '#22d062', 1.25));
+      led.position.set(0.04, 0.025, 0.085);
+      const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.016, 10), brassMat);
+      dial.rotation.x = Math.PI / 2;
+      dial.position.set(-0.025, 0.01, 0.086);
+      const lug = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.024, 8), brassMat);
+      lug.rotation.x = Math.PI / 2;
+      lug.position.set(-0.05, -0.02, 0.088);
+      boxGroup.add(chassis, face, led, dial, lug);
+      boxGroup.position.set(0.46, 1.29, -0.62);
+      this.root.add(boxGroup);
+      this.weldCableAnchor.set(0.41, 1.27, -0.53);
+
+      // Stage 1: Glowing cyan fit-up outline guide (target socket)
+      const guide = new THREE.Group();
+      const guideMat = new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.72, depthWrite: false });
+      const gFront = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.01, 0.012), guideMat);
+      gFront.position.set(0, 0.005, 0.06);
+      const gLeft = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.01, 0.12), guideMat);
+      gLeft.position.set(-0.19, 0.005, 0);
+      const gRight = gLeft.clone();
+      gRight.position.x = 0.19;
+      guide.add(gFront, gLeft, gRight);
+      guide.position.set(0, 1.21, -0.50);
+      this.weldGuide = guide;
+      this.addItem({ id: 'fit-target', role: 'socket', obj: guide, home: guide.position.clone(), holder: null, done: false, progress: 0, primary: true, group: 'fit' });
+
+      // Stage 1: Loose Anchor Bracket with twin clevis ears, cross-pin & matching alignment chevrons
+      const bracket = new THREE.Group();
+      const bPlate = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, 0.12), steelMat);
+      const earL = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.08, 0.07), steelMat);
+      earL.position.set(-0.08, 0.065, 0.01);
+      const earR = earL.clone();
+      earR.position.x = 0.08;
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.21, 8), brassMat);
+      pin.rotation.z = Math.PI / 2;
+      pin.position.set(0, 0.075, 0.01);
+      for (const cx of [-0.09, 0.09]) {
+        const chev = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.032, 3), chevronMat);
+        chev.rotation.x = -Math.PI / 2;
+        chev.position.set(cx, 0.035, -0.055);
+        bracket.add(chev);
+      }
+      bracket.add(bPlate, earL, earR, pin);
+      bracket.position.set(-0.1, 1.24, -0.34);
+      bracket.rotation.y = 0.22;
+      this.addItem({ id: 'anchor-bracket', role: 'grabbable', obj: bracket, home: bracket.position.clone(), holder: null, done: false, progress: 0, primary: true, group: 'bracket' });
+
+      // Stage 2: V-groove seam guide strip + 10 raised cooling weld beads (revealed once aligned)
+      const seamGroup = new THREE.Group();
+      seamGroup.visible = false;
+      const groove = new THREE.Mesh(
+        new THREE.BoxGeometry(0.37, 0.012, 0.022),
+        new THREE.MeshBasicMaterial({ color: '#ffb14a', transparent: true, opacity: 0.72, depthWrite: false }),
+      );
+      groove.position.set(0, 1.268, -0.56);
+      seamGroup.add(groove);
+      this.weldBeads = [];
+      for (let i = 0; i < 10; i++) {
+        const bx = -0.162 + i * 0.036;
+        const mat = new THREE.MeshStandardMaterial({
+          color: '#c8d6e4',
+          emissive: '#ff7a18',
+          emissiveIntensity: 0,
+          roughness: 0.28,
+          metalness: 0.78,
+        });
+        const bead = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), mat);
+        bead.scale.set(1.25, 0.72, 1.05);
+        bead.position.set(bx, 1.27, -0.56);
+        bead.visible = false;
+        seamGroup.add(bead);
+        this.weldBeads.push({ x: bx, mesh: bead, mat, fill: 0, heat: 0, driftSum: 0, samples: 0 });
+      }
+      this.weldSeamMarkerGroup = seamGroup;
+      this.root.add(seamGroup);
+
+      // Stick Welder Stinger + Consumable Flux Rod (rod tip right at local (0, -0.015, -0.015))
+      const welder = new THREE.Group();
+      const tipPos = new THREE.Vector3(0, -0.015, -0.015);
+      const clampPos = new THREE.Vector3(0.13, 0.14, 0.06);
+      const rodDir = clampPos.clone().sub(tipPos);
+      const rodLen = rodDir.length();
+      const rodGeo = new THREE.CylinderGeometry(0.006, 0.006, rodLen, 6);
+      rodGeo.translate(0, rodLen / 2, 0);
+      const rod = new THREE.Mesh(rodGeo, makeMat('#8d97a4', '#182430', 0.12, 0.55, 0.35));
+      rod.position.copy(tipPos);
+      rod.quaternion.setFromUnitVectors(_yAxis, rodDir.clone().normalize());
+      this.weldRodMesh = rod;
+
+      const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.026, 0.048), brassMat);
+      jaw.position.copy(clampPos);
+      jaw.rotation.set(0.3, -0.45, -0.55);
+
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.125, 8), makeMat('#e86a24', '#381604', 0.15, 0.55, 0.2));
+      handle.position.set(0.17, 0.175, 0.085);
+      handle.rotation.set(0.38, -0.32, -0.78);
+
+      const flash = new THREE.Group();
+      const arcCore = new THREE.Mesh(
+        new THREE.SphereGeometry(0.026, 8, 6),
+        new THREE.MeshBasicMaterial({ color: '#eefaff', transparent: true, opacity: 0.95, depthWrite: false }),
+      );
+      const arcHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(0.055, 10, 8),
+        new THREE.MeshBasicMaterial({ color: '#58dcff', transparent: true, opacity: 0.45, depthWrite: false }),
+      );
+      flash.add(arcCore, arcHalo);
+      flash.position.copy(tipPos);
+      flash.visible = false;
+      this.weldArcFlash = flash;
+
+      welder.add(rod, jaw, handle, flash);
+      welder.position.set(0.24, 1.29, -0.38);
+      this.addItem({ id: 'welder', role: 'grabbable', obj: welder, home: welder.position.clone(), holder: null, done: false, progress: 0, primary: false, group: 'tool' });
+
+      const wCableGeo = new THREE.CylinderGeometry(0.008, 0.008, 1, 6);
+      wCableGeo.rotateX(Math.PI / 2);
+      const wCable = new THREE.Mesh(wCableGeo, darkMat);
+      this.weldCable = wCable;
+      this.root.add(wCable);
+      this.syncWeldCable();
       return;
     }
 
@@ -1002,31 +1170,88 @@ export class FieldScene implements TrainingScene {
       return;
     }
 
-    // 10. DISH: Permanently tripod-mounted gimbal dish with live cyan telemetry aim beam
-    const tripodMat = makeMat('#58687a', '#16202c', 0.2, 0.48, 0.35);
+    // 10. DISH: Articulated 2-axis alt-azimuth gimbal (tripod + brass azimuth ring + swiveling U-yoke + trunnion bearings)
+    const tripodMat = makeMat('#4a5664', '#101822', 0.14, 0.48, 0.55);
+    const yokeBrass = makeMat('#d4aa5a', '#442c08', 0.25, 0.34, 0.62);
+    const padPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.018, 14), tripodMat);
+    padPlate.position.set(DISH_PIVOT.x, 1.199, DISH_PIVOT.z);
+    this.root.add(padPlate);
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2 + 0.5;
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.28, 6), tripodMat);
-      leg.position.set(DISH_PIVOT.x + Math.cos(a) * 0.08, 1.29, DISH_PIVOT.z + Math.sin(a) * 0.08);
-      leg.rotation.set(Math.sin(a) * 0.38, 0, -Math.cos(a) * 0.38);
+      const foot = new THREE.Vector3(DISH_PIVOT.x + Math.cos(a) * 0.105, 1.202, DISH_PIVOT.z + Math.sin(a) * 0.105);
+      const top = new THREE.Vector3(DISH_PIVOT.x + Math.cos(a) * 0.042, 1.268, DISH_PIVOT.z + Math.sin(a) * 0.042);
+      const legVec = top.clone().sub(foot);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.017, legVec.length(), 6), tripodMat);
+      leg.position.copy(foot).addScaledVector(legVec, 0.5);
+      leg.quaternion.setFromUnitVectors(_yAxis, legVec.normalize());
       this.root.add(leg);
     }
-    const gimbal = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), makeMat('#d4aa5a', '#442c08', 0.28, 0.35, 0.55));
-    gimbal.position.copy(DISH_PIVOT);
-    this.root.add(gimbal);
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.068, 0.048, 14), tripodMat);
+    pedestal.position.set(DISH_PIVOT.x, 1.268, DISH_PIVOT.z);
+    const azRing = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.011, 8, 24), yokeBrass);
+    azRing.rotation.x = Math.PI / 2;
+    azRing.position.set(DISH_PIVOT.x, 1.288, DISH_PIVOT.z);
+    this.root.add(pedestal, azRing);
 
+    // Swiveling U-shaped azimuth yoke
+    const yoke = new THREE.Group();
+    yoke.name = 'dish-yoke';
+    yoke.position.set(DISH_PIVOT.x, 1.29, DISH_PIVOT.z);
+    const yokeBase = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.026, 0.054), tripodMat);
+    yoke.add(yokeBase);
+    for (const side of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.115, 0.048), tripodMat);
+      arm.position.set(side * 0.165, 0.055, 0);
+      const bearing = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.046, 12), yokeBrass);
+      bearing.rotation.z = Math.PI / 2;
+      bearing.position.set(side * 0.165, 0.09, 0);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.056, 8), tripodMat);
+      cap.rotation.z = Math.PI / 2;
+      cap.position.set(side * 0.165, 0.09, 0);
+      yoke.add(arm, bearing, cap);
+    }
+    const elevArc = new THREE.Mesh(
+      new THREE.TorusGeometry(0.088, 0.009, 6, 18, Math.PI * 0.65),
+      yokeBrass,
+    );
+    elevArc.rotation.y = Math.PI / 2;
+    elevArc.rotation.z = -Math.PI * 0.2;
+    elevArc.position.set(0.184, 0.09, 0);
+    const servo = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.046, 0.044), makeMat('#3a4858', '#14202c', 0.18, 0.42, 0.5));
+    servo.position.set(0.195, 0.068, -0.022);
+    yoke.add(elevArc, servo);
+    this.dishYoke = yoke;
+    this.root.add(yoke);
+
+    // Pivoting parabolic dish seated directly on its horizontal steel trunnion axle
     const dish = new THREE.Group();
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.08, 0.12, 14), makeMat('#b8d2e6', '#3a8c92', 0.34, 0.32, 0.45));
-    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 18), makeMat('#d4aa5a', '#442c08', 0.28, 0.35, 0.45));
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.35, 10), makeMat('#9aa8b8', '#182430', 0.15, 0.32, 0.78));
+    axle.rotation.z = Math.PI / 2;
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.062, 0.092, 18), makeMat('#b8d2e6', '#2a6e76', 0.26, 0.3, 0.45));
+    bowl.position.y = 0.065;
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.011, 6, 22), yokeBrass);
     rimRing.rotation.x = Math.PI / 2;
-    rimRing.position.y = 0.058;
-    const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 6), makeMat('#7ef0e4', '#3ad0c4', 0.95));
-    feed.position.y = 0.16;
-    dish.add(bowl, rimRing, feed);
+    rimRing.position.y = 0.11;
+    const counterweight = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.036, 0.048), tripodMat);
+    counterweight.position.set(0, 0.008, -0.035);
+    dish.add(axle, bowl, rimRing, counterweight);
+    const feedPos = new THREE.Vector3(0, 0.225, 0);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const rimPt = new THREE.Vector3(Math.cos(a) * 0.165, 0.105, Math.sin(a) * 0.165);
+      const sVec = feedPos.clone().sub(rimPt);
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, sVec.length(), 6), yokeBrass);
+      strut.position.copy(rimPt).addScaledVector(sVec, 0.5);
+      strut.quaternion.setFromUnitVectors(_yAxis, sVec.normalize());
+      dish.add(strut);
+    }
+    const feed = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), makeMat('#7ef0e4', '#3ad0c4', 1.1));
+    feed.position.copy(feedPos);
+    dish.add(feed);
     dish.position.copy(DISH_PIVOT);
     this.addItem({ id: 'dish', role: 'grabbable', obj: dish, home: DISH_PIVOT.clone(), holder: null, done: false, progress: 0, primary: true });
 
-    const beamGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 8);
+    const beamGeo = new THREE.CylinderGeometry(0.011, 0.011, 1, 8);
     const beam = new THREE.Mesh(
       beamGeo,
       new THREE.MeshBasicMaterial({ color: '#64f8ff', transparent: true, opacity: 0.72, depthWrite: false }),
@@ -1131,18 +1356,40 @@ export class FieldScene implements TrainingScene {
     }
   }
 
+  private syncWeldCable(): void {
+    if (!this.weldCable) return;
+    const welder = this.items.find((it) => it.id === 'welder');
+    if (!welder) return;
+    this._weldButt.copy(welder.obj.position).add(new THREE.Vector3(0.21, 0.21, 0.11));
+    _tmpA.subVectors(this._weldButt, this.weldCableAnchor);
+    const len = _tmpA.length();
+    if (len < 1e-4) {
+      this.weldCable.visible = false;
+      return;
+    }
+    this.weldCable.visible = true;
+    this.weldCable.position.copy(this.weldCableAnchor).addScaledVector(_tmpA, 0.5);
+    this.weldCable.scale.set(1, 1, len);
+    _tmpA.multiplyScalar(1 / len);
+    this.weldCable.quaternion.setFromUnitVectors(_zAxis, _tmpA);
+  }
+
   private aimDishToward(target: THREE.Vector3): void {
     const dish = this.items.find((it) => it.id === 'dish');
     if (!dish) return;
-    dish.obj.position.copy(DISH_PIVOT);
     _tmpA.subVectors(target, DISH_PIVOT);
     if (_tmpA.y < 0.04) _tmpA.y = 0.04;
     if (_tmpA.lengthSq() < 1e-4) _tmpA.set(0, 1, 0);
     _tmpA.normalize();
-    dish.obj.quaternion.setFromUnitVectors(_yAxis, _tmpA);
+    const yaw = Math.atan2(_tmpA.x, _tmpA.z);
+    const tilt = Math.acos(THREE.MathUtils.clamp(_tmpA.y, -1, 1));
+    if (this.dishYoke) this.dishYoke.rotation.y = yaw;
+    dish.obj.position.copy(DISH_PIVOT);
+    dish.obj.rotation.set(tilt, yaw, 0, 'YXZ');
     if (this.dishBeam) {
-      const len = 0.68;
-      this.dishBeam.position.copy(DISH_PIVOT).addScaledVector(_tmpA, len * 0.5);
+      const startOff = 0.18;
+      const len = 0.54;
+      this.dishBeam.position.copy(DISH_PIVOT).addScaledVector(_tmpA, startOff + len * 0.5);
       this.dishBeam.scale.set(1, len, 1);
       this.dishBeam.quaternion.setFromUnitVectors(_yAxis, _tmpA);
     }
@@ -1220,6 +1467,42 @@ export class FieldScene implements TrainingScene {
     if (this.fieldMeta.mechanic === 'dish') {
       this.dishLockT = 0;
       this.items.filter((it) => it.role === 'socket').forEach((it, i) => { it.obj.visible = i === 0; });
+    }
+    if (this.fieldMeta.mechanic === 'weld') {
+      this.weldAligned = false;
+      this.weldInspectT = 0;
+      const bracket = this.items.find((it) => it.id === 'anchor-bracket');
+      if (bracket) {
+        bracket.done = false;
+        bracket.holder = null;
+        bracket.obj.position.copy(bracket.home);
+        bracket.obj.rotation.set(0, 0.22, 0);
+        bracket.primary = true;
+      }
+      const fit = this.items.find((it) => it.id === 'fit-target');
+      if (fit) {
+        fit.done = false;
+        fit.obj.visible = true;
+      }
+      const welder = this.items.find((it) => it.id === 'welder');
+      if (welder) {
+        welder.done = false;
+        welder.holder = null;
+        welder.obj.position.copy(welder.home);
+        welder.primary = false;
+      }
+      if (this.weldGuide) this.weldGuide.visible = true;
+      if (this.weldSeamMarkerGroup) this.weldSeamMarkerGroup.visible = false;
+      if (this.weldArcFlash) this.weldArcFlash.visible = false;
+      if (this.weldRodMesh) this.weldRodMesh.scale.y = 1;
+      for (const b of this.weldBeads) {
+        b.fill = 0;
+        b.heat = 0;
+        b.driftSum = 0;
+        b.samples = 0;
+        b.mesh.visible = false;
+      }
+      this.syncWeldCable();
     }
     if (this.fieldMeta.mechanic === 'rivets') {
       if (this.rivetHatch) this.rivetHatch.visible = true;
@@ -1663,25 +1946,126 @@ export class FieldScene implements TrainingScene {
           this.resetWave();
         }
       }
-    } else if (mech === 'weld' && this.cooldown <= 0) {
-      for (const cl of this.items.filter((it) => it.group === 'clamp' && !it.done)) {
-        if (toolPoints.some((pt) => pt.distanceTo(cl.obj.position) < HIT_RADIUS)) {
-          cl.done = true;
-          (cl.obj as THREE.Mesh).material = makeMat('#7ef0e4', '#3ad0c4', 0.9);
-          this.pop(cl.obj.position, '#7ef0e4');
-          this.award(30);
-          this.cooldown = 0.18;
-          break;
+    } else if (mech === 'weld') {
+      this.weldSparkT = Math.max(0, this.weldSparkT - dt);
+      this.weldAudioT = Math.max(0, this.weldAudioT - dt);
+      this.syncWeldCable();
+
+      if (this.weldInspectT > 0) {
+        this.weldInspectT -= dt;
+        if (this.weldArcFlash) this.weldArcFlash.visible = false;
+        if (this.weldInspectT <= 0) this.resetWave();
+      } else if (!this.weldAligned) {
+        const bracket = this.items.find((it) => it.id === 'anchor-bracket');
+        const fit = this.items.find((it) => it.id === 'fit-target');
+        const welder = this.items.find((it) => it.id === 'welder');
+        if (this.weldArcFlash) this.weldArcFlash.visible = false;
+        this.instruction = 'Line up the anchor bracket flush against the baseplate!';
+        if (bracket && fit && bracket.obj.position.distanceTo(new THREE.Vector3(0, 1.24, -0.50)) < 0.12) {
+          bracket.obj.position.set(0, 1.24, -0.50);
+          bracket.obj.rotation.set(0, 0, 0);
+          bracket.done = true;
+          bracket.holder = null;
+          bracket.primary = false;
+          fit.done = true;
+          if (this.weldGuide) this.weldGuide.visible = false;
+          if (this.weldSeamMarkerGroup) this.weldSeamMarkerGroup.visible = true;
+          if (welder) welder.primary = true;
+          this.weldAligned = true;
+          this.pop(new THREE.Vector3(0, 1.27, -0.56), '#7ef0e4', 8, 1.05);
+          this.award(20, 'weld');
+          this.instruction = 'Aligned! Grab the welding stick and run a steady bead across the seam!';
         }
-      }
-      const clampsDone = !this.items.some((it) => it.group === 'clamp' && !it.done);
-      const lever = this.items.find((it) => it.id === 'tension-lever');
-      if (clampsDone && lever && !lever.done && activePoints.some((pt) => pt.distanceTo(lever.obj.position) < HIT_RADIUS)) {
-        lever.done = true;
-        this.pop(lever.obj.position, '#45f086');
-        this.award(40);
-        this.cooldown = 0.3;
-        this.resetWave();
+      } else {
+        const welder = this.items.find((it) => it.id === 'welder');
+        const held = !!welder?.holder;
+        let arcing = false;
+        if (held && welder) {
+          this._weldTip.copy(welder.obj.position).add(new THREE.Vector3(0, -0.015, -0.015));
+          const drift = Math.hypot(this._weldTip.y - 1.268, this._weldTip.z - -0.56);
+          if (this._weldTip.x >= -0.21 && this._weldTip.x <= 0.21 && drift < 0.085) {
+            arcing = true;
+            for (const b of this.weldBeads) {
+              const dx = Math.abs(b.x - this._weldTip.x);
+              if (dx < 0.056) {
+                const w = Math.max(0.32, 1 - dx / 0.056);
+                b.fill = Math.min(2.0, b.fill + dt * 3.0 * w);
+                b.heat = 1.0;
+                b.driftSum += drift;
+                b.samples += 1;
+              }
+            }
+            if (this.weldSparkT <= 0) {
+              this.weldSparkT = 0.07;
+              this.pop(this._weldTip, '#ffcf6e', 3, 0.85);
+            }
+            if (this.weldAudioT <= 0) {
+              this.weldAudioT = 0.24;
+              this.events.push({ kind: 'score', points: 0, streak: false, mode: this.meta.mode, fieldCue: 'weld' });
+            }
+          }
+        }
+        if (this.weldArcFlash) {
+          this.weldArcFlash.visible = arcing;
+          if (arcing) this.weldArcFlash.scale.setScalar(0.75 + Math.sin(this.time * 57) * 0.25 + Math.cos(this.time * 43) * 0.15);
+        }
+        let filled = 0;
+        let avgFill = 0;
+        for (const b of this.weldBeads) {
+          b.heat = Math.max(0, b.heat - dt * 0.75);
+          if (b.fill >= 0.65) filled++;
+          avgFill += Math.min(1, b.fill);
+          if (b.fill > 0.08) {
+            b.mesh.visible = true;
+            b.mesh.scale.set(1.25, Math.min(1.45, 0.45 + b.fill * 0.62), 1.05);
+            if (b.heat > 0.5) {
+              b.mat.color.set('#fff2c4');
+              b.mat.emissive.set('#ff7a18');
+              b.mat.emissiveIntensity = 1.25 * b.heat;
+            } else if (b.heat > 0.12) {
+              b.mat.color.set('#e86a3a');
+              b.mat.emissive.set('#b82c10');
+              b.mat.emissiveIntensity = 0.8 * b.heat;
+            } else if (b.fill > 1.6) {
+              b.mat.color.set('#5c4338');
+              b.mat.emissive.set('#000000');
+              b.mat.emissiveIntensity = 0;
+            } else {
+              b.mat.color.set('#c8d6e4');
+              b.mat.emissive.set('#000000');
+              b.mat.emissiveIntensity = 0;
+            }
+          }
+        }
+        avgFill /= Math.max(1, this.weldBeads.length);
+        if (this.weldRodMesh) this.weldRodMesh.scale.y = Math.max(0.45, 1 - avgFill * 0.55);
+        if (!held) {
+          this.instruction = 'Aligned! Grab the welding stick and run a steady bead across the seam!';
+        } else {
+          this.instruction = `Welding seam (${filled}/10) — keep a steady pace along the groove!`;
+        }
+        if (filled >= this.weldBeads.length) {
+          const coverage = filled / this.weldBeads.length;
+          let consSum = 0;
+          let precSum = 0;
+          for (const b of this.weldBeads) {
+            consSum += Math.max(0, 1 - Math.abs(b.fill - 1.05) / 0.95);
+            precSum += b.samples > 0 ? Math.max(0, 1 - b.driftSum / b.samples / 0.085) : 0.7;
+          }
+          const qualityPct = Math.round(
+            coverage * 40 +
+              (consSum / this.weldBeads.length) * 35 +
+              (precSum / this.weldBeads.length) * 25,
+          );
+          const grade = qualityPct >= 90 ? 'S' : qualityPct >= 78 ? 'A' : qualityPct >= 62 ? 'B' : 'C';
+          const pts = Math.max(40, Math.round(qualityPct * 1.05));
+          if (this.weldArcFlash) this.weldArcFlash.visible = false;
+          this.pop(new THREE.Vector3(-0.12, 1.28, -0.56), '#7ef0e4', 8, 1.15);
+          this.pop(new THREE.Vector3(0.12, 1.28, -0.56), '#ffe066', 8, 1.15);
+          this.award(pts, 'weld');
+          this.instruction = `Weld Grade ${grade} (${qualityPct}%) — Anchor locked!`;
+          this.weldInspectT = 0.85;
+        }
       }
     } else if (mech === 'stakes' && this.cooldown <= 0) {
       for (const stake of this.items) {
@@ -1803,15 +2187,8 @@ export class FieldScene implements TrainingScene {
       const active = rings[this.cipherRingIndex];
       if (active && !active.done) this.attemptTimingLock(active);
     } else if (mech === 'weld') {
-      const clampsDone = !this.items.some((it) => it.group === 'clamp' && !it.done);
-      const lever = this.items.find((it) => it.id === 'tension-lever');
-      if (clampsDone && lever && !lever.done && this.localPos.distanceTo(lever.obj.position) < HIT_RADIUS * 1.4) {
-        lever.done = true;
-        this.pop(lever.obj.position, '#45f086');
-        this.award(40);
-        this.cooldown = 0.3;
-        this.resetWave();
-      }
+      // Weld Anchor is a direct fit-up + stick arc weld pass; poke does not bypass welding.
+      return;
     }
   }
 
@@ -1842,6 +2219,19 @@ export class FieldScene implements TrainingScene {
       return {
         from: (machete?.obj.position ?? new THREE.Vector3(-0.36, 1.3, -0.42)).clone(),
         to: (nextBrush?.obj.position ?? new THREE.Vector3(0, 1.36, -0.56)).clone(),
+      };
+    }
+    if (this.fieldMeta.mechanic === 'weld') {
+      if (!this.weldAligned) {
+        const bracket = this.items.find((it) => it.id === 'anchor-bracket');
+        return {
+          from: (bracket?.obj.position ?? new THREE.Vector3(-0.1, 1.24, -0.34)).clone(),
+          to: new THREE.Vector3(0, 1.24, -0.50),
+        };
+      }
+      return {
+        from: new THREE.Vector3(-0.16, 1.29, -0.56),
+        to: new THREE.Vector3(0.16, 1.29, -0.56),
       };
     }
     if (this.fieldMeta.mechanic === 'dish') {
