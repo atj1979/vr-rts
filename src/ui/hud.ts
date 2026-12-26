@@ -161,13 +161,14 @@ export class Hud {
       </header>
       <div id="toast" class="toast"></div>
       <div class="phase2-rail" id="phase2-rail">
-        <button type="button" id="beacon-arm" data-testid="beacon-arm">Beacon <kbd>O</kbd></button>
         <button type="button" id="trench-toggle" data-testid="trench-toggle">Trench <kbd>Y</kbd></button>
-        <button type="button" id="arc-draw" data-testid="arc-draw">Arc <kbd>U</kbd></button>
-        <button type="button" id="doctrine-lever" data-testid="doctrine-lever">Lever <kbd>K</kbd></button>
-        <button type="button" id="tether-bridge" data-testid="tether-bridge">Bridge <kbd>J</kbd></button>
-        <button type="button" id="level-focus" data-testid="level-focus">Deck <kbd>Tab</kbd></button>
-        <button type="button" id="doctrine-power" data-testid="doctrine-power">Power <kbd>R</kbd></button>
+        <button type="button" id="ops-toggle" data-testid="ops-toggle" class="ops-toggle" aria-expanded="false">Ops ▾</button>
+        <button type="button" id="beacon-arm" data-testid="beacon-arm" class="ops-secondary">Beacon <kbd>O</kbd></button>
+        <button type="button" id="arc-draw" data-testid="arc-draw" class="ops-secondary">Arc <kbd>U</kbd></button>
+        <button type="button" id="doctrine-lever" data-testid="doctrine-lever" class="ops-secondary">Lever <kbd>K</kbd></button>
+        <button type="button" id="tether-bridge" data-testid="tether-bridge" class="ops-secondary">Bridge <kbd>J</kbd></button>
+        <button type="button" id="level-focus" data-testid="level-focus" class="ops-secondary">Deck <kbd>Tab</kbd></button>
+        <button type="button" id="doctrine-power" data-testid="doctrine-power" class="power-locked">Power <kbd>R</kbd></button>
       </div>
       <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — claim under fire <kbd>L</kbd></button>
       <div id="banner" class="banner hidden"></div>
@@ -262,19 +263,34 @@ export class Hud {
       (ev.currentTarget as HTMLButtonElement).blur();
       this.onAction('table.tilt.step');
     });
-    const phase2 = (id: string, action: HudAction) => {
+    const phase2Rail = this.root.querySelector<HTMLElement>('#phase2-rail');
+    const opsToggle = this.root.querySelector<HTMLButtonElement>('#ops-toggle');
+    const setOpsOpen = (open: boolean) => {
+      phase2Rail?.classList.toggle('ops-open', open);
+      if (opsToggle) {
+        opsToggle.textContent = open ? 'Ops ✕' : 'Ops ▾';
+        opsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+    };
+    opsToggle?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      opsToggle.blur();
+      setOpsOpen(!phase2Rail?.classList.contains('ops-open'));
+    });
+    const phase2 = (id: string, action: HudAction, secondary = false) => {
       this.root.querySelector(id)?.addEventListener('click', (ev) => {
         ev.stopPropagation();
         (ev.currentTarget as HTMLButtonElement).blur();
+        if (secondary) setOpsOpen(false);
         this.onAction(action);
       });
     };
-    phase2('#beacon-arm', 'drop.beacon');
+    phase2('#beacon-arm', 'drop.beacon', true);
     phase2('#trench-toggle', 'camera.trench');
-    phase2('#arc-draw', 'order.arc');
-    phase2('#doctrine-lever', 'doctrine.lever');
-    phase2('#tether-bridge', 'tether.bridge');
-    phase2('#level-focus', 'level.focus');
+    phase2('#arc-draw', 'order.arc', true);
+    phase2('#doctrine-lever', 'doctrine.lever', true);
+    phase2('#tether-bridge', 'tether.bridge', true);
+    phase2('#level-focus', 'level.focus', true);
     phase2('#doctrine-power', 'doctrine.power');
     this.root.querySelector('#open-controls')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -482,12 +498,14 @@ export class Hud {
       ? `<span class="idle-count" data-testid="holdout-wave">Wave ${sim.holdoutWave}</span>`
       : '';
     const idleBadge = idleCount > 0 ? `<span class="idle-count">${idleCount} idle</span>` : '';
+    const prismVal = Math.floor(stock.prism);
+    const geodeVal = Math.floor(stock.geode);
     const stocksHtml = `
       <span><i class="shard"></i> ${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
       <span><i class="flux"></i> ${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
       <span><i class="cinder"></i> ${RESOURCE_LABEL.cinder} <b>${Math.floor(stock.cinder)}</b></span>
-      <span><i class="prism"></i> ${RESOURCE_LABEL.prism} <b>${Math.floor(stock.prism)}</b></span>
-      <span><i class="geode"></i> ${RESOURCE_LABEL.geode} <b>${Math.floor(stock.geode)}</b></span>
+      <span class="${prismVal === 0 ? 'zero-relic' : ''}"><i class="prism"></i> ${RESOURCE_LABEL.prism} <b>${prismVal}</b></span>
+      <span class="${geodeVal === 0 ? 'zero-relic' : ''}"><i class="geode"></i> ${RESOURCE_LABEL.geode} <b>${geodeVal}</b></span>
       <span>Crew <b>${crew}</b></span>${waveBadge}${idleBadge}${boosts}`;
     if (stocksHtml !== this.lastStocksHtml) {
       this.lastStocksHtml = stocksHtml;
@@ -521,6 +539,9 @@ export class Hud {
       this.lastBackendText = backendText;
       (this.root.querySelector('#backend') as HTMLElement).textContent = backendText;
     }
+    const powerBtn = this.root.querySelector<HTMLButtonElement>('#doctrine-power');
+    powerBtn?.classList.toggle('power-locked', sim.kilnOf(0) === null);
+    this.selectionEl.classList.toggle('selection-empty', selected.size === 0);
     const selectionHtml = describeSelection(sim, selected);
     if (selectionHtml !== this.lastSelectionHtml) {
       this.lastSelectionHtml = selectionHtml;
@@ -805,10 +826,10 @@ export class Hud {
     groups.forEach((count, idx) => {
       const n = (idx + 1) as 1 | 2 | 3;
       const wrap = document.createElement('div');
-      wrap.className = 'group-pill-wrap';
+      wrap.className = count > 0 ? 'group-pill-wrap' : 'group-pill-wrap empty-pill';
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = count > 0 ? 'group-pill saved' : 'group-pill';
+      btn.className = count > 0 ? 'group-pill saved' : 'group-pill empty-pill';
       btn.dataset.testid = `group-${n}`;
       btn.title = count > 0 ? `Click or press ${groupKeys[idx]} to select group ${n}` : `Click or press ${groupKeys[idx]} to save current selection to group ${n}`;
       btn.innerHTML = count > 0
@@ -838,7 +859,7 @@ export class Hud {
     });
     const idleBtn = document.createElement('button');
     idleBtn.type = 'button';
-    idleBtn.className = idleCount > 0 ? 'group-pill quick-idle alert' : 'group-pill quick-idle';
+    idleBtn.className = idleCount > 0 ? 'group-pill quick-idle alert' : 'group-pill quick-idle empty-pill';
     idleBtn.dataset.testid = 'quick-idle';
     idleBtn.title = 'Select idle Riggers';
     idleBtn.innerHTML = `<b>Idle</b> · ${idleCount}`;
@@ -851,7 +872,7 @@ export class Hud {
 
     const armyBtn = document.createElement('button');
     armyBtn.type = 'button';
-    armyBtn.className = combatCount > 0 ? 'group-pill quick-army saved' : 'group-pill quick-army';
+    armyBtn.className = combatCount > 0 ? 'group-pill quick-army saved' : 'group-pill quick-army empty-pill';
     armyBtn.dataset.testid = 'quick-army';
     armyBtn.title = 'Select all combat units';
     armyBtn.innerHTML = `<b>Army</b> · ${combatCount}`;

@@ -22,7 +22,7 @@ import {
   attachMicroDetail,
   getBiomeMesoMaps,
   getBiomeSkyTexture,
-  getSurfaceFloorTexture,
+  getSurfaceFloorMaps,
 } from './detail-maps.ts';
 
 const SCATTER_CAP = 144;
@@ -370,6 +370,7 @@ export class EnvironmentLayer {
   private floorMesh: THREE.Mesh | null = null;
   private floorKind: BiomeSurfaceFloorKind | null = null;
   private floorTex: THREE.CanvasTexture | null = null;
+  private floorNormalTex: THREE.CanvasTexture | null = null;
   private scatterMesh: THREE.InstancedMesh | null = null;
   private weatherMesh: THREE.InstancedMesh;
   private currentBiome: MapId = 'shattered-mesa';
@@ -517,6 +518,7 @@ export class EnvironmentLayer {
     this.floorMesh = null;
     this.floorKind = null;
     this.floorTex = null;
+    this.floorNormalTex = null;
     this.scatterMesh = null;
     this.stepPuffs.length = 0;
     this.stepPuffMesh.count = 0;
@@ -633,14 +635,17 @@ export class EnvironmentLayer {
     // Animated Biome Liquid / Magma / Ice Surface Floor
     if (theme.surfaceFloor) {
       const sf = theme.surfaceFloor;
-      const tex = getSurfaceFloorTexture(sf.kind);
-      this.floorTex = tex;
+      const floorMaps = getSurfaceFloorMaps(sf.kind);
+      this.floorTex = floorMaps.albedo;
+      this.floorNormalTex = floorMaps.normal;
       this.floorKind = sf.kind;
       const mat = new THREE.MeshStandardMaterial({
-        map: tex,
+        map: floorMaps.albedo,
+        normalMap: floorMaps.normal,
+        normalScale: new THREE.Vector2(0.55, 0.55),
         color: sf.color,
         emissive: sf.emissive ?? sf.color,
-        emissiveMap: sf.kind === 'magma' ? tex : null,
+        emissiveMap: sf.kind === 'magma' ? floorMaps.albedo : null,
         emissiveIntensity: sf.kind === 'magma' ? 0.65 : sf.kind === 'ice' ? 0.22 : 0.16,
         roughness: sf.kind === 'ice' ? 0.12 : sf.kind === 'water' ? 0.16 : 0.55,
         metalness: sf.kind === 'ice' ? 0.28 : sf.kind === 'water' ? 0.36 : 0.08,
@@ -741,6 +746,7 @@ export class EnvironmentLayer {
         if (this.floorTex) {
           this.floorTex.offset.x = (this.time * 0.025) % 1;
           this.floorTex.offset.y = (this.time * 0.015) % 1;
+          if (this.floorNormalTex) this.floorNormalTex.offset.copy(this.floorTex.offset);
         }
         mat.opacity = 0.54 + Math.sin(this.time * 2.0) * 0.05;
         mat.roughness = 0.14 + Math.sin(this.time * 1.5) * 0.04;
@@ -748,6 +754,7 @@ export class EnvironmentLayer {
         if (this.floorTex) {
           this.floorTex.offset.x = (this.time * 0.012) % 1;
           this.floorTex.offset.y = (this.time * 0.008) % 1;
+          if (this.floorNormalTex) this.floorNormalTex.offset.copy(this.floorTex.offset);
         }
         mat.emissiveIntensity = 0.62 + Math.sin(this.time * 2.4) * 0.14;
       } else if (this.floorKind === 'ice') {

@@ -33,11 +33,13 @@ test('iPhone phase 2: compact triggers keep tap, hold, and pan intact', async ({
   await frames(page, 4);
   expect((await state(page)).buildings.some((b) => b.owner === 0 && b.kind === 'armory' && b.finished)).toBe(true);
 
+  await page.getByTestId('ops-toggle').tap();
   await page.getByTestId('doctrine-lever').tap();
   await frames(page, 3);
   expect((await state(page)).kiln).toBe('lance');
 
   const before = playerUnits(await state(page)).length;
+  await page.getByTestId('ops-toggle').tap();
   await page.getByTestId('beacon-arm').tap();
   await frames(page, 2);
   const land = await project(page, 16, 18);
@@ -64,6 +66,7 @@ test('iPhone phase 2: compact triggers keep tap, hold, and pan intact', async ({
   await page.touchscreen.tap(unit!.screen!.x, unit!.screen!.y);
   await frames(page, 3);
   expect((await state(page)).selection.length).toBeGreaterThan(0);
+  await page.getByTestId('ops-toggle').tap();
   await page.getByTestId('arc-draw').tap();
   await frames(page, 3);
   expect((await state(page)).arcArmed).toBe(true);

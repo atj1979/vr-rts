@@ -717,6 +717,24 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   if (window.matchMedia('(pointer: coarse)').matches) markTouchUi();
   desktop.onTouchSeen = markTouchUi;
+  const rotateGate = document.createElement('div');
+  rotateGate.id = 'rotate-gate';
+  rotateGate.dataset.testid = 'rotate-gate';
+  rotateGate.className = 'rotate-gate';
+  rotateGate.setAttribute('role', 'dialog');
+  rotateGate.setAttribute('aria-live', 'polite');
+  rotateGate.innerHTML = `<div class="rotate-gate-card"><div class="rotate-icon" aria-hidden="true">📱↻</div><h2>Rotate to Landscape</h2><p>Shattered Frontier plays in landscape for clear sightlines and comfortable touch controls.</p></div>`;
+  root.appendChild(rotateGate);
+  if (touchDevice) {
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        const ori = screen.orientation as (ScreenOrientation & { lock?: (mode: string) => Promise<void> }) | undefined;
+        ori?.lock?.('landscape')?.catch(() => {});
+      },
+      { once: true, passive: true },
+    );
+  }
   // iOS blocks audio until a gesture it counts as activation. pointerdown is not one; touchend and click are.
   const unlockAudio = () => sfx.resume();
   window.addEventListener('touchend', unlockAudio, { passive: true });

@@ -3590,19 +3590,17 @@ function buildTerrain(sim: Simulation): THREE.Mesh {
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   const meso = getBiomeMesoMaps(theme.groundStyle);
+  const nScale = theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' || theme.groundStyle === 'magma' ? 0.88 : 0.72;
   const terrainMat = new THREE.MeshStandardMaterial({
     map: meso.albedo,
     normalMap: meso.normal,
-    normalScale: new THREE.Vector2(
-      theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' ? 0.72 : 0.55,
-      theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' ? 0.72 : 0.55,
-    ),
+    normalScale: new THREE.Vector2(nScale, nScale),
     roughnessMap: meso.roughness,
     vertexColors: true,
     roughness: theme.groundStyle === 'glacier' ? 0.55 : theme.groundStyle === 'lagoon' ? 0.62 : 0.9,
     metalness: theme.groundStyle === 'flagstone' ? 0.14 : theme.groundStyle === 'glacier' ? 0.16 : 0.04,
   });
-  attachMicroDetail(terrainMat, theme.detailMode);
+  attachMicroDetail(terrainMat, theme.detailMode, meso.height, 0.024);
   const mesh = new THREE.Mesh(geo, terrainMat);
   mesh.name = 'terrain';
   mesh.position.set(MAP_W / 2, 0, MAP_H / 2);
@@ -3627,65 +3625,52 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
 
   if (rocks.length) {
     let rockGeo: THREE.BufferGeometry;
+    const makeDisplaceableRock = (radius: number, sx: number, sy: number, sz: number, ty: number) => {
+      const g = new THREE.DodecahedronGeometry(radius, 1);
+      // Radial normals prevent seams from cracking apart under vertex displacementMap.
+      const pos = g.getAttribute('position');
+      const norm = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        const pz = pos.getZ(i);
+        const inv = 1 / Math.max(1e-6, Math.hypot(px, py, pz));
+        norm[i * 3] = px * inv;
+        norm[i * 3 + 1] = py * inv;
+        norm[i * 3 + 2] = pz * inv;
+      }
+      g.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+      g.scale(sx, sy, sz);
+      g.translate(0, ty, 0);
+      return g;
+    };
     if (sim.map.mapId === 'twin-spires') {
-      // Angular obsidian wedge cluster
-      const a = new THREE.CylinderGeometry(0.05, 0.22, 0.34, 5);
-      a.translate(0, 0.14, 0);
-      const b = new THREE.CylinderGeometry(0.03, 0.14, 0.24, 5);
-      b.rotateZ(0.32);
-      b.translate(0.12, 0.1, 0.06);
-      rockGeo = mergeDecorParts([a, b]);
+      rockGeo = makeDisplaceableRock(0.28, 0.85, 1.35, 0.85, 0.18);
     } else if (sim.map.mapId === 'sun-basin') {
-      // Low pitted basalt crater stone
-      const a = new THREE.CylinderGeometry(0.18, 0.28, 0.16, 7);
-      a.translate(0, 0.08, 0);
-      const b = new THREE.DodecahedronGeometry(0.14, 0);
-      b.scale(1.1, 0.65, 1.1);
-      b.translate(-0.1, 0.09, 0.08);
-      rockGeo = mergeDecorParts([a, b]);
+      rockGeo = makeDisplaceableRock(0.32, 1.15, 0.62, 1.05, 0.11);
     } else if (sim.map.mapId === 'frost-rift') {
-      // Faceted glacial ice plinths
-      const a = new THREE.ConeGeometry(0.2, 0.44, 5);
-      a.translate(0, 0.2, 0);
-      const b = new THREE.ConeGeometry(0.13, 0.3, 5);
-      b.rotateZ(-0.28);
-      b.translate(0.12, 0.13, 0.05);
-      rockGeo = mergeDecorParts([a, b]);
+      rockGeo = makeDisplaceableRock(0.28, 0.78, 1.48, 0.82, 0.22);
     } else if (sim.map.mapId === 'mirror-atoll') {
-      // Smooth coastal reef stone & sea-glass boulder
-      const a = new THREE.DodecahedronGeometry(0.22, 0);
-      a.scale(1.25, 0.55, 1.05);
-      a.translate(0, 0.1, 0);
-      const b = new THREE.DodecahedronGeometry(0.14, 0);
-      b.scale(1.1, 0.72, 1.1);
-      b.translate(0.14, 0.12, -0.06);
-      rockGeo = mergeDecorParts([a, b]);
+      rockGeo = makeDisplaceableRock(0.32, 1.25, 0.56, 1.05, 0.1);
     } else if (sim.map.mapId === 'stepped-quarry') {
-      // Cut ashlar quarry stone blocks
-      const a = new THREE.BoxGeometry(0.34, 0.16, 0.24);
-      a.translate(0, 0.08, 0);
-      const b = new THREE.BoxGeometry(0.2, 0.14, 0.18);
-      b.rotateY(0.35);
-      b.translate(0.05, 0.22, -0.02);
-      rockGeo = mergeDecorParts([a, b]);
+      rockGeo = makeDisplaceableRock(0.32, 1.18, 0.66, 0.92, 0.12);
     } else {
-      // Stepped sandstone shelf rock
-      const a = new THREE.CylinderGeometry(0.2, 0.28, 0.14, 6);
-      a.translate(0, 0.07, 0);
-      const b = new THREE.CylinderGeometry(0.12, 0.18, 0.12, 6);
-      b.translate(0.08, 0.17, -0.04);
-      rockGeo = mergeDecorParts([a, b]);
+      rockGeo = makeDisplaceableRock(0.32, 1.08, 0.62, 1.0, 0.11);
     }
     const meso = getBiomeMesoMaps(theme.groundStyle);
     const rockMat = new THREE.MeshStandardMaterial({
       color: theme.propColor,
+      map: meso.albedo,
       normalMap: meso.normal,
-      normalScale: new THREE.Vector2(0.5, 0.5),
+      normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: meso.roughness,
+      displacementMap: meso.height,
+      displacementScale: 0.08,
+      displacementBias: -0.04,
       roughness: theme.groundStyle === 'glacier' ? 0.45 : 0.88,
       metalness: 0.1,
     });
-    attachMicroDetail(rockMat, theme.detailMode);
+    attachMicroDetail(rockMat, theme.detailMode, meso.height, 0.02);
     const mesh = new THREE.InstancedMesh(
       rockGeo,
       rockMat,

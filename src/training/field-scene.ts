@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { BIOME_THEMES, type MapId } from '../sim/defs.ts';
-import { getBiomeMesoMaps } from '../render/detail-maps.ts';
+import { attachMicroDetail, getBiomeMesoMaps } from '../render/detail-maps.ts';
 import type { DrillMode } from './catalog.ts';
 import type { DemoAnchors, DrillEvent, HandSample, PropView } from './carry.ts';
 import { fieldDrillMeta, type FieldAudioCue, type FieldDrillId, type FieldDrillMeta, type FieldMechanic } from './field-catalog.ts';
@@ -101,11 +101,12 @@ export function buildFieldArena(mapId: MapId, drillId: FieldDrillId): WorkshopRo
   const slabMat = new THREE.MeshStandardMaterial({
     color: slabTex ? '#ffffff' : theme.mid,
     ...(slabTex ? { map: slabTex } : {}),
-    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: meso.roughness } : {}),
+    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.75, 0.75), roughnessMap: meso.roughness } : {}),
     roughness: mapId === 'frost-rift' ? 0.36 : 0.84,
     metalness: mapId === 'frost-rift' ? 0.22 : 0.08,
     flatShading: true,
   });
+  if (meso) attachMicroDetail(slabMat, theme.detailMode, meso.height, 0.02);
   const slab = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.38, 0.18, 24), slabMat);
   slab.position.set(0, 1.09, -0.56);
   group.add(slab);
@@ -499,16 +500,37 @@ export class FieldScene implements TrainingScene {
     if (mech === 'charge') {
       const meso = typeof document !== 'undefined' ? getBiomeMesoMaps(theme.groundStyle) : null;
       const boulderGroup = new THREE.Group();
-      const rock = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.26, 0),
-        new THREE.MeshStandardMaterial({
-          color: theme.propColor,
-          ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: meso.roughness } : {}),
-          roughness: 0.9,
-          metalness: 0.08,
-          flatShading: true,
-        }),
-      );
+      const boulderGeo = new THREE.DodecahedronGeometry(0.26, 1);
+      const bPos = boulderGeo.getAttribute('position');
+      const bNorm = new Float32Array(bPos.count * 3);
+      for (let i = 0; i < bPos.count; i++) {
+        const px = bPos.getX(i);
+        const py = bPos.getY(i);
+        const pz = bPos.getZ(i);
+        const inv = 1 / Math.max(1e-6, Math.hypot(px, py, pz));
+        bNorm[i * 3] = px * inv;
+        bNorm[i * 3 + 1] = py * inv;
+        bNorm[i * 3 + 2] = pz * inv;
+      }
+      boulderGeo.setAttribute('normal', new THREE.BufferAttribute(bNorm, 3));
+      const boulderMat = new THREE.MeshStandardMaterial({
+        color: theme.propColor,
+        ...(meso
+          ? {
+              map: meso.albedo,
+              normalMap: meso.normal,
+              normalScale: new THREE.Vector2(0.75, 0.75),
+              roughnessMap: meso.roughness,
+              displacementMap: meso.height,
+              displacementScale: 0.04,
+              displacementBias: -0.02,
+            }
+          : {}),
+        roughness: 0.9,
+        metalness: 0.08,
+      });
+      if (meso) attachMicroDetail(boulderMat, theme.detailMode, meso.height, 0.02);
+      const rock = new THREE.Mesh(boulderGeo, boulderMat);
       rock.scale.set(1.55, 0.92, 0.62);
       const fissure = new THREE.Mesh(
         new THREE.BoxGeometry(0.62, 0.025, 0.24),

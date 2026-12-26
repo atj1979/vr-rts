@@ -15,11 +15,18 @@ export interface BiomeMesoMaps {
   albedo: THREE.CanvasTexture;
   normal: THREE.CanvasTexture;
   roughness: THREE.CanvasTexture;
+  height: THREE.CanvasTexture;
 }
 
-const MESO_SIZE = 256;
+export interface SurfaceFloorMaps {
+  albedo: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+}
+
+const MESO_SIZE = 512;
+const FLOOR_SIZE = 512;
 const mesoCache = new Map<GroundStyle, BiomeMesoMaps>();
-const floorCache = new Map<BiomeSurfaceFloorKind, THREE.CanvasTexture>();
+const floorCache = new Map<BiomeSurfaceFloorKind, SurfaceFloorMaps>();
 const skyCache = new Map<string, THREE.CanvasTexture>();
 
 const sharedTableScale = { value: 0.04 };
@@ -58,12 +65,53 @@ function periodicNoise(u: number, v: number, period: number, seed: number): numb
   return nx0 + (nx1 - nx0) * sy;
 }
 
-function periodicFbm(u: number, v: number, basePeriod: number, seed: number): number {
+/** 4-octave periodic fBM for 512x512 meso heightfields with crisp close-up grain. */
+function periodicFbm4(u: number, v: number, basePeriod: number, seed: number): number {
   return (
-    periodicNoise(u, v, basePeriod, seed) * 0.55 +
-    periodicNoise(u, v, basePeriod * 2, seed + 17) * 0.3 +
-    periodicNoise(u, v, basePeriod * 4, seed + 53) * 0.15
+    periodicNoise(u, v, basePeriod, seed) * 0.5 +
+    periodicNoise(u, v, basePeriod * 2, seed + 17) * 0.27 +
+    periodicNoise(u, v, basePeriod * 4, seed + 53) * 0.14 +
+    periodicNoise(u, v, basePeriod * 8, seed + 97) * 0.09
   );
+}
+
+/** Periodic ridged multifractal noise [0, 1] for strata, volcanic fissures, and fractured stone. */
+function periodicRidged(u: number, v: number, basePeriod: number, seed: number): number {
+  const r0 = 1 - Math.abs(periodicNoise(u, v, basePeriod, seed) * 2 - 1);
+  const r1 = 1 - Math.abs(periodicNoise(u, v, basePeriod * 2, seed + 31) * 2 - 1);
+  const r2 = 1 - Math.abs(periodicNoise(u, v, basePeriod * 4, seed + 71) * 2 - 1);
+  return r0 * r0 * 0.55 + r1 * r1 * 0.3 + r2 * r2 * 0.15;
+}
+
+/** Periodic Scharr 3x3 normal map derivation (better rotational isotropy than Sobel). */
+function bakeScharrNormals(height: Float32Array, size: number, strength: number, out: Uint8ClampedArray): void {
+  // Normalize Scharr weights (sum = 16 each side -> divide by 8 for parity with Sobel magnitude)
+  const scale = strength / 8;
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) % size;
+    const yp = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+      const tl = height[ym * size + xm];
+      const t = height[ym * size + x];
+      const tr = height[ym * size + xp];
+      const l = height[y * size + xm];
+      const r = height[y * size + xp];
+      const bl = height[yp * size + xm];
+      const b = height[yp * size + x];
+      const br = height[yp * size + xp];
+      const dx = (3 * tr + 10 * r + 3 * br - (3 * tl + 10 * l + 3 * bl)) * scale;
+      const dy = (3 * bl + 10 * b + 3 * br - (3 * tl + 10 * t + 3 * tr)) * scale;
+      const dz = 1;
+      const inv = 1 / Math.hypot(dx, dy, dz);
+      const p = (y * size + x) * 4;
+      out[p] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+      out[p + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
+      out[p + 2] = Math.round((dz * inv * 0.5 + 0.5) * 255);
+      out[p + 3] = 255;
+    }
+  }
 }
 
 function configureRepeat(tex: THREE.CanvasTexture, repeat: number, isColor: boolean): THREE.CanvasTexture {
@@ -76,7 +124,7 @@ function configureRepeat(tex: THREE.CanvasTexture, repeat: number, isColor: bool
   return tex;
 }
 
-/** Generate & cache tiled meso albedo + normal + roughness textures for a biome ground style. */
+/** Generate & cache 512x512 tiled meso albedo + normal + roughness + height textures for a biome ground style. */
 export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
   const existing = mesoCache.get(style);
   if (existing) return existing;
@@ -101,6 +149,12 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
   const nCtx = normalCanvas.getContext('2d')!;
   const nImg = nCtx.createImageData(size, size);
 
+  const heightCanvas = document.createElement('canvas');
+  heightCanvas.width = size;
+  heightCanvas.height = size;
+  const hCtx = heightCanvas.getContext('2d')!;
+  const hImg = hCtx.createImageData(size, size);
+
   // Build heightfield + albedo + roughness per biome material archetype
   let seed = 101;
   if (style === 'flagstone') seed = 202;
@@ -115,8 +169,9 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
       const u = x / size;
       const idx = y * size + x;
       const p = idx * 4;
-      const n = periodicFbm(u, v, 8, seed);
-      const fine = periodicNoise(u, v, 32, seed + 91);
+      const n = periodicFbm4(u, v, 8, seed);
+      const ridge = periodicRidged(u, v, 6, seed + 41);
+      const fine = periodicNoise(u, v, 64, seed + 91);
 
       let h = 0.5;
       let ar = 238;
@@ -125,13 +180,16 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
       let rough = 0.86;
 
       if (style === 'sandstone') {
-        const strata = Math.sin((v * 10 + n * 1.45) * Math.PI * 2) * 0.5 + 0.5;
-        h = strata * 0.45 + n * 0.35 + fine * 0.2;
-        const shade = 214 + Math.round(h * 38);
-        ar = shade;
-        ag = shade - 4;
-        ab = shade - 12;
-        rough = 0.82 + (1 - h) * 0.14;
+        const windRipple = Math.sin((v * 14 + n * 1.65 + u * 2) * Math.PI * 2) * 0.5 + 0.5;
+        const strata = Math.sin((v * 8 + n * 1.35) * Math.PI * 2) * 0.5 + 0.5;
+        h = strata * 0.34 + windRipple * 0.22 + ridge * 0.16 + n * 0.18 + fine * 0.1;
+        const pebble = fine > 0.86 ? 0.08 : 0;
+        h = Math.min(1, h + pebble);
+        const shade = 208 + Math.round(h * 44);
+        ar = Math.min(255, shade);
+        ag = Math.min(255, shade - 5);
+        ab = Math.min(255, shade - 14);
+        rough = 0.8 + (1 - h) * 0.16;
       } else if (style === 'flagstone') {
         const rows = 4;
         const row = Math.floor(v * rows);
@@ -140,54 +198,57 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
         const fx = (uu * cols) % 1;
         const fy = (v * rows) % 1;
         const edge = Math.min(fx, 1 - fx, fy, 1 - fy);
-        const grout = edge < 0.045 ? edge / 0.045 : 1;
+        const grout = edge < 0.048 ? Math.pow(edge / 0.048, 0.72) : 1;
+        const bevel = edge < 0.11 ? (edge - 0.048) / 0.062 : 1;
         const tileVar = hash2(Math.floor(uu * cols), row, seed);
-        h = grout * (0.62 + n * 0.22 + tileVar * 0.16);
-        const shade = Math.round(196 + tileVar * 32 + n * 18) * (0.68 + 0.32 * grout);
+        const microCrack = ridge > 0.84 ? -0.14 : 0;
+        h = Math.max(0, Math.min(1, grout * (0.58 + Math.max(0, bevel) * 0.08 + n * 0.16 + tileVar * 0.14 + fine * 0.06 + microCrack)));
+        const shade = Math.round(190 + tileVar * 34 + n * 20) * (0.64 + 0.36 * grout);
         ar = Math.min(255, shade - 4);
         ag = Math.min(255, shade);
-        ab = Math.min(255, shade + 8);
-        rough = grout < 1 ? 0.92 : 0.48 + (1 - tileVar) * 0.28 + fine * 0.08;
+        ab = Math.min(255, shade + 10);
+        rough = grout < 0.95 ? 0.94 : 0.44 + (1 - tileVar) * 0.28 + fine * 0.1;
       } else if (style === 'magma') {
-        const crackA = Math.abs(periodicFbm(u, v, 6, seed) - 0.5);
-        const crackB = Math.abs(periodicNoise(u, v, 12, seed + 29) - 0.5);
-        const fissure = Math.min(crackA, crackB * 1.25);
-        const isCrack = fissure < 0.055;
-        const crust = Math.min(1, fissure / 0.09);
-        h = crust * (0.55 + fine * 0.45);
+        const crackA = Math.abs(periodicFbm4(u, v, 6, seed) - 0.5);
+        const crackB = Math.abs(periodicNoise(u, v, 16, seed + 29) - 0.5);
+        const fissure = Math.min(crackA, crackB * 1.2);
+        const isCrack = fissure < 0.052;
+        const crust = Math.min(1, fissure / 0.095);
+        h = Math.max(0, Math.min(1, crust * (0.48 + ridge * 0.32 + fine * 0.2)));
         if (isCrack) {
           ar = 255;
-          ag = 175;
-          ab = 110;
-          rough = 0.28;
+          ag = 168;
+          ab = 98;
+          rough = 0.24;
         } else {
-          const shade = 190 + Math.round(h * 46);
-          ar = shade + 6;
-          ag = shade - 4;
-          ab = shade - 10;
-          rough = 0.78 + fine * 0.18;
+          const shade = 178 + Math.round(h * 56);
+          ar = Math.min(255, shade + 8);
+          ag = Math.min(255, shade - 4);
+          ab = Math.min(255, shade - 10);
+          rough = 0.76 + fine * 0.18 + (1 - ridge) * 0.06;
         }
       } else if (style === 'glacier') {
-        const frac1 = Math.abs(Math.sin((u * 5 + v * 3 + n * 1.1) * Math.PI));
-        const frac2 = Math.abs(Math.sin((u * 2 - v * 6 + fine * 0.6) * Math.PI));
+        const frac1 = Math.abs(Math.sin((u * 5 + v * 3 + n * 1.15) * Math.PI));
+        const frac2 = Math.abs(Math.sin((u * 2 - v * 6 + ridge * 0.45) * Math.PI));
         const crack = Math.min(frac1, frac2);
-        const seam = Math.min(1, crack / 0.11);
-        h = 0.35 + seam * 0.45 + n * 0.2;
-        const shade = 216 + Math.round(seam * 26 + fine * 14);
-        ar = Math.min(255, shade - 6);
+        const seam = Math.min(1, crack / 0.1);
+        h = Math.max(0, Math.min(1, 0.26 + seam * 0.44 + ridge * 0.18 + fine * 0.12));
+        const shade = 212 + Math.round(seam * 28 + ridge * 12 + fine * 10);
+        ar = Math.min(255, shade - 8);
         ag = Math.min(255, shade);
-        ab = Math.min(255, shade + 6);
-        rough = seam < 0.9 ? 0.16 + seam * 0.22 : 0.46 + n * 0.28;
+        ab = Math.min(255, shade + 8);
+        rough = seam < 0.88 ? 0.14 + seam * 0.2 : 0.42 + n * 0.28 + fine * 0.06;
       } else if (style === 'lagoon') {
-        const ripple = Math.sin((u * 6 + Math.sin(v * Math.PI * 2) * 0.45 + n * 0.8) * Math.PI * 2) * 0.5 + 0.5;
-        h = ripple * 0.52 + n * 0.3 + fine * 0.18;
-        const shade = 212 + Math.round(h * 38);
-        ar = Math.min(255, shade - 4);
-        ag = Math.min(255, shade + 3);
-        ab = Math.min(255, shade + 5);
-        rough = 0.34 + (1 - ripple) * 0.36;
+        const ripple = Math.sin((u * 7 + Math.sin(v * Math.PI * 2) * 0.5 + n * 0.9) * Math.PI * 2) * 0.5 + 0.5;
+        const shell = fine > 0.9 ? 0.1 : 0;
+        h = Math.max(0, Math.min(1, ripple * 0.46 + n * 0.26 + ridge * 0.12 + fine * 0.12 + shell));
+        const shade = 208 + Math.round(h * 42);
+        ar = Math.min(255, shade - 5);
+        ag = Math.min(255, shade + 4);
+        ab = Math.min(255, shade + 6);
+        rough = 0.3 + (1 - ripple) * 0.38 + fine * 0.06;
       } else {
-        // 'quarry' chiseled ashlar masonry blocks with horizontal tool marks
+        // 'quarry' chiseled ashlar masonry blocks with stepped bevels and horizontal tool marks
         const rows = 5;
         const row = Math.floor(v * rows);
         const cols = 3;
@@ -195,29 +256,29 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
         const fx = (uu * cols) % 1;
         const fy = (v * rows) % 1;
         const edge = Math.min(fx, 1 - fx, fy, 1 - fy);
-        const bevel = edge < 0.05 ? edge / 0.05 : 1;
-        const chisel = Math.sin((u * 24 + v * 12) * Math.PI * 2) * 0.08;
+        const bevel = edge < 0.055 ? Math.pow(edge / 0.055, 0.78) : 1;
+        const chisel = Math.sin((u * 28 + v * 14 + fine * 0.4) * Math.PI * 2) * 0.075;
         const blockVar = hash2(Math.floor(uu * cols), row, seed);
-        h = bevel * (0.58 + blockVar * 0.24 + n * 0.16 + chisel);
-        const shade = Math.round(206 + blockVar * 26 + fine * 14) * (0.7 + 0.3 * bevel);
-        ar = Math.min(255, shade + 4);
+        h = Math.max(0, Math.min(1, bevel * (0.54 + blockVar * 0.22 + ridge * 0.1 + n * 0.12 + chisel)));
+        const shade = Math.round(198 + blockVar * 28 + fine * 14) * (0.66 + 0.34 * bevel);
+        ar = Math.min(255, shade + 5);
         ag = Math.min(255, shade - 1);
         ab = Math.min(255, shade - 8);
-        rough = 0.72 + (1 - blockVar) * 0.2;
+        rough = bevel < 0.9 ? 0.92 : 0.68 + (1 - blockVar) * 0.22 + fine * 0.08;
       }
 
       // Soft tactical tile seam (crisper on engineered flagstone/quarry, gentle on organic biomes)
       const cellEdge = Math.min(u, 1 - u, v, 1 - v);
       const isEngineered = style === 'flagstone' || style === 'quarry';
       const gridAlpha = isEngineered ? 0.16 : 0.06;
-      const onGrid = cellEdge < 0.012;
-      if (onGrid) {
+      if (cellEdge < 0.01) {
         ar = Math.round(ar * (1 - gridAlpha));
         ag = Math.round(ag * (1 - gridAlpha));
         ab = Math.round(ab * (1 - gridAlpha));
+        h *= isEngineered ? 0.88 : 0.96;
       }
 
-      height[idx] = h;
+      height[idx] = Math.max(0, Math.min(1, h));
       aImg.data[p] = ar;
       aImg.data[p + 1] = ag;
       aImg.data[p + 2] = ab;
@@ -228,93 +289,130 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
       rImg.data[p + 1] = rv;
       rImg.data[p + 2] = rv;
       rImg.data[p + 3] = 255;
+
+      const hv = Math.max(0, Math.min(255, Math.round(height[idx] * 255)));
+      hImg.data[p] = hv;
+      hImg.data[p + 1] = hv;
+      hImg.data[p + 2] = hv;
+      hImg.data[p + 3] = 255;
     }
   }
 
-  // Sobel normal derivation (periodic wrapping so tiles have zero visible borders)
-  const strength = style === 'flagstone' || style === 'quarry' ? 2.4 : style === 'magma' ? 2.8 : 1.9;
+  // 8-neighbor periodic curvature crevice AO pass baked into albedo RGB
+  const aoStrength = style === 'magma' ? 1.8 : style === 'flagstone' || style === 'quarry' ? 1.55 : 1.25;
   for (let y = 0; y < size; y++) {
     const ym = (y - 1 + size) % size;
     const yp = (y + 1) % size;
     for (let x = 0; x < size; x++) {
       const xm = (x - 1 + size) % size;
       const xp = (x + 1) % size;
-      const tl = height[ym * size + xm];
-      const t = height[ym * size + x];
-      const tr = height[ym * size + xp];
-      const l = height[y * size + xm];
-      const r = height[y * size + xp];
-      const bl = height[yp * size + xm];
-      const b = height[yp * size + x];
-      const br = height[yp * size + xp];
-      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
-      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
-      const dz = 1;
-      const inv = 1 / Math.hypot(dx, dy, dz);
-      const p = (y * size + x) * 4;
-      nImg.data[p] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
-      nImg.data[p + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
-      nImg.data[p + 2] = Math.round((dz * inv * 0.5 + 0.5) * 255);
-      nImg.data[p + 3] = 255;
+      const idx = y * size + x;
+      const h = height[idx];
+      const avgN = (
+        height[ym * size + xm] +
+        height[ym * size + x] +
+        height[ym * size + xp] +
+        height[y * size + xm] +
+        height[y * size + xp] +
+        height[yp * size + xm] +
+        height[yp * size + x] +
+        height[yp * size + xp]
+      ) * 0.125;
+      const occ = Math.max(0.52, Math.min(1.0, 1 - Math.max(0, avgN - h) * aoStrength));
+      const p = idx * 4;
+      aImg.data[p] = Math.round(aImg.data[p] * occ);
+      aImg.data[p + 1] = Math.round(aImg.data[p + 1] * occ);
+      aImg.data[p + 2] = Math.round(aImg.data[p + 2] * occ);
     }
   }
+
+  // Periodic Scharr normal derivation (sharper, more isotropic than Sobel)
+  const strength = style === 'magma' ? 3.6 : style === 'flagstone' || style === 'quarry' ? 3.2 : 2.6;
+  bakeScharrNormals(height, size, strength, nImg.data);
 
   aCtx.putImageData(aImg, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
   nCtx.putImageData(nImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
 
   const maps: BiomeMesoMaps = {
     albedo: configureRepeat(new THREE.CanvasTexture(albedoCanvas), 8, true),
     normal: configureRepeat(new THREE.CanvasTexture(normalCanvas), 8, false),
     roughness: configureRepeat(new THREE.CanvasTexture(roughCanvas), 8, false),
+    height: configureRepeat(new THREE.CanvasTexture(heightCanvas), 8, false),
   };
   mesoCache.set(style, maps);
   return maps;
 }
 
-/** Animated procedural liquid / magma / glacier surface texture for biome floor planes. */
-export function getSurfaceFloorTexture(kind: BiomeSurfaceFloorKind): THREE.CanvasTexture {
+/** 512x512 animated procedural liquid / magma / glacier albedo + normal maps for biome floor planes. */
+export function getSurfaceFloorMaps(kind: BiomeSurfaceFloorKind): SurfaceFloorMaps {
   const cached = floorCache.get(kind);
   if (cached) return cached;
-  const size = 256;
+  const size = FLOOR_SIZE;
+  const height = new Float32Array(size * size);
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(size, size);
+
+  const normalCanvas = document.createElement('canvas');
+  normalCanvas.width = size;
+  normalCanvas.height = size;
+  const nCtx = normalCanvas.getContext('2d')!;
+  const nImg = nCtx.createImageData(size, size);
+
+  const seed = kind === 'magma' ? 911 : kind === 'ice' ? 733 : 511;
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const p = (y * size + x) * 4;
-      const n = periodicFbm(u, v, 6, kind === 'magma' ? 911 : kind === 'ice' ? 733 : 511);
+      const idx = y * size + x;
+      const p = idx * 4;
+      const n = periodicFbm4(u, v, 6, seed);
+      const ridge = periodicRidged(u, v, 8, seed + 19);
       if (kind === 'magma') {
         const crack = Math.abs(n - 0.5) * 2;
-        const glow = Math.pow(Math.max(0, 1 - crack * 2.2), 1.6);
-        img.data[p] = Math.round(58 + glow * 197);
-        img.data[p + 1] = Math.round(24 + Math.pow(glow, 1.35) * 168);
-        img.data[p + 2] = Math.round(14 + Math.pow(glow, 2.2) * 84);
+        const glow = Math.pow(Math.max(0, 1 - crack * 2.15), 1.55);
+        height[idx] = Math.max(0, Math.min(1, (1 - glow) * 0.65 + ridge * 0.35));
+        img.data[p] = Math.round(52 + glow * 203);
+        img.data[p + 1] = Math.round(20 + Math.pow(glow, 1.32) * 172);
+        img.data[p + 2] = Math.round(12 + Math.pow(glow, 2.2) * 86);
         img.data[p + 3] = 248;
       } else if (kind === 'ice') {
-        const f = Math.abs(Math.sin((u * 5 - v * 3 + n * 1.1) * Math.PI));
+        const f = Math.abs(Math.sin((u * 5 - v * 3 + n * 1.15) * Math.PI));
         const streak = f < 0.09 ? 1 - f / 0.09 : 0;
-        img.data[p] = Math.round(122 + n * 48 + streak * 82);
-        img.data[p + 1] = Math.round(196 + n * 40 + streak * 58);
+        height[idx] = Math.max(0, Math.min(1, 0.38 + ridge * 0.32 + n * 0.18 - streak * 0.25));
+        img.data[p] = Math.round(118 + n * 52 + streak * 84);
+        img.data[p + 1] = Math.round(192 + n * 44 + streak * 60);
         img.data[p + 2] = Math.round(234 + n * 21);
         img.data[p + 3] = Math.round(188 + streak * 45);
       } else {
-        const caust = Math.pow(Math.sin((u * 6 + v * 2 + n * 1.6) * Math.PI * 2) * 0.5 + 0.5, 3);
-        img.data[p] = Math.round(58 + caust * 110 + n * 28);
+        const wave = Math.sin((u * 6 + v * 2 + n * 1.65) * Math.PI * 2) * 0.5 + 0.5;
+        const caust = Math.pow(wave, 3);
+        height[idx] = Math.max(0, Math.min(1, wave * 0.55 + n * 0.3 + ridge * 0.15));
+        img.data[p] = Math.round(56 + caust * 114 + n * 28);
         img.data[p + 1] = Math.round(176 + caust * 68 + n * 24);
         img.data[p + 2] = Math.round(196 + caust * 52 + n * 22);
-        img.data[p + 3] = Math.round(128 + caust * 48);
+        img.data[p + 3] = Math.round(130 + caust * 48);
       }
     }
   }
+  bakeScharrNormals(height, size, kind === 'magma' ? 3.2 : kind === 'ice' ? 2.4 : 2.1, nImg.data);
   ctx.putImageData(img, 0, 0);
-  const tex = configureRepeat(new THREE.CanvasTexture(canvas), 4, true);
-  floorCache.set(kind, tex);
-  return tex;
+  nCtx.putImageData(nImg, 0, 0);
+  const maps: SurfaceFloorMaps = {
+    albedo: configureRepeat(new THREE.CanvasTexture(canvas), 4, true),
+    normal: configureRepeat(new THREE.CanvasTexture(normalCanvas), 4, false),
+  };
+  floorCache.set(kind, maps);
+  return maps;
+}
+
+/** Animated procedural liquid / magma / glacier surface texture for biome floor planes. */
+export function getSurfaceFloorTexture(kind: BiomeSurfaceFloorKind): THREE.CanvasTexture {
+  return getSurfaceFloorMaps(kind).albedo;
 }
 
 /** Procedural orbital sky dome texture per biome (stars, gradient, horizon glow / aurora / nebula). */
@@ -454,15 +552,24 @@ const MODE_PARAMS: Record<MicroDetailMode, { freq: number; stretchY: number; gra
 };
 
 /**
- * Injects scale-invariant, zero-texture-tap world-space micro-detail into a MeshStandardMaterial.
- * Fades cleanly to 0 at tabletop overview so there is zero shimmer/moiré, and fades in to full
- * tactile clarity when zoomed in, in Trench Zoom, or leaning close in Quest VR.
+ * Injects scale-invariant world-space micro-detail (and optional 2-tap height-map parallax
+ * relief) into a MeshStandardMaterial. Fades cleanly to 0 at tabletop overview so there is
+ * zero shimmer/moiré, and fades in to full tactile clarity when zoomed in, in Trench Zoom,
+ * or leaning close in Quest VR.
  */
-export function attachMicroDetail(material: THREE.MeshStandardMaterial, mode: MicroDetailMode): THREE.MeshStandardMaterial {
+export function attachMicroDetail(
+  material: THREE.MeshStandardMaterial,
+  mode: MicroDetailMode,
+  heightMap?: THREE.Texture,
+  parallaxScale = 0.022,
+): THREE.MeshStandardMaterial {
   const params = MODE_PARAMS[mode];
-  if (material.userData._microMode === mode) return material;
+  const pomTag = heightMap ? 'pom' : 'std';
+  const cacheTag = `${mode}-${pomTag}`;
+  if (material.userData._microTag === cacheTag) return material;
+  material.userData._microTag = cacheTag;
   material.userData._microMode = mode;
-  material.customProgramCacheKey = () => `sf-micro-${mode}-v1`;
+  material.customProgramCacheKey = () => `sf-micro-${mode}-${pomTag}-v2`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTableScale = sharedTableScale;
     shader.uniforms.uDetailFreq = { value: params.freq };
@@ -471,6 +578,10 @@ export function attachMicroDetail(material: THREE.MeshStandardMaterial, mode: Mi
     shader.uniforms.uDetailRough = { value: params.rough };
     shader.uniforms.uDetailBump = { value: params.bump };
     shader.uniforms.uDetailMagma = { value: params.magma };
+    if (heightMap) {
+      shader.uniforms.uHeightMap = { value: heightMap };
+      shader.uniforms.uParallaxScale = { value: parallaxScale };
+    }
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -490,7 +601,49 @@ vDetailLocalPos = detailLocal.xyz;
 vDetailWorldPos = (modelMatrix * detailLocal).xyz;`,
       );
 
-    shader.fragmentShader = shader.fragmentShader
+    const heightUniforms = heightMap
+      ? `uniform sampler2D uHeightMap;
+uniform float uParallaxScale;`
+      : '';
+
+    const parallaxSetup = heightMap
+      ? `float sfMapDist = length(cameraPosition - vDetailWorldPos) / max(0.005, uTableScale);
+float sfMicroFade = smoothstep(20.0, 5.5, sfMapDist);
+vec2 sfUvOffset = vec2(0.0);
+float sfH0 = 0.5;
+#ifdef USE_MAP
+if (sfMicroFade > 0.02) {
+  vec3 sfDp1 = dFdx(vViewPosition);
+  vec3 sfDp2 = dFdy(vViewPosition);
+  vec2 sfDuv1 = dFdx(vMapUv);
+  vec2 sfDuv2 = dFdy(vMapUv);
+  vec3 sfN = cross(sfDp1, sfDp2);
+  float sfNLen = length(sfN);
+  float sfDetUv = sfDuv1.x * sfDuv2.y - sfDuv1.y * sfDuv2.x;
+  if (sfNLen > 1e-6 && abs(sfDetUv) > 1e-6) {
+    sfN /= sfNLen;
+    if (!gl_FrontFacing) sfN = -sfN;
+    vec3 sfT = normalize((sfDp1 * sfDuv2.y - sfDp2 * sfDuv1.y) / sfDetUv);
+    vec3 sfB = normalize((sfDp2 * sfDuv1.x - sfDp1 * sfDuv2.x) / sfDetUv);
+    vec3 sfV = normalize(vViewPosition);
+    float sfNv = max(0.28, abs(dot(sfN, sfV)));
+    vec2 sfViewT = clamp(vec2(dot(sfV, sfT), dot(sfV, sfB)) / sfNv, vec2(-2.0), vec2(2.0));
+    float sfHInit = texture2D(uHeightMap, vMapUv).r;
+    vec2 sfStep1 = clamp(sfViewT * (sfHInit - 0.5) * uParallaxScale * sfMicroFade, vec2(-0.04), vec2(0.04));
+    float sfHRef = texture2D(uHeightMap, vMapUv + sfStep1).r;
+    sfH0 = mix(sfHInit, sfHRef, 0.65);
+    sfUvOffset = clamp(sfViewT * (sfH0 - 0.5) * uParallaxScale * sfMicroFade, vec2(-0.04), vec2(0.04));
+  }
+}
+#endif
+`
+      : `float sfMapDist = length(cameraPosition - vDetailWorldPos) / max(0.005, uTableScale);
+float sfMicroFade = smoothstep(20.0, 5.5, sfMapDist);
+vec2 sfUvOffset = vec2(0.0);
+float sfH0 = 0.5;
+`;
+
+    let frag = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
@@ -501,6 +654,7 @@ uniform float uDetailGrain;
 uniform float uDetailRough;
 uniform float uDetailBump;
 uniform float uDetailMagma;
+${heightUniforms}
 varying vec3 vDetailWorldPos;
 varying vec3 vDetailLocalPos;
 
@@ -530,21 +684,42 @@ float sfDetail(vec3 p) {
 }`,
       )
       .replace(
+        '#include <map_fragment>',
+        heightMap
+          ? `${parallaxSetup}
+${THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv + sfUvOffset )')}`
+          : `${parallaxSetup}
+#include <map_fragment>`,
+      );
+
+    const ridgeBoost = heightMap
+      ? `diffuseColor.rgb *= mix(1.0, mix(0.88, 1.08, sfH0), 0.35 * sfMicroFade);`
+      : '';
+
+    const roughChunk = heightMap
+      ? THREE.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )', 'texture2D( roughnessMap, vRoughnessMapUv + sfUvOffset )')
+      : '#include <roughnessmap_fragment>';
+
+    const normalChunk = heightMap
+      ? THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv + sfUvOffset )')
+      : '#include <normal_fragment_maps>';
+
+    frag = frag
+      .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-float sfMapDist = length(cameraPosition - vDetailWorldPos) / max(0.005, uTableScale);
-float sfMicroFade = smoothstep(20.0, 5.5, sfMapDist);
 float sfMicroVal = sfMicroFade > 0.01 ? sfDetail(vec3(vDetailLocalPos.x, vDetailLocalPos.y * uDetailStretchY, vDetailLocalPos.z) * uDetailFreq) : 0.5;
-diffuseColor.rgb *= 1.0 + (sfMicroVal - 0.5) * uDetailGrain * sfMicroFade;`,
+diffuseColor.rgb *= 1.0 + (sfMicroVal - 0.5) * uDetailGrain * sfMicroFade;
+${ridgeBoost}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
+        `${roughChunk}
 roughnessFactor = clamp(roughnessFactor + (sfMicroVal - 0.5) * uDetailRough * sfMicroFade, 0.06, 0.98);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
+        `${normalChunk}
 if (sfMicroFade > 0.01) {
   float sfH = sfMicroVal * uDetailBump * sfMicroFade;
   vec3 sfDpx = dFdx(vViewPosition);
@@ -566,6 +741,8 @@ if (uDetailMagma > 0.5 && sfMicroFade > 0.01) {
   totalEmissiveRadiance += vec3(0.95, 0.28, 0.05) * sfCrack * 0.24 * sfMicroFade;
 }`,
       );
+
+    shader.fragmentShader = frag;
   };
   material.needsUpdate = true;
   return material;
@@ -576,9 +753,13 @@ export function disposeDetailMaps(): void {
     m.albedo.dispose();
     m.normal.dispose();
     m.roughness.dispose();
+    m.height.dispose();
   }
   mesoCache.clear();
-  for (const t of floorCache.values()) t.dispose();
+  for (const f of floorCache.values()) {
+    f.albedo.dispose();
+    f.normal.dispose();
+  }
   floorCache.clear();
   for (const t of skyCache.values()) t.dispose();
   skyCache.clear();

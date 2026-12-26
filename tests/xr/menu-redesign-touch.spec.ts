@@ -23,9 +23,12 @@ async function assertNoScroll(page: import('@playwright/test').Page, label: stri
   expect(metrics.sw, `${label} horizontal scroll`).toBeLessThanOrEqual(metrics.cw + 2);
 }
 
-test('iPhone touch command-slate menu: zero scroll across landscape and portrait', async ({ page }) => {
+test('iPhone touch command-slate menu: zero scroll in landscape, rotate gate in portrait', async ({ page }) => {
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
+
+  const rotateGate = page.getByTestId('rotate-gate');
+  await expect(rotateGate).toBeHidden();
 
   // Landscape 844x390: Title Deck -> Campaign -> Skirmish -> Match -> Pause -> Remap
   await assertNoScroll(page, 'Landscape Title Deck');
@@ -44,6 +47,15 @@ test('iPhone touch command-slate menu: zero scroll across landscape and portrait
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   await frames(page, 4);
 
+  // Portrait check: Rotate to Landscape gate blocks portrait play; rotating back dismisses it
+  await page.setViewportSize({ width: 390, height: 844 });
+  await frames(page, 3);
+  await expect(rotateGate).toBeVisible();
+  await expect(rotateGate).toContainText('Rotate to Landscape');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await frames(page, 3);
+  await expect(rotateGate).toBeHidden();
+
   await page.getByTestId('open-controls').tap();
   await assertNoScroll(page, 'Landscape Pause Deck');
   await frames(page, 3);
@@ -60,18 +72,11 @@ test('iPhone touch command-slate menu: zero scroll across landscape and portrait
   await page.getByTestId('remap-next').tap();
   await assertNoScroll(page, 'Landscape Remap Keys Page 2');
   await frames(page, 3);
-
-  // Portrait 390x844 check
-  await page.setViewportSize({ width: 390, height: 844 });
-  await frames(page, 3);
-  await assertNoScroll(page, 'Portrait Remap Keys');
   await page.getByTestId('remap-back').tap();
   await page.getByTestId('controls-back').tap();
   await page.getByTestId('settings-back').tap();
-  await assertNoScroll(page, 'Portrait Pause Deck');
-  await frames(page, 3);
   await page.getByTestId('menu-main').tap();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
-  await assertNoScroll(page, 'Portrait Title Deck');
+  await assertNoScroll(page, 'Landscape Title Deck Return');
   await frames(page, 4);
 });
