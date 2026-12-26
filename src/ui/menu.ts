@@ -114,6 +114,12 @@ export class FrontMenu {
       if (!(input instanceof HTMLInputElement)) return;
       if (input.dataset.action === 'volume') {
         this.updateSettings({ sfxVolume: Math.max(0, Math.min(1, Number(input.value) / 100)) });
+      } else if (input.dataset.action === 'ring-smoothness') {
+        const val = Math.max(1, Math.min(10, Math.round(Number(input.value))));
+        this.settings = { ...this.settings, ringSmoothness: val };
+        const readout = this.root.querySelector<HTMLElement>('[data-testid="ring-smoothness-readout"]');
+        if (readout) readout.textContent = `${val}×`;
+        this.onSettingsChange(this.settings);
       }
     });
     this.root.addEventListener('change', (ev) => {
@@ -407,6 +413,10 @@ export class FrontMenu {
     else if (id === 'set:turn') {
       const cur = TURN_MODES.indexOf(this.settings.snapTurnDeg ?? 0);
       this.updateSettings({ snapTurnDeg: TURN_MODES[wrapIndex(Math.max(0, cur), 1, TURN_MODES.length)] });
+    } else if (id === 'set:smooth') {
+      const steps = [1, 2, 4, 6, 8, 10];
+      const cur = steps.findIndex((v) => v >= (this.settings.ringSmoothness ?? 1));
+      this.updateSettings({ ringSmoothness: steps[wrapIndex(Math.max(0, cur), 1, steps.length)] });
     }
   }
 
@@ -719,6 +729,13 @@ export class FrontMenu {
             <span class="slate-row-label">Table Tilt</span>
             <label class="slate-toggle"><input type="checkbox" data-action="drafting-tilt" data-testid="settings-drafting-tilt" ${this.settings.draftingTilt ? 'checked' : ''} /> 12° drafting tilt</label>
           </div>
+          <div class="slate-row">
+            <span class="slate-row-label">Ring Detail</span>
+            <div class="slate-inline">
+              <input type="range" min="1" max="10" step="1" value="${this.settings.ringSmoothness ?? 1}" data-action="ring-smoothness" data-testid="settings-ring-smoothness" aria-label="Ring smoothness" />
+              <b class="slate-vol-readout" data-testid="ring-smoothness-readout">${this.settings.ringSmoothness ?? 1}×</b>
+            </div>
+          </div>
         </div>
         <div class="slate-footer">
           <button type="button" class="slate-btn primary" data-action="back-settings" data-testid="vrcam-done">Done</button>
@@ -837,11 +854,13 @@ export class FrontMenu {
 
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
     const turnLbl = (this.settings.snapTurnDeg ?? 0) === 0 ? 'Smooth' : `${this.settings.snapTurnDeg}°`;
-    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 'Tap to cycle', -0.25, 1.44, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 'VR ray anchor', 0.25, 1.44, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:turn', `Turn: ${turnLbl}`, 'VR snap-turn', -0.25, 1.24, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0.25, 1.24, -1.25, false, 0.46, 0.17);
-    this.makeButton('nav:settings', 'Done', '', 0, 1.04, -1.25, true, 0.46, 0.16);
+    const smooth = this.settings.ringSmoothness ?? 1;
+    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 'Tap to cycle', -0.25, 1.48, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 'VR ray anchor', 0.25, 1.48, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:turn', `Turn: ${turnLbl}`, 'VR snap-turn', -0.25, 1.28, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0.25, 1.28, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:smooth', `Rings: ${smooth}×`, 'Curve detail', -0.25, 1.06, -1.25, false, 0.46, 0.16);
+    this.makeButton('nav:settings', 'Done', '', 0.25, 1.06, -1.25, true, 0.46, 0.16);
   }
 
   private hit(ray: THREE.Ray): string | null {

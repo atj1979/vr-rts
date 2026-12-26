@@ -74,13 +74,13 @@ export const FIELD_DRILL_COOLDOWN = 60;
 export const FIELD_DRILL_CATALOG: readonly FieldDrillMeta[] = [
   {
     id: 'field-cut-bloom',
-    title: 'Cut Overgrowth',
+    title: 'Clear Brush',
     mechanic: 'slice',
     duration: 15,
     dragPlane: 'bench',
-    instruction: 'Grip the cutter and slice all 4 glowing root vines.',
-    escalation: 'Pocket exposed — clear the next tangle fast!',
-    rewardHint: 'Exposes gatherable Crystal vein + 25 Fuel',
+    instruction: 'Swat the 4 buzzing bugs, then grab the machete to hack the brush!',
+    escalation: 'Hidden resource uncovered — swat bugs & hack the next thicket!',
+    rewardHint: 'Uncovers random Crystal, Fuel, or Alloy vein + bonus stock',
   },
   {
     id: 'field-plant-charges',

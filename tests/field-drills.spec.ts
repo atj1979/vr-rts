@@ -277,12 +277,46 @@ for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar
   assert(locked, `cipher timing B locks ring on 12 o'clock tap (score=${sTime.score})`);
   sTime.dispose();
 
-  // 7c. Bare-finger bypass prevented on Cut Overgrowth (`slice`)
+  // 7c. Clear Brush (`field-cut-bloom`): bugs must be swatted before machete cuts brush, then hidden resource revealed
   const sSlice = createFieldScene('field-cut-bloom', 'frost-rift');
+  const bugs = sSlice.snapshot().filter((p) => p.id.startsWith('bug-'));
+  assert(bugs.length === 4, 'Clear Brush spawns 4 buzzing bugs');
+  const macheteHome = sSlice.snapshot().find((p) => p.id === 'cutter')!;
   const vine0 = sSlice.snapshot().find((p) => p.id === 'vine-0')!;
-  sSlice.update(0.05, [{ id: 'bare', hand: 'right', position: new THREE.Vector3(vine0.x, vine0.y, vine0.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.5, 15);
-  assert(sSlice.score === 0, 'slice ignores bare finger without cutter tool');
+  // Trying to cut brush with machete before swatting bugs leaves brush intact
+  sSlice.update(0.05, [{ id: 'm', hand: 'right', position: new THREE.Vector3(macheteHome.x, macheteHome.y, macheteHome.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.2, 15);
+  sSlice.update(0.05, [{ id: 'm', hand: 'right', position: new THREE.Vector3(vine0.x, vine0.y, vine0.z), grabDown: false, grabHeld: true, releaseDown: false }], 0.3, 15);
+  assert(!sSlice.snapshot().find((p) => p.id === 'vine-0')!.filled, 'brush cannot be cut before bugs are swatted');
+  // Release machete and swat all remaining bugs
+  sSlice.update(0.05, [{ id: 'm', hand: 'right', position: new THREE.Vector3(macheteHome.x, macheteHome.y, macheteHome.z), grabDown: false, grabHeld: false, releaseDown: true }], 0.35, 15);
+  for (let i = 0; i < 4; i++) {
+    const b = sSlice.snapshot().find((p) => p.id === `bug-${i}`)!;
+    if (b.filled) continue;
+    sSlice.update(0.2, [{ id: 'swat', hand: 'left', position: new THREE.Vector3(b.x, b.y, b.z), grabDown: false, grabHeld: false, releaseDown: false }], 0.5 + i * 0.2, 15);
+  }
+  assert(sSlice.score === 60, `swatting all 4 bugs scores 60 (got ${sSlice.score})`);
+  // Grab machete and hack all 4 brush clusters
+  const mh = sSlice.snapshot().find((p) => p.id === 'cutter')!;
+  sSlice.update(0.05, [{ id: 'm', hand: 'right', position: new THREE.Vector3(mh.x, mh.y, mh.z), grabDown: true, grabHeld: true, releaseDown: false }], 1.5, 15);
+  for (let i = 0; i < 4; i++) {
+    const v = sSlice.snapshot().find((p) => p.id === `vine-${i}`)!;
+    sSlice.update(0.2, [{ id: 'm', hand: 'right', position: new THREE.Vector3(v.x, v.y, v.z), grabDown: false, grabHeld: true, releaseDown: false }], 1.7 + i * 0.2, 15);
+  }
+  assert(sSlice.score >= 180, `hacking all 4 brush clumps awards discovery bonus (got ${sSlice.score})`);
   sSlice.dispose();
+
+  // 7c-ii. Simulation reward uncovers varied random resources across seeds
+  const foundKinds = new Set<string>();
+  for (let seed = 10; seed < 26; seed++) {
+    const rSim = new Simulation(seed);
+    const rBloom = rSim.features.find((f) => f.kind === 'bloom')!;
+    const out = rSim.applyFieldDrill(0, 'field-cut-bloom', 'feature', rBloom.id, rBloom.cx + 0.5, rBloom.cz + 0.5, 100);
+    if (out.spawnedNodeId !== undefined) {
+      const node = rSim.nodeById(out.spawnedNodeId);
+      if (node) foundKinds.add(node.kind);
+    }
+  }
+  assert(foundKinds.size >= 2, `Clear Brush uncovers multiple random resource types (found: ${[...foundKinds].join(', ')})`);
 
   // 7d. Tune Survey Dish stays bolted to tripod pivot while aiming & locks orbital band
   const sDish = createFieldScene('field-tune-dish', 'frost-rift');

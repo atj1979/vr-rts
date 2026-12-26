@@ -91,6 +91,8 @@ export interface GameSettings {
   rival: RivalId;
   /** Optional match rule preset (Classic, Relic Rush, Open Board). */
   boardTwist: BoardTwist;
+  /** Radial geometry smoothness multiplier for rings, circles, and domes (1..10). */
+  ringSmoothness: number;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -112,6 +114,7 @@ export function defaultSettings(): GameSettings {
     playerFaction: 'redline',
     boardTwist: 'classic',
     rival: 'varn',
+    ringSmoothness: 1,
   };
 }
 
@@ -159,6 +162,10 @@ export function loadSettings(): GameSettings {
       rival: typeof parsed.rival === 'string' && RIVAL_IDS.includes(parsed.rival as RivalId)
         ? (parsed.rival as RivalId)
         : fallback.rival,
+      ringSmoothness:
+        typeof parsed.ringSmoothness === 'number' && Number.isFinite(parsed.ringSmoothness)
+          ? Math.max(1, Math.min(10, Math.round(parsed.ringSmoothness)))
+          : fallback.ringSmoothness,
     };
   } catch {
     return fallback;

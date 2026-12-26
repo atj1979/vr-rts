@@ -59,10 +59,28 @@ export class Phase4Fx {
   private readonly barrages: BarrageFx[] = [];
   private readonly domePool: { group: THREE.Group; shell: THREE.Mesh; ring: THREE.Mesh }[] = [];
   private readonly beamGeo = new THREE.CylinderGeometry(0.18, 0.34, 14, 8);
-  private readonly waveGeo = new THREE.RingGeometry(0.82, 1.0, 28);
-  private readonly domeGeo = new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-  private readonly domeRingGeo = new THREE.RingGeometry(0.93, 1.0, 32);
+  private waveGeo = new THREE.RingGeometry(0.82, 1.0, 28);
+  private domeGeo = new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+  private domeRingGeo = new THREE.RingGeometry(0.93, 1.0, 32);
   private time = 0;
+
+  setCurveSmoothness(mult: number): void {
+    const m = Math.max(1, Math.min(10, Math.round(mult)));
+    const seg = (base: number, max = 256) => Math.min(max, Math.max(3, Math.round(base * m)));
+    const nextWave = new THREE.RingGeometry(0.82, 1.0, seg(28));
+    const nextDome = new THREE.SphereGeometry(1, seg(16, 96), seg(10, 48), 0, Math.PI * 2, 0, Math.PI / 2);
+    const nextDomeRing = new THREE.RingGeometry(0.93, 1.0, seg(32));
+    this.waveGeo.dispose();
+    this.domeGeo.dispose();
+    this.domeRingGeo.dispose();
+    this.waveGeo = nextWave;
+    this.domeGeo = nextDome;
+    this.domeRingGeo = nextDomeRing;
+    for (const slot of this.domePool) {
+      slot.shell.geometry = nextDome;
+      slot.ring.geometry = nextDomeRing;
+    }
+  }
 
   constructor(mapRoot: THREE.Object3D) {
     this.root.name = 'phase4-fx';

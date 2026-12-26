@@ -488,6 +488,17 @@ export class EnvironmentLayer {
     this.distantGroup.visible = show;
   }
 
+  setCurveSmoothness(mult: number): void {
+    const m = Math.max(1, Math.min(10, Math.round(mult)));
+    const seg = (base: number, max = 256) => Math.min(max, Math.max(3, Math.round(base * m)));
+    this.skyDome.geometry.dispose();
+    this.skyDome.geometry = new THREE.SphereGeometry(34, seg(24, 96), seg(16, 48));
+    this.ringArcA.geometry.dispose();
+    this.ringArcA.geometry = new THREE.TorusGeometry(23, 0.26, seg(6, 24), seg(42), Math.PI * 0.62);
+    this.ringArcB.geometry.dispose();
+    this.ringArcB.geometry = new THREE.TorusGeometry(26, 0.18, seg(6, 24), seg(36), Math.PI * 0.45);
+  }
+
   applyBiome(sim: Simulation): void {
     this.currentBiome = sim.map.mapId;
     const theme = BIOME_THEMES[this.currentBiome];

@@ -116,6 +116,11 @@ export class ControlsMenu {
       if (!(input instanceof HTMLInputElement)) return;
       if (input.dataset.menuInput === 'volume') {
         this.patchSettings({ sfxVolume: Math.max(0, Math.min(1, Number(input.value) / 100)) });
+      } else if (input.dataset.menuInput === 'ring-smoothness') {
+        const val = Math.max(1, Math.min(10, Math.round(Number(input.value))));
+        const readout = this.root.querySelector<HTMLElement>('[data-testid="ring-smoothness-readout"]');
+        if (readout) readout.textContent = `${val}×`;
+        this.patchSettings({ ringSmoothness: val });
       }
     });
     this.root.addEventListener('change', (ev) => {
@@ -381,6 +386,13 @@ export class ControlsMenu {
     if (id === 'set:drafting-tilt') {
       const s = this.getSettings();
       this.patchSettings({ draftingTilt: !s.draftingTilt });
+      return;
+    }
+    if (id === 'set:smooth') {
+      const s = this.getSettings();
+      const steps = [1, 2, 4, 6, 8, 10];
+      const cur = Math.max(0, steps.findIndex((v) => v >= (s.ringSmoothness ?? 1)));
+      this.patchSettings({ ringSmoothness: steps[(cur + 1) % steps.length] });
       return;
     }
     if (id === 'set:turn-cycle') {
@@ -785,6 +797,13 @@ export class ControlsMenu {
               <span class="slate-row-label">Table Tilt</span>
               <label class="slate-toggle"><input type="checkbox" data-menu-toggle="drafting-tilt" data-testid="settings-drafting-tilt" ${settings.draftingTilt ? 'checked' : ''} /> 12° drafting tilt</label>
             </div>
+            <div class="slate-row">
+              <span class="slate-row-label">Ring Detail</span>
+              <div class="slate-inline">
+                <input type="range" min="1" max="10" step="1" value="${settings.ringSmoothness ?? 1}" data-menu-input="ring-smoothness" data-testid="settings-ring-smoothness" aria-label="Ring smoothness" />
+                <b class="slate-vol-readout" data-testid="ring-smoothness-readout">${settings.ringSmoothness ?? 1}×</b>
+              </div>
+            </div>
           </div>
           <div class="slate-footer">
             <button type="button" class="slate-btn primary" data-menu="nav:settings" data-testid="vrcam-done">Done</button>
@@ -894,11 +913,12 @@ function layout(profile: ControlProfile, settings: GameSettings, menu: ControlsM
     const turnLbl = (settings.snapTurnDeg ?? 0) === 0 ? 'Smooth' : `${settings.snapTurnDeg}°`;
     return [
       { id: 'nav:settings', label: 'Back', x: 616, y: 24, w: 112, h: 48 },
-      { id: 'set:cam-cycle', label: `Pan: ${cam.label}`, x: 40, y: 138, w: 330, h: 110 },
-      { id: 'set:shoulder-ray', label: settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', x: 398, y: 138, w: 330, h: 110 },
-      { id: 'set:turn-cycle', label: `Turn: ${turnLbl}`, x: 40, y: 270, w: 330, h: 100 },
-      { id: 'set:drafting-tilt', label: settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', x: 398, y: 270, w: 330, h: 100 },
-      { id: 'nav:settings', label: 'Done', x: 200, y: 404, w: 368, h: 72, primary: true },
+      { id: 'set:cam-cycle', label: `Pan: ${cam.label}`, x: 40, y: 128, w: 330, h: 86 },
+      { id: 'set:shoulder-ray', label: settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', x: 398, y: 128, w: 330, h: 86 },
+      { id: 'set:turn-cycle', label: `Turn: ${turnLbl}`, x: 40, y: 230, w: 330, h: 86 },
+      { id: 'set:drafting-tilt', label: settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', x: 398, y: 230, w: 330, h: 86 },
+      { id: 'set:smooth', label: `Rings: ${settings.ringSmoothness ?? 1}×`, x: 40, y: 332, w: 330, h: 86 },
+      { id: 'nav:settings', label: 'Done', x: 398, y: 332, w: 330, h: 86, primary: true },
     ];
   }
   if (menu.screen === 'controls') {

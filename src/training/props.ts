@@ -430,11 +430,11 @@ export function propTemplate(id: string): THREE.Group {
     }
 
     case 'field-cutter': {
-      // Angled plasma shear handle with twin glowing cyan blades
-      add(mesh(new THREE.BoxGeometry(0.032, 0.034, 0.14), warmIron, 0, 0, -0.03));
-      add(mesh(new THREE.BoxGeometry(0.028, 0.014, 0.095), glass('#9ef8ff', '#2cd4e8', 0.85, 0.95), -0.016, 0.004, 0.07, 0, 0.18, 0));
-      add(mesh(new THREE.BoxGeometry(0.028, 0.014, 0.095), glass('#9ef8ff', '#2cd4e8', 0.85, 0.95), 0.016, -0.004, 0.07, 0, -0.18, 0));
-      add(mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.026, 8), brass, 0, 0, 0.025, Math.PI / 2));
+      // Frontier machete: wrapped grip, brass cross-guard, heavy curved steel blade + bright edge
+      add(mesh(new THREE.CylinderGeometry(0.015, 0.019, 0.11, 8), wood('#4d3320'), 0, 0, -0.08, Math.PI / 2));
+      add(mesh(new THREE.BoxGeometry(0.056, 0.018, 0.016), brass, 0, 0, -0.02));
+      add(mesh(new THREE.BoxGeometry(0.008, 0.036, 0.18), metal('#9ca8b8', 0.28, 0.85), 0, 0.004, 0.075, -0.05));
+      add(mesh(new THREE.BoxGeometry(0.005, 0.012, 0.175), glass('#e2f6ff', '#8ee6ff', 0.75, 0.6), 0, -0.015, 0.075, -0.05));
       break;
     }
 

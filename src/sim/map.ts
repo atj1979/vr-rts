@@ -8,7 +8,7 @@ export interface PropSite {
 }
 
 export interface DecorSite {
-  kind: 'rock' | 'tuft';
+  kind: 'rock' | 'tuft' | 'bush' | 'tree';
   x: number;
   z: number;
   scale: number;
@@ -655,7 +655,7 @@ function placeBalancedFeatures(
   return features;
 }
 
-/** Places non-interactive ~70% biome ground dressing (small scree rocks & flora tufts) away from paths/nodes. */
+/** Places non-interactive biome ground dressing (rocks, flora tufts, leafy shrubs & trees) away from paths/nodes. */
 function placeBiomeDecor(
   blocked: Uint8Array,
   heights: Float32Array,
@@ -665,21 +665,23 @@ function placeBiomeDecor(
 ): DecorSite[] {
   const rng = mulberry32(seed ^ 0x243f6a88);
   const candidates: DecorSite[] = [];
-  for (let z = 3; z < MAP_H - 3; z += 3) {
-    for (let x = 3; x < MAP_W - 3; x += 3) {
+  for (let z = 2; z < MAP_H - 2; z += 2) {
+    for (let x = 2; x < MAP_W - 2; x += 2) {
       if (blocked[z * MAP_W + x]) continue;
       if (x < 9 && z < 9) continue;
       if (x > MAP_W - 9 && z > MAP_H - 9) continue;
-      const wx = x + 0.25 + rng() * 0.5;
-      const wz = z + 0.25 + rng() * 0.5;
+      const wx = x + 0.2 + rng() * 0.6;
+      const wz = z + 0.2 + rng() * 0.6;
       if (nodes.some((n) => Math.hypot(n.x + 1 - wx, n.z + 1 - wz) < 2.2)) continue;
       if (features.some((f) => Math.hypot(f.cx + 0.5 - wx, f.cz + 0.5 - wz) < 1.8)) continue;
       if (sampleHeight(heights, wx, wz) < 0.05) continue;
+      const r = rng();
+      const kind: DecorSite['kind'] = r < 0.32 ? 'bush' : r < 0.52 ? 'tree' : r < 0.78 ? 'tuft' : 'rock';
       candidates.push({
-        kind: rng() < 0.55 ? 'tuft' : 'rock',
+        kind,
         x: wx,
         z: wz,
-        scale: 0.65 + rng() * 0.55,
+        scale: kind === 'tree' ? 0.78 + rng() * 0.48 : 0.65 + rng() * 0.55,
         rot: rng() * Math.PI * 2,
       });
     }
@@ -688,7 +690,7 @@ function placeBiomeDecor(
     const j = Math.floor(rng() * (i + 1));
     [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
   }
-  return candidates.slice(0, 38);
+  return candidates.slice(0, 86);
 }
 
 /** Paint rotationally symmetric terrain surfaces: Ancient Causeways, Scree flanks, and Resonant Glass Pads. */

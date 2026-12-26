@@ -290,6 +290,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     xr.shoulderRay = settings.shoulderRay;
     session.setDraftingTilt(settings.draftingTilt);
     desktop.panSpeed = settings.cameraSpeed;
+    view.setCurveSmoothness(settings.ringSmoothness ?? 1);
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
     session.setAiDifficulty(settings.aiDifficulty);
@@ -311,6 +312,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.haptics.pulse('detent', hand);
   };
   desktop.panSpeed = settings.cameraSpeed;
+  view.setCurveSmoothness(settings.ringSmoothness ?? 1);
   session.pauseMatch = settings.pauseTraining;
   session.setAiTemperament(settings.aiTemperament);
   session.setAiDifficulty(settings.aiDifficulty);
