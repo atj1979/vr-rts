@@ -31,6 +31,24 @@ test('desktop command-slate menu redesign: 4-level tree, zero scroll, paged rema
   await expect(page.locator(ACTIVE_CARD).locator('.primary')).toHaveCount(1);
   await frames(page, 4);
 
+  // Main Menu -> Settings -> Controls -> Remap Keys (previously broken because ControlsMenu was mounted inside hidden hud.root)
+  await page.getByTestId('menu-settings').click();
+  await assertNoScroll(page, 'Main Menu Settings');
+  await page.getByTestId('settings-controls').click();
+  await expect(page.getByTestId('controls-menu')).toBeVisible();
+  await expect(page.getByTestId('controls-remap')).toBeVisible();
+  await assertNoScroll(page, 'Main Menu Controls');
+  await frames(page, 3);
+  await page.getByTestId('controls-remap').click();
+  await assertNoScroll(page, 'Main Menu Remap Keys');
+  await expect(page.locator('[data-testid="action-list"] > button')).toHaveCount(4);
+  await frames(page, 3);
+  await page.getByTestId('remap-back').click();
+  await page.getByTestId('controls-back').click();
+  await expect(page.getByTestId('controls-menu')).toBeHidden();
+  await page.getByTestId('settings-back').click();
+  await assertNoScroll(page, 'Title Deck After Controls');
+
   // L2 Campaign (5 trials visible, no scroll)
   await page.getByTestId('menu-campaign').click();
   await assertNoScroll(page, 'Campaign');

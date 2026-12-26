@@ -108,11 +108,21 @@ for (const d of FIELD_DRILL_CATALOG) {
   scene.dispose();
 }
 
-// 4. All 6 new procedural field tool demo props build cleanly
-for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar', 'field-mallet', 'field-torch']) {
+// 4. All 7 procedural field tool demo props build cleanly (incl. field-lead for Splice Warden)
+for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar', 'field-mallet', 'field-torch', 'field-lead']) {
   const g = spawnProp(tool, null);
   assert(g.children.length >= 2, `${tool} has multi-part geometry`);
   disposeTree(g);
+}
+
+// 4b. Cut Bulkhead hatch stays bolted stationary (does not spin)
+{
+  const sRiv = createFieldScene('field-pop-rivets', 'shattered-mesa');
+  for (let i = 0; i < 10; i++) sRiv.update(0.05, [], i * 0.05, 15);
+  const hatch = sRiv.root.getObjectByName('rivet-hatch');
+  assert(!!hatch, 'rivet-hatch exists');
+  assert(hatch!.rotation.y === 0, `rivet-hatch stays stationary (rotY=${hatch!.rotation.y})`);
+  sRiv.dispose();
 }
 
 // 5. Plant Charges regression checks: tilted dragPlane, return-to-home, lost VR hand, full cycle, world-to-local

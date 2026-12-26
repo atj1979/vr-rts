@@ -245,9 +245,11 @@ export class TrainingSession {
                 ? 'field-mallet'
                 : target.drillId === 'field-pop-rivets' || target.drillId === 'field-weld-tether'
                   ? 'field-torch'
-                  : target.drillId === 'field-cipher-relic' || target.drillId === 'field-tune-dish'
-                    ? 'prism-lens'
-                    : 'lance-shaft';
+                  : target.drillId === 'field-splice-warden'
+                    ? 'field-lead'
+                    : target.drillId === 'field-cipher-relic' || target.drillId === 'field-tune-dish'
+                      ? 'prism-lens'
+                      : 'lance-shaft';
     this.demo = new ExampleDemo(demoProp, this.baked(demoProp), fieldScene.meta.mode);
     this.demo.setAnchors(this.scene.demoAnchors());
     this.demo.setVisible(this.showExample);

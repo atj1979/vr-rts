@@ -481,6 +481,19 @@ export function propTemplate(id: string): THREE.Group {
       break;
     }
 
+    case 'field-lead': {
+      // Splice jumper lead: glowing cyan connector plug + brass collar + short cable tail
+      add(mesh(new THREE.SphereGeometry(0.036, 10, 8), glass('#7ef0e4', '#28e0d0', 0.95, 1.25), 0, 0, 0.03));
+      add(mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.038, 10), brass, 0, 0, -0.015, Math.PI / 2));
+      const cableCurve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(0, 0, -0.03),
+        new THREE.Vector3(-0.045, -0.02, -0.085),
+        new THREE.Vector3(-0.08, -0.05, -0.14),
+      );
+      add(mesh(new THREE.TubeGeometry(cableCurve, 8, 0.01, 6, false), darkIron));
+      break;
+    }
+
     default:
       add(mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), warmIron));
       break;
