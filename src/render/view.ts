@@ -283,6 +283,11 @@ export class Battlefield {
   private focusRing: THREE.Mesh;
   private fieldTargetRing: THREE.Mesh;
   private ghost: THREE.Group | null = null;
+  private ghostKey = '';
+  private ghostPadFill: THREE.MeshBasicMaterial | null = null;
+  private ghostPadBorder: THREE.LineBasicMaterial | null = null;
+  private ghostCornerMat: THREE.MeshBasicMaterial | null = null;
+  private ghostLastOk: boolean | null = null;
   private cursorRing: THREE.Mesh;
   private cursorInner: THREE.Mesh;
   private sweepBubble: THREE.Group;
@@ -728,6 +733,11 @@ export class Battlefield {
       this.mapRoot.remove(this.ghost);
       disposeObject(this.ghost);
       this.ghost = null;
+      this.ghostKey = '';
+      this.ghostPadFill = null;
+      this.ghostPadBorder = null;
+      this.ghostCornerMat = null;
+      this.ghostLastOk = null;
     }
   }
 
@@ -1547,39 +1557,192 @@ export class Battlefield {
       if (this.ghost) this.ghost.visible = false;
       return;
     }
-    const asset = this.assets.get(kind);
-    if (!this.ghost || this.ghost.name !== kind) {
+    const stat = BUILDING_STATS[kind as keyof typeof BUILDING_STATS];
+    const w = stat?.w ?? 2;
+    const h = stat?.h ?? 2;
+    const key = `${kind}:${this.playerSkin}:${this.liverySerial}`;
+    if (!this.ghost || this.ghostKey !== key) {
       if (this.ghost) {
         this.mapRoot.remove(this.ghost);
         disposeObject(this.ghost);
       }
-      this.ghost = asset ? asset.structure(TEAM[0]) : new THREE.Group();
-      this.ghost.name = kind;
-      this.ghost.traverse((obj) => {
+      const root = new THREE.Group();
+      root.name = kind;
+
+      const asset = this.assets.get(kind);
+      const structure = asset ? asset.structure(TEAM[0]) : new THREE.Group();
+      structure.name = 'preview-building';
+      const heraldry = buildStructureHeraldry(kind, 0, TEAM[0], HULL[0], this.playerSkin);
+      if (heraldry) structure.add(heraldry);
+      const paver = buildFactionPaver(kind, 0, TEAM[0], HULL[0], this.playerSkin);
+      if (paver) structure.add(paver);
+      paintTeam(structure, TEAM[0], false);
+      paintHullFinish(structure, HULL[0], 0, false, this.playerSkin);
+      structure.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
+        mesh.raycast = () => {};
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        mesh.material = mats.map((mat) => {
+        const cloned = mats.map((mat) => {
           const clone = mat.clone();
+          clone.userData = { ...clone.userData, shared: false };
           clone.transparent = true;
-          clone.opacity = 0.55;
+          clone.depthWrite = true;
+          const std = clone as THREE.MeshStandardMaterial;
+          clone.userData._previewBase = {
+            color: std.color ? std.color.clone() : null,
+            emissive: std.emissive ? std.emissive.clone() : null,
+            emissiveIntensity: typeof std.emissiveIntensity === 'number' ? std.emissiveIntensity : 0,
+            opacity: typeof clone.opacity === 'number' ? clone.opacity : 1,
+          };
           return clone;
         });
+        mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
       });
-      this.mapRoot.add(this.ghost);
+      root.add(structure);
+
+      // Crisp ground footprint outline showing exact placement tile bounds & corner brackets.
+      const footprint = new THREE.Group();
+      footprint.name = 'preview-footprint';
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: '#5ef2b4',
+        transparent: true,
+        opacity: 0.15,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const fillMesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), fillMat);
+      fillMesh.rotation.x = -Math.PI / 2;
+      fillMesh.position.y = 0.055;
+      fillMesh.renderOrder = 6;
+      fillMesh.raycast = () => {};
+      footprint.add(fillMesh);
+
+      const hw = w / 2;
+      const hh = h / 2;
+      const borderGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-hw, 0.08, -hh),
+        new THREE.Vector3(hw, 0.08, -hh),
+        new THREE.Vector3(hw, 0.08, hh),
+        new THREE.Vector3(-hw, 0.08, hh),
+      ]);
+      const borderMat = new THREE.LineBasicMaterial({
+        color: '#7ef5c8',
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const border = new THREE.LineLoop(borderGeo, borderMat);
+      border.renderOrder = 7;
+      border.raycast = () => {};
+      footprint.add(border);
+
+      const cornerMat = new THREE.MeshBasicMaterial({
+        color: '#7ef5c8',
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const armLen = Math.min(0.45, Math.min(w, h) * 0.28);
+      const armThick = 0.08;
+      const armHeight = 0.04;
+      const geoX = new THREE.BoxGeometry(armLen, armHeight, armThick);
+      const geoZ = new THREE.BoxGeometry(armThick, armHeight, armLen);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const barX = new THREE.Mesh(geoX, cornerMat);
+          barX.userData.sharedGeometry = true;
+          barX.position.set(sx * (hw - armLen / 2), 0.085, sz * hh);
+          barX.renderOrder = 8;
+          barX.raycast = () => {};
+          const barZ = new THREE.Mesh(geoZ, cornerMat);
+          barZ.userData.sharedGeometry = true;
+          barZ.position.set(sx * hw, 0.085, sz * (hh - armLen / 2));
+          barZ.renderOrder = 8;
+          barZ.raycast = () => {};
+          footprint.add(barX, barZ);
+        }
+      }
+      // Dispose the two shared corner geometries cleanly via one owner flag.
+      const firstX = footprint.children.find((c) => (c as THREE.Mesh).geometry === geoX);
+      if (firstX) firstX.userData.sharedGeometry = false;
+      const firstZ = footprint.children.find((c) => (c as THREE.Mesh).geometry === geoZ);
+      if (firstZ) firstZ.userData.sharedGeometry = false;
+
+      root.add(footprint);
+      this.mapRoot.add(root);
+      this.ghost = root;
+      this.ghostKey = key;
+      this.ghostPadFill = fillMat;
+      this.ghostPadBorder = borderMat;
+      this.ghostCornerMat = cornerMat;
+      this.ghostLastOk = null;
     }
-    const stat = BUILDING_STATS[kind as keyof typeof BUILDING_STATS];
-    const w = stat?.w ?? 2;
-    const h = stat?.h ?? 2;
+
     const gx = cx + w / 2;
     const gz = cz + h / 2;
     this.ghost.visible = true;
     this.ghost.position.set(gx, this.sim.sampleHeight(gx, gz), gz);
-    paintTeam(this.ghost, ok ? new THREE.Color('#8ee08a') : new THREE.Color('#ff6b6b'), false);
+
+    if (this.ghostLastOk !== ok) {
+      const structure = this.ghost.getObjectByName('preview-building');
+      const badColor = new THREE.Color('#ff4d4d');
+      const badEmissive = new THREE.Color('#ff3b3b');
+      structure?.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          const base = mat.userData?._previewBase as {
+            color: THREE.Color | null;
+            emissive: THREE.Color | null;
+            emissiveIntensity: number;
+            opacity: number;
+          } | undefined;
+          if (!base) continue;
+          const std = mat as THREE.MeshStandardMaterial;
+          if (ok) {
+            if (std.color && base.color) std.color.copy(base.color);
+            if (std.emissive && base.emissive) {
+              std.emissive.copy(base.emissive);
+              std.emissiveIntensity = base.emissiveIntensity;
+            }
+            mat.opacity = Math.min(base.opacity, 0.86);
+          } else {
+            if (std.color && base.color) std.color.copy(base.color).lerp(badColor, 0.58);
+            if (std.emissive) {
+              std.emissive.copy(badEmissive);
+              std.emissiveIntensity = 0.36;
+            }
+            mat.opacity = Math.min(base.opacity, 0.56);
+          }
+        }
+      });
+      this.ghostLastOk = ok;
+    }
+
+    const pulse = 0.72 + 0.22 * Math.sin(this.time * 4.5);
+    if (this.ghostPadFill) {
+      this.ghostPadFill.color.set(ok ? '#5ef2b4' : '#ff5252');
+      this.ghostPadFill.opacity = ok ? 0.15 : 0.26;
+    }
+    if (this.ghostPadBorder) {
+      this.ghostPadBorder.color.set(ok ? '#7ef5c8' : '#ff6b6b');
+      this.ghostPadBorder.opacity = pulse;
+    }
+    if (this.ghostCornerMat) {
+      this.ghostCornerMat.color.set(ok ? '#7ef5c8' : '#ff6b6b');
+      this.ghostCornerMat.opacity = pulse;
+    }
+
     if (stat?.attackRange) {
       this.showRangeRing(gx, gz, stat.attackRange, ok ? '#7ef0e4' : '#ff6b6b');
     } else if (kind === 'waystation') {
       this.showRangeRing(gx, gz, 4.8, ok ? '#7dff9b' : '#ff6b6b');
+    } else {
+      this.showRangeRing(0, 0, 0);
     }
   }
 
@@ -4604,9 +4767,11 @@ function buildScaffoldMesh(w: number, h: number): THREE.Group {
 function disposeObject(root: THREE.Object3D, disposeMaps = false): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    if (!mesh.userData?.sharedGeometry) mesh.geometry?.dispose();
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const line = obj as THREE.Line;
+    if (!mesh.isMesh && !line.isLine) return;
+    if (!obj.userData?.sharedGeometry) (mesh.geometry ?? line.geometry)?.dispose();
+    const rawMat = mesh.material ?? line.material;
+    const mats = Array.isArray(rawMat) ? rawMat : [rawMat];
     for (const mat of mats) {
       if (!mat || mat.userData?.shared) continue;
       if (disposeMaps) (mat as THREE.MeshStandardMaterial).map?.dispose();

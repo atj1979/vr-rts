@@ -37,8 +37,8 @@ const CASES: readonly PlaytestCase[] = [
 
 const BOT_APM: Record<AiDifficulty, number> = {
   casual: 4,
-  standard: 9,
-  commander: 14,
+  standard: 4.5,
+  commander: 7,
 };
 
 /** Realistic Lumen player bot rate-limited to a matched APM bracket for automated full-match playtesting. */

@@ -1346,11 +1346,12 @@ class Match {
     this.placeEars();
     const menuOpen = this.menu.open;
     const commandHover = this.hasSelectedUnit() && !this.build;
+    const groundOnly = !!this.build;
     this.hover = menuOpen
       ? null
       : presenting
-        ? this.xrHover(snapshot, commandHover)
-        : this.desktopHover(commandHover);
+        ? this.xrHover(snapshot, commandHover, groundOnly)
+        : this.desktopHover(commandHover, groundOnly);
     this.updateGhost();
     this.updateBeaconPreview();
     this.updateTetherPreview();
@@ -2018,6 +2019,7 @@ class Match {
     if (this.build) {
       this.build = null;
       this.view.showGhost(null, 0, 0, false);
+      this.view.showRangeRing(0, 0, 0);
       this.buildMenuOpen = true;
       this.sfx.select(); this.feel('select');
       return;
@@ -2030,6 +2032,10 @@ class Match {
     this.buildMenuOpen = false;
     this.targetPower = null;
     this.build = this.build === kind ? null : kind;
+    if (!this.build) {
+      this.view.showGhost(null, 0, 0, false);
+      this.view.showRangeRing(0, 0, 0);
+    }
     this.sfx.select(); this.feel('select');
   }
 
@@ -2559,18 +2565,18 @@ class Match {
     this.sfx.select(); this.feel('select');
   }
 
-  private desktopHover(commandMode = false): PickHit | null {
+  private desktopHover(commandMode = false, groundOnly = false): PickHit | null {
     this.desktop.ray(_worldRay);
     rayToMap(_worldRay, this.view.mapRoot, _mapRay);
-    return pickMap(this.sim, _mapRay, commandMode ? { commandOwner: 0 } : {});
+    return pickMap(this.sim, _mapRay, groundOnly ? { groundOnly: true } : commandMode ? { commandOwner: 0 } : {});
   }
 
-  private xrHover(snapshot: DeviceSnapshot, commandMode = false): PickHit | null {
+  private xrHover(snapshot: DeviceSnapshot, commandMode = false, groundOnly = false): PickHit | null {
     const wrist = activeProfile().wrist;
     let best: PickHit | null = null;
     let bestPrimary = false;
     for (const pointer of snapshot.xr) {
-      const hit = this.pickRay(pointer.rayOrigin, pointer.rayDir, commandMode);
+      const hit = this.pickRay(pointer.rayOrigin, pointer.rayDir, commandMode, groundOnly);
       if (!hit) continue;
       const primary = pointer.hand !== wrist;
       if (!best || (primary && !bestPrimary) || (primary === bestPrimary && hit.t < best.t)) {
@@ -2588,13 +2594,13 @@ class Match {
     return this.desktopHover(commandMode);
   }
 
-  private pickRay(origin: [number, number, number] | undefined, dir: [number, number, number] | undefined, commandMode = false): PickHit | null {
+  private pickRay(origin: [number, number, number] | undefined, dir: [number, number, number] | undefined, commandMode = false, groundOnly = false): PickHit | null {
     if (!origin || !dir) return null;
     _rayOrigin.set(origin[0], origin[1], origin[2]);
     _rayDir.set(dir[0], dir[1], dir[2]);
     _worldRay.set(_rayOrigin, _rayDir);
     rayToMap(_worldRay, this.view.mapRoot, _mapRay);
-    return pickMap(this.sim, _mapRay, commandMode ? { commandOwner: 0 } : {});
+    return pickMap(this.sim, _mapRay, groundOnly ? { groundOnly: true } : commandMode ? { commandOwner: 0 } : {});
   }
 
   private pickGround(pulse: ActionPulse): PickHit | null {
@@ -2678,6 +2684,8 @@ class Match {
       this.sfx.place(); this.feel('place');
       this.build = null;
       this.buildMenuOpen = false;
+      this.view.showGhost(null, 0, 0, false);
+      this.view.showRangeRing(0, 0, 0);
     }
   }
 
