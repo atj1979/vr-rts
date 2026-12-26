@@ -29,6 +29,7 @@ export class ExampleDemo {
   private hasMid = false;
   private hasAlt = false;
   private mode: DrillMode = 'sequence';
+  private hint: 'none' | 'cipher-dial' | 'cipher-timing' | 'dish-aim' = 'none';
   private readonly tmpPos = new THREE.Vector3();
   private clock = 0;
   private readonly period: number;
@@ -42,10 +43,15 @@ export class ExampleDemo {
     parts?: readonly { prop: string; baked: THREE.BufferGeometry | null }[],
   ) {
     this.mode = mode;
+    if (propId === 'field-cipher-dial') this.hint = 'cipher-dial';
+    else if (propId === 'field-cipher-timing') this.hint = 'cipher-timing';
+    else if (propId === 'field-dish-aim') this.hint = 'dish-aim';
     this.period = mode === 'assemble' ? 5.2 : mode === 'sort' ? 4.8 : mode === 'kiln' || mode === 'quench' ? 4.2 : 3.2;
     this.root.name = 'example-demo';
     this.hand = ghostHand();
-    this.piece = ghostPiece(propId, baked, mode === 'sort' ? '#7ef0e4' : '#f4efe4');
+    const spawnId = this.hint === 'none' ? propId : 'prism-lens';
+    this.piece = ghostPiece(spawnId, this.hint === 'none' ? baked : null, mode === 'sort' ? '#7ef0e4' : '#f4efe4');
+    if (this.hint !== 'none') this.piece.visible = false;
     this.root.add(this.hand, this.piece);
 
     if (mode === 'sort' && extraPropId) {
@@ -117,7 +123,30 @@ export class ExampleDemo {
     if (this.altPiece) this.altPiece.visible = false;
     for (const gp of this.partPieces) gp.visible = false;
 
-    if (this.mode === 'kiln' && this.hasMid) {
+    if (this.hint === 'cipher-dial') {
+      // Orbit hand smoothly from 3 o'clock up to 12 o'clock along outer ring
+      const t = smooth(u, 0.14, 0.78);
+      const ang = (1 - t) * (-Math.PI / 2);
+      const r = 0.27;
+      this.tmpPos.set(-Math.sin(ang) * r, 1.46 + Math.cos(ang) * r, -0.56);
+      closed = smooth(u, 0.08, 0.16) * (1 - smooth(u, 0.80, 0.90));
+      showPiece = false;
+    } else if (this.hint === 'cipher-timing') {
+      // Hover at 12 o'clock capture window and rhythmically tap/pinch
+      this.tmpPos.set(0, 1.72, -0.54);
+      const tapPulse = (u * 2) % 1;
+      closed = tapPulse > 0.4 && tapPulse < 0.65 ? 1 : 0;
+      this.tmpPos.z = -0.54 - closed * 0.04;
+      showPiece = false;
+    } else if (this.hint === 'dish-aim') {
+      // Sweep hand gently across orbital target arc with live preview beam
+      const t = smooth(u, 0.15, 0.85);
+      this.tmpPos.lerpVectors(this.from, this.to, t);
+      this.tmpPos.y += Math.sin(t * Math.PI) * 0.06;
+      closed = smooth(u, 0.08, 0.16) * (1 - smooth(u, 0.86, 0.94));
+      showPiece = false;
+      if (this.previewBeam && u >= 0.2 && u < 0.92) this.previewBeam.visible = true;
+    } else if (this.mode === 'kiln' && this.hasMid) {
       // 3-beat loop: furnace home -> hold inside revolving mold (stretch+cyan) -> annealing rack
       closed = smooth(u, 0.06, 0.14) * (1 - smooth(u, 0.86, 0.94));
       if (u < 0.30) {

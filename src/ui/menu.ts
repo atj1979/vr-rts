@@ -529,7 +529,7 @@ export class FrontMenu {
             <h2>Drills Hub</h2>
             <div class="slate-inline">
               <button type="button" class="slate-btn${this.drillTab === 'hall' ? ' active' : ''}" data-action="drill-tab" data-value="hall" data-testid="drills-tab-hall">Hall (8)</button>
-              <button type="button" class="slate-btn${this.drillTab === 'field' ? ' active' : ''}" data-action="drill-tab" data-value="field" data-testid="drills-tab-field">Field (10)</button>
+              <button type="button" class="slate-btn${this.drillTab === 'field' ? ' active' : ''}" data-action="drill-tab" data-value="field" data-testid="drills-tab-field">Field (${FIELD_DRILL_CATALOG.length})</button>
               <button type="button" class="slate-btn" data-action="campaign" data-testid="drills-back">Back</button>
             </div>
           </div>
@@ -787,7 +787,7 @@ export class FrontMenu {
       const slice = items.slice(this.drillPage * DRILL_PAGE_SIZE, (this.drillPage + 1) * DRILL_PAGE_SIZE);
       const recs = loadDrillRecords();
       this.makeButton('drills:tab:hall', 'Hall (8)', '', -0.29, 1.62, -1.25, this.drillTab === 'hall', 0.42, 0.11);
-      this.makeButton('drills:tab:field', 'Field (10)', '', 0.29, 1.62, -1.25, this.drillTab === 'field', 0.42, 0.11);
+      this.makeButton('drills:tab:field', `Field (${FIELD_DRILL_CATALOG.length})`, '', 0.29, 1.62, -1.25, this.drillTab === 'field', 0.42, 0.11);
       slice.forEach((d, i) => {
         const col = i % 2;
         const row = Math.floor(i / 2);

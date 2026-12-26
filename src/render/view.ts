@@ -2570,7 +2570,7 @@ export class Battlefield {
       this.paintForge(group, forgeActive, kind, kilnFire);
       const miniDrillActive = !ghost && !!live && live.buildLeft <= 0;
       const miniDrillBoosted = !!live && (live.boostLeft > 0 || live.queue.length > 0);
-      this.paintMiniDrill(group, miniDrillActive, miniDrillBoosted, kind);
+      this.paintMiniDrill(group, miniDrillActive, miniDrillBoosted, kind, live?.boostScene ?? '');
       if (stat?.repairRange) {
         let aura = group.getObjectByName('repair-aura') as THREE.Mesh | undefined;
         const showAura = !ghost && owner === 0 && !!live && live.buildLeft <= 0;
@@ -3255,8 +3255,8 @@ export class Battlefield {
     if (halo) (halo.material as THREE.MeshBasicMaterial).color.set(color);
   }
 
-  /** Miniature living workshop animation inside/beside each hall echoing its real VR/iPhone drills. */
-  private paintMiniDrill(group: THREE.Group, active: boolean, boosted: boolean, kind: string): void {
+  /** Exact 1:1 miniature replicas of each building's 2 real VR/iPhone drills. */
+  private paintMiniDrill(group: THREE.Group, active: boolean, boosted: boolean, kind: string, boostScene = ''): void {
     if (kind !== 'foundry' && kind !== 'armory' && kind !== 'waystation' && kind !== 'spire') return;
     let rig = group.userData.miniDrill as THREE.Group | undefined;
     if (!active) {
@@ -3268,123 +3268,309 @@ export class Battlefield {
       rig.name = 'mini-drill-diorama';
       rig.raycast = () => {};
       const brassMat = new THREE.MeshStandardMaterial({ color: '#d4aa5a', roughness: 0.3, metalness: 0.78 });
+      const ironMat = new THREE.MeshStandardMaterial({ color: '#39414a', roughness: 0.48, metalness: 0.72 });
+      const subA = new THREE.Group();
+      subA.name = 'sub-a';
+      const subB = new THREE.Group();
+      subB.name = 'sub-b';
+
       if (kind === 'foundry') {
-        const mold = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.036, 6, 14), brassMat);
+        // Sub A: Shape billets (foundry-cylinder) — spinning mold + orange gather stretching cyan onto rack
+        const mold = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.032, 6, 14), brassMat);
         mold.name = 'mold';
         mold.rotation.x = Math.PI / 2;
-        mold.position.set(-0.35, 1.48, 0.18);
-        const billet = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.055, 0.055, 0.16, 8),
+        mold.position.set(-0.34, 1.48, 0.22);
+        const gather = new THREE.Mesh(
+          new THREE.SphereGeometry(0.085, 8, 8),
           new THREE.MeshBasicMaterial({ color: '#ff8c28' }),
         );
-        billet.name = 'billet';
-        billet.position.set(-0.35, 1.56, 0.18);
-        const rack = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.18), brassMat);
-        rack.position.set(0.38, 1.42, 0.18);
-        rig.add(mold, billet, rack);
+        gather.name = 'gather';
+        gather.position.set(-0.34, 1.54, 0.22);
+        const rack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.16), brassMat);
+        rack.position.set(0.36, 1.44, 0.22);
+        subA.add(mold, gather, rack);
+
+        // Sub B: Cast & quench (foundry-quench) — cyan trough + hot ingot dipping then lifting to rail
+        const trough = new THREE.Mesh(
+          new THREE.BoxGeometry(0.34, 0.09, 0.22),
+          new THREE.MeshBasicMaterial({ color: '#3ad8f0', transparent: true, opacity: 0.65 }),
+        );
+        trough.position.set(0, 1.42, 0.22);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.035, 0.06), brassMat);
+        rail.position.set(0.34, 1.72, 0.22);
+        const ingot = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.06, 0.08),
+          new THREE.MeshBasicMaterial({ color: '#ff8c28' }),
+        );
+        ingot.name = 'ingot';
+        const steam = new THREE.Mesh(
+          new THREE.TorusGeometry(0.08, 0.016, 5, 12),
+          new THREE.MeshBasicMaterial({ color: '#c8ffff', transparent: true, opacity: 0.6, depthWrite: false }),
+        );
+        steam.name = 'quench-steam';
+        steam.rotation.x = Math.PI / 2;
+        steam.position.set(0, 1.49, 0.22);
+        subB.add(trough, rail, ingot, steam);
       } else if (kind === 'armory') {
-        const arm = new THREE.Group();
-        arm.name = 'hammer-arm';
-        arm.position.set(0.25, 1.05, 0.34);
-        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.05), brassMat);
-        shaft.position.set(0, 0.15, 0);
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.11), brassMat);
-        head.position.set(0, 0.30, 0);
-        arm.add(shaft, head);
-        const plate = new THREE.Mesh(
-          new THREE.BoxGeometry(0.22, 0.05, 0.18),
-          new THREE.MeshBasicMaterial({ color: '#ff9040' }),
-        );
-        plate.name = 'hot-plate';
-        plate.position.set(0.46, 0.96, 0.34);
-        const lance = new THREE.Mesh(
-          new THREE.BoxGeometry(0.44, 0.045, 0.045),
-          new THREE.MeshBasicMaterial({ color: '#7ef0e4' }),
-        );
-        lance.position.set(-0.28, 1.02, 0.38);
-        rig.add(arm, plate, lance);
+        // Sub A: Assemble rifle (armory-assemble) — jig + shaft, collar, tip snapping together & lifting off
+        const jig = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 0.14), ironMat);
+        jig.position.set(0, 0.96, 0.36);
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.055, 0.055), brassMat);
+        shaft.name = 'part-shaft';
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.09, 8), new THREE.MeshBasicMaterial({ color: '#7ef0e4' }));
+        collar.rotation.z = Math.PI / 2;
+        collar.name = 'part-collar';
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.15, 6), new THREE.MeshBasicMaterial({ color: '#64f8ff' }));
+        tip.rotation.z = -Math.PI / 2;
+        tip.name = 'part-tip';
+        subA.add(jig, shaft, collar, tip);
+
+        // Sub B: Forge plates (armory-hammer) — horned anvil + LEFT/RIGHT glowing plates + swinging hammer
+        const anvil = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.10, 0.22), ironMat);
+        anvil.position.set(0, 0.94, 0.36);
+        const plateL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.16), new THREE.MeshBasicMaterial({ color: '#ff8c30' }));
+        plateL.name = 'plate-l';
+        plateL.position.set(-0.15, 1.01, 0.36);
+        const plateR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.16), new THREE.MeshBasicMaterial({ color: '#ff8c30' }));
+        plateR.name = 'plate-r';
+        plateR.position.set(0.15, 1.01, 0.36);
+        const hammer = new THREE.Group();
+        hammer.name = 'hammer-arm';
+        hammer.position.set(0, 1.24, 0.36);
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.04), brassMat);
+        handle.position.y = -0.10;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.11), ironMat);
+        head.position.y = -0.22;
+        hammer.add(handle, head);
+        subB.add(anvil, plateL, plateR, hammer);
       } else if (kind === 'waystation') {
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.04, 0.22), brassMat);
-        deck.position.set(0, 0.94, 0.34);
-        const cA = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.12), new THREE.MeshBasicMaterial({ color: '#7ef0e4' }));
-        cA.name = 'crate-a';
-        cA.position.set(0, 1.01, 0.34);
-        const cB = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.12), new THREE.MeshBasicMaterial({ color: '#ff7ad9' }));
-        cB.name = 'crate-b';
-        cB.position.set(0, 1.01, 0.34);
-        const lever = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.05), brassMat);
+        // Sub A: Sort cargo (waystation-sort) — center roller + LEFT cyan Crystal bin & RIGHT magenta Fuel bin
+        const roller = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.18), ironMat);
+        roller.position.set(0, 0.94, 0.34);
+        const binL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.18), new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.72 }));
+        binL.position.set(-0.34, 0.96, 0.34);
+        const binR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.18), new THREE.MeshBasicMaterial({ color: '#ff7ad9', transparent: true, opacity: 0.72 }));
+        binR.position.set(0.34, 0.96, 0.34);
+        const crate = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.12), new THREE.MeshBasicMaterial({ color: '#7ef0e4' }));
+        crate.name = 'sort-crate';
+        crate.position.set(0, 1.01, 0.34);
+        subA.add(roller, binL, binR, crate);
+
+        // Sub B: Prime manifold (waystation-valve) — hinged lever + rising pink glass flux column
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.12), ironMat);
+        housing.position.set(0.14, 1.04, 0.34);
+        const lever = new THREE.Group();
         lever.name = 'pump-lever';
-        lever.position.set(0.44, 1.06, 0.24);
-        const tube = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.042, 0.042, 0.28, 8),
+        lever.position.set(0.14, 1.08, 0.40);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.22), brassMat);
+        arm.position.set(0, 0, 0.11);
+        const knob = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: '#ff7ad9' }));
+        knob.position.set(0, 0, 0.22);
+        lever.add(arm, knob);
+        const shell = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.068, 0.068, 0.34, 10),
+          new THREE.MeshBasicMaterial({ color: '#e6c8e0', transparent: true, opacity: 0.26, depthWrite: false }),
+        );
+        shell.position.set(-0.16, 1.11, 0.34);
+        const liquid = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.052, 0.052, 0.30, 10),
           new THREE.MeshBasicMaterial({ color: '#ff7ad9' }),
         );
-        tube.name = 'flux-tube';
-        tube.position.set(0.54, 1.06, 0.24);
-        rig.add(deck, cA, cB, lever, tube);
+        liquid.name = 'flux-liquid';
+        liquid.position.set(-0.16, 1.04, 0.34);
+        subB.add(housing, lever, shell, liquid);
       } else {
-        // 'spire': 3 orbiting mirror nodes emitting pulsing cyan micro-laser beams into summit crystal
-        const target = new THREE.Vector3(0, 1.72, 0);
+        // 'spire' Sub A: Focus lenses (spire-align) — 3 mirror mounts on curved arc firing into crystal
+        const crystalTarget = new THREE.Vector3(0, 1.82, 0);
         for (let i = 0; i < 3; i++) {
-          const a = (i / 3) * Math.PI * 2;
-          const p = new THREE.Vector3(Math.cos(a) * 0.55, 1.32, Math.sin(a) * 0.55);
-          const node = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: '#ffe066' }));
-          node.position.copy(p);
-          const dir = new THREE.Vector3().subVectors(target, p);
+          const x = (i - 1) * 0.34;
+          const z = 0.42 - Math.abs(i - 1) * 0.12;
+          const p = new THREE.Vector3(x, 1.30, z);
+          const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.04, 8), ironMat);
+          mount.position.copy(p);
+          const lens = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), new THREE.MeshBasicMaterial({ color: '#64f8ff' }));
+          lens.name = `lens-${i}`;
+          lens.position.set(x, 1.38, z);
+          const start = new THREE.Vector3(x, 1.38, z);
+          const dir = new THREE.Vector3().subVectors(crystalTarget, start);
           const len = dir.length();
           const beam = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.018, 0.018, len, 6),
-            new THREE.MeshBasicMaterial({ color: '#64f8ff', transparent: true, opacity: 0.72, depthWrite: false }),
+            new THREE.CylinderGeometry(0.016, 0.016, len, 6),
+            new THREE.MeshBasicMaterial({ color: '#64f8ff', transparent: true, opacity: 0.85, depthWrite: false }),
           );
-          beam.name = `spire-beam-${i}`;
-          beam.position.copy(p).addScaledVector(dir, 0.5);
+          beam.name = `align-beam-${i}`;
+          beam.position.copy(start).addScaledVector(dir, 0.5);
           beam.quaternion.setFromUnitVectors(_up, dir.normalize());
-          rig.add(node, beam);
+          subA.add(mount, lens, beam);
+        }
+
+        // 'spire' Sub B: Load condensers (spire-charge) — 3 curved conduit cradles lighting bars to core
+        const barTarget = new THREE.Vector3(0, 1.30, 0);
+        for (let i = 0; i < 3; i++) {
+          const x = (i - 1) * 0.34;
+          const z = 0.42 - Math.abs(i - 1) * 0.12;
+          const p = new THREE.Vector3(x, 1.28, z);
+          const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.13, 8), new THREE.MeshBasicMaterial({ color: '#ffe066' }));
+          cell.name = `cell-${i}`;
+          cell.position.set(x, 1.34, z);
+          const dir = new THREE.Vector3().subVectors(barTarget, p);
+          const len = dir.length();
+          const bar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.018, 0.018, len, 6),
+            new THREE.MeshBasicMaterial({ color: '#264454' }),
+          );
+          bar.name = `conduit-${i}`;
+          bar.position.copy(p).addScaledVector(dir, 0.5);
+          bar.quaternion.setFromUnitVectors(_up, dir.normalize());
+          subB.add(cell, bar);
         }
       }
+
+      rig.add(subA, subB);
       rig.traverse((o) => { o.raycast = () => {}; });
       group.add(rig);
       group.userData.miniDrill = rig;
     }
+
     rig.visible = true;
-    const spd = boosted ? 1.85 : 1.0;
+    const subA = rig.getObjectByName('sub-a');
+    const subB = rig.getObjectByName('sub-b');
+    const scenesA: Record<string, string> = {
+      foundry: 'foundry-cylinder',
+      armory: 'armory-assemble',
+      waystation: 'waystation-sort',
+      spire: 'spire-align',
+    };
+    const scenesB: Record<string, string> = {
+      foundry: 'foundry-quench',
+      armory: 'armory-hammer',
+      waystation: 'waystation-valve',
+      spire: 'spire-charge',
+    };
+    const showA =
+      boosted && boostScene === scenesA[kind]
+        ? true
+        : boosted && boostScene === scenesB[kind]
+          ? false
+          : Math.floor(this.time / 9) % 2 === 0;
+    if (subA) subA.visible = showA;
+    if (subB) subB.visible = !showA;
+
+    const spd = boosted ? 1.75 : 1.0;
     const t = this.time * spd;
     if (kind === 'foundry') {
-      const mold = rig.getObjectByName('mold');
-      const billet = rig.getObjectByName('billet') as THREE.Mesh | undefined;
-      if (mold) mold.rotation.z = t * 2.2;
-      if (billet) {
-        const u = (t * 0.45) % 1;
-        const carry = u < 0.45 ? 0 : Math.min(1, (u - 0.45) / 0.4);
-        billet.position.x = -0.35 + carry * 0.73;
-        billet.position.y = 1.56 + Math.sin(carry * Math.PI) * 0.24;
-        (billet.material as THREE.MeshBasicMaterial).color.set(u > 0.3 ? '#64f8ff' : '#ff8c28');
+      if (showA && subA) {
+        const mold = subA.getObjectByName('mold');
+        const gather = subA.getObjectByName('gather') as THREE.Mesh | undefined;
+        if (mold) mold.rotation.z = t * 2.4;
+        if (gather) {
+          const u = (t * 0.36) % 1;
+          const stretch = u < 0.5 ? u / 0.5 : 1;
+          const carry = u < 0.55 ? 0 : Math.min(1, (u - 0.55) / 0.35);
+          gather.position.x = -0.34 + carry * 0.70;
+          gather.position.y = 1.54 + Math.sin(carry * Math.PI) * 0.22;
+          gather.scale.set(1 - stretch * 0.16, 0.72 + stretch * 1.05, 1 - stretch * 0.16);
+          (gather.material as THREE.MeshBasicMaterial).color.set(stretch > 0.6 ? '#64f8ff' : '#ff8c28');
+        }
+      } else if (subB) {
+        const ingot = subB.getObjectByName('ingot') as THREE.Mesh | undefined;
+        const steam = subB.getObjectByName('quench-steam') as THREE.Mesh | undefined;
+        const u = (t * 0.36) % 1;
+        if (ingot) {
+          if (u < 0.48) {
+            const dip = Math.sin(Math.min(1, u / 0.48) * Math.PI);
+            ingot.position.set(0, 1.58 - dip * 0.16, 0.22);
+          } else {
+            const lift = Math.min(1, (u - 0.48) / 0.38);
+            ingot.position.set(lift * 0.34, 1.48 + lift * 0.30, 0.22);
+          }
+          (ingot.material as THREE.MeshBasicMaterial).color.set(u > 0.32 ? '#64f8ff' : '#ff8c28');
+        }
+        if (steam) {
+          const sf = (t * 1.2) % 1;
+          steam.visible = u > 0.15 && u < 0.55;
+          steam.position.y = 1.46 + sf * 0.24;
+          steam.scale.setScalar(0.75 + sf * 0.9);
+          (steam.material as THREE.MeshBasicMaterial).opacity = (1 - sf) * 0.65;
+        }
       }
     } else if (kind === 'armory') {
-      const arm = rig.getObjectByName('hammer-arm');
-      const plate = rig.getObjectByName('hot-plate') as THREE.Mesh | undefined;
-      const swing = Math.sin(t * 5.2);
-      if (arm) arm.rotation.z = -0.42 - Math.max(0, swing) * 0.72;
-      if (plate) {
-        const hit = swing > 0.85;
-        (plate.material as THREE.MeshBasicMaterial).color.set(hit ? '#fff6c2' : '#ff8c30');
+      if (showA && subA) {
+        const u = (t * 0.34) % 1;
+        const lift = u > 0.78 ? (u - 0.78) / 0.22 : 0;
+        const placePart = (name: string, start: number, fx: number, tx: number) => {
+          const obj = subA.getObjectByName(name);
+          if (!obj) return;
+          const p = Math.max(0, Math.min(1, (u - start) / 0.22));
+          obj.position.set(fx + (tx - fx) * p, 1.02 + Math.sin(p * Math.PI) * 0.14 + lift * 0.42, 0.36);
+        };
+        placePart('part-shaft', 0.0, -0.46, -0.14);
+        placePart('part-collar', 0.24, -0.02, 0.03);
+        placePart('part-tip', 0.48, 0.44, 0.16);
+      } else if (subB) {
+        const hammer = subB.getObjectByName('hammer-arm');
+        const plateL = subB.getObjectByName('plate-l') as THREE.Mesh | undefined;
+        const plateR = subB.getObjectByName('plate-r') as THREE.Mesh | undefined;
+        const beat = Math.sin(t * 4.4);
+        const sideRight = Math.sin(t * 2.2) >= 0;
+        if (hammer) {
+          hammer.position.x = sideRight ? 0.15 : -0.15;
+          hammer.rotation.x = -0.35 + Math.max(0, beat) * 0.68;
+        }
+        const hit = beat > 0.82;
+        if (plateL) {
+          plateL.scale.y = hit && !sideRight ? 0.6 : 1;
+          (plateL.material as THREE.MeshBasicMaterial).color.set(hit && !sideRight ? '#fff6c2' : '#ff8c30');
+        }
+        if (plateR) {
+          plateR.scale.y = hit && sideRight ? 0.6 : 1;
+          (plateR.material as THREE.MeshBasicMaterial).color.set(hit && sideRight ? '#fff6c2' : '#ff8c30');
+        }
       }
     } else if (kind === 'waystation') {
-      const cA = rig.getObjectByName('crate-a');
-      const cB = rig.getObjectByName('crate-b');
-      const lever = rig.getObjectByName('pump-lever');
-      const tube = rig.getObjectByName('flux-tube');
-      const u = (t * 0.55) % 1;
-      if (cA) cA.position.x = -u * 0.34;
-      if (cB) cB.position.x = ((u + 0.5) % 1) * 0.34;
-      if (lever) lever.rotation.z = Math.sin(t * 3.8) * 0.48;
-      if (tube) tube.scale.y = 0.45 + (Math.sin(t * 3.8) * 0.5 + 0.5) * 0.75;
+      if (showA && subA) {
+        const crate = subA.getObjectByName('sort-crate') as THREE.Mesh | undefined;
+        if (crate) {
+          const cycle = (t * 0.55) % 2;
+          const goRight = cycle >= 1;
+          const u = cycle % 1;
+          crate.position.set((goRight ? 1 : -1) * u * 0.34, 1.01 + Math.sin(u * Math.PI) * 0.10, 0.34);
+          (crate.material as THREE.MeshBasicMaterial).color.set(goRight ? '#ff7ad9' : '#7ef0e4');
+        }
+      } else if (subB) {
+        const lever = subB.getObjectByName('pump-lever');
+        const liquid = subB.getObjectByName('flux-liquid');
+        const s = Math.sin(t * 3.8);
+        if (lever) lever.rotation.x = s * 0.52;
+        if (liquid) {
+          const lvl = 0.25 + (s * 0.5 + 0.5) * 0.72;
+          liquid.scale.y = lvl;
+          liquid.position.y = 0.94 + lvl * 0.15;
+        }
+      }
     } else {
-      for (let i = 0; i < 3; i++) {
-        const beam = rig.getObjectByName(`spire-beam-${i}`) as THREE.Mesh | undefined;
-        if (beam) {
-          const pulse = 0.35 + 0.6 * Math.max(0, Math.sin(t * 3.6 - i * 1.1));
-          (beam.material as THREE.MeshBasicMaterial).opacity = pulse;
+      if (showA && subA) {
+        const step = (t * 0.55) % 4;
+        for (let i = 0; i < 3; i++) {
+          const lens = subA.getObjectByName(`lens-${i}`);
+          const beam = subA.getObjectByName(`align-beam-${i}`) as THREE.Mesh | undefined;
+          const lit = step >= i + 0.3;
+          if (lens) lens.visible = lit;
+          if (beam) {
+            beam.visible = lit;
+            (beam.material as THREE.MeshBasicMaterial).opacity = step > 3.1 ? 0.98 : 0.72;
+          }
+        }
+      } else if (subB) {
+        const step = (t * 0.55) % 4;
+        for (let i = 0; i < 3; i++) {
+          const cell = subB.getObjectByName(`cell-${i}`);
+          const bar = subB.getObjectByName(`conduit-${i}`) as THREE.Mesh | undefined;
+          const lit = step >= i + 0.3;
+          if (cell) cell.visible = lit;
+          if (bar) {
+            (bar.material as THREE.MeshBasicMaterial).color.set(lit ? '#7ef0e4' : '#264454');
+          }
         }
       }
     }

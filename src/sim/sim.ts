@@ -858,7 +858,8 @@ export class Simulation {
         effect = 'Vent capped — Fuel geyser active (+4 Fuel/s for 45s)';
         break;
       }
-      case 'field-cipher-relic': {
+      case 'field-cipher-relic':
+      case 'field-cipher-timing': {
         const node = targetKind === 'node' ? this.nodeById(targetId) : undefined;
         if (node && isRelicKind(node.kind) && node.amount > 0) {
           node.amount = 0;

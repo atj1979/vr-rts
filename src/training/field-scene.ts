@@ -18,21 +18,35 @@ import { fieldDrillMeta, type FieldAudioCue, type FieldDrillId, type FieldDrillM
 function defaultFieldCue(mech: FieldMechanic): FieldAudioCue {
   if (mech === 'rivets') return 'rivet';
   if (mech === 'stakes') return 'stake';
+  if (mech === 'cipher-timing') return 'cipher';
   return mech;
 }
 import type { TrainingScene } from './scenes.ts';
 import type { WorkshopRoom } from './rooms.ts';
 import { disposeTree } from './props.ts';
 
-const GRAB_RADIUS = 0.18;
+const GRAB_RADIUS = 0.22;
 const HIT_RADIUS = 0.17;
 const VALVE_HINGE = new THREE.Vector3(0.28, 1.34, -0.55);
 const VALVE_ARM_LEN = 0.13;
 const VALVE_Y_MIN = 1.22;
 const VALVE_Y_MAX = 1.46;
 const VALVE_HOME_Y = 1.44;
+const CIPHER_CENTER = new THREE.Vector3(0, 1.46, -0.60);
+const CIPHER_RADII = [0.27, 0.20, 0.13] as const;
+const DISH_PIVOT = new THREE.Vector3(-0.18, 1.38, -0.52);
 const _zAxis = new THREE.Vector3(0, 0, 1);
+const _yAxis = new THREE.Vector3(0, 1, 0);
 const _armDir = new THREE.Vector3();
+const _tmpA = new THREE.Vector3();
+const _tmpB = new THREE.Vector3();
+
+function normalizeAngle(a: number): number {
+  let r = a % (Math.PI * 2);
+  if (r > Math.PI) r -= Math.PI * 2;
+  if (r < -Math.PI) r += Math.PI * 2;
+  return r;
+}
 
 interface FieldItem {
   id: string;
@@ -366,6 +380,21 @@ export class FieldScene implements TrainingScene {
   private boulderMesh: THREE.Object3D | null = null;
   private boulderPulse = 0;
   private valveArm: THREE.Mesh | null = null;
+  private valveNeedle: THREE.Group | null = null;
+  private valvePressure = 0;
+  private valveSteamMat: THREE.MeshBasicMaterial | null = null;
+  private plungerHandle: THREE.Object3D | null = null;
+  private plungerPressT = 0;
+  private toolHalo: THREE.Mesh | null = null;
+  private cipherBeam: THREE.Mesh | null = null;
+  private cipherBracketMat: THREE.MeshBasicMaterial | null = null;
+  private cipherRingHolder: string | null = null;
+  private cipherRingIndex = 0;
+  private cipherCelebrateT = 0;
+  private cipherMissFlash = 0;
+  private dishBeam: THREE.Mesh | null = null;
+  private dishLockT = 0;
+  private spliceCables: { mesh: THREE.Mesh; anchor: THREE.Vector3; leadId: string }[] = [];
   private rivetHatch: THREE.Mesh | null = null;
   private wardenVisorMat: THREE.MeshStandardMaterial | null = null;
   private cooldown = 0;
@@ -586,6 +615,7 @@ export class FieldScene implements TrainingScene {
       stem.position.y = 0.085;
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.028, 0.032), makeMat('#ff4438', '#ff2214', 1.05));
       handle.position.y = 0.125;
+      this.plungerHandle = handle;
       det.add(box, trim, stem, handle);
       det.position.set(0.36, 1.225, -0.42);
       this.addItem({ id: 'detonator', role: 'socket', obj: det, home: det.position.clone(), holder: null, done: false, progress: 0, primary: false, group: 'detonator' });
@@ -644,8 +674,9 @@ export class FieldScene implements TrainingScene {
       this.root.add(nozzleGlow);
       this.coreGlows.push(vent);
 
-      // Steam rings rising from wellhead nozzle
+      // Steam rings rising from wellhead nozzle (tint cyan once collar caps the vent)
       const steamMat = new THREE.MeshBasicMaterial({ color: '#ffd9b0', transparent: true, opacity: 0.38, depthWrite: false });
+      this.valveSteamMat = steamMat;
       for (let i = 0; i < 3; i++) {
         const sr = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.014, 5, 16), steamMat);
         sr.rotation.x = Math.PI / 2;
@@ -695,7 +726,14 @@ export class FieldScene implements TrainingScene {
       dial.position.set(0.28, 1.56, -0.55);
       const face = new THREE.Mesh(new THREE.CircleGeometry(0.044, 14), makeMat('#1b2e3a', '#45f086', 0.55));
       face.position.set(0.28, 1.56, -0.535);
-      this.root.add(post, hub, dial, face);
+      const needlePivot = new THREE.Group();
+      needlePivot.position.set(0.28, 1.56, -0.53);
+      const needleBar = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.036, 0.006), makeMat('#ff5a3c', '#ff3d1a', 1.0));
+      needleBar.position.y = 0.014;
+      needlePivot.add(needleBar);
+      needlePivot.rotation.z = 1.1;
+      this.valveNeedle = needlePivot;
+      this.root.add(post, hub, dial, face, needlePivot);
 
       // Pivoting arm rod connecting VALVE_HINGE to the T-bar valve handle
       const armGeo = new THREE.CylinderGeometry(0.013, 0.015, 1, 8);
@@ -727,32 +765,69 @@ export class FieldScene implements TrainingScene {
       return;
     }
 
-    // 5. CIPHER: 3 concentric glowing Aegis rings sized cleanly inside viewport + 12 o'clock chevron
-    if (mech === 'cipher') {
+    // 5. CIPHER (A = rotatable dial turning, B = spinning safe-cracker timing lock)
+    if (mech === 'cipher' || mech === 'cipher-timing') {
       const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.05, 8), makeMat('#2f3640', '#000000', 0, 0.5, 0.75));
       stand.position.set(0, 1.205, -0.60);
       this.root.add(stand);
-      const chevron = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.055, 3), makeMat('#ffe066', '#ffb84d', 1.1));
+
+      const chevron = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.06, 3), makeMat('#ffe066', '#ffb84d', 1.2));
       chevron.rotation.z = Math.PI;
-      chevron.position.set(0, 1.78, -0.60);
+      chevron.position.set(0, 1.79, -0.60);
       this.root.add(chevron);
 
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), makeMat('#ffe066', '#e6b15a', 1.05));
-      core.position.set(0, 1.46, -0.60);
+      const sightline = new THREE.Mesh(
+        new THREE.BoxGeometry(0.008, 0.30, 0.006),
+        new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.45 }),
+      );
+      sightline.position.set(0, 1.62, -0.59);
+      this.root.add(sightline);
+
+      if (mech === 'cipher-timing') {
+        const bracketMat = new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+        this.cipherBracketMat = bracketMat;
+        const winArc = new THREE.Mesh(new THREE.RingGeometry(0.29, 0.325, 16, 1, Math.PI / 2 - 0.32, 0.64), bracketMat);
+        winArc.position.set(0, 1.46, -0.585);
+        this.root.add(winArc);
+      }
+
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), makeMat('#ffe066', '#e6b15a', 1.1));
+      core.position.copy(CIPHER_CENTER);
       this.root.add(core);
       this.coreGlows.push(core);
 
-      const radii = [0.15, 0.21, 0.27];
-      radii.forEach((r, i) => {
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.022, 0.04, 0.75, 10),
+        new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.85, depthWrite: false }),
+      );
+      beam.position.set(0, 1.84, -0.60);
+      beam.visible = false;
+      this.root.add(beam);
+      this.cipherBeam = beam;
+
+      // Outer (0) -> Middle (1) -> Inner (2)
+      CIPHER_RADII.forEach((r, i) => {
         const ring = new THREE.Group();
-        const torus = new THREE.Mesh(new THREE.TorusGeometry(r, 0.017, 6, 24), makeMat('#7ef0e4', '#3ad0c4', 0.72));
-        const notch = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.06, 0.036), makeMat('#ffe066', '#ffb84d', 1.05));
-        notch.position.set(0, r, 0);
+        const torus = new THREE.Mesh(
+          new THREE.TorusGeometry(r, 0.017, 6, 28),
+          makeMat('#245864', '#163844', 0.45, 0.35, 0.45),
+        );
+        torus.name = 'ring-torus';
+        const notch = new THREE.Mesh(
+          new THREE.BoxGeometry(0.056, 0.072, 0.042),
+          makeMat('#ffe066', '#ffb84d', 1.2),
+        );
+        notch.name = 'ring-notch';
+        notch.position.set(0, r, 0.008);
         ring.add(torus, notch);
-        ring.rotation.z = (i + 1) * 1.1;
-        ring.position.set(0, 1.46, -0.60);
-        this.addItem({ id: `ring-${i}`, role: 'socket', obj: ring, home: ring.position.clone(), holder: null, done: false, progress: ring.rotation.z, primary: i === 0 });
+        const startAng = (i % 2 === 0 ? 1 : -1) * (1.25 + i * 0.55);
+        ring.rotation.z = startAng;
+        ring.position.copy(CIPHER_CENTER);
+        this.addItem({ id: `ring-${i}`, role: 'socket', obj: ring, home: ring.position.clone(), holder: null, done: false, progress: startAng, primary: i === 0 });
       });
+      this.cipherRingIndex = 0;
+      this.cipherRingHolder = null;
+      this.paintCipherRings();
       return;
     }
 
@@ -786,14 +861,27 @@ export class FieldScene implements TrainingScene {
       ];
       colors.forEach(([col, em], i) => {
         const y = 1.50 - i * 0.16;
+        const anchor = new THREE.Vector3(-0.36, y, -0.56);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.05, 8), makeMat('#5a6878', '#141c24', 0.2, 0.45, 0.5));
+        post.rotation.x = Math.PI / 2;
+        post.position.copy(anchor);
+        this.root.add(post);
+
         const lead = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), makeMat(col, em, 0.9));
         lead.position.set(-0.28, y, -0.48);
         this.addItem({ id: `lead-${i}`, role: 'grabbable', obj: lead, home: lead.position.clone(), holder: null, done: false, progress: 0, primary: i === 0, group: `c${i}` });
+
+        const cableGeo = new THREE.CylinderGeometry(0.011, 0.011, 1, 6);
+        cableGeo.rotateX(Math.PI / 2);
+        const cable = new THREE.Mesh(cableGeo, makeMat(col, em, 0.55));
+        this.root.add(cable);
+        this.spliceCables.push({ mesh: cable, anchor, leadId: `lead-${i}` });
 
         const term = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.015, 6, 14), makeMat(col, em, 0.9));
         term.position.set(0.22, y, -0.58);
         this.addItem({ id: `term-${i}`, role: 'socket', obj: term, home: term.position.clone(), holder: null, done: false, progress: 0, primary: i === 0, group: `c${i}` });
       });
+      this.syncSpliceCables();
       const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), makeMat('#45f086', '#22d062', 1.0));
       core.position.set(-0.34, 1.24, -0.38);
       this.addItem({ id: 'starter-core', role: 'grabbable', obj: core, home: core.position.clone(), holder: null, done: false, progress: 0, primary: false, group: 'core' });
@@ -868,15 +956,19 @@ export class FieldScene implements TrainingScene {
       return;
     }
 
-    // 10. DISH: Articulated tripod surveyor stand under parabolic ribbed dish + target lock rings
+    // 10. DISH: Permanently tripod-mounted gimbal dish with live cyan telemetry aim beam
     const tripodMat = makeMat('#58687a', '#16202c', 0.2, 0.48, 0.35);
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2 + 0.5;
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.28, 6), tripodMat);
-      leg.position.set(-0.18 + Math.cos(a) * 0.08, 1.29, -0.52 + Math.sin(a) * 0.08);
+      leg.position.set(DISH_PIVOT.x + Math.cos(a) * 0.08, 1.29, DISH_PIVOT.z + Math.sin(a) * 0.08);
       leg.rotation.set(Math.sin(a) * 0.38, 0, -Math.cos(a) * 0.38);
       this.root.add(leg);
     }
+    const gimbal = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), makeMat('#d4aa5a', '#442c08', 0.28, 0.35, 0.55));
+    gimbal.position.copy(DISH_PIVOT);
+    this.root.add(gimbal);
+
     const dish = new THREE.Group();
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.08, 0.12, 14), makeMat('#b8d2e6', '#3a8c92', 0.34, 0.32, 0.45));
     const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 18), makeMat('#d4aa5a', '#442c08', 0.28, 0.35, 0.45));
@@ -885,8 +977,17 @@ export class FieldScene implements TrainingScene {
     const feed = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 6), makeMat('#7ef0e4', '#3ad0c4', 0.95));
     feed.position.y = 0.16;
     dish.add(bowl, rimRing, feed);
-    dish.position.set(-0.18, 1.38, -0.52);
-    this.addItem({ id: 'dish', role: 'grabbable', obj: dish, home: dish.position.clone(), holder: null, done: false, progress: 0, primary: true });
+    dish.position.copy(DISH_PIVOT);
+    this.addItem({ id: 'dish', role: 'grabbable', obj: dish, home: DISH_PIVOT.clone(), holder: null, done: false, progress: 0, primary: true });
+
+    const beamGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 8);
+    const beam = new THREE.Mesh(
+      beamGeo,
+      new THREE.MeshBasicMaterial({ color: '#64f8ff', transparent: true, opacity: 0.72, depthWrite: false }),
+    );
+    this.dishBeam = beam;
+    this.root.add(beam);
+    this.aimDishToward(new THREE.Vector3(0.06, 1.56, -0.58));
 
     const targets: [number, number, number][] = [
       [0.2, 1.54, -0.58],
@@ -899,6 +1000,77 @@ export class FieldScene implements TrainingScene {
       beacon.visible = i === 0;
       this.addItem({ id: `band-${i}`, role: 'socket', obj: beacon, home: beacon.position.clone(), holder: null, done: false, progress: 0, primary: i === 0 });
     });
+  }
+
+  private ensureToolHalo(): void {
+    const mech = this.fieldMeta.mechanic;
+    if (mech !== 'slice' && mech !== 'dig' && mech !== 'rivets' && mech !== 'weld' && mech !== 'stakes') return;
+    if (this.toolHalo) return;
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.11, 0.012, 6, 20),
+      new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.75, depthWrite: false }),
+    );
+    halo.rotation.x = Math.PI / 2;
+    this.toolHalo = halo;
+    this.root.add(halo);
+  }
+
+  private paintCipherRings(): void {
+    const rings = this.items.filter((it) => it.id.startsWith('ring-'));
+    rings.forEach((it, i) => {
+      it.primary = !it.done && i === this.cipherRingIndex;
+      const torus = it.obj.getObjectByName('ring-torus') as THREE.Mesh | undefined;
+      if (!torus) return;
+      const mat = torus.material as THREE.MeshStandardMaterial;
+      if (it.done) {
+        mat.color.set('#ffe066');
+        mat.emissive.set('#ffb84d');
+        mat.emissiveIntensity = 1.25;
+      } else if (i === this.cipherRingIndex) {
+        mat.color.set('#7ef0e4');
+        mat.emissive.set('#28e0d0');
+        mat.emissiveIntensity = 1.05;
+      } else {
+        mat.color.set('#245864');
+        mat.emissive.set('#12323c');
+        mat.emissiveIntensity = 0.35;
+      }
+    });
+  }
+
+  private syncSpliceCables(): void {
+    for (const c of this.spliceCables) {
+      const lead = this.items.find((it) => it.id === c.leadId);
+      if (!lead) continue;
+      _tmpA.subVectors(lead.obj.position, c.anchor);
+      const len = _tmpA.length();
+      if (len < 1e-4) {
+        c.mesh.visible = false;
+        continue;
+      }
+      c.mesh.visible = true;
+      c.mesh.position.copy(c.anchor).addScaledVector(_tmpA, 0.5);
+      c.mesh.scale.set(1, 1, len);
+      _tmpA.multiplyScalar(1 / len);
+      c.mesh.quaternion.setFromUnitVectors(_zAxis, _tmpA);
+    }
+  }
+
+  private aimDishToward(target: THREE.Vector3): void {
+    const dish = this.items.find((it) => it.id === 'dish');
+    if (!dish) return;
+    dish.obj.position.copy(DISH_PIVOT);
+    _tmpA.subVectors(target, DISH_PIVOT);
+    if (_tmpA.y < 0.04) _tmpA.y = 0.04;
+    if (_tmpA.lengthSq() < 1e-4) _tmpA.set(0, 1, 0);
+    _tmpA.normalize();
+    dish.obj.quaternion.setFromUnitVectors(_yAxis, _tmpA);
+    if (this.dishBeam) {
+      const len = 0.68;
+      this.dishBeam.position.copy(DISH_PIVOT).addScaledVector(_tmpA, len * 0.5);
+      this.dishBeam.scale.set(1, len, 1);
+      this.dishBeam.quaternion.setFromUnitVectors(_yAxis, _tmpA);
+    }
   }
 
   private nextOpen(role: 'grabbable' | 'socket', group?: string): FieldItem | undefined {
@@ -948,7 +1120,23 @@ export class FieldScene implements TrainingScene {
         it.obj.position.copy(it.home);
       }
     }
+    if (this.fieldMeta.mechanic === 'cipher' || this.fieldMeta.mechanic === 'cipher-timing') {
+      this.cipherRingIndex = 0;
+      this.cipherRingHolder = null;
+      if (this.cipherBeam) this.cipherBeam.visible = false;
+      this.items.filter((it) => it.id.startsWith('ring-')).forEach((it, i) => {
+        const startAng = (i % 2 === 0 ? 1 : -1) * (1.25 + i * 0.55 + this.waveCount * 0.3);
+        it.obj.rotation.z = startAng;
+        it.progress = startAng;
+      });
+      this.paintCipherRings();
+    }
+    if (this.fieldMeta.mechanic === 'charge' && this.plungerHandle) {
+      this.plungerHandle.position.y = 0.125;
+      this.plungerPressT = 0;
+    }
     if (this.fieldMeta.mechanic === 'dish') {
+      this.dishLockT = 0;
       this.items.filter((it) => it.role === 'socket').forEach((it, i) => { it.obj.visible = i === 0; });
     }
     if (this.fieldMeta.mechanic === 'rivets') {
@@ -976,6 +1164,25 @@ export class FieldScene implements TrainingScene {
     if (this.boulderMesh && this.boulderPulse > 0) {
       this.boulderPulse = Math.max(0, this.boulderPulse - dt * 2.5);
       this.boulderMesh.scale.setScalar(1 + this.boulderPulse * 0.18);
+    }
+    if (this.plungerHandle && this.plungerPressT > 0) {
+      this.plungerPressT = Math.max(0, this.plungerPressT - dt);
+      this.plungerHandle.position.y = this.plungerPressT > 0 ? 0.095 : 0.125;
+    } else if (this.plungerHandle && this.fieldMeta.mechanic === 'charge') {
+      this.plungerHandle.position.y = THREE.MathUtils.lerp(this.plungerHandle.position.y, 0.125, Math.min(1, dt * 8));
+    }
+    if (this.cipherCelebrateT > 0) {
+      this.cipherCelebrateT -= dt;
+      if (this.cipherCelebrateT <= 0) {
+        if (this.cipherBeam) this.cipherBeam.visible = false;
+        this.resetWave();
+      }
+    }
+    if (this.cipherMissFlash > 0) {
+      this.cipherMissFlash = Math.max(0, this.cipherMissFlash - dt);
+    }
+    if (this.cipherBracketMat) {
+      this.cipherBracketMat.color.set(this.cipherMissFlash > 0 ? '#ff5a3c' : '#ffe066');
     }
     for (const s of this.steamRings) {
       const f = (this.time * 0.7 + s.phase) % 1;
@@ -1021,8 +1228,9 @@ export class FieldScene implements TrainingScene {
 
     const mech = this.fieldMeta.mechanic;
 
-    // Handle grabbing and moving grabbables
+    // Handle grabbing and moving grabbables (except permanently tripod-mounted `dish`)
     for (const { sample: h, pos: hPos } of localHands) {
+      if (mech === 'dish') continue;
       const holding = this.items.find((it) => it.holder === h.id);
       if (holding) {
         if (h.releaseDown || !h.grabHeld) {
@@ -1104,18 +1312,33 @@ export class FieldScene implements TrainingScene {
       }
     }
 
-    // Run mechanic-specific completion logic (works with held tool OR direct hand touch for easy touch/VR play!)
+    // Pulsing golden pickup halo around unheld primary tools so tool-first affordance is obvious
+    this.ensureToolHalo();
+    if (this.toolHalo) {
+      const primaryTool = this.items.find((it) => it.role === 'grabbable' && it.primary && !it.done && it.obj.visible);
+      if (primaryTool && !primaryTool.holder) {
+        this.toolHalo.visible = true;
+        this.toolHalo.position.set(primaryTool.obj.position.x, primaryTool.obj.position.y - 0.04, primaryTool.obj.position.z);
+        this.toolHalo.scale.setScalar(0.92 + Math.sin(this.time * 5.2) * 0.14);
+      } else {
+        this.toolHalo.visible = false;
+      }
+    }
+
+    // Held-tool positions (enforced on tool drills so players actually use the tool!)
+    const toolPoints: THREE.Vector3[] = [];
+    for (const it of this.items) {
+      if (it.role === 'grabbable' && it.holder) toolPoints.push(it.obj.position);
+    }
     const activePoints: THREE.Vector3[] = localHands
       .filter(({ sample: h }) => h.grabHeld || h.grabDown)
       .map(({ pos }) => pos);
-    for (const it of this.items) {
-      if (it.role === 'grabbable' && it.holder) activePoints.push(it.obj.position);
-    }
+    for (const pt of toolPoints) activePoints.push(pt);
 
     if (mech === 'slice' && this.cooldown <= 0) {
       for (const vine of this.items) {
         if (vine.role !== 'socket' || vine.done) continue;
-        if (activePoints.some((pt) => pt.distanceTo(vine.obj.position) < HIT_RADIUS)) {
+        if (toolPoints.some((pt) => pt.distanceTo(vine.obj.position) < HIT_RADIUS)) {
           vine.done = true;
           vine.obj.visible = false;
           this.pop(vine.obj.position, '#7ef0e4');
@@ -1149,6 +1372,7 @@ export class FieldScene implements TrainingScene {
           localHands.some(({ sample: h, pos }) => h.releaseDown && pos.distanceTo(det.obj.position) < HIT_RADIUS * 1.25));
       if (this.cooldown <= 0 && !seamsLeft && det && detTriggered) {
         det.done = true;
+        this.plungerPressT = 0.45;
         this.boulderPulse = 1.0;
         this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 10, 1.45);
         this.award(40, 'detonate');
@@ -1158,7 +1382,7 @@ export class FieldScene implements TrainingScene {
     } else if (mech === 'dig' && this.cooldown <= 0) {
       for (const mound of this.items) {
         if (mound.role !== 'socket' || mound.done) continue;
-        if (activePoints.some((pt) => pt.distanceTo(mound.obj.position) < HIT_RADIUS)) {
+        if (toolPoints.some((pt) => pt.distanceTo(mound.obj.position) < HIT_RADIUS)) {
           mound.progress += 0.52;
           mound.obj.scale.multiplyScalar(0.72);
           this.pop(mound.obj.position, BIOME_THEMES[this.mapId].mid);
@@ -1185,6 +1409,7 @@ export class FieldScene implements TrainingScene {
         collar.done = true;
         collar.holder = null;
         collar.obj.position.copy(seat.obj.position);
+        if (this.valveSteamMat) this.valveSteamMat.color.set('#7ef0e4');
         this.pop(seat.obj.position, '#7ef0e4');
         this.award(30);
         this.cooldown = 0.2;
@@ -1192,25 +1417,53 @@ export class FieldScene implements TrainingScene {
       const green = this.items.find((it) => it.id === 'green-zone');
       const lever = this.items.find((it) => it.id === 'valve-lever');
       if (seat?.done && green && lever && lever.obj.position.distanceTo(green.obj.position) < HIT_RADIUS) {
+        this.valvePressure = Math.min(1, this.valvePressure + 0.34);
         this.pop(green.obj.position, '#45f086');
         this.award(25);
         lever.holder = null;
         lever.obj.position.copy(lever.home);
         this.cooldown = 0.28;
       }
-    } else if (mech === 'cipher' && this.cooldown <= 0) {
-      for (const ring of this.items) {
-        if (ring.role !== 'socket' || ring.done) continue;
-        if (activePoints.some((pt) => pt.distanceTo(ring.obj.position) < 0.34)) {
-          ring.obj.rotation.z = 0;
-          ring.done = true;
-          this.pop(ring.obj.position, '#ffe066');
-          this.award(35);
-          this.cooldown = 0.22;
-          break;
+    } else if (mech === 'cipher' && this.cipherCelebrateT <= 0) {
+      const rings = this.items.filter((it) => it.id.startsWith('ring-'));
+      const active = rings[this.cipherRingIndex];
+      if (active && !active.done) {
+        const radius = CIPHER_RADII[this.cipherRingIndex] ?? 0.2;
+        if (this.cipherRingHolder) {
+          const holder = localHands.find((lh) => lh.sample.id === this.cipherRingHolder);
+          if (!holder || holder.sample.releaseDown || !holder.sample.grabHeld) {
+            this.cipherRingHolder = null;
+          } else {
+            const ang = Math.atan2(-(holder.pos.x - CIPHER_CENTER.x), holder.pos.y - CIPHER_CENTER.y);
+            active.obj.rotation.z = ang;
+            active.progress = ang;
+            if (Math.abs(normalizeAngle(ang)) <= 0.24) {
+              this.lockCipherRing(active, 35, '#ffe066');
+            }
+          }
+        } else {
+          for (const lh of localHands) {
+            if (!lh.sample.grabDown && !lh.sample.grabHeld) continue;
+            const dFromCenter = Math.hypot(lh.pos.x - CIPHER_CENTER.x, lh.pos.y - CIPHER_CENTER.y);
+            if (Math.abs(dFromCenter - radius) < 0.14) {
+              this.cipherRingHolder = lh.sample.id;
+              break;
+            }
+          }
         }
       }
-      if (!this.nextOpen('socket')) this.resetWave();
+    } else if (mech === 'cipher-timing' && this.cipherCelebrateT <= 0) {
+      const rings = this.items.filter((it) => it.id.startsWith('ring-'));
+      const active = rings[this.cipherRingIndex];
+      if (active && !active.done) {
+        const dir = this.cipherRingIndex % 2 === 0 ? 1 : -1;
+        const speed = (1.45 + this.cipherRingIndex * 0.65 + this.waveCount * 0.25) * dir;
+        active.obj.rotation.z += speed * dt;
+        active.progress = active.obj.rotation.z;
+        if (this.cooldown <= 0 && localHands.some((lh) => lh.sample.grabDown)) {
+          this.attemptTimingLock(active);
+        }
+      }
     } else if (mech === 'splice' && this.cooldown <= 0) {
       for (const grp of ['c0', 'c1']) {
         const lead = this.items.find((it) => it.role === 'grabbable' && it.group === grp && !it.done);
@@ -1244,7 +1497,7 @@ export class FieldScene implements TrainingScene {
       }
     } else if (mech === 'rivets' && this.cooldown <= 0) {
       for (const riv of this.items.filter((it) => it.group === 'rivet' && !it.done)) {
-        if (activePoints.some((pt) => pt.distanceTo(riv.obj.position) < HIT_RADIUS)) {
+        if (toolPoints.some((pt) => pt.distanceTo(riv.obj.position) < HIT_RADIUS)) {
           riv.done = true;
           riv.obj.visible = false;
           this.pop(riv.obj.position, '#ff8040');
@@ -1272,7 +1525,7 @@ export class FieldScene implements TrainingScene {
       }
     } else if (mech === 'weld' && this.cooldown <= 0) {
       for (const cl of this.items.filter((it) => it.group === 'clamp' && !it.done)) {
-        if (activePoints.some((pt) => pt.distanceTo(cl.obj.position) < HIT_RADIUS)) {
+        if (toolPoints.some((pt) => pt.distanceTo(cl.obj.position) < HIT_RADIUS)) {
           cl.done = true;
           (cl.obj as THREE.Mesh).material = makeMat('#7ef0e4', '#3ad0c4', 0.9);
           this.pop(cl.obj.position, '#7ef0e4');
@@ -1293,7 +1546,7 @@ export class FieldScene implements TrainingScene {
     } else if (mech === 'stakes' && this.cooldown <= 0) {
       for (const stake of this.items) {
         if (stake.role !== 'socket' || stake.done) continue;
-        if (activePoints.some((pt) => pt.distanceTo(stake.obj.position) < HIT_RADIUS)) {
+        if (toolPoints.some((pt) => pt.distanceTo(stake.obj.position) < HIT_RADIUS)) {
           stake.progress += 0.55;
           stake.obj.position.y -= 0.06;
           this.pop(stake.obj.position, '#45f086');
@@ -1311,22 +1564,73 @@ export class FieldScene implements TrainingScene {
       const dish = this.items.find((it) => it.id === 'dish');
       if (band && dish) {
         band.obj.visible = true;
-        if (dish.obj.position.distanceTo(band.obj.position) < 0.22 || activePoints.some((pt) => pt.distanceTo(band.obj.position) < HIT_RADIUS)) {
-          band.done = true;
-          band.obj.visible = false;
-          this.pop(band.obj.position, '#45f086');
-          this.award(35);
-          this.cooldown = 0.25;
-          const next = this.nextOpen('socket');
-          if (next) next.obj.visible = true;
-          else this.resetWave();
+        const aimHand = localHands.find((lh) => lh.sample.grabHeld || lh.sample.grabDown);
+        if (aimHand) this.aimDishToward(aimHand.pos);
+        // Measure perpendicular distance from live dish beam ray to active orbital ring
+        _tmpA.set(0, 1, 0).applyQuaternion(dish.obj.quaternion).normalize();
+        _tmpB.subVectors(band.obj.position, DISH_PIVOT);
+        const proj = Math.max(0, _tmpB.dot(_tmpA));
+        const perp = _tmpB.addScaledVector(_tmpA, -proj).length();
+        if (perp < 0.14) {
+          this.dishLockT += dt;
+          if (this.dishLockT >= 0.18) {
+            this.dishLockT = 0;
+            band.done = true;
+            band.obj.visible = false;
+            this.pop(band.obj.position, '#45f086');
+            this.award(35, 'dish');
+            this.cooldown = 0.25;
+            const next = this.nextOpen('socket');
+            if (next) next.obj.visible = true;
+            else this.resetWave();
+          }
+        } else {
+          this.dishLockT = Math.max(0, this.dishLockT - dt * 2);
         }
       }
     }
-    if (mech === 'valve') this.syncValveArm();
+    if (mech === 'valve') {
+      this.syncValveArm();
+      if (this.valveNeedle) {
+        const targetRot = 1.1 - this.valvePressure * 2.1;
+        this.valveNeedle.rotation.z = THREE.MathUtils.lerp(this.valveNeedle.rotation.z, targetRot, Math.min(1, dt * 8));
+      }
+    }
+    if (mech === 'splice') this.syncSpliceCables();
   }
 
-  /** Handle direct tap/click pokes (e.g. tapping the detonator plunger, cipher ring, or weld lever). */
+  private lockCipherRing(ring: FieldItem, pts: number, color: string): void {
+    ring.obj.rotation.z = 0;
+    ring.progress = 0;
+    ring.done = true;
+    this.cipherRingHolder = null;
+    this.pop(ring.obj.position, color, 8, 1.15);
+    this.award(pts, 'cipher');
+    this.cipherRingIndex++;
+    this.paintCipherRings();
+    if (!this.nextOpen('socket')) {
+      if (this.cipherBeam) this.cipherBeam.visible = true;
+      this.award(this.fieldMeta.mechanic === 'cipher-timing' ? 45 : 40, 'cipher');
+      this.cipherCelebrateT = 0.35;
+    }
+  }
+
+  private attemptTimingLock(active: FieldItem): void {
+    const err = Math.abs(normalizeAngle(active.obj.rotation.z));
+    if (err <= 0.18) {
+      this.lockCipherRing(active, 40, '#ffe066');
+      this.cooldown = 0.18;
+    } else if (err <= 0.36) {
+      this.lockCipherRing(active, 30, '#7ef0e4');
+      this.cooldown = 0.18;
+    } else {
+      this.cipherMissFlash = 0.24;
+      this.events.push({ kind: 'miss' });
+      this.cooldown = 0.22;
+    }
+  }
+
+  /** Handle direct tap/click pokes (e.g. tapping the detonator plunger, cipher timing lock, or weld lever). */
   poke(worldPoint: THREE.Vector3): void {
     if (this.cooldown > 0) return;
     this.root.worldToLocal(this.localPos.copy(worldPoint));
@@ -1336,25 +1640,17 @@ export class FieldScene implements TrainingScene {
       const det = this.items.find((it) => it.id === 'detonator');
       if (!seamsLeft && det && !det.done && this.localPos.distanceTo(det.obj.position) < HIT_RADIUS * 1.6) {
         det.done = true;
+        this.plungerPressT = 0.45;
         this.boulderPulse = 1.0;
         this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 10, 1.45);
         this.award(40, 'detonate');
         this.cooldown = 0.3;
         this.resetWave();
       }
-    } else if (mech === 'cipher') {
-      for (const ring of this.items) {
-        if (ring.role !== 'socket' || ring.done) continue;
-        if (this.localPos.distanceTo(ring.obj.position) < 0.36) {
-          ring.obj.rotation.z = 0;
-          ring.done = true;
-          this.pop(ring.obj.position, '#ffe066');
-          this.award(35);
-          this.cooldown = 0.22;
-          break;
-        }
-      }
-      if (!this.nextOpen('socket')) this.resetWave();
+    } else if (mech === 'cipher-timing' && this.cipherCelebrateT <= 0) {
+      const rings = this.items.filter((it) => it.id.startsWith('ring-'));
+      const active = rings[this.cipherRingIndex];
+      if (active && !active.done) this.attemptTimingLock(active);
     } else if (mech === 'weld') {
       const clampsDone = !this.items.some((it) => it.group === 'clamp' && !it.done);
       const lever = this.items.find((it) => it.id === 'tension-lever');
@@ -1382,6 +1678,13 @@ export class FieldScene implements TrainingScene {
   }
 
   demoAnchors(): DemoAnchors {
+    if (this.fieldMeta.mechanic === 'dish') {
+      return {
+        from: new THREE.Vector3(-0.22, 1.58, -0.62),
+        to: new THREE.Vector3(0.2, 1.54, -0.58),
+        toAlt: new THREE.Vector3(0.2, 1.54, -0.58),
+      };
+    }
     const tool = this.nextOpen('grabbable') ?? this.items.find((it) => it.role === 'grabbable');
     const target = this.nextOpen('socket') ?? this.items.find((it) => it.role === 'socket');
     return {

@@ -280,8 +280,8 @@ export class CarryScene {
 
       const leftBin = this.makeSlot(meta.socketId, 'primary', SORT_LEFT, true, true);
       const rightBin = this.makeSlot(meta.extraSocketId ?? meta.socketId, 'flux', SORT_RIGHT, false, true);
-      this.tintSortBin(leftBin.object, '#7ef0e4', 'SHARD');
-      this.tintSortBin(rightBin.object, '#ff7ad9', 'FLUX');
+      this.tintSortBin(leftBin.object, '#7ef0e4', 'CRYSTAL');
+      this.tintSortBin(rightBin.object, '#ff7ad9', 'FUEL');
       this.slots.push(leftBin, rightBin);
       return;
     }
