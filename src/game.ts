@@ -73,6 +73,7 @@ import type { DevToolsMenu, DevMatchOptions, DevSandboxOptions } from './ui/dev-
 import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
 import { FpsIndicator } from './ui/fps.ts';
+import { StressLabOverlay } from './ui/stress-lab.ts';
 import {
   evaluateTrial,
   nextTrial,
@@ -363,13 +364,22 @@ export async function boot(root: HTMLElement): Promise<void> {
   const params = new URLSearchParams(location.search);
   const trainParam = params.get('train');
   const devRoute = params.has('dev') || location.hash === '#/dev' || /\/dev(?:\/index\.html)?\/?$/.test(location.pathname);
+  const stressLab = new StressLabOverlay(root, scene);
+  stressLab.onSpawnUnits = (m, count) => session.stressSpawnUnits(m, count);
+  stressLab.onSpawnBuildings = (count) => session.stressSpawnBuildings(count);
+  stressLab.onToggleImmortal = (on) => session.stressSetImmortal(on);
+  stressLab.onReset = () => session.stressReset();
+  stressLab.onExit = () => {
+    stressLab.setActive(false, renderer.xr.isPresenting);
+    applyMode('dev');
+  };
   let mode: AppMode = params.has('gallery')
     ? 'gallery'
     : devRoute
       ? 'dev'
       : trainParam
         ? 'sandbox'
-        : params.has('match') || params.has('harness')
+        : params.has('stress') || params.has('match') || params.has('harness')
           ? 'match'
           : 'menu';
 
@@ -378,6 +388,25 @@ export async function boot(root: HTMLElement): Promise<void> {
     galleryChrome.classList.toggle('hidden', mode !== 'gallery' || presenting);
     sandboxChrome.classList.toggle('hidden', mode !== 'sandbox' || presenting);
     devMenu?.setVisible(mode === 'dev', presenting);
+  };
+
+  const launchStressLab = () => {
+    session.activeDailyDate = null;
+    session.activeTrial = null;
+    session.startMatchWith(
+      {
+        seed: 1979,
+        mapId: 'grand-frontier',
+        mapSize: 512,
+        instantBuild: true,
+        revealMap: true,
+        pauseAi: true,
+        stressMode: true,
+      },
+      'Stress Test Lab · 512×512',
+    );
+    stressLab.setActive(true, renderer.xr.isPresenting);
+    applyMode('match');
   };
 
   const ensureDevMenu = async (): Promise<DevToolsMenu> => {
@@ -397,8 +426,12 @@ export async function boot(root: HTMLElement): Promise<void> {
         };
         instance.onMatch = (opts) => {
           session.activeDailyDate = null;
+          stressLab.setActive(false, renderer.xr.isPresenting);
           session.startMatchWith(opts, `Custom #${opts.seed}`);
           applyMode('match');
+        };
+        instance.onStressLab = () => {
+          launchStressLab();
         };
         instance.setVisible(mode === 'dev', renderer.xr.isPresenting);
         devMenu = instance;
@@ -426,7 +459,10 @@ export async function boot(root: HTMLElement): Promise<void> {
 
   const applyMode = (next: AppMode) => {
     mode = next;
-    if (next !== 'match') sfx.setTension(0);
+    if (next !== 'match') {
+      sfx.setTension(0);
+      if (stressLab.active) stressLab.setActive(false, renderer.xr.isPresenting);
+    }
     controls.inMatch = next === 'match';
     const inMatchDrill = next === 'match' && session.drilling;
     view.table.visible = next === 'match' && !session.drilling;
@@ -640,6 +676,8 @@ export async function boot(root: HTMLElement): Promise<void> {
       freeplay: params.has('freeplay'),
       skipIntro: params.has('skipIntro'),
     });
+  } else if (params.has('stress')) {
+    launchStressLab();
   } else {
     if (params.has('reveal') || params.has('pauseAi') || params.has('seed') || params.has('map') || params.has('twist')) {
       const seedNum = Number(params.get('seed'));
@@ -893,7 +931,15 @@ export async function boot(root: HTMLElement): Promise<void> {
           presenting: renderer.xr.isPresenting,
         };
       }
-      return { mode: 'match', fps: fps.currentFps, perf: fps.summary, mapName: session.mapName, seed: session.seed, ...(session.state() as Record<string, unknown>) };
+      return {
+        mode: 'match',
+        fps: fps.currentFps,
+        perf: fps.summary,
+        stress: stressLab.state(),
+        mapName: session.mapName,
+        seed: session.seed,
+        ...(session.state() as Record<string, unknown>),
+      };
     },
     project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
     projectWorld: (x: number, y: number, z: number) => session.projectWorld(x, y, z),
@@ -954,6 +1000,17 @@ export async function boot(root: HTMLElement): Promise<void> {
       vrDiveSphere.visible = false;
     }
     fps.tick(time, renderer);
+    if (stressLab.active) {
+      stressLab.tick(
+        dt,
+        fps.comfort(session.simStepMs, renderer.xr.isPresenting),
+        session.stressStats(),
+        renderer.xr.isPresenting,
+        renderer.xr.isPresenting ? renderer.xr.getCamera() : camera,
+        xr.pointers,
+        xr.indexTips(),
+      );
+    }
     renderer.render(scene, camera);
   });
 }
@@ -1115,6 +1172,8 @@ class Match {
   onMapChange?: (mapId: MapId, mapSpan?: number) => void;
   private pauseAi = false;
   private revealMap = false;
+  private stressMode = false;
+  simStepMs = 0;
   private strikeOnce = false;
   private nickOnce = false;
   private lastCombatTagAt = -10;
@@ -1263,7 +1322,8 @@ class Match {
     this.seed = opts.seed;
     this.harness.instantBuild = opts.instantBuild;
     this.pauseAi = opts.pauseAi;
-    this.sim.pauseTunnels = opts.pauseAi;
+    this.stressMode = !!opts.stressMode;
+    this.sim.pauseTunnels = opts.pauseAi || this.stressMode;
     this.revealMap = opts.revealMap;
     this.restart(opts.seed, this.mapId, this.mapSize);
     if (!this.activeTrial) {
@@ -2566,6 +2626,9 @@ class Match {
     this.desktop.maxDist = Math.max(4.4, Math.max(this.sim.map.w, this.sim.map.h) * 0.04 * 1.35);
     this.sim.rival = this.rival;
     this.sim.playerFaction = this.playerFaction;
+    this.sim.stressMode = this.stressMode;
+    this.sim.immortalUnits = this.stressMode;
+    this.sim.pauseTunnels = this.pauseAi || this.stressMode;
     this.sfx.setTrenchScale(false);
     this.view.setPlayerSkin(this.playerFaction);
     this.view.setRivalSkin(this.rival === 'aegis' ? 'aegis' : 'varn');
@@ -2605,8 +2668,13 @@ class Match {
     this.menu.close();
     if (this.sim.map.w > 40 || this.sim.map.h > 40) {
       const f = this.sim.map.sites.playerFoundry;
-      this.focusMap(f.x + 1.5, f.z + 1.5);
-      this.desktop.dist = 1.9;
+      if (this.stressMode) {
+        this.focusMap(f.x + 22, f.z + 22);
+        this.desktop.dist = 2.8;
+      } else {
+        this.focusMap(f.x + 1.5, f.z + 1.5);
+        this.desktop.dist = 1.9;
+      }
     }
     this.sfx.select(); this.feel('select');
   }
@@ -3237,9 +3305,34 @@ class Match {
     this.desktop.target.copy(this.view.worldPoint(x, 0.3, z));
   }
 
+  stressSpawnUnits(mode: 'gatherers' | 'fighters' | 'swarm', count: number): number {
+    const f = this.sim.map.sites.playerFoundry;
+    return this.sim.stressSpawnUnits(mode, count, f.x + 22, f.z + 22);
+  }
+
+  stressSpawnBuildings(count: number): number {
+    const f = this.sim.map.sites.playerFoundry;
+    return this.sim.stressSpawnBuildings(count, f.x + 22, f.z + 22);
+  }
+
+  stressSetImmortal(on: boolean): void {
+    this.sim.immortalUnits = on;
+  }
+
+  stressReset(): void {
+    this.sim.stressReset();
+  }
+
+  stressStats(): { totalUnits: number; gathering: number; fighting: number; totalBuildings: number } {
+    return this.sim.stressStats();
+  }
+
   private stepSim(dt: number): void {
+    const t0 = performance.now();
     if (!this.pauseAi) this.ai.update(this.sim, dt);
     this.sim.update(dt);
+    const ms = performance.now() - t0;
+    this.simStepMs = this.simStepMs === 0 ? ms : this.simStepMs * 0.85 + ms * 0.15;
     if (this.strikeOnce && this.sim.winner === null) {
       this.strikeOnce = false;
       const foundry = this.sim.buildings.find((building) => building.alive && building.owner === 0 && building.kind === 'foundry');
@@ -3903,8 +3996,13 @@ class Match {
     this.desktop.maxDist = Math.max(4.4, Math.max(this.sim.map.w, this.sim.map.h) * 0.04 * 1.35);
     if (this.sim.map.w > 40 || this.sim.map.h > 40) {
       const f = this.sim.map.sites.playerFoundry;
-      this.focusMap(f.x + 1.5, f.z + 1.5);
-      this.desktop.dist = 1.9;
+      if (this.stressMode) {
+        this.focusMap(f.x + 22, f.z + 22);
+        this.desktop.dist = 2.8;
+      } else {
+        this.focusMap(f.x + 1.5, f.z + 1.5);
+        this.desktop.dist = 1.9;
+      }
     } else {
       this.desktop.dist = 1.7;
       this.desktop.target.set(0, 0.95, -0.45);

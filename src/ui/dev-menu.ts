@@ -11,6 +11,7 @@ export interface DevMatchOptions {
   instantBuild: boolean;
   revealMap: boolean;
   pauseAi: boolean;
+  stressMode?: boolean;
 }
 
 export interface DevSandboxOptions {
@@ -28,6 +29,7 @@ export class DevToolsMenu {
   onTrain: (sceneId: string, opts: DevSandboxOptions) => void = () => {};
   onGallery: () => void = () => {};
   onMatch: (opts: DevMatchOptions) => void = () => {};
+  onStressLab: () => void = () => {};
   onBack: () => void = () => {};
 
   sandbox: DevSandboxOptions = { freeplay: false, skipIntro: false };
@@ -144,6 +146,7 @@ export class DevToolsMenu {
             </div>
             <div class="dev-btn-row">
               <button type="button" class="primary" id="dev-launch-match" data-testid="dev-launch-match">Launch debug skirmish</button>
+              <button type="button" id="dev-stress-lab" data-testid="dev-stress-lab">Stress Test Lab (512×512)</button>
             </div>
           </div>
         </section>
@@ -170,6 +173,9 @@ export class DevToolsMenu {
     this.root.querySelector('#dev-launch-match')?.addEventListener('click', () => {
       this.readControls();
       this.onMatch({ ...this.matchOpts });
+    });
+    this.root.querySelector('#dev-stress-lab')?.addEventListener('click', () => {
+      this.onStressLab();
     });
   }
 
@@ -206,6 +212,10 @@ export class DevToolsMenu {
       this.onMatch({ ...this.matchOpts });
       return;
     }
+    if (id === 'stress-lab') {
+      this.onStressLab();
+      return;
+    }
     if (id === 'menu') {
       this.onBack();
     }
@@ -228,6 +238,7 @@ export class DevToolsMenu {
       { id: 'gallery', label: 'Asset gallery', color: '#e39b3a' },
       { id: 'freeplay', label: 'Free-play: OFF', color: '#7ef0e4' },
       { id: 'debug-match', label: 'Debug skirmish', color: '#ff9adf' },
+      { id: 'stress-lab', label: 'Stress Lab (512)', color: '#ffe066' },
       { id: 'menu', label: 'Main menu', color: '#e39b3a' },
     ];
     actions.forEach((act, i) => {

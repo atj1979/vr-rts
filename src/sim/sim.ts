@@ -365,6 +365,9 @@ export class Simulation {
   fuelGeysers: { owner: Owner; x: number; z: number; left: number; acc: number }[] = [];
   private fieldCooldowns = new Map<string, number>();
   pauseTunnels = false;
+  /** Developer Stress Test Lab flags: keep spawned armies active without dying. */
+  stressMode = false;
+  immortalUnits = false;
   private nextTunnelAt = TUNNEL_FIRST_AT;
   private nextTunnelId = 1;
   readonly stats = {
@@ -1732,6 +1735,161 @@ export class Simulation {
     return this.unitById(id) ?? this.buildingById(id);
   }
 
+  /** Developer Stress Test Lab: spawn active gatherers/fighters/mixed units (capped safely below Wasm SCRATCH_CAP=512). */
+  stressSpawnUnits(mode: 'gatherers' | 'fighters' | 'swarm', count: number, focusX?: number, focusZ?: number): number {
+    const STRESS_MAX_UNITS = 500;
+    const aliveNow = this.units.reduce((n, u) => n + (u.alive ? 1 : 0), 0);
+    const budget = Math.min(Math.max(0, Math.floor(count)), Math.max(0, STRESS_MAX_UNITS - aliveNow));
+    if (budget <= 0) return 0;
+
+    const pf = this.map.sites.playerFoundry;
+    const cx = focusX ?? pf.x + 12;
+    const cz = focusZ ?? pf.z + 12;
+    const fighterKinds: UnitKind[] = ['dart', 'prism', 'rampart', 'bastion'];
+    let spawned = 0;
+
+    const pickSpot = (baseX: number, baseZ: number, idx: number, spread: number): { x: number; z: number } => {
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const ang = (idx * 2.39996 + attempt * 0.77) % (Math.PI * 2);
+        const rad = 1.5 + ((idx * 0.43 + attempt * 1.1) % spread);
+        const gx = Math.max(2, Math.min(this.map.w - 3, Math.floor(baseX + Math.cos(ang) * rad)));
+        const gz = Math.max(2, Math.min(this.map.h - 3, Math.floor(baseZ + Math.sin(ang) * rad)));
+        if (this.isWalkable(gx, gz)) return { x: gx + 0.5, z: gz + 0.5 };
+      }
+      const fb = this.nearestWalkable(Math.floor(baseX), Math.floor(baseZ));
+      return fb ? { x: fb.x + 0.5, z: fb.z + 0.5 } : { x: pf.x + 4.5, z: pf.z + 4.5 };
+    };
+
+    for (let i = 0; i < budget; i++) {
+      const role: 'gather' | 'fight' =
+        mode === 'gatherers' ? 'gather' : mode === 'fighters' ? 'fight' : i % 3 === 0 ? 'gather' : 'fight';
+      if (role === 'gather') {
+        const owner: Owner = mode === 'swarm' ? ((i % 2) as Owner) : 0;
+        const base = owner === 0 ? this.map.sites.playerFoundry : this.map.sites.aiFoundry;
+        const spot = pickSpot(focusX ?? base.x + 5, focusZ ?? base.z + 5, i + this.nextId, 9);
+        const unit = this.addUnit(owner, 'courier', spot.x, spot.z);
+        const node = this.nearestNode(unit.x, unit.z) ?? this.nodes.find((n) => n.amount > 0) ?? null;
+        if (node) {
+          node.amount = Math.max(node.amount, 50000);
+          unit.order = { type: 'gather', nodeId: node.id };
+          unit.needsPath = true;
+          unit.pathGoalX = node.cx + 1;
+          unit.pathGoalZ = node.cz + 1;
+        }
+        spawned++;
+      } else {
+        const owner: Owner = (i % 2) as Owner;
+        const offsetX = owner === 0 ? -7 : 7;
+        const offsetZ = owner === 0 ? -4 : 4;
+        const spot = pickSpot(cx + offsetX, cz + offsetZ, i + this.nextId, 8);
+        const kind = fighterKinds[(i + this.nextId) % fighterKinds.length];
+        const unit = this.addUnit(owner, kind, spot.x, spot.z);
+        unit.order = { type: 'move', x: cx - offsetX * 0.4, z: cz - offsetZ * 0.4, attackMove: true };
+        unit.needsPath = true;
+        unit.pathGoalX = cx - offsetX * 0.4;
+        unit.pathGoalZ = cz - offsetZ * 0.4;
+        spawned++;
+      }
+    }
+    this.fogDirty = true;
+    return spawned;
+  }
+
+  /** Developer Stress Test Lab: spawn finished active buildings (turrets fire, outposts heal, armories animate). */
+  stressSpawnBuildings(count: number, focusX?: number, focusZ?: number): number {
+    const STRESS_MAX_BUILDINGS = 200;
+    const aliveNow = this.buildings.reduce((n, b) => n + (b.alive ? 1 : 0), 0);
+    const budget = Math.min(Math.max(0, Math.floor(count)), Math.max(0, STRESS_MAX_BUILDINGS - aliveNow));
+    if (budget <= 0) return 0;
+
+    const pf = this.map.sites.playerFoundry;
+    const cx = Math.floor(focusX ?? pf.x + 12);
+    const cz = Math.floor(focusZ ?? pf.z + 12);
+    const kinds: BuildingKind[] = ['spire', 'waystation', 'armory'];
+    let spawned = 0;
+
+    for (let i = 0; i < budget; i++) {
+      const owner: Owner = (i % 2) as Owner;
+      const kind = kinds[(aliveNow + i) % kinds.length];
+      const stat = BUILDING_STATS[kind];
+      let placed = false;
+      for (let r = 2; r <= 34 && !placed; r += 2) {
+        const steps = Math.max(8, r * 4);
+        for (let s = 0; s < steps; s++) {
+          const ang = (s / steps) * Math.PI * 2 + (i * 0.61);
+          const bx = Math.floor(cx + Math.cos(ang) * r);
+          const bz = Math.floor(cz + Math.sin(ang) * r);
+          if (bx < 2 || bz < 2 || bx + stat.w >= this.map.w - 2 || bz + stat.h >= this.map.h - 2) continue;
+          let free = true;
+          for (let z = bz; z < bz + stat.h && free; z++) {
+            for (let x = bx; x < bx + stat.w; x++) {
+              if (this.map.terrainBlocked[z * this.map.w + x] || this.structureAt(x, z)) {
+                free = false;
+                break;
+              }
+            }
+          }
+          if (!free) continue;
+          this.addBuilding(owner, kind, bx, bz, 0);
+          spawned++;
+          placed = true;
+          break;
+        }
+      }
+    }
+    if (spawned > 0) {
+      this.rebuildBlocked();
+      this.fogDirty = true;
+    }
+    return spawned;
+  }
+
+  /** Developer Stress Test Lab: clear spawned entities back to the two starting Command Rigs. */
+  stressReset(): void {
+    this.unitMap.clear();
+    for (const u of this.units) u.alive = false;
+    this.units.length = 0;
+
+    const keepBuildings: Building[] = [];
+    this.buildingMap.clear();
+    for (const b of this.buildings) {
+      if (b.alive && b.kind === 'foundry') {
+        b.hp = BUILDING_STATS.foundry.hp;
+        b.queue.length = 0;
+        b.flash = 0;
+        keepBuildings.push(b);
+        this.buildingMap.set(b.id, b);
+      } else {
+        b.alive = false;
+      }
+    }
+    this.buildings.length = 0;
+    this.buildings.push(...keepBuildings);
+    this.aegisDomes.length = 0;
+    this.fuelGeysers.length = 0;
+    this.events.length = 0;
+    this.winner = null;
+    this.rebuildBlocked();
+    this.fogDirty = true;
+  }
+
+  stressStats(): { totalUnits: number; gathering: number; fighting: number; totalBuildings: number } {
+    let totalUnits = 0;
+    let gathering = 0;
+    let fighting = 0;
+    for (const u of this.units) {
+      if (!u.alive) continue;
+      totalUnits++;
+      if (u.kind === 'courier' || u.order?.type === 'gather' || u.order?.type === 'return') gathering++;
+      else fighting++;
+    }
+    let totalBuildings = 0;
+    for (const b of this.buildings) {
+      if (b.alive) totalBuildings++;
+    }
+    return { totalUnits, gathering, fighting, totalBuildings };
+  }
+
   /** Test hook. */
   debugDamage(id: number, amount: number): void {
     const unit = this.unitById(id);
@@ -2595,7 +2753,12 @@ export class Simulation {
       });
       if (nearPylon) finalAmount *= AEGIS_PYLON_DAMAGE_MUL;
     }
-    target.hp -= finalAmount;
+    if (this.immortalUnits) {
+      const hpMax = this.isUnit(target) ? target.hpMax : BUILDING_STATS[target.kind].hp;
+      target.hp = Math.max(hpMax * 0.15, target.hp - finalAmount);
+    } else {
+      target.hp -= finalAmount;
+    }
     target.flash = 0.14;
     if (!this.isUnit(target)) target.lastHitAt = this.time;
     const hitByOwner = attacker?.owner ?? attackerOwner;
