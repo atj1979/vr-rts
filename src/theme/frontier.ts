@@ -9,8 +9,29 @@
 
 export const GAME_TITLE = 'Shattered Frontier';
 
-/** Who a mesh, tracer, and cue belongs to. Owner 0 is always Redline. */
+/** Who a mesh, tracer, and cue belongs to. Owner 0 is Redline Corps or Aegis Wardens. */
 export type FactionSkin = 'redline' | 'varn' | 'aegis';
+
+/** Playable player faction. */
+export type PlayerFactionId = 'redline' | 'aegis';
+export const PLAYER_FACTION_IDS: readonly PlayerFactionId[] = ['redline', 'aegis'];
+
+export const PLAYER_FACTIONS: Record<PlayerFactionId, { id: PlayerFactionId; skin: FactionSkin; name: string; short: string; color: string }> = {
+  redline: {
+    id: 'redline',
+    skin: 'redline',
+    name: 'Redline Corps',
+    short: 'Redline',
+    color: '#e23b3b',
+  },
+  aegis: {
+    id: 'aegis',
+    skin: 'aegis',
+    name: 'Aegis Wardens',
+    short: 'Aegis',
+    color: '#e6b15a',
+  },
+};
 
 /** The rival the player faces. Temperament (scout / balanced / siege) is separate. */
 export type RivalId = 'varn' | 'aegis';
@@ -46,28 +67,34 @@ export const RIVALS: Record<RivalId, RivalProfile> = {
   },
 };
 
-export const PLAYER_FACTION = {
-  id: 'redline',
-  skin: 'redline' as const,
-  name: 'Redline Corps',
-  short: 'Redline',
-  color: '#e23b3b',
-};
+export const PLAYER_FACTION = PLAYER_FACTIONS.redline;
 
 export function rivalProfile(id: RivalId | null | undefined): RivalProfile {
   return id === 'aegis' ? RIVALS.aegis : RIVALS.varn;
 }
 
-export function skinForOwner(owner: number, rival: RivalId = 'varn'): FactionSkin {
-  return owner === 0 ? 'redline' : rivalProfile(rival).skin;
+export function skinForOwner(
+  owner: number,
+  rival: RivalId = 'varn',
+  playerFaction: PlayerFactionId = 'redline',
+): FactionSkin {
+  return owner === 0 ? PLAYER_FACTIONS[playerFaction].skin : rivalProfile(rival).skin;
 }
 
-export function factionName(owner: number, rival: RivalId = 'varn'): string {
-  return owner === 0 ? PLAYER_FACTION.name : rivalProfile(rival).name;
+export function factionName(
+  owner: number,
+  rival: RivalId = 'varn',
+  playerFaction: PlayerFactionId = 'redline',
+): string {
+  return owner === 0 ? PLAYER_FACTIONS[playerFaction].name : rivalProfile(rival).name;
 }
 
-export function factionShort(owner: number, rival: RivalId = 'varn'): string {
-  return owner === 0 ? PLAYER_FACTION.short : rivalProfile(rival).short;
+export function factionShort(
+  owner: number,
+  rival: RivalId = 'varn',
+  playerFaction: PlayerFactionId = 'redline',
+): string {
+  return owner === 0 ? PLAYER_FACTIONS[playerFaction].short : rivalProfile(rival).short;
 }
 
 /** Internal kiln id stays `lance` / `plate`. These are the Armory doctrines. */

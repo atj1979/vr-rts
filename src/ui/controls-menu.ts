@@ -22,7 +22,7 @@ import { surfacePoint, type SurfacePoint } from '../input/xr.ts';
 import { GUILD_LIVERIES, LIVERY_IDS } from '../sim/defs.ts';
 import { defaultSettings, type GameSettings } from './settings.ts';
 
-export type ControlsScreen = 'pause' | 'settings' | 'audio' | 'vrcam' | 'controls' | 'remap';
+export type ControlsScreen = 'pause' | 'tech' | 'settings' | 'audio' | 'vrcam' | 'controls' | 'remap';
 
 export interface MenuWidget {
   id: string;
@@ -210,6 +210,13 @@ export class ControlsMenu {
       }
       return true;
     }
+    if (this.screen === 'tech') {
+      this.screen = 'pause';
+      this.signature = '';
+      this.draw();
+      return true;
+    }
+
     if (this.screen === 'settings') {
       this.screen = 'pause';
       this.signature = '';
@@ -295,6 +302,12 @@ export class ControlsMenu {
     }
     if (id === 'nav:pause') {
       this.screen = 'pause';
+      this.signature = '';
+      this.draw();
+      return;
+    }
+    if (id === 'nav:tech') {
+      this.screen = 'tech';
       this.signature = '';
       this.draw();
       return;
@@ -535,6 +548,7 @@ export class ControlsMenu {
 
     const titles: Record<ControlsScreen, string> = {
       pause: 'MATCH PAUSED',
+      tech: 'TECH & COUNTERS',
       settings: 'SETTINGS',
       audio: 'AUDIO & FEEL',
       vrcam: 'VR & CAMERA',
@@ -606,7 +620,7 @@ export class ControlsMenu {
         <div class="slate-card">
           <div class="slate-head">
             <h2>Match Paused</h2>
-            <span class="slate-badge">Command Deck</span>
+            <button type="button" class="slate-btn" data-menu="nav:tech" data-testid="pause-tech">Tech Guide</button>
           </div>
           <div class="slate-grid">
             <button type="button" class="slate-tile primary" data-menu="close" data-testid="menu-close">
@@ -625,6 +639,35 @@ export class ControlsMenu {
               <strong>Exit to Title</strong>
               <small>Leave this drop</small>
             </button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (this.screen === 'tech') {
+      this.root.innerHTML = `
+        <div class="slate-card">
+          <div class="slate-head">
+            <h2>Tech &amp; Counters</h2>
+            <button type="button" class="slate-btn" data-menu="nav:pause" data-testid="tech-back">Back</button>
+          </div>
+          <div class="slate-grid">
+            <div class="slate-tile">
+              <strong>Riggers &amp; Economy</strong>
+              <small>Gather, raise halls, repair &amp; wake Dormant Wardens.</small>
+            </div>
+            <div class="slate-tile">
+              <strong>Breach Doctrine</strong>
+              <small>Rifles + Railguns pierce armor · Power: Rail Barrage.</small>
+            </div>
+            <div class="slate-tile">
+              <strong>Bulwark Doctrine</strong>
+              <small>Bulwarks tank Rifles + Siege Mechs · Power: Aegis Dome.</small>
+            </div>
+            <div class="slate-tile">
+              <strong>Field Ops &amp; Core</strong>
+              <small>Point at blooms, boulders, vents or relics [T] for buffs.</small>
+            </div>
           </div>
         </div>`;
       return;
@@ -795,10 +838,20 @@ export class ControlsMenu {
 function layout(profile: ControlProfile, settings: GameSettings, menu: ControlsMenu, totalPages: number): MenuWidget[] {
   if (menu.screen === 'pause') {
     return [
+      { id: 'nav:tech', label: 'Tech Guide', x: 556, y: 24, w: 172, h: 48 },
       { id: 'close', label: 'Resume', sub: 'Return to battle', x: 40, y: 120, w: 330, h: 170, primary: true },
       { id: 'match-restart', label: 'Restart', sub: 'Reset current shard', x: 398, y: 120, w: 330, h: 170 },
       { id: 'nav:settings', label: 'Settings', sub: 'Audio, controls & VR', x: 40, y: 314, w: 330, h: 170 },
       { id: 'match-main', label: 'Exit to Title', sub: 'Leave this drop', x: 398, y: 314, w: 330, h: 170 },
+    ];
+  }
+  if (menu.screen === 'tech') {
+    return [
+      { id: 'nav:pause', label: 'Back', x: 616, y: 24, w: 112, h: 48 },
+      { id: 'nav:pause', label: 'Riggers', sub: 'Gather, build & wake Wardens', x: 40, y: 120, w: 330, h: 170 },
+      { id: 'nav:pause', label: 'Breach', sub: 'Rifles + Railguns · Barrage', x: 398, y: 120, w: 330, h: 170 },
+      { id: 'nav:pause', label: 'Bulwark', sub: 'Armor + Siege · Aegis Dome', x: 40, y: 314, w: 330, h: 170 },
+      { id: 'nav:pause', label: 'Field Ops', sub: 'Point at sites [T] for buffs', x: 398, y: 314, w: 330, h: 170 },
     ];
   }
   if (menu.screen === 'settings') {

@@ -229,6 +229,7 @@ export class Battlefield {
   private barBacks: THREE.InstancedMesh;
   private barCursor = 0;
   private liveries: [GuildLivery, GuildLivery] = [GUILD_LIVERIES.sunburst, GUILD_LIVERIES.amethyst];
+  private playerSkin: FactionSkin = 'redline';
   private rivalSkin: FactionSkin = 'varn';
   private factionMarks = new Map<string, THREE.InstancedMesh>();
   private liverySerial = 0;
@@ -251,6 +252,10 @@ export class Battlefield {
   private scars: Scar[] = [];
   private shardsMesh: THREE.InstancedMesh;
   private shards: Shard[] = [];
+  private tetherBeams: THREE.InstancedMesh;
+  private tetherBeamCursor = 0;
+  private prevTetherBeamCount = 0;
+  private workSparkT = 0;
   private muzzles: THREE.InstancedMesh;
   private muzzleFx: MuzzleFx[] = [];
   private smokeMesh: THREE.InstancedMesh;
@@ -475,6 +480,13 @@ export class Battlefield {
       160,
     );
     this.shardsMesh.name = 'glass-shards';
+    this.tetherBeams = this.makeInstances(
+      new THREE.CylinderGeometry(0.032, 0.032, 1, 5),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.78, depthWrite: false }),
+      48,
+    );
+    this.tetherBeams.name = 'tether-beams';
+    this.tetherBeams.raycast = () => {};
     this.muzzles = this.makeInstances(
       new THREE.OctahedronGeometry(0.16, 0),
       new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.92, depthWrite: false }),
@@ -629,6 +641,10 @@ export class Battlefield {
     this.pings = [];
     this.scars = [];
     this.shards = [];
+    this.tetherBeams.count = 0;
+    this.tetherBeamCursor = 0;
+    this.prevTetherBeamCount = 0;
+    this.workSparkT = 0;
     this.muzzleFx = [];
     this.smokePuffs = [];
     this.damageSmokeT = 0;
@@ -803,6 +819,13 @@ export class Battlefield {
   /** Rival silhouette. Redline is always the player. Call before or after bind(). */
   setRivalSkin(skin: FactionSkin): void {
     this.rivalSkin = skin === 'aegis' ? 'aegis' : 'varn';
+    this.liverySerial++;
+    this.ensureFactionMarks();
+  }
+
+  setPlayerSkin(skin: FactionSkin): void {
+    this.playerSkin = skin === 'aegis' ? 'aegis' : 'redline';
+    this.liverySerial++;
     this.ensureFactionMarks();
   }
 
@@ -1473,6 +1496,7 @@ export class Battlefield {
     }
     this.syncCompass();
     this.syncOrderLines(selected);
+    this.syncDioramaBeams(dt);
     this.syncFx(dt);
     this.tickFlares(dt);
     if (this.table.visible) this.syncDoctrineLever();
@@ -1963,11 +1987,12 @@ export class Battlefield {
         const recoilPitch = pose ? -pose.recoil * 0.22 : 0;
         const y = this.sim.sampleHeight(unit.x, unit.z);
         const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
+        const fallRoll = unit.alive ? 0 : Math.min(Math.PI * 0.48, sink * 1.55) * (unit.id % 2 === 0 ? 1 : -1);
         if (unit.alive) {
           this.pushShadow(unit.x, y, unit.z, unitRingScaleFor(unit.kind) * 1.18);
         }
         _pos.set(unit.x, y - sink * 0.45, unit.z);
-        _euler.set(recoilPitch, renderYaw, 0);
+        _euler.set(recoilPitch, renderYaw, fallRoll);
         _quat.setFromEuler(_euler);
         const s = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
         _scale.setScalar(s);
@@ -2093,10 +2118,11 @@ export class Battlefield {
       cursors.set(key, 0);
     }
     const rival: RivalId = this.rivalSkin === 'aegis' ? 'aegis' : 'varn';
+    const playerF = this.playerSkin === 'aegis' ? 'aegis' : 'redline';
     for (const kind of UNIT_KINDS) {
       for (const unit of this.unitBuckets[kind]) {
         if (!unit.alive) continue;
-        const skin: FactionSkin = unit.kind === 'warden' ? 'aegis' : skinForOwner(unit.owner, rival);
+        const skin: FactionSkin = unit.kind === 'warden' ? 'aegis' : skinForOwner(unit.owner, rival, playerF);
         const key = `${kind}:${skin}`;
         const mesh = this.factionMarks.get(key);
         if (!mesh) continue;
@@ -2178,9 +2204,10 @@ export class Battlefield {
       const recoilPitch = pose ? -pose.recoil * 0.22 : 0;
       const y = this.sim.sampleHeight(unit.x, unit.z);
       const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
+      const fallRoll = unit.alive ? 0 : Math.min(Math.PI * 0.48, sink * 1.55) * (unit.id % 2 === 0 ? 1 : -1);
       const size = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
       slot.root.position.set(unit.x, y - sink * 0.45, unit.z);
-      slot.root.rotation.set(recoilPitch, renderYaw, 0, 'YXZ');
+      slot.root.rotation.set(recoilPitch, renderYaw, fallRoll, 'YXZ');
       slot.root.scale.setScalar(size);
       const flashing = unit.flash > 0;
       const frac = unit.alive && unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
@@ -2256,7 +2283,7 @@ export class Battlefield {
       if (!group) {
         const asset = this.assets.get(kind);
         group = asset ? asset.structure(TEAM[owner] ?? TEAM[0]) : new THREE.Group();
-        const skin = owner === 0 ? 'redline' : this.rivalSkin;
+        const skin = owner === 0 ? this.playerSkin : this.rivalSkin;
         const heraldry = buildStructureHeraldry(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0], skin);
         if (heraldry) group.add(heraldry);
         const paver = buildFactionPaver(kind, owner, TEAM[owner] ?? TEAM[0], HULL[owner] ?? HULL[0], skin);
@@ -2315,11 +2342,42 @@ export class Battlefield {
       ) {
         woundTint(TEAM[owner] ?? TEAM[0], frac, 0, _color);
         paintTeam(group, _color, ghost);
-        paintHullFinish(group, HULL[owner] ?? HULL[0], owner, ghost, owner === 0 ? 'redline' : this.rivalSkin);
+        paintHullFinish(group, HULL[owner] ?? HULL[0], owner, ghost, owner === 0 ? this.playerSkin : this.rivalSkin);
         group.userData.lastOwner = owner;
         group.userData.lastGhost = ghost;
         group.userData.lastWound = woundStep;
         group.userData.lastLivery = this.liverySerial;
+      }
+      // Track nearest enemy target with Spire / Auto-Turret heraldry head
+      if (!ghost && live?.alive && kind === 'spire' && !underBuild && stat?.attackRange) {
+        const bx = cx + w / 2;
+        const bz = cz + h / 2;
+        let bestDistSq = stat.attackRange * stat.attackRange;
+        let targetX: number | null = null;
+        let targetZ: number | null = null;
+        for (const u of this.sim.units) {
+          if (!u.alive || u.owner === owner) continue;
+          if (owner === 0 && !this.sim.cellVisible(0, u.x, u.z)) continue;
+          const dx = u.x - bx;
+          const dz = u.z - bz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestDistSq) {
+            bestDistSq = d2;
+            targetX = u.x;
+            targetZ = u.z;
+          }
+        }
+        const heraldry = group.getObjectByName('faction-heraldry');
+        if (heraldry && targetX !== null && targetZ !== null) {
+          const desired = Math.atan2(targetX - bx, targetZ - bz);
+          const cur = (group.userData.spireYaw as number | undefined) ?? desired;
+          let diff = desired - cur;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const nextYaw = cur + diff * 0.14;
+          group.userData.spireYaw = nextYaw;
+          heraldry.rotation.y = nextYaw;
+        }
       }
       if (!ghost && live?.alive && live.hp < maxHp) {
         const height = crackHeight(frac, true);
@@ -2460,6 +2518,108 @@ export class Battlefield {
       disposeObject(obj);
       this.nodeMeshes.delete(id);
     }
+  }
+
+  private pushTetherBeam(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    hex: string,
+    thick = 1,
+  ): void {
+    if (this.tetherBeamCursor >= 48) return;
+    _start.set(x0, y0, z0);
+    _end.set(x1, y1, z1);
+    _dir.subVectors(_end, _start);
+    const len = _dir.length();
+    if (len < 0.08) return;
+    _pos.addVectors(_start, _end).multiplyScalar(0.5);
+    _quat.setFromUnitVectors(_up, _dir.multiplyScalar(1 / len));
+    const pulse = thick * (0.85 + 0.25 * Math.sin(this.time * 10 + this.tetherBeamCursor));
+    _scale.set(pulse, len, pulse);
+    _matrix.compose(_pos, _quat, _scale);
+    this.tetherBeams.setMatrixAt(this.tetherBeamCursor, _matrix);
+    this.tetherBeams.setColorAt(this.tetherBeamCursor, _color.set(hex));
+    this.tetherBeamCursor++;
+  }
+
+  /** Single-batch extraction beams, welding arcs, and Waystation repair tethers (1 draw call). */
+  private syncDioramaBeams(dt: number): void {
+    this.tetherBeamCursor = 0;
+    this.workSparkT -= dt;
+    const emitSpark = this.workSparkT <= 0;
+    if (emitSpark) this.workSparkT = 0.38;
+    let sparked = false;
+
+    for (const unit of this.sim.units) {
+      if (!unit.alive || unit.kind !== 'courier' || !unit.order) continue;
+      if (unit.anim !== 'gather' && unit.anim !== 'build') continue;
+      if (unit.owner !== 0 && !this.sim.cellVisible(0, unit.x, unit.z)) continue;
+      const uy = this.sim.sampleHeight(unit.x, unit.z) + 0.45;
+      if (unit.order.type === 'gather') {
+        const node = this.sim.nodeById(unit.order.nodeId);
+        if (!node || node.amount <= 0) continue;
+        const tx = node.cx + 1;
+        const tz = node.cz + 1;
+        if ((tx - unit.x) * (tx - unit.x) + (tz - unit.z) * (tz - unit.z) > 11.6) continue;
+        const hex = RESOURCE_COLOR[node.kind];
+        this.pushTetherBeam(unit.x, uy, unit.z, tx, this.sim.sampleHeight(tx, tz) + 0.48, tz, hex, 1.0);
+        if (emitSpark && !sparked) {
+          sparked = true;
+          this.addBurst(tx, tz, 2, hex, 1.3, 0.35);
+        }
+      } else if (unit.order.type === 'build') {
+        const b = this.sim.buildingById(unit.order.buildingId);
+        if (!b || !b.alive) continue;
+        const st = BUILDING_STATS[b.kind];
+        const tx = b.cx + st.w / 2;
+        const tz = b.cz + st.h / 2;
+        if ((tx - unit.x) * (tx - unit.x) + (tz - unit.z) * (tz - unit.z) > 17.6) continue;
+        this.pushTetherBeam(unit.x, uy, unit.z, tx, this.sim.sampleHeight(tx, tz) + 0.65, tz, '#ffe066', 1.1);
+        if (emitSpark && !sparked) {
+          sparked = true;
+          this.addBurst(tx, tz, 2, '#ffe066', 1.4, 0.35);
+        }
+      } else if (unit.order.type === 'harvestFeature') {
+        const f = this.sim.featureById(unit.order.featureId);
+        if (!f || !f.active) continue;
+        const tx = f.cx + 0.5;
+        const tz = f.cz + 0.5;
+        if ((tx - unit.x) * (tx - unit.x) + (tz - unit.z) * (tz - unit.z) > 10.2) continue;
+        const hex = biomeFeatureStyle(this.sim.map.mapId, f.kind).color;
+        this.pushTetherBeam(unit.x, uy, unit.z, tx, this.sim.sampleHeight(tx, tz) + 0.5, tz, hex, 0.95);
+      }
+    }
+
+    for (const b of this.sim.buildings) {
+      if (!b.alive || b.buildLeft > 0) continue;
+      const st = BUILDING_STATS[b.kind];
+      if (!st.repairRange) continue;
+      const wx = b.cx + st.w / 2;
+      const wz = b.cz + st.h / 2;
+      if (b.owner !== 0 && !this.sim.cellVisible(0, wx, wz)) continue;
+      const wy = this.sim.sampleHeight(wx, wz) + 1.05;
+      const r2 = st.repairRange * st.repairRange;
+      let links = 0;
+      for (const u of this.sim.units) {
+        if (!u.alive || u.owner !== b.owner || u.hp >= u.hpMax) continue;
+        const dx = u.x - wx;
+        const dz = u.z - wz;
+        if (dx * dx + dz * dz > r2) continue;
+        this.pushTetherBeam(wx, wy, wz, u.x, this.sim.sampleHeight(u.x, u.z) + 0.55, u.z, '#7dff9b', 0.9);
+        if (++links >= 3) break;
+      }
+    }
+
+    this.tetherBeams.count = this.tetherBeamCursor;
+    if (this.tetherBeamCursor > 0 || this.prevTetherBeamCount > 0) {
+      this.tetherBeams.instanceMatrix.needsUpdate = true;
+      if (this.tetherBeams.instanceColor) this.tetherBeams.instanceColor.needsUpdate = true;
+    }
+    this.prevTetherBeamCount = this.tetherBeamCursor;
   }
 
   private syncFx(dt: number): void {
@@ -3724,26 +3884,42 @@ function buildStructureHeraldry(
     chevronB.rotation.z = -0.5;
     group.add(chevron, chevronB);
   } else if (skin === 'aegis') {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(kind === 'spire' ? 0.28 : 0.36, 0.035, 6, 16), teamMat);
+    // Dual tilted concentric halo rings + flanking crystalline pylons
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(kind === 'spire' ? 0.3 : 0.42, 0.036, 6, 16), teamMat);
     ring.rotation.x = Math.PI / 2.5;
-    ring.position.set(0, baseY + 0.2, 0);
-    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.7, 5), hullMat);
-    pylon.position.set(0, baseY - 0.15, 0);
-    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), teamMat);
-    cap.position.set(0, baseY + 0.28, 0);
-    group.add(ring, pylon, cap);
+    ring.position.set(0, baseY + 0.22, 0);
+    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(kind === 'spire' ? 0.19 : 0.26, 0.024, 5, 14), teamMat);
+    innerRing.rotation.set(Math.PI / 3.2, 0.4, 0.45);
+    innerRing.position.set(0, baseY + 0.28, 0);
+    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.095, 0.78, 5), hullMat);
+    pylon.position.set(0, baseY - 0.14, 0);
+    const sideL = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.46, 4), hullMat);
+    sideL.position.set(-0.34, baseY + 0.02, 0);
+    sideL.rotation.z = 0.28;
+    const sideR = sideL.clone();
+    sideR.position.x = 0.34;
+    sideR.rotation.z = -0.28;
+    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), teamMat);
+    cap.position.set(0, baseY + 0.32, 0);
+    group.add(ring, innerRing, pylon, sideL, sideR, cap);
   } else {
-    // Varn Brood: chitin horns and a glowing sac.
-    const hornGeo = new THREE.ConeGeometry(0.09, 0.5, 5);
+    // Varn Brood: sweeping curved bio-rib arches + twin glowing spore sacs
+    const hornGeo = new THREE.ConeGeometry(0.095, 0.58, 5);
     const leftHorn = new THREE.Mesh(hornGeo, hullMat);
-    leftHorn.position.set(-0.24, baseY + 0.12, 0);
-    leftHorn.rotation.z = 0.5;
+    leftHorn.position.set(-0.28, baseY + 0.16, 0);
+    leftHorn.rotation.z = 0.56;
     const rightHorn = new THREE.Mesh(hornGeo, hullMat);
-    rightHorn.position.set(0.24, baseY + 0.12, 0);
-    rightHorn.rotation.z = -0.5;
+    rightHorn.position.set(0.28, baseY + 0.16, 0);
+    rightHorn.rotation.z = -0.56;
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.045, 5, 12, Math.PI), hullMat);
+    arch.position.set(0, baseY - 0.02, -0.06);
     const sac = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), teamMat);
-    sac.position.set(0, baseY + 0.05, 0.08);
-    group.add(leftHorn, rightHorn, sac);
+    sac.position.set(0, baseY + 0.06, 0.1);
+    const sacL = new THREE.Mesh(new THREE.SphereGeometry(0.095, 5, 4), teamMat);
+    sacL.position.set(-0.2, baseY - 0.02, 0.14);
+    const sacR = sacL.clone();
+    sacR.position.x = 0.2;
+    group.add(leftHorn, rightHorn, arch, sac, sacL, sacR);
   }
   return group;
 }

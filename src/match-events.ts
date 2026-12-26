@@ -72,7 +72,7 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
                   : '#ffe066';
           view.addCallout(event.tx, event.tz, event.tag, tagColor);
         }
-        const skin = event.kind === 'warden' ? 'aegis' : skinForOwner(event.owner, sim.rival);
+        const skin = event.kind === 'warden' ? 'aegis' : skinForOwner(event.owner, sim.rival, sim.playerFaction);
         const voice = weaponVoice(event.kind, skin);
         const tracer = tracerColor(skin, voice);
         if (event.kind === 'prism') {
@@ -150,7 +150,7 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
           event.kind === 'spire';
         const r = isHall ? 2.1 : 0.85;
         const liv = ctx.liveries[event.owner];
-        const deadSkin = skinForOwner(event.owner, sim.rival);
+        const deadSkin = skinForOwner(event.owner, sim.rival, sim.playerFaction);
         const shardHex = deadSkin === 'varn' ? '#3ddc7a' : deadSkin === 'aegis' ? '#f0c56a' : liv.color;
         const waveHex = deadSkin === 'varn' ? '#7dff9a' : deadSkin === 'aegis' ? '#ffe2a8' : liv.bolt;
         view.addWave(event.x, event.z, r, waveHex, 0.42);
@@ -209,7 +209,7 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
             : `${who} WAVE ${event.wave}!`;
       view.addCallout(event.x, event.z, waveTag, rivalHornColor(sim.rival));
       ctx.note(`${factionName(1, sim.rival)} (${AI_TEMPERAMENT_LABEL[event.temperament]}) launching wave ${event.wave}!`);
-      sfx.rivalHorn(ctx.cueAt(event.x, event.z), skinForOwner(1, sim.rival));
+      sfx.rivalHorn(ctx.cueAt(event.x, event.z), skinForOwner(1, sim.rival, sim.playerFaction));
       ctx.feel('alarm');
     } else if (event.type === 'obeliskClaimed') {
       const mine = event.owner === 0;

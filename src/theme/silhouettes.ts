@@ -91,39 +91,49 @@ function redline(kind: UnitKind): THREE.BufferGeometry {
 
 function varn(kind: UnitKind): THREE.BufferGeometry {
   const claws = (y: number, z: number, span: number) => [
-    xform(new THREE.ConeGeometry(0.05, 0.28, 4), -span, y, z, 1, 1, 1, Math.PI / 2, 0, 0.4),
-    xform(new THREE.ConeGeometry(0.05, 0.28, 4), span, y, z, 1, 1, 1, Math.PI / 2, 0, -0.4),
+    xform(new THREE.ConeGeometry(0.055, 0.34, 4), -span, y, z, 1, 1, 1, Math.PI / 2, 0.14, 0.42),
+    xform(new THREE.ConeGeometry(0.055, 0.34, 4), span, y, z, 1, 1, 1, Math.PI / 2, -0.14, -0.42),
+  ];
+  const dorsal = (y: number, z: number, h: number) => [
+    xform(new THREE.ConeGeometry(0.065, h, 4), 0, y + h * 0.42, z, 1, 1, 1, -0.42, 0, 0),
+    xform(new THREE.ConeGeometry(0.048, h * 0.72, 4), -0.14, y + h * 0.25, z + 0.04, 1, 1, 1, -0.35, 0, 0.48),
+    xform(new THREE.ConeGeometry(0.048, h * 0.72, 4), 0.14, y + h * 0.25, z + 0.04, 1, 1, 1, -0.35, 0, -0.48),
   ];
   if (kind === 'bastion' || kind === 'rampart') {
     return put([
-      xform(new THREE.SphereGeometry(0.22, 6, 5), 0, 0.62, -0.02),
-      xform(new THREE.ConeGeometry(0.08, 0.34, 4), 0, 0.92, -0.04),
-      xform(new THREE.ConeGeometry(0.06, 0.26, 4), -0.16, 0.78, 0.02),
-      xform(new THREE.ConeGeometry(0.06, 0.26, 4), 0.16, 0.78, 0.02),
-      ...claws(0.36, 0.32, 0.28),
+      xform(new THREE.SphereGeometry(0.24, 6, 5), 0, 0.64, -0.04),
+      xform(new THREE.SphereGeometry(0.11, 5, 4), -0.22, 0.68, -0.1),
+      xform(new THREE.SphereGeometry(0.11, 5, 4), 0.22, 0.68, -0.1),
+      ...dorsal(0.76, -0.06, 0.44),
+      ...claws(0.36, 0.36, 0.3),
     ]);
   }
   if (kind === 'prism') {
     return put([
-      xform(new THREE.SphereGeometry(0.12, 6, 5), 0, 0.55, 0.22),
-      xform(new THREE.ConeGeometry(0.07, 0.36, 5), 0, 0.55, 0.42, 1, 1, 1, Math.PI / 2, 0, 0),
-      ...claws(0.4, 0.16, 0.18),
+      xform(new THREE.SphereGeometry(0.14, 6, 5), 0, 0.56, 0.22),
+      xform(new THREE.ConeGeometry(0.075, 0.42, 5), 0, 0.56, 0.44, 1, 1, 1, Math.PI / 2, 0, 0),
+      ...dorsal(0.68, -0.08, 0.34),
+      ...claws(0.4, 0.18, 0.2),
     ]);
   }
   return put([
-    xform(new THREE.ConeGeometry(0.07, 0.32, 4), 0, 0.78, -0.04),
-    xform(new THREE.SphereGeometry(0.08, 5, 4), 0, 0.48, 0.16),
-    ...claws(0.36, 0.24, kind === 'courier' ? 0.16 : 0.2),
+    xform(new THREE.SphereGeometry(0.095, 5, 4), 0, 0.49, 0.16),
+    ...dorsal(0.66, -0.06, 0.34),
+    ...claws(0.36, 0.26, kind === 'courier' ? 0.17 : 0.22),
   ]);
 }
 
 function aegis(kind: UnitKind): THREE.BufferGeometry {
-  const ringY = kind === 'bastion' || kind === 'warden' ? 0.95 : 0.78;
-  const r = kind === 'courier' ? 0.16 : kind === 'bastion' || kind === 'warden' ? 0.28 : 0.22;
+  const ringY = kind === 'bastion' || kind === 'warden' ? 0.96 : 0.8;
+  const r = kind === 'courier' ? 0.18 : kind === 'bastion' || kind === 'warden' ? 0.31 : 0.24;
+  const vaneSpan = kind === 'bastion' || kind === 'warden' ? 0.34 : 0.24;
   return put([
-    xform(new THREE.TorusGeometry(r, 0.02, 5, 12), 0, ringY, 0, 1, 1, 1, Math.PI / 2.6, 0, 0),
-    xform(new THREE.OctahedronGeometry(0.07, 0), 0, ringY + 0.16, 0.02),
-    xform(new THREE.CylinderGeometry(0.02, 0.035, 0.42, 4), 0, ringY * 0.55, 0.12),
+    xform(new THREE.TorusGeometry(r, 0.022, 5, 14), 0, ringY, 0, 1, 1, 1, Math.PI / 2.6, 0, 0),
+    xform(new THREE.OctahedronGeometry(0.082, 0), 0, ringY + 0.2, 0.02),
+    // Flanking crystalline shoulder vanes framing the regal silhouette
+    xform(new THREE.ConeGeometry(0.052, 0.36, 4), -vaneSpan, ringY - 0.16, -0.04, 1, 1, 1, -0.22, 0, 0.55),
+    xform(new THREE.ConeGeometry(0.052, 0.36, 4), vaneSpan, ringY - 0.16, -0.04, 1, 1, 1, -0.22, 0, -0.55),
+    xform(new THREE.CylinderGeometry(0.02, 0.038, 0.44, 4), 0, ringY * 0.55, 0.12),
   ]);
 }
 

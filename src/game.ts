@@ -41,7 +41,7 @@ import {
   type ActionFrame,
   type DeviceSnapshot,
 } from './input/index.ts';
-import { type RivalId } from './theme/frontier.ts';
+import { type PlayerFactionId, type RivalId } from './theme/frontier.ts';
 import { drainMatchEvents } from './match-events.ts';
 import { simplifyArc, type MapPoint } from './sim/phase2.ts';
 import { DECK_CYCLE, DECK_LABEL, tetherAnchorHit, type DeckFocus } from './sim/phase3.ts';
@@ -210,6 +210,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
   };
 
+  let sandboxReturnMode: 'dev' | 'menu' = 'dev';
   const ensureTraining = async (): Promise<TrainingSession> => {
     if (training) return training;
     if (!trainingPromise) {
@@ -248,7 +249,12 @@ export async function boot(root: HTMLElement): Promise<void> {
           hud.setDrill(null);
           hud.setSceneChrome(null);
           if (mode === 'sandbox') {
-            applyMode('dev');
+            if (sandboxReturnMode === 'menu') {
+              front.setView('drills');
+              applyMode('menu');
+            } else {
+              applyMode('dev');
+            }
             return;
           }
           view.table.visible = true;
@@ -266,10 +272,13 @@ export async function boot(root: HTMLElement): Promise<void> {
   let settings = loadSettings();
   const syncLiveries = (s: GameSettings) => {
     const [lumen, umbra] = resolveMatchLiveries(s.playerLivery, s.aiTemperament);
+    const pf: PlayerFactionId = s.playerFaction === 'aegis' ? 'aegis' : 'redline';
     view.setLiveries(lumen, umbra);
+    view.setPlayerSkin(pf);
     view.setRivalSkin(s.rival === 'aegis' ? 'aegis' : 'varn');
-    hud.setLiveries(lumen, umbra);
+    hud.setLiveries(lumen, umbra, pf);
     session.setLiveries(lumen, umbra);
+    session.setPlayerFaction(pf);
     session.setRival(s.rival === 'aegis' ? 'aegis' : 'varn');
   };
   const applySettings = (next: GameSettings) => {
@@ -365,6 +374,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         };
         instance.onGallery = () => applyMode('gallery');
         instance.onTrain = (sceneId, opts) => {
+          sandboxReturnMode = 'dev';
           void startSandboxDrill(sceneId, opts);
         };
         instance.onMatch = (opts) => {
@@ -512,6 +522,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   front.onStartTrial = (trial) => {
     session.startTrial(trial);
     applyMode('match');
+  };
+  front.onLaunchDrill = (sceneId) => {
+    sandboxReturnMode = 'menu';
+    void startSandboxDrill(sceneId, { freeplay: false, skipIntro: false });
   };
   controls.getSettings = () => settings;
   controls.onSettingsChange = (next) => applySettings(next);
@@ -1118,6 +1132,7 @@ class Match {
 
   private aiTemperament: AiTemperament = 'balanced';
   private rival: RivalId = 'varn';
+  private playerFaction: PlayerFactionId = 'redline';
   private aiDifficulty: AiDifficulty = 'casual';
   private boardTwist: BoardTwist = 'classic';
   private draftingTilt = false;
@@ -1151,6 +1166,12 @@ class Match {
     this.rival = next;
     this.sim.rival = next;
     this.view.setRivalSkin(next === 'aegis' ? 'aegis' : 'varn');
+  }
+
+  setPlayerFaction(next: PlayerFactionId): void {
+    this.playerFaction = next;
+    this.sim.playerFaction = next;
+    this.view.setPlayerSkin(next);
   }
 
   setAiTemperament(next: AiTemperament): void {
@@ -2430,7 +2451,9 @@ class Match {
     this.mapId = mapId;
     this.sim = new Simulation(seed, mapId, this.boardTwist);
     this.sim.rival = this.rival;
+    this.sim.playerFaction = this.playerFaction;
     this.sfx.setTrenchScale(false);
+    this.view.setPlayerSkin(this.playerFaction);
     this.view.setRivalSkin(this.rival === 'aegis' ? 'aegis' : 'varn');
     if (this.revealMap) this.sim.revealAll(0);
     this.ai = new Opponent(this.aiTemperament, this.aiDifficulty);

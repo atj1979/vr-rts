@@ -1,5 +1,5 @@
 import { BOARD_TWIST_IDS, LIVERY_IDS, type BoardTwist, type LiveryId, type MapId } from '../sim/defs.ts';
-import { RIVAL_IDS, type RivalId } from '../theme/frontier.ts';
+import { PLAYER_FACTION_IDS, RIVAL_IDS, type PlayerFactionId, type RivalId } from '../theme/frontier.ts';
 import type { AiDifficulty, AiTemperament } from '../sim/ai.ts';
 
 export interface MapPreset {
@@ -83,7 +83,9 @@ export interface GameSettings {
   draftingTilt: boolean;
   /** Selected corps livery for Redline forces. */
   playerLivery: LiveryId;
-  /** Who the Redline Corps faces. Temperament stays Scout / Balanced / Siege. */
+  /** Playable player faction (Redline Corps or Aegis Wardens). */
+  playerFaction: PlayerFactionId;
+  /** Who the player faces. Temperament stays Scout / Balanced / Siege. */
   rival: RivalId;
   /** Optional match rule preset (Classic, Relic Rush, Open Board). */
   boardTwist: BoardTwist;
@@ -104,6 +106,7 @@ export function defaultSettings(): GameSettings {
     shoulderRay: false,
     draftingTilt: false,
     playerLivery: 'sunburst',
+    playerFaction: 'redline',
     boardTwist: 'classic',
     rival: 'varn',
   };
@@ -141,6 +144,10 @@ export function loadSettings(): GameSettings {
         typeof parsed.playerLivery === 'string' && LIVERY_IDS.includes(parsed.playerLivery as LiveryId)
           ? (parsed.playerLivery as LiveryId)
           : fallback.playerLivery,
+      playerFaction:
+        typeof parsed.playerFaction === 'string' && PLAYER_FACTION_IDS.includes(parsed.playerFaction as PlayerFactionId)
+          ? (parsed.playerFaction as PlayerFactionId)
+          : fallback.playerFaction,
       boardTwist:
         typeof parsed.boardTwist === 'string' && BOARD_TWIST_IDS.includes(parsed.boardTwist as BoardTwist)
           ? (parsed.boardTwist as BoardTwist)

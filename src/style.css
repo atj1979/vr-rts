@@ -1569,11 +1569,11 @@ input, textarea {
   .slate-tile strong { font-size: 15px; }
   .slate-tile small { font-size: 11px; }
   .slate-campaign-grid { gap: 6px; }
-  .slate-trial { min-height: 50px; padding: 6px 10px; }
-  .slate-trial strong { font-size: 12.5px; }
+  .slate-trial { min-height: 40px; padding: 5px 9px; gap: 2px; }
+  .slate-trial strong { font-size: 12px; }
   .slate-trial small { font-size: 10px; }
   .slate-steppers, .slate-rows { gap: 5px; }
-  .slate-row { min-height: 36px; padding: 4px 8px; }
+  .slate-row { min-height: 33px; padding: 3px 8px; }
   .slate-step-btn, .slate-btn, .slate-import { min-height: 30px; padding: 4px 9px; font-size: 11.5px; }
   .slate-bind-row { min-height: 32px; padding: 4px 10px; font-size: 12px; }
   .slate-footer { padding-top: 6px; }

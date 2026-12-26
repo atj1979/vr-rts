@@ -34,7 +34,7 @@ test('desktop command-slate menu redesign: 4-level tree, zero scroll, paged rema
   // L2 Campaign (5 trials visible, no scroll)
   await page.getByTestId('menu-campaign').click();
   await assertNoScroll(page, 'Campaign');
-  await expect(page.locator(ACTIVE_CARD).locator('.slate-trial')).toHaveCount(5);
+  await expect(page.locator(ACTIVE_CARD).locator('.slate-trial')).toHaveCount(6);
   await expect(page.locator(ACTIVE_CARD).locator('.primary')).toHaveCount(1);
   await frames(page, 4);
   await page.getByTestId('menu-back').click();
