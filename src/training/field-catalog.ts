@@ -84,7 +84,7 @@ export const FIELD_DRILL_CATALOG: readonly FieldDrillMeta[] = [
     title: 'Plant Charges',
     mechanic: 'charge',
     duration: 15,
-    dragPlane: 'bench',
+    dragPlane: 'tilted',
     instruction: 'Stick 3 breaching charges onto seams, then hit the plunger.',
     escalation: 'Seam cracked — plant and detonate for bonus yield!',
     rewardHint: 'Blasts open bonus vein + 40 Crystal / 20 Alloy',

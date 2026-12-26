@@ -354,14 +354,46 @@ export class TrainingSession {
     else if (this.phase === 'results') this.exit();
   }
 
-  /** Dispatch a routed scene.poke against visible 3D controls (ray, fingertip, or click). */
+  /** Dispatch a routed scene.poke against visible 3D controls (ray, fingertip, or click) or interactive field targets. */
   poke(pulse: ActionPulse): void {
     if (!this.active || !this.root) return;
     const control = this.resolveControl(pulse);
-    if (control === 'start') this.begin();
-    else if (control === 'toggle') this.toggleExample();
-    else if (control === 'return') this.requestReturn();
-    else if (control === 'exit') this.requestEnd();
+    if (control === 'start') {
+      this.begin();
+      return;
+    }
+    if (control === 'toggle') {
+      this.toggleExample();
+      return;
+    }
+    if (control === 'return') {
+      this.requestReturn();
+      return;
+    }
+    if (control === 'exit') {
+      this.requestEnd();
+      return;
+    }
+    if (this.phase !== 'play' || !this.scene?.poke || !pulse.pointer) return;
+    const ptr = pulse.pointer;
+    if (ptr.rayOrigin && ptr.rayDir) {
+      _rayOrigin.set(ptr.rayOrigin[0], ptr.rayOrigin[1], ptr.rayOrigin[2]);
+      _rayDir.set(ptr.rayDir[0], ptr.rayDir[1], ptr.rayDir[2]);
+      this.raycaster.ray.set(_rayOrigin, _rayDir);
+    } else {
+      this.camera.updateMatrixWorld();
+      this.ndc.set(ptr.ndcX, ptr.ndcY);
+      this.raycaster.setFromCamera(this.ndc, this.camera);
+    }
+    this.updateBenchPlane();
+    const hitPoint = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.benchPlane, hitPoint)) hitPoint.copy(_benchPoint);
+    this.root.worldToLocal(hitPoint);
+    hitPoint.x = THREE.MathUtils.clamp(hitPoint.x, -0.85, 0.85);
+    hitPoint.y = THREE.MathUtils.clamp(hitPoint.y, 1.12, 1.78);
+    hitPoint.z = THREE.MathUtils.clamp(hitPoint.z, -0.8, -0.28);
+    this.root.localToWorld(hitPoint);
+    this.scene.poke(hitPoint);
   }
 
   begin(): void {
@@ -710,6 +742,20 @@ export class TrainingSession {
     this.camera.updateMatrixWorld();
     this.ndc.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.ndc, this.camera);
+    this.updateBenchPlane();
+    const position = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.benchPlane, position)) position.copy(_benchPoint);
+    if (this.root) {
+      this.root.worldToLocal(position);
+      position.x = THREE.MathUtils.clamp(position.x, -0.85, 0.85);
+      position.y = THREE.MathUtils.clamp(position.y, 1.12, 1.78);
+      position.z = THREE.MathUtils.clamp(position.z, -0.8, -0.28);
+      this.root.localToWorld(position);
+    }
+    return [{ id, hand: 'right', position, grabDown, grabHeld, releaseDown }];
+  }
+
+  private updateBenchPlane(): void {
     const planeMode = this.scene?.meta.dragPlane ?? 'bench';
     if (planeMode === 'vertical') {
       _benchPoint.set(0, 1.38, -0.46);
@@ -725,16 +771,6 @@ export class TrainingSession {
     if (this.root) _benchNormal.transformDirection(this.root.matrixWorld);
     _benchNormal.normalize();
     this.benchPlane.setFromNormalAndCoplanarPoint(_benchNormal, _benchPoint);
-    const position = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.benchPlane, position)) position.copy(_benchPoint);
-    if (this.root) {
-      this.root.worldToLocal(position);
-      position.x = THREE.MathUtils.clamp(position.x, -0.85, 0.85);
-      position.y = THREE.MathUtils.clamp(position.y, 1.12, 1.78);
-      position.z = THREE.MathUtils.clamp(position.z, -0.8, -0.28);
-      this.root.localToWorld(position);
-    }
-    return [{ id, hand: 'right', position, grabDown, grabHeld, releaseDown }];
   }
 
   private resolveControl(pulse: ActionPulse): ControlPoint {

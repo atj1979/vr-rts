@@ -26,6 +26,13 @@ import { disposeTree } from './props.ts';
 
 const GRAB_RADIUS = 0.18;
 const HIT_RADIUS = 0.17;
+const VALVE_HINGE = new THREE.Vector3(0.28, 1.34, -0.55);
+const VALVE_ARM_LEN = 0.13;
+const VALVE_Y_MIN = 1.22;
+const VALVE_Y_MAX = 1.46;
+const VALVE_HOME_Y = 1.44;
+const _zAxis = new THREE.Vector3(0, 0, 1);
+const _armDir = new THREE.Vector3();
 
 interface FieldItem {
   id: string;
@@ -355,8 +362,10 @@ export class FieldScene implements TrainingScene {
   private readonly pops: PopFx[] = [];
   private readonly coreGlows: THREE.Mesh[] = [];
   private readonly steamRings: { mesh: THREE.Mesh; phase: number; baseY: number }[] = [];
+  private readonly localPos = new THREE.Vector3();
   private boulderMesh: THREE.Object3D | null = null;
   private boulderPulse = 0;
+  private valveArm: THREE.Mesh | null = null;
   private wardenVisorMat: THREE.MeshStandardMaterial | null = null;
   private cooldown = 0;
   private time = 0;
@@ -662,24 +671,58 @@ export class FieldScene implements TrainingScene {
       collar.position.set(-0.42, 1.225, -0.44);
       this.addItem({ id: 'collar', role: 'grabbable', obj: collar, home: collar.position.clone(), holder: null, done: false, progress: 0, primary: true, group: 'collar' });
 
-      // Stanchion frame + circular pressure gauge dial behind lever & green gauge
+      // Manifold pipe bridging wellhead to valve stanchion so the assembly reads as one machine
+      const manifold = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.036, 0.036, 0.40, 10),
+        makeMat('#5b6774', '#141c24', 0.18, 0.48, 0.62),
+      );
+      manifold.rotation.z = Math.PI / 2;
+      manifold.position.set(0.09, 1.28, -0.58);
+      this.root.add(manifold);
+
+      // Stanchion frame + brass pivot hub + circular pressure gauge dial behind lever & green gauge
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.36, 0.068), makeMat('#627286', '#16202c', 0.25, 0.48, 0.35));
       post.position.set(0.28, 1.36, -0.58);
+      const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.044, 0.048, 0.042, 12),
+        makeMat('#d4aa5a', '#442c08', 0.28, 0.36, 0.48),
+      );
+      hub.rotation.x = Math.PI / 2;
+      hub.position.copy(VALVE_HINGE);
       const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.026, 14), makeMat('#d4aa5a', '#442c08', 0.28, 0.36, 0.4));
       dial.rotation.x = Math.PI / 2;
       dial.position.set(0.28, 1.56, -0.55);
       const face = new THREE.Mesh(new THREE.CircleGeometry(0.044, 14), makeMat('#1b2e3a', '#45f086', 0.55));
       face.position.set(0.28, 1.56, -0.535);
-      this.root.add(post, dial, face);
+      this.root.add(post, hub, dial, face);
 
-      const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.22, 8), makeMat('#6fe6dc', '#28c4b8', 0.7, 0.3, 0.55));
-      lever.rotation.z = Math.PI / 2;
-      lever.position.set(0.28, 1.44, -0.52);
+      // Pivoting arm rod connecting VALVE_HINGE to the T-bar valve handle
+      const armGeo = new THREE.CylinderGeometry(0.013, 0.015, 1, 8);
+      armGeo.rotateX(Math.PI / 2);
+      const arm = new THREE.Mesh(armGeo, makeMat('#9ba8b6', '#18222d', 0.16, 0.32, 0.68));
+      this.valveArm = arm;
+      this.root.add(arm);
+
+      // Compact T-bar handle permanently constrained to the hinge arc
+      const lever = new THREE.Group();
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.20, 8), makeMat('#6fe6dc', '#28c4b8', 0.7, 0.3, 0.55));
+      grip.rotation.z = Math.PI / 2;
+      const capMat = makeMat('#d4aa5a', '#442c08', 0.24, 0.36, 0.5);
+      const capL = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 8), capMat);
+      capL.rotation.z = Math.PI / 2;
+      capL.position.x = -0.10;
+      const capR = capL.clone();
+      capR.position.x = 0.10;
+      const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.044, 0.044), capMat);
+      lever.add(grip, capL, capR, sleeve);
+      const homeZ = VALVE_HINGE.z + Math.sqrt(Math.max(0.002, VALVE_ARM_LEN * VALVE_ARM_LEN - (VALVE_HOME_Y - VALVE_HINGE.y) ** 2));
+      lever.position.set(VALVE_HINGE.x, VALVE_HOME_Y, homeZ);
       this.addItem({ id: 'valve-lever', role: 'grabbable', obj: lever, home: lever.position.clone(), holder: null, done: false, progress: 0, primary: false, group: 'lever' });
 
       const stop = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.048, 0.08), makeMat('#45f086', '#22d062', 0.95));
-      stop.position.set(0.28, 1.24, -0.52);
+      stop.position.set(VALVE_HINGE.x, 1.24, -0.47);
       this.addItem({ id: 'green-zone', role: 'socket', obj: stop, home: stop.position.clone(), holder: null, done: false, progress: 0, primary: false, group: 'green' });
+      this.syncValveArm();
       return;
     }
 
@@ -859,6 +902,26 @@ export class FieldScene implements TrainingScene {
     return this.items.find((it) => it.role === role && !it.done && (group === undefined || it.group === group));
   }
 
+  private constrainValveLever(pos: THREE.Vector3): void {
+    pos.x = VALVE_HINGE.x;
+    pos.y = THREE.MathUtils.clamp(pos.y, VALVE_Y_MIN, VALVE_Y_MAX);
+    const dy = pos.y - VALVE_HINGE.y;
+    pos.z = VALVE_HINGE.z + Math.sqrt(Math.max(0.002, VALVE_ARM_LEN * VALVE_ARM_LEN - dy * dy));
+  }
+
+  private syncValveArm(): void {
+    if (!this.valveArm) return;
+    const lever = this.items.find((it) => it.id === 'valve-lever');
+    if (!lever) return;
+    _armDir.subVectors(lever.obj.position, VALVE_HINGE);
+    const len = _armDir.length();
+    if (len < 1e-4) return;
+    this.valveArm.position.copy(VALVE_HINGE).addScaledVector(_armDir, 0.5);
+    this.valveArm.scale.set(1, 1, len);
+    _armDir.multiplyScalar(1 / len);
+    this.valveArm.quaternion.setFromUnitVectors(_zAxis, _armDir);
+  }
+
   private resetWave(): void {
     this.waveCount++;
     for (const it of this.items) {
@@ -874,6 +937,11 @@ export class FieldScene implements TrainingScene {
       } else if (this.fieldMeta.mechanic === 'charge' || this.fieldMeta.mechanic === 'splice') {
         it.done = false;
         it.holder = null;
+        it.obj.visible = true;
+        it.obj.position.copy(it.home);
+      } else if (it.role === 'grabbable') {
+        it.holder = null;
+        it.obj.visible = true;
         it.obj.position.copy(it.home);
       }
     }
@@ -934,14 +1002,72 @@ export class FieldScene implements TrainingScene {
       (p.mesh.material as THREE.MeshBasicMaterial).opacity = f;
     }
 
+    // Convert hand positions into scene-local space so VR head-anchored rooms match props.
+    const localHands = hands.map((h) => ({
+      sample: h,
+      pos: this.root.worldToLocal(this.localPos.copy(h.position)).clone(),
+    }));
+
+    // Release any item whose holding hand disappeared (e.g. VR hand tracking lost).
+    for (const it of this.items) {
+      if (it.holder && !hands.some((h) => h.id === it.holder)) {
+        it.holder = null;
+      }
+    }
+
+    const mech = this.fieldMeta.mechanic;
+
     // Handle grabbing and moving grabbables
-    for (const h of hands) {
+    for (const { sample: h, pos: hPos } of localHands) {
       const holding = this.items.find((it) => it.holder === h.id);
       if (holding) {
         if (h.releaseDown || !h.grabHeld) {
+          // Generous snap on release for charge seams / splice terminals / valve seat
+          if (mech === 'charge' && holding.group === 'charge' && !holding.done) {
+            const sock = this.items.find(
+              (it) => it.group === 'seam' && !it.done && it.obj.position.distanceTo(holding.obj.position) < HIT_RADIUS * 1.2,
+            );
+            if (sock) {
+              sock.done = true;
+              holding.done = true;
+              holding.obj.position.copy(sock.obj.position);
+              this.pop(sock.obj.position, '#ffb14a');
+              this.award(20, 'charge');
+            }
+          } else if (mech === 'splice' && holding.group && !holding.done) {
+            const sock = this.items.find(
+              (it) => it.role === 'socket' && it.group === holding.group && !it.done && it.obj.position.distanceTo(holding.obj.position) < HIT_RADIUS * 1.2,
+            );
+            if (sock) {
+              holding.done = true;
+              sock.done = true;
+              holding.obj.position.copy(sock.obj.position);
+              this.pop(sock.obj.position, '#7ef0e4');
+              this.award(30);
+            }
+          } else if (mech === 'valve' && holding.id === 'collar' && !holding.done) {
+            const seat = this.items.find((it) => it.id === 'vent-seat' && !it.done);
+            if (seat && holding.obj.position.distanceTo(seat.obj.position) < HIT_RADIUS * 1.2) {
+              seat.done = true;
+              holding.done = true;
+              holding.obj.position.copy(seat.obj.position);
+              this.pop(seat.obj.position, '#7ef0e4');
+              this.award(30);
+            }
+          }
           holding.holder = null;
         } else {
-          holding.obj.position.lerp(h.position, Math.min(1, dt * 22));
+          this.localPos.copy(hPos);
+          // Keep held breaching charges in front of the boulder face (z = -0.66) so they never clip inside.
+          if (mech === 'charge' && holding.group === 'charge') {
+            this.localPos.z = Math.max(-0.64, this.localPos.z);
+          } else if (holding.id === 'valve-lever') {
+            this.constrainValveLever(this.localPos);
+          }
+          holding.obj.position.lerp(this.localPos, Math.min(1, dt * 22));
+          if (holding.id === 'valve-lever') {
+            this.constrainValveLever(holding.obj.position);
+          }
         }
         continue;
       }
@@ -950,7 +1076,7 @@ export class FieldScene implements TrainingScene {
         let bestDist = GRAB_RADIUS;
         for (const it of this.items) {
           if (it.role !== 'grabbable' || it.done || !it.obj.visible || it.holder) continue;
-          const d = it.obj.position.distanceTo(h.position);
+          const d = it.obj.position.distanceTo(hPos);
           if (d < bestDist) {
             bestDist = d;
             best = it;
@@ -960,9 +1086,24 @@ export class FieldScene implements TrainingScene {
       }
     }
 
+    // Return any dropped, unplaced grabbable smoothly back to home so a prop can never be lost.
+    const returnBlend = Math.min(1, dt * 10);
+    for (const it of this.items) {
+      if (it.role !== 'grabbable' || it.done || it.holder || !it.obj.visible) continue;
+      const dist = it.obj.position.distanceTo(it.home);
+      if (dist > 1.2) {
+        it.obj.position.copy(it.home);
+      } else if (dist > 0.002) {
+        it.obj.position.lerp(it.home, returnBlend);
+        if (it.id === 'valve-lever') this.constrainValveLever(it.obj.position);
+        if (it.obj.position.distanceTo(it.home) <= 0.002) it.obj.position.copy(it.home);
+      }
+    }
+
     // Run mechanic-specific completion logic (works with held tool OR direct hand touch for easy touch/VR play!)
-    const mech = this.fieldMeta.mechanic;
-    const activePoints: THREE.Vector3[] = hands.filter((h) => h.grabHeld || h.grabDown).map((h) => h.position);
+    const activePoints: THREE.Vector3[] = localHands
+      .filter(({ sample: h }) => h.grabHeld || h.grabDown)
+      .map(({ pos }) => pos);
     for (const it of this.items) {
       if (it.role === 'grabbable' && it.holder) activePoints.push(it.obj.position);
     }
@@ -980,9 +1121,11 @@ export class FieldScene implements TrainingScene {
         }
       }
       if (!this.nextOpen('socket')) this.resetWave();
-    } else if (mech === 'charge' && this.cooldown <= 0) {
+    } else if (mech === 'charge') {
       for (const ch of this.items.filter((it) => it.group === 'charge' && !it.done)) {
-        const sock = this.items.find((it) => it.group === 'seam' && !it.done && it.obj.position.distanceTo(ch.obj.position) < HIT_RADIUS);
+        const sock = this.items.find(
+          (it) => it.group === 'seam' && !it.done && it.obj.position.distanceTo(ch.obj.position) < HIT_RADIUS * 1.15,
+        );
         if (sock) {
           sock.done = true;
           ch.done = true;
@@ -990,13 +1133,17 @@ export class FieldScene implements TrainingScene {
           ch.obj.position.copy(sock.obj.position);
           this.pop(sock.obj.position, '#ffb14a');
           this.award(20, 'charge');
-          this.cooldown = 0.12;
           break;
         }
       }
       const seamsLeft = this.items.some((it) => it.group === 'seam' && !it.done);
       const det = this.items.find((it) => it.id === 'detonator');
-      if (!seamsLeft && det && !det.done && activePoints.some((pt) => pt.distanceTo(det.obj.position) < HIT_RADIUS)) {
+      const detTriggered =
+        !!det &&
+        !det.done &&
+        (activePoints.some((pt) => pt.distanceTo(det.obj.position) < HIT_RADIUS * 1.25) ||
+          localHands.some(({ sample: h, pos }) => h.releaseDown && pos.distanceTo(det.obj.position) < HIT_RADIUS * 1.25));
+      if (this.cooldown <= 0 && !seamsLeft && det && detTriggered) {
         det.done = true;
         this.boulderPulse = 1.0;
         this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 10, 1.45);
@@ -1166,6 +1313,49 @@ export class FieldScene implements TrainingScene {
           if (next) next.obj.visible = true;
           else this.resetWave();
         }
+      }
+    }
+    if (mech === 'valve') this.syncValveArm();
+  }
+
+  /** Handle direct tap/click pokes (e.g. tapping the detonator plunger, cipher ring, or weld lever). */
+  poke(worldPoint: THREE.Vector3): void {
+    if (this.cooldown > 0) return;
+    this.root.worldToLocal(this.localPos.copy(worldPoint));
+    const mech = this.fieldMeta.mechanic;
+    if (mech === 'charge') {
+      const seamsLeft = this.items.some((it) => it.group === 'seam' && !it.done);
+      const det = this.items.find((it) => it.id === 'detonator');
+      if (!seamsLeft && det && !det.done && this.localPos.distanceTo(det.obj.position) < HIT_RADIUS * 1.6) {
+        det.done = true;
+        this.boulderPulse = 1.0;
+        this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 10, 1.45);
+        this.award(40, 'detonate');
+        this.cooldown = 0.3;
+        this.resetWave();
+      }
+    } else if (mech === 'cipher') {
+      for (const ring of this.items) {
+        if (ring.role !== 'socket' || ring.done) continue;
+        if (this.localPos.distanceTo(ring.obj.position) < 0.36) {
+          ring.obj.rotation.z = 0;
+          ring.done = true;
+          this.pop(ring.obj.position, '#ffe066');
+          this.award(35);
+          this.cooldown = 0.22;
+          break;
+        }
+      }
+      if (!this.nextOpen('socket')) this.resetWave();
+    } else if (mech === 'weld') {
+      const clampsDone = !this.items.some((it) => it.group === 'clamp' && !it.done);
+      const lever = this.items.find((it) => it.id === 'tension-lever');
+      if (clampsDone && lever && !lever.done && this.localPos.distanceTo(lever.obj.position) < HIT_RADIUS * 1.4) {
+        lever.done = true;
+        this.pop(lever.obj.position, '#45f086');
+        this.award(40);
+        this.cooldown = 0.3;
+        this.resetWave();
       }
     }
   }

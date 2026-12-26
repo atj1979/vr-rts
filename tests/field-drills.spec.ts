@@ -115,4 +115,111 @@ for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar
   disposeTree(g);
 }
 
+// 5. Plant Charges regression checks: tilted dragPlane, return-to-home, lost VR hand, full cycle, world-to-local
+{
+  assert(fieldDrillMeta('field-plant-charges')?.dragPlane === 'tilted', 'plant-charges uses tilted dragPlane');
+
+  // 5a. Dropping charge-0 far off-target clears holder and glides it back home
+  const sDrop = createFieldScene('field-plant-charges', 'shattered-mesa');
+  const ch0Home = sDrop.snapshot().find((p) => p.id === 'charge-0')!;
+  const homeVec = new THREE.Vector3(ch0Home.x, ch0Home.y, ch0Home.z);
+  const grab: HandSample = { id: 'h1', hand: 'right', position: homeVec.clone(), grabDown: true, grabHeld: true, releaseDown: false };
+  sDrop.update(0.05, [grab], 1, 15);
+  assert(sDrop.snapshot().find((p) => p.id === 'charge-0')!.held, 'charge-0 grabbed');
+  const far: HandSample = { id: 'h1', hand: 'right', position: new THREE.Vector3(-0.78, 1.55, -0.78), grabDown: false, grabHeld: true, releaseDown: false };
+  for (let i = 0; i < 6; i++) sDrop.update(0.05, [far], 1.1 + i * 0.05, 15);
+  const dragged = sDrop.snapshot().find((p) => p.id === 'charge-0')!;
+  assert(dragged.z >= -0.641, `charge kept in front of boulder face (z=${dragged.z})`);
+  const rel: HandSample = { id: 'h1', hand: 'right', position: new THREE.Vector3(-0.78, 1.55, -0.78), grabDown: false, grabHeld: false, releaseDown: true };
+  sDrop.update(0.05, [rel], 1.5, 15);
+  assert(!sDrop.snapshot().find((p) => p.id === 'charge-0')!.held, 'charge-0 released');
+  for (let i = 0; i < 16; i++) sDrop.update(0.05, [], 1.6 + i * 0.05, 15);
+  const returned = sDrop.snapshot().find((p) => p.id === 'charge-0')!;
+  assert(homeVec.distanceTo(new THREE.Vector3(returned.x, returned.y, returned.z)) < 0.02, 'charge-0 returned home after drop');
+  sDrop.dispose();
+
+  // 5b. Lost VR hand clears holder and returns charge-0 home
+  const sLost = createFieldScene('field-plant-charges', 'shattered-mesa');
+  const chLostHome = sLost.snapshot().find((p) => p.id === 'charge-0')!;
+  const lostHomeVec = new THREE.Vector3(chLostHome.x, chLostHome.y, chLostHome.z);
+  sLost.update(0.05, [{ id: 'vr:0', hand: 'left', position: lostHomeVec.clone(), grabDown: true, grabHeld: true, releaseDown: false }], 1, 15);
+  sLost.update(0.05, [{ id: 'vr:0', hand: 'left', position: new THREE.Vector3(0.45, 1.5, -0.4), grabDown: false, grabHeld: true, releaseDown: false }], 1.05, 15);
+  assert(sLost.snapshot().find((p) => p.id === 'charge-0')!.held, 'vr hand holds charge-0');
+  for (let i = 0; i < 16; i++) sLost.update(0.05, [], 1.1 + i * 0.05, 15);
+  const afterLost = sLost.snapshot().find((p) => p.id === 'charge-0')!;
+  assert(!afterLost.held, 'lost VR hand clears holder');
+  assert(lostHomeVec.distanceTo(new THREE.Vector3(afterLost.x, afterLost.y, afterLost.z)) < 0.02, 'charge-0 returns home after lost VR hand');
+  sLost.dispose();
+
+  // 5c. Full 3-charge + detonator cycle scores 100 and resets wave cleanly
+  const sFull = createFieldScene('field-plant-charges', 'shattered-mesa');
+  for (let i = 0; i < 3; i++) {
+    const ch = sFull.snapshot().find((p) => p.id === `charge-${i}`)!;
+    const seam = sFull.snapshot().find((p) => p.id === `seam-${i}`)!;
+    sFull.update(0.05, [{ id: 'p', hand: 'right', position: new THREE.Vector3(ch.x, ch.y, ch.z), grabDown: true, grabHeld: true, releaseDown: false }], 1 + i, 15);
+    const seamPos = new THREE.Vector3(seam.x, seam.y, seam.z);
+    for (let k = 0; k < 5; k++) {
+      sFull.update(0.05, [{ id: 'p', hand: 'right', position: seamPos.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 1.1 + i + k * 0.05, 15);
+    }
+    sFull.update(0.05, [{ id: 'p', hand: 'right', position: seamPos.clone(), grabDown: false, grabHeld: false, releaseDown: true }], 1.5 + i, 15);
+  }
+  assert(sFull.score === 60, `3 charges planted score=60 (got ${sFull.score})`);
+  const det = sFull.snapshot().find((p) => p.id === 'detonator')!;
+  sFull.update(0.05, [{ id: 'p', hand: 'right', position: new THREE.Vector3(det.x, det.y, det.z), grabDown: true, grabHeld: true, releaseDown: false }], 5, 15);
+  assert(sFull.score === 100, `detonator completes cycle score=100 (got ${sFull.score})`);
+  const resetCharges = sFull.snapshot().filter((p) => p.id.startsWith('charge-'));
+  assert(resetCharges.length === 3 && resetCharges.every((c) => !c.filled), 'all 3 charges reset cleanly for wave 2');
+  sFull.dispose();
+
+  // 5d. World-space VR room offset still grabs and plants a charge
+  const sVr = createFieldScene('field-plant-charges', 'shattered-mesa');
+  const offset = new THREE.Vector3(4, 0, -3);
+  sVr.root.position.copy(offset);
+  sVr.root.updateMatrixWorld(true);
+  const chVr = sVr.snapshot().find((p) => p.id === 'charge-0')!;
+  const seamVr = sVr.snapshot().find((p) => p.id === 'seam-0')!;
+  sVr.update(0.05, [{ id: 'vr:1', hand: 'right', position: new THREE.Vector3(chVr.x, chVr.y, chVr.z).add(offset), grabDown: true, grabHeld: true, releaseDown: false }], 1, 15);
+  const seamWorld = new THREE.Vector3(seamVr.x, seamVr.y, seamVr.z).add(offset);
+  for (let k = 0; k < 5; k++) {
+    sVr.update(0.05, [{ id: 'vr:1', hand: 'right', position: seamWorld.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 1.1 + k * 0.05, 15);
+  }
+  assert(sVr.score >= 20, `world-space offset plants charge (score=${sVr.score})`);
+  sVr.dispose();
+}
+
+// 6. Cap & Tap Vent regression checks: handle stays locked to valve hinge arc and scores cleanly
+{
+  const sValve = createFieldScene('field-tap-vent', 'sun-basin');
+  const hinge = new THREE.Vector3(0.28, 1.34, -0.55);
+  const leverStart = sValve.snapshot().find((p) => p.id === 'valve-lever')!;
+  sValve.update(0.05, [{ id: 'h', hand: 'right', position: new THREE.Vector3(leverStart.x, leverStart.y, leverStart.z), grabDown: true, grabHeld: true, releaseDown: false }], 1, 15);
+  for (let k = 0; k < 8; k++) {
+    sValve.update(0.05, [{ id: 'h', hand: 'right', position: new THREE.Vector3(-0.6, 1.24, -0.2), grabDown: false, grabHeld: true, releaseDown: false }], 1.1 + k * 0.05, 15);
+    const cur = sValve.snapshot().find((p) => p.id === 'valve-lever')!;
+    assert(Math.abs(cur.x - 0.28) < 0.005, `valve lever stays pinned to x=0.28 (got ${cur.x})`);
+    assert(cur.y >= 1.22 - 0.001 && cur.y <= 1.46 + 0.001, `valve lever y clamped (got ${cur.y})`);
+    const armDist = hinge.distanceTo(new THREE.Vector3(cur.x, cur.y, cur.z));
+    assert(Math.abs(armDist - 0.13) < 0.005, `valve lever stays on hinge arc r=0.13 (got ${armDist})`);
+  }
+  sValve.update(0.05, [{ id: 'h', hand: 'right', position: new THREE.Vector3(0.28, 1.24, -0.46), grabDown: false, grabHeld: false, releaseDown: true }], 1.6, 15);
+
+  // Cap vent with collar (+30), then pump lever down (+25)
+  const collar = sValve.snapshot().find((p) => p.id === 'collar')!;
+  const seat = sValve.snapshot().find((p) => p.id === 'vent-seat')!;
+  sValve.update(0.05, [{ id: 'h', hand: 'right', position: new THREE.Vector3(collar.x, collar.y, collar.z), grabDown: true, grabHeld: true, releaseDown: false }], 2, 15);
+  const seatPos = new THREE.Vector3(seat.x, seat.y, seat.z);
+  for (let k = 0; k < 5; k++) {
+    sValve.update(0.05, [{ id: 'h', hand: 'right', position: seatPos.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 2.1 + k * 0.05, 15);
+  }
+  assert(sValve.score === 30, `collar caps vent score=30 (got ${sValve.score})`);
+  for (let i = 0; i < 16; i++) sValve.update(0.05, [], 2.5 + i * 0.05, 15);
+  const leverTop = sValve.snapshot().find((p) => p.id === 'valve-lever')!;
+  sValve.update(0.05, [{ id: 'h', hand: 'right', position: new THREE.Vector3(leverTop.x, leverTop.y, leverTop.z), grabDown: true, grabHeld: true, releaseDown: false }], 4, 15);
+  for (let k = 0; k < 8; k++) {
+    sValve.update(0.05, [{ id: 'h', hand: 'right', position: new THREE.Vector3(0.28, 1.22, -0.46), grabDown: false, grabHeld: true, releaseDown: false }], 4.1 + k * 0.05, 15);
+  }
+  assert(sValve.score >= 55, `pumping capped valve scores >=55 (got ${sValve.score})`);
+  sValve.dispose();
+}
+
 console.log('field drill checks passed');

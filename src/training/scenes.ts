@@ -10,6 +10,7 @@ export interface TrainingScene {
   instruction: string;
   readonly score: number;
   update(dt: number, hands: readonly HandSample[], elapsed: number, duration: number): void;
+  poke?(worldPoint: THREE.Vector3): void;
   snapshot(): PropView[];
   demoAnchors(): DemoAnchors;
   drainEvents(): DrillEvent[];
