@@ -18,6 +18,7 @@ const SPECS = [
   'tests/locomotion.spec.ts',
   'tests/deaths.spec.ts',
   'tests/large-map.spec.ts',
+  'tests/stress-lab.spec.ts',
 ];
 
 interface SpecResult {

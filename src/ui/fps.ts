@@ -1,5 +1,102 @@
 import * as THREE from 'three';
 
+export type ComfortGrade = 'S' | 'A' | 'B' | 'C' | 'F';
+
+export interface ComfortScore {
+  score: number;
+  grade: ComfortGrade;
+  label: string;
+  color: string;
+  targetFps: number;
+  fps: number;
+  avgMs: number;
+  p95Ms: number;
+  calls: number;
+  triangles: number;
+  simMs: number;
+  presenting: boolean;
+}
+
+export function computeComfortScore(
+  fps: number,
+  avgMs: number,
+  p95Ms: number,
+  calls: number,
+  triangles: number,
+  simMs: number,
+  presenting: boolean,
+): ComfortScore {
+  const targetFps = presenting ? 72 : 60;
+  const budgetMs = 1000 / targetFps;
+  const safeFps = Math.max(0, fps);
+  const safeP95 = Math.max(0, p95Ms);
+  const safeCalls = Math.max(0, calls);
+  const safeSim = Math.max(0, simMs);
+
+  const fpsPts = Math.max(0, Math.min(50, (safeFps / (targetFps * 0.95)) * 50));
+
+  const p95Good = budgetMs * 1.15;
+  const p95Bad = budgetMs * 2.6;
+  const p95Pts =
+    safeP95 <= p95Good
+      ? 35
+      : safeP95 >= p95Bad
+        ? 0
+        : ((p95Bad - safeP95) / (p95Bad - p95Good)) * 35;
+
+  const dcLimit = presenting ? 220 : 350;
+  const simLimit = presenting ? 5 : 8;
+  const dcPts =
+    safeCalls <= dcLimit * 0.65
+      ? 10
+      : safeCalls >= dcLimit * 1.85
+        ? 0
+        : ((dcLimit * 1.85 - safeCalls) / (dcLimit * 1.2)) * 10;
+  const simPts =
+    safeSim <= simLimit * 0.5
+      ? 5
+      : safeSim >= simLimit * 2.0
+        ? 0
+        : ((simLimit * 2.0 - safeSim) / (simLimit * 1.5)) * 5;
+
+  const score = Math.round(Math.max(0, Math.min(100, fpsPts + p95Pts + dcPts + simPts)));
+  let grade: ComfortGrade = 'F';
+  let label = 'Bad';
+  let color = '#ff5a5a';
+  if (score >= 90) {
+    grade = 'S';
+    label = 'Smooth';
+    color = '#7dff9b';
+  } else if (score >= 75) {
+    grade = 'A';
+    label = 'Good';
+    color = '#a8f07d';
+  } else if (score >= 60) {
+    grade = 'B';
+    label = 'Caution';
+    color = '#ffe066';
+  } else if (score >= 40) {
+    grade = 'C';
+    label = 'Strained';
+    color = '#ff9f43';
+  }
+
+  return {
+    score,
+    grade,
+    label,
+    color,
+    targetFps,
+    fps: Math.round(safeFps),
+    avgMs: Math.round(avgMs * 10) / 10,
+    p95Ms: Math.round(safeP95 * 10) / 10,
+    calls: Math.round(safeCalls),
+    triangles: Math.round(Math.max(0, triangles)),
+    simMs: Math.round(safeSim * 10) / 10,
+    presenting,
+  };
+}
+
 /**
  * Lightweight rolling-window FPS & frame-time indicator rendered across every mode
  * (`menu`, `dev`, `gallery`, `match`, `sandbox`/drills):
@@ -11,6 +108,7 @@ export class FpsIndicator {
   readonly vrMesh: THREE.Mesh;
   currentFps = 0;
   currentMs = 0;
+  currentP95Ms = 0;
   currentCalls = 0;
   currentTriangles = 0;
 
@@ -21,6 +119,10 @@ export class FpsIndicator {
   private readonly headQuat = new THREE.Quaternion();
   private readonly offset = new THREE.Vector3(0.28, 0.21, -0.92);
 
+  private readonly sampleBuf = new Float32Array(90);
+  private readonly sortBuf = new Float32Array(90);
+  private sampleHead = 0;
+  private sampleCount = 0;
   private prevTime = -1;
   private accumMs = 0;
   private frames = 0;
@@ -31,13 +133,26 @@ export class FpsIndicator {
   harnessEnabled = false;
   onQualityChange: ((tier: 0 | 1) => void) | null = null;
 
-  get summary(): { fps: number; ms: number; calls: number; triangles: number } {
+  get summary(): { fps: number; ms: number; p95Ms: number; calls: number; triangles: number } {
     return {
       fps: this.currentFps,
       ms: Math.round(this.currentMs * 10) / 10,
+      p95Ms: Math.round(this.currentP95Ms * 10) / 10,
       calls: this.currentCalls,
       triangles: this.currentTriangles,
     };
+  }
+
+  comfort(simMs: number, presenting: boolean): ComfortScore {
+    return computeComfortScore(
+      this.currentFps,
+      this.currentMs,
+      this.currentP95Ms,
+      this.currentCalls,
+      this.currentTriangles,
+      simMs,
+      presenting,
+    );
   }
 
   constructor(mount: HTMLElement, world: THREE.Scene) {
@@ -76,6 +191,9 @@ export class FpsIndicator {
       if (rawMs > 0 && rawMs < 1000) {
         this.accumMs += rawMs;
         this.frames += 1;
+        this.sampleBuf[this.sampleHead] = rawMs;
+        this.sampleHead = (this.sampleHead + 1) % this.sampleBuf.length;
+        if (this.sampleCount < this.sampleBuf.length) this.sampleCount += 1;
       }
     }
     this.prevTime = timeMs;
@@ -83,6 +201,13 @@ export class FpsIndicator {
     if (this.accumMs >= 380 && this.frames > 0) {
       this.currentMs = this.accumMs / this.frames;
       this.currentFps = Math.max(1, Math.round((this.frames * 1000) / this.accumMs));
+      if (this.sampleCount > 0) {
+        for (let i = 0; i < this.sampleCount; i++) this.sortBuf[i] = this.sampleBuf[i];
+        const slice = this.sortBuf.subarray(0, this.sampleCount);
+        slice.sort();
+        const idx = Math.min(this.sampleCount - 1, Math.floor(this.sampleCount * 0.95));
+        this.currentP95Ms = slice[idx];
+      }
       this.currentCalls = renderer.info.render.calls;
       this.currentTriangles = renderer.info.render.triangles;
       this.accumMs = 0;

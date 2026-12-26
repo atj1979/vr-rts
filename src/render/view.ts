@@ -511,7 +511,7 @@ export class Battlefield {
         depthWrite: false,
         opacity: 0.62,
       }),
-      320,
+      560,
     );
     this.shadows.name = 'contact-shadows';
     this.shadows.renderOrder = 0;
@@ -522,7 +522,7 @@ export class Battlefield {
         roughness: 0.82,
         metalness: 0.28,
       }),
-      128,
+      220,
     );
     this.buildingPads.name = 'building-foundation-pads';
     this.buildingPads.count = 0;
@@ -1267,7 +1267,7 @@ export class Battlefield {
   }
 
   private pushShadow(x: number, y: number, z: number, sx: number, sz = sx): void {
-    if (this.shadowCursor >= 320) return;
+    if (this.shadowCursor >= 560) return;
     _pos.set(x, y + 0.025, z);
     _quat.identity();
     _scale.set(sx, 1, sz);
@@ -2980,7 +2980,7 @@ export class Battlefield {
       }
       if (!ghost) {
         this.pushShadow(cx + w / 2, y, cz + h / 2, w * 1.24, h * 1.24);
-        if (this.buildingPadCursor < 128) {
+        if (this.buildingPadCursor < 220) {
           _pos.set(cx + w / 2, y + 0.025, cz + h / 2);
           _quat.identity();
           _scale.set(w + 0.24, 1, h + 0.24);
