@@ -21,9 +21,9 @@ export const AI_DIFFICULTY_LABEL: Record<AiDifficulty, string> = {
  * Every AI simulation call (train, place, chooseKiln, command, castOvercharge) consumes 1 action token.
  */
 export const AI_DIFFICULTY_APM: Record<AiDifficulty, number> = {
-  casual: 4,
-  standard: 9,
-  commander: 15,
+  casual: 2,
+  standard: 4.5,
+  commander: 7.5,
 };
 
 interface DifficultyTuning {

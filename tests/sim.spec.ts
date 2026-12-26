@@ -880,7 +880,7 @@ scoutSim.players[1].flux = 900;
 scoutSim.players[1].cinder = 600;
 let pushSeen = false;
 let featureOrdered = false;
-for (let i = 0; i < 1200; i++) {
+for (let i = 0; i < 2400; i++) {
   scoutSim.update(0.1);
   scoutAi.update(scoutSim, 0.1);
   if (scoutSim.events.some((ev) => ev.type === 'aiPush' && ev.temperament === 'scout' && ev.wave >= 1)) {
@@ -1534,23 +1534,28 @@ for (const mapId of ['mirror-atoll', 'stepped-quarry'] as const) {
   twoHand.dispose();
 }
 
-// --- Strict UI-equivalent APM caps (4 / 9 / 15 APM) ---
+// --- Strict UI-equivalent APM caps (2 / 4.5 / 7.5 APM) ---
 {
+  check(
+    AI_DIFFICULTY_APM.casual === 2 && AI_DIFFICULTY_APM.standard === 4.5 && AI_DIFFICULTY_APM.commander === 7.5,
+    'AI_DIFFICULTY_APM is halved across all difficulty levels',
+  );
   const runApmTrial = (difficulty: 'casual' | 'standard' | 'commander') => {
     const apmSim = new Simulation(1979);
     const ai = new Opponent('balanced', difficulty);
     apmSim.players[1].shard = 4000;
     apmSim.players[1].flux = 2000;
     apmSim.players[1].cinder = 1500;
+    const mins = 8;
     let pushed = false;
-    for (let i = 0; i < 3000; i++) {
+    for (let i = 0; i < mins * 600; i++) {
       apmSim.update(0.1);
       ai.update(apmSim, 0.1);
       if (apmSim.events.some((ev) => ev.type === 'aiPush')) pushed = true;
     }
-    const maxActions = 1 + AI_DIFFICULTY_APM[difficulty] * 5;
+    const maxActions = 1 + AI_DIFFICULTY_APM[difficulty] * mins;
     check(ai.actionsTaken <= maxActions, `${difficulty} AI obeys ${AI_DIFFICULTY_APM[difficulty]} APM cap (${ai.actionsTaken} <= ${maxActions})`);
-    check(ai.actionsTaken >= 10, `${difficulty} AI stays active over 5m (${ai.actionsTaken} actions)`);
+    check(ai.actionsTaken >= 10, `${difficulty} AI stays active over ${mins}m (${ai.actionsTaken} actions)`);
     check(apmSim.hasStructure(1, 'armory', true), `${difficulty} AI builds an Armory`);
     check(apmSim.kilnOf(1) !== null, `${difficulty} AI lights a Kiln fire`);
     check(apmSim.units.some((u) => u.owner === 1 && u.kind !== 'courier'), `${difficulty} AI trains combat units`);
