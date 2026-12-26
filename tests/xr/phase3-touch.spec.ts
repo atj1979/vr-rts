@@ -20,7 +20,8 @@ test('iPhone phase 3: bridge tap, deck lean-under, brood tunnel, and pan', async
 
   expect(((await state(page)).tunnels ?? []).length).toBeGreaterThan(0);
 
-  // 1. Link tether bridge by tapping Bridge pill + Anchor A + Anchor B
+  // 1. Link tether bridge by opening Ops drawer and tapping Bridge pill + Anchor A + Anchor B
+  await page.getByTestId('ops-toggle').tap();
   await page.getByTestId('tether-bridge').tap();
   await frames(page, 2);
   const bridge = (await state(page)).tethers?.[0];
@@ -31,17 +32,21 @@ test('iPhone phase 3: bridge tap, deck lean-under, brood tunnel, and pan', async
   await frames(page, 4);
   expect((await state(page)).tethers?.[0]?.linked).toBe(true);
 
-  // 2. Tap Deck pill through upper -> mid -> under
+  // 2. Tap Deck pill (via Ops drawer) through upper -> mid -> under
+  await page.getByTestId('ops-toggle').tap();
   await page.getByTestId('level-focus').tap();
   await frames(page, 3);
+  await page.getByTestId('ops-toggle').tap();
   await page.getByTestId('level-focus').tap();
   await frames(page, 3);
+  await page.getByTestId('ops-toggle').tap();
   await page.getByTestId('level-focus').tap();
   await frames(page, 8);
   expect((await state(page)).deckFocus).toBe('under');
   expect((await state(page)).table.lean ?? 0).toBeLessThan(-0.8);
 
   // Return to full shard view
+  await page.getByTestId('ops-toggle').tap();
   await page.getByTestId('level-focus').tap();
   await frames(page, 4);
   expect((await state(page)).deckFocus).toBe('all');
