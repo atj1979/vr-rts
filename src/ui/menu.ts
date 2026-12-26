@@ -28,6 +28,7 @@ import { CAMPAIGN_TRIALS, loadCampaignProgress, type CampaignTrial } from '../si
 import { SCENE_CATALOG } from '../training/catalog.ts';
 import { FIELD_DRILL_CATALOG } from '../training/field-catalog.ts';
 import { PLAYER_FACTION_IDS, PLAYER_FACTIONS, RIVAL_IDS, RIVALS, type PlayerFactionId, type RivalId } from '../theme/frontier.ts';
+import { SOUNDTRACK_TRACKS, TRACK_IDS, trackById, type MusicSelection } from '../audio/soundtrack.ts';
 
 export type FrontMenuView = 'home' | 'campaign' | 'drills' | 'records' | 'maps' | 'settings' | 'settings-audio' | 'settings-vrcam';
 const DRILL_PAGE_SIZE = 4;
@@ -114,6 +115,12 @@ export class FrontMenu {
       if (!(input instanceof HTMLInputElement)) return;
       if (input.dataset.action === 'volume') {
         this.updateSettings({ sfxVolume: Math.max(0, Math.min(1, Number(input.value) / 100)) });
+      } else if (input.dataset.action === 'ring-smoothness') {
+        const val = Math.max(1, Math.min(10, Math.round(Number(input.value))));
+        this.settings = { ...this.settings, ringSmoothness: val };
+        const readout = this.root.querySelector<HTMLElement>('[data-testid="ring-smoothness-readout"]');
+        if (readout) readout.textContent = `${val}×`;
+        this.onSettingsChange(this.settings);
       }
     });
     this.root.addEventListener('change', (ev) => {
@@ -261,6 +268,20 @@ export class FrontMenu {
     this.updateSettings({ rival: RIVAL_IDS[wrapIndex(idx, delta, RIVAL_IDS.length)] });
   }
 
+  private musicLabel(): { title: string; sub: string } {
+    const sel: MusicSelection = this.settings.musicTrack ?? 'auto';
+    if (sel === 'auto') return { title: `Auto (${SOUNDTRACK_TRACKS.length} Tracks)`, sub: 'Shuffled by shard' };
+    const idx = Math.max(0, TRACK_IDS.indexOf(sel));
+    const t = trackById(sel);
+    return { title: `${idx + 1}/${SOUNDTRACK_TRACKS.length} · ${t.title}`, sub: `${t.vibe} · ${t.bpm} BPM` };
+  }
+
+  private stepMusic(delta: number): void {
+    const list: MusicSelection[] = ['auto', ...TRACK_IDS];
+    const cur = Math.max(0, list.indexOf(this.settings.musicTrack ?? 'auto'));
+    this.updateSettings({ musicTrack: list[wrapIndex(cur, delta, list.length)] });
+  }
+
   private stepLivery(delta: number): void {
     const idx = Math.max(0, LIVERY_IDS.indexOf(this.settings.playerLivery));
     this.updateSettings({ playerLivery: LIVERY_IDS[wrapIndex(idx, delta, LIVERY_IDS.length)] });
@@ -338,6 +359,8 @@ export class FrontMenu {
     else if (action === 'rival-next') this.stepRival(1);
     else if (action === 'livery-prev') this.stepLivery(-1);
     else if (action === 'livery-next') this.stepLivery(1);
+    else if (action === 'music-prev') this.stepMusic(-1);
+    else if (action === 'music-next') this.stepMusic(1);
     else if (action === 'corps-next') this.stepCorps(1);
     else if (action === 'twist-next') this.stepTwist(1);
     else if (action === 'new-seed') {
@@ -398,6 +421,7 @@ export class FrontMenu {
     else if (id === 'set:haptics') this.updateSettings({ haptics: !this.settings.haptics });
     else if (id === 'set:pause') this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
     else if (id === 'set:livery') this.stepLivery(1);
+    else if (id === 'set:music') this.stepMusic(1);
     else if (id === 'set:corps') this.stepCorps(1);
     else if (id === 'set:cam') {
       const idx = CAM_SPEEDS.findIndex((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08);
@@ -407,6 +431,10 @@ export class FrontMenu {
     else if (id === 'set:turn') {
       const cur = TURN_MODES.indexOf(this.settings.snapTurnDeg ?? 0);
       this.updateSettings({ snapTurnDeg: TURN_MODES[wrapIndex(Math.max(0, cur), 1, TURN_MODES.length)] });
+    } else if (id === 'set:smooth') {
+      const steps = [1, 2, 4, 6, 8, 10];
+      const cur = steps.findIndex((v) => v >= (this.settings.ringSmoothness ?? 1));
+      this.updateSettings({ ringSmoothness: steps[wrapIndex(Math.max(0, cur), 1, steps.length)] });
     }
   }
 
@@ -658,12 +686,22 @@ export class FrontMenu {
               </div>
             </div>
             <div class="slate-row">
-              <span class="slate-row-label">Pulses</span>
-              <label class="slate-toggle"><input type="checkbox" data-action="haptics" data-testid="settings-haptics" ${this.settings.haptics ? 'checked' : ''} /> Haptics on orders</label>
+              <span class="slate-row-label">Music</span>
+              <div class="slate-stepper">
+                <button type="button" class="slate-step-btn" data-action="music-prev" data-testid="music-prev" aria-label="Previous track">◄</button>
+                <div class="slate-stepper-val">
+                  <strong data-testid="music-value">${this.musicLabel().title}</strong>
+                  <small>${this.musicLabel().sub}</small>
+                </div>
+                <button type="button" class="slate-step-btn" data-action="music-next" data-testid="music-next" aria-label="Next track">►</button>
+              </div>
             </div>
             <div class="slate-row">
-              <span class="slate-row-label">Drills</span>
-              <label class="slate-toggle"><input type="checkbox" data-action="pause-train" data-testid="settings-pause-train" ${this.settings.pauseTraining ? 'checked' : ''} /> Pause match in drill</label>
+              <span class="slate-row-label">Feel</span>
+              <div class="slate-inline">
+                <label class="slate-toggle"><input type="checkbox" data-action="haptics" data-testid="settings-haptics" ${this.settings.haptics ? 'checked' : ''} /> Haptics</label>
+                <label class="slate-toggle"><input type="checkbox" data-action="pause-train" data-testid="settings-pause-train" ${this.settings.pauseTraining ? 'checked' : ''} /> Drill pause</label>
+              </div>
             </div>
             <div class="slate-row">
               <span class="slate-row-label">Corps</span>
@@ -718,6 +756,13 @@ export class FrontMenu {
           <div class="slate-row">
             <span class="slate-row-label">Table Tilt</span>
             <label class="slate-toggle"><input type="checkbox" data-action="drafting-tilt" data-testid="settings-drafting-tilt" ${this.settings.draftingTilt ? 'checked' : ''} /> 12° drafting tilt</label>
+          </div>
+          <div class="slate-row">
+            <span class="slate-row-label">Ring Detail</span>
+            <div class="slate-inline">
+              <input type="range" min="1" max="10" step="1" value="${this.settings.ringSmoothness ?? 1}" data-action="ring-smoothness" data-testid="settings-ring-smoothness" aria-label="Ring smoothness" />
+              <b class="slate-vol-readout" data-testid="ring-smoothness-readout">${this.settings.ringSmoothness ?? 1}×</b>
+            </div>
           </div>
         </div>
         <div class="slate-footer">
@@ -826,9 +871,10 @@ export class FrontMenu {
 
     if (this.view === 'settings-audio') {
       const liv = GUILD_LIVERIES[this.settings.playerLivery]?.name.split(' ')[0] ?? 'Sunburst';
+      const musicShort = this.settings.musicTrack === 'auto' ? 'Auto' : trackById(this.settings.musicTrack).title.split(' ')[0];
       this.makeButton('set:mute', this.settings.muted ? 'Sound: Off' : `Sound: ${Math.round(this.settings.sfxVolume * 100)}%`, 'Tap to mute', -0.25, 1.48, -1.25, false, 0.46, 0.17);
-      this.makeButton('set:haptics', this.settings.haptics ? 'Pulses: On' : 'Pulses: Off', 'Order feedback', 0.25, 1.48, -1.25, false, 0.46, 0.17);
-      this.makeButton('set:pause', this.settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', 'Pause match', -0.25, 1.28, -1.25, false, 0.46, 0.17);
+      this.makeButton('set:music', `Music: ${musicShort}`, '12 tracks', 0.25, 1.48, -1.25, false, 0.46, 0.17);
+      this.makeButton('set:haptics', this.settings.haptics ? 'Pulses: On' : 'Pulses: Off', 'Order feedback', -0.25, 1.28, -1.25, false, 0.46, 0.17);
       this.makeButton('set:livery', `Livery: ${liv}`, 'Tap to cycle', 0.25, 1.28, -1.25, false, 0.46, 0.17);
       this.makeButton('set:corps', `Corps: ${PLAYER_FACTIONS[this.settings.playerFaction ?? 'redline'].short}`, 'Tap to switch', -0.25, 1.06, -1.25, false, 0.46, 0.16);
       this.makeButton('nav:settings', 'Done', '', 0.25, 1.06, -1.25, true, 0.46, 0.16);
@@ -837,11 +883,13 @@ export class FrontMenu {
 
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
     const turnLbl = (this.settings.snapTurnDeg ?? 0) === 0 ? 'Smooth' : `${this.settings.snapTurnDeg}°`;
-    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 'Tap to cycle', -0.25, 1.44, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 'VR ray anchor', 0.25, 1.44, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:turn', `Turn: ${turnLbl}`, 'VR snap-turn', -0.25, 1.24, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0.25, 1.24, -1.25, false, 0.46, 0.17);
-    this.makeButton('nav:settings', 'Done', '', 0, 1.04, -1.25, true, 0.46, 0.16);
+    const smooth = this.settings.ringSmoothness ?? 1;
+    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 'Tap to cycle', -0.25, 1.48, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 'VR ray anchor', 0.25, 1.48, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:turn', `Turn: ${turnLbl}`, 'VR snap-turn', -0.25, 1.28, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0.25, 1.28, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:smooth', `Rings: ${smooth}×`, 'Curve detail', -0.25, 1.06, -1.25, false, 0.46, 0.16);
+    this.makeButton('nav:settings', 'Done', '', 0.25, 1.06, -1.25, true, 0.46, 0.16);
   }
 
   private hit(ray: THREE.Ray): string | null {

@@ -238,6 +238,9 @@ export class Battlefield {
   private liveries: [GuildLivery, GuildLivery] = [GUILD_LIVERIES.sunburst, GUILD_LIVERIES.amethyst];
   private playerSkin: FactionSkin = 'redline';
   private rivalSkin: FactionSkin = 'varn';
+  private curveSmoothness = 1;
+  private lowerRing: THREE.Mesh | null = null;
+  private obeliskHalo: THREE.Mesh | null = null;
   private factionMarks = new Map<string, THREE.InstancedMesh>();
   private liverySerial = 0;
   private cornerLamps: THREE.Mesh[] = [];
@@ -859,6 +862,58 @@ export class Battlefield {
   /** Rival silhouette. Redline is always the player. Call before or after bind(). */
   setQualityTier(tier: 0 | 1): void {
     this.env.setQualityTier(tier);
+  }
+
+  /** Scale radial segment counts across rings, circles, toruses, and domes (1..10x). */
+  setCurveSmoothness(mult: number): void {
+    const m = Math.max(1, Math.min(10, Math.round(mult)));
+    if (m === this.curveSmoothness) return;
+    this.curveSmoothness = m;
+    const seg = (base: number, max = 256) => Math.min(max, Math.max(3, Math.round(base * m)));
+    const swap = (mesh: THREE.Mesh | THREE.InstancedMesh | null, next: THREE.BufferGeometry) => {
+      if (!mesh) {
+        next.dispose();
+        return;
+      }
+      mesh.geometry.dispose();
+      mesh.geometry = next;
+    };
+    swap(this.rings, new THREE.RingGeometry(0.42, 0.55, seg(20)));
+    swap(this.rangeRing, new THREE.RingGeometry(0.95, 1.0, seg(40)));
+    swap(this.wavesMesh, new THREE.RingGeometry(0.22, 0.42, seg(18)));
+    swap(this.pingsMesh, new THREE.RingGeometry(0.15, 0.28, seg(12)));
+    swap(this.scarsMesh, new THREE.CircleGeometry(0.55, seg(7)));
+    swap(this.cursorRing, new THREE.RingGeometry(0.45, 0.62, seg(20)));
+    if (this.sweepBubble.children[0]) {
+      swap(
+        this.sweepBubble.children[0] as THREE.Mesh,
+        new THREE.SphereGeometry(1, seg(20, 96), seg(12, 48), 0, Math.PI * 2, 0, Math.PI / 2),
+      );
+    }
+    if (this.sweepBubble.children[1]) {
+      swap(this.sweepBubble.children[1] as THREE.Mesh, new THREE.RingGeometry(0.92, 1.0, seg(32)));
+    }
+    swap(this.obeliskRing, new THREE.RingGeometry(4.25, 4.48, seg(36)));
+    swap(this.obeliskHalo, new THREE.TorusGeometry(0.46, 0.035, seg(6, 24), seg(18)));
+    swap(this.lowerRing, new THREE.TorusGeometry(MAP_W * 0.42, 0.24, seg(6, 24), seg(36)));
+    for (const crown of this.cornerCrowns) {
+      swap(crown, new THREE.TorusGeometry(0.42, 0.055, seg(6, 24), seg(14)));
+    }
+    for (const group of this.buildings.values()) {
+      const aura = group.getObjectByName('repair-aura') as THREE.Mesh | undefined;
+      if (aura) {
+        const range = (aura.userData.radius as number | undefined) ?? 4.8;
+        swap(aura, new THREE.RingGeometry(range - 0.14, range, seg(36)));
+      }
+      const boostGlow = group.userData.boostGlow as THREE.Mesh | undefined;
+      if (boostGlow) {
+        const r = (boostGlow.userData.radius as number | undefined) ?? 1.7;
+        swap(boostGlow, new THREE.TorusGeometry(r, 0.07, seg(8, 32), seg(28)));
+      }
+    }
+    this.env.setCurveSmoothness(m);
+    this.phase3.setCurveSmoothness(m);
+    this.phase4.setCurveSmoothness(m);
   }
 
   /** Active camera ground focus & approximate visible span for minimap viewport rectangle. */
@@ -1995,7 +2050,14 @@ export class Battlefield {
       this.mapRoot.remove(oldTerrain);
       disposeObject(oldTerrain, true);
     }
-    for (const name of ['biome-decor-rocks', 'biome-decor-tufts', 'biome-resonant-pads']) {
+    for (const name of [
+      'biome-decor-rocks',
+      'biome-decor-tufts',
+      'biome-veg-bushes',
+      'biome-veg-trunks',
+      'biome-veg-canopies',
+      'biome-resonant-pads',
+    ]) {
       const old = this.mapRoot.getObjectByName(name);
       if (old) {
         this.mapRoot.remove(old);
@@ -2739,7 +2801,7 @@ export class Battlefield {
         const showAura = !ghost && owner === 0 && !!live && live.buildLeft <= 0;
         if (showAura && !aura) {
           aura = new THREE.Mesh(
-            new THREE.RingGeometry(stat.repairRange - 0.14, stat.repairRange, 36),
+            new THREE.RingGeometry(stat.repairRange - 0.14, stat.repairRange, Math.min(256, Math.round(36 * this.curveSmoothness))),
             new THREE.MeshBasicMaterial({
               color: '#7dff9b',
               transparent: true,
@@ -2748,6 +2810,7 @@ export class Battlefield {
               depthWrite: false,
             }),
           );
+          aura.userData.radius = stat.repairRange;
           aura.rotation.x = -Math.PI / 2;
           aura.position.y = 0.06;
           aura.name = 'repair-aura';
@@ -3349,8 +3412,14 @@ export class Battlefield {
     }
     if (!glow) {
       const color = kind === 'armory' ? '#c9c2ff' : kind === 'waystation' ? '#7ef0e4' : '#e39b3a';
+      const glowR = kind === 'waystation' ? 1.15 : 1.7;
       glow = new THREE.Mesh(
-        new THREE.TorusGeometry(kind === 'waystation' ? 1.15 : 1.7, 0.07, 8, 28),
+        new THREE.TorusGeometry(
+          glowR,
+          0.07,
+          Math.min(32, Math.round(8 * this.curveSmoothness)),
+          Math.min(256, Math.round(28 * this.curveSmoothness)),
+        ),
         new THREE.MeshStandardMaterial({
           color,
           emissive: color,
@@ -3361,6 +3430,7 @@ export class Battlefield {
           opacity: 0.9,
         }),
       );
+      glow.userData.radius = glowR;
       glow.name = 'boost-glow';
       glow.rotation.x = Math.PI / 2;
       glow.position.y = 0.12;
@@ -3780,6 +3850,7 @@ export class Battlefield {
     this.obeliskBeam = beam;
     this.obeliskCrystal = crystal;
     this.obeliskRing = ring;
+    this.obeliskHalo = halo;
   }
 
   private syncObelisk(): void {
@@ -4075,6 +4146,7 @@ export class Battlefield {
     const lowerRing = new THREE.Mesh(new THREE.TorusGeometry(MAP_W * 0.42, 0.24, 6, 36), lip);
     lowerRing.rotation.x = Math.PI / 2;
     lowerRing.position.set(0, -2.75, 0);
+    this.lowerRing = lowerRing;
     this.table.add(lowerRing);
     const frame = (w: number, d: number, x: number, z: number) => {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), ceramic);
@@ -4240,6 +4312,8 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
   const theme = BIOME_THEMES[sim.map.mapId];
   const rocks = sim.map.sites.decor.filter((d) => d.kind === 'rock');
   const tufts = sim.map.sites.decor.filter((d) => d.kind === 'tuft');
+  const bushes = sim.map.sites.decor.filter((d) => d.kind === 'bush');
+  const trees = sim.map.sites.decor.filter((d) => d.kind === 'tree');
   const out: THREE.InstancedMesh[] = [];
 
   if (rocks.length) {
@@ -4405,6 +4479,153 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
     });
     mesh.instanceMatrix.needsUpdate = true;
     out.push(mesh);
+  }
+
+  // Lush biome-matched shrubs & bushes (1 instanced draw call)
+  if (bushes.length) {
+    const foliagePalette: Record<string, { main: string; trunk: string; canopy: string }> = {
+      'shattered-mesa': { main: '#3e7d47', trunk: '#5c4330', canopy: '#468a4d' },
+      'sandbox-mesa': { main: '#3e7d47', trunk: '#5c4330', canopy: '#468a4d' },
+      'mirror-atoll': { main: '#2d8a68', trunk: '#634c38', canopy: '#329e74' },
+      'stepped-quarry': { main: '#4b7a44', trunk: '#594230', canopy: '#538a49' },
+      'twin-spires': { main: '#2c7b6f', trunk: '#463d48', canopy: '#349183' },
+      'sun-basin': { main: '#8c4b2b', trunk: '#3a2b28', canopy: '#b0562c' },
+      'frost-rift': { main: '#3a6d6e', trunk: '#4e443d', canopy: '#3f7c78' },
+    };
+    const pal = foliagePalette[sim.map.mapId] ?? foliagePalette['shattered-mesa'];
+    const parts: THREE.BufferGeometry[] = [];
+    const clumps: [number, number, number, number][] = [
+      [0, 0.16, 0, 0.22],
+      [-0.16, 0.12, 0.08, 0.16],
+      [0.16, 0.13, -0.06, 0.17],
+      [0.05, 0.11, 0.16, 0.14],
+      [-0.08, 0.13, -0.14, 0.15],
+    ];
+    for (const [ox, oy, oz, r] of clumps) {
+      const g = new THREE.DodecahedronGeometry(r, 1);
+      g.scale(1.12, 0.85, 1.06);
+      g.translate(ox, oy, oz);
+      parts.push(g);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      const frond = new THREE.ConeGeometry(0.065, 0.34, 4);
+      frond.rotateX(0.95);
+      frond.rotateY(a);
+      frond.translate(Math.sin(a) * 0.22, 0.11, Math.cos(a) * 0.22);
+      parts.push(frond);
+    }
+    const bushGeo = mergeDecorParts(parts);
+    const bushMesh = new THREE.InstancedMesh(
+      bushGeo,
+      new THREE.MeshStandardMaterial({
+        color: pal.main,
+        roughness: 0.78,
+        metalness: 0.04,
+      }),
+      bushes.length,
+    );
+    bushMesh.name = 'biome-veg-bushes';
+    bushMesh.frustumCulled = false;
+    bushMesh.raycast = () => {};
+    bushes.forEach((d, i) => {
+      const y = sim.sampleHeight(d.x, d.z);
+      _pos.set(d.x, y, d.z);
+      _quat.setFromAxisAngle(_up, d.rot);
+      _scale.setScalar(d.scale);
+      _matrix.compose(_pos, _quat, _scale);
+      bushMesh.setMatrixAt(i, _matrix);
+    });
+    bushMesh.instanceMatrix.needsUpdate = true;
+    out.push(bushMesh);
+  }
+
+  // Sculpted biome trees (2 instanced draw calls: trunks + canopies)
+  if (trees.length) {
+    const foliagePalette: Record<string, { trunk: string; canopy: string }> = {
+      'shattered-mesa': { trunk: '#5c4330', canopy: '#468a4d' },
+      'sandbox-mesa': { trunk: '#5c4330', canopy: '#468a4d' },
+      'mirror-atoll': { trunk: '#634c38', canopy: '#329e74' },
+      'stepped-quarry': { trunk: '#594230', canopy: '#538a49' },
+      'twin-spires': { trunk: '#463d48', canopy: '#349183' },
+      'sun-basin': { trunk: '#3a2b28', canopy: '#b0562c' },
+      'frost-rift': { trunk: '#4e443d', canopy: '#3f7c78' },
+    };
+    const pal = foliagePalette[sim.map.mapId] ?? foliagePalette['shattered-mesa'];
+    const trunkParts: THREE.BufferGeometry[] = [];
+    const stem = new THREE.CylinderGeometry(0.055, 0.11, 0.85, 6);
+    stem.translate(0, 0.425, 0);
+    trunkParts.push(stem);
+    for (let i = 0; i < 2; i++) {
+      const a = i * Math.PI + 0.6;
+      const bough = new THREE.CylinderGeometry(0.025, 0.048, 0.42, 5);
+      bough.rotateZ(0.55);
+      bough.rotateY(a);
+      bough.translate(Math.cos(a) * 0.14, 0.68, -Math.sin(a) * 0.14);
+      trunkParts.push(bough);
+    }
+    const trunkMesh = new THREE.InstancedMesh(
+      mergeDecorParts(trunkParts),
+      new THREE.MeshStandardMaterial({ color: pal.trunk, roughness: 0.9, metalness: 0.04 }),
+      trees.length,
+    );
+    trunkMesh.name = 'biome-veg-trunks';
+    trunkMesh.frustumCulled = false;
+    trunkMesh.raycast = () => {};
+
+    const canopyParts: THREE.BufferGeometry[] = [];
+    if (sim.map.mapId === 'frost-rift') {
+      // Layered evergreen pine crown
+      for (const [r, h, y] of [[0.42, 0.56, 0.72], [0.32, 0.48, 1.02], [0.22, 0.42, 1.28]] as const) {
+        const tier = new THREE.ConeGeometry(r, h, 7);
+        tier.translate(0, y, 0);
+        canopyParts.push(tier);
+      }
+    } else if (sim.map.mapId === 'sun-basin') {
+      // Umbrella caldera canopy
+      const cap = new THREE.DodecahedronGeometry(0.46, 1);
+      cap.scale(1.25, 0.42, 1.25);
+      cap.translate(0, 0.98, 0);
+      const side = new THREE.DodecahedronGeometry(0.28, 1);
+      side.scale(1.15, 0.45, 1.15);
+      side.translate(0.28, 0.88, 0.14);
+      canopyParts.push(cap, side);
+    } else {
+      // Multi-puff organic leafy crown
+      const puffs: [number, number, number, number][] = [
+        [0, 1.0, 0, 0.36],
+        [-0.22, 0.88, 0.12, 0.27],
+        [0.24, 0.9, -0.1, 0.28],
+        [0.04, 1.18, 0.08, 0.26],
+      ];
+      for (const [ox, oy, oz, r] of puffs) {
+        const puff = new THREE.DodecahedronGeometry(r, 1);
+        puff.scale(1.08, 0.86, 1.04);
+        puff.translate(ox, oy, oz);
+        canopyParts.push(puff);
+      }
+    }
+    const canopyMesh = new THREE.InstancedMesh(
+      mergeDecorParts(canopyParts),
+      new THREE.MeshStandardMaterial({ color: pal.canopy, roughness: 0.74, metalness: 0.04 }),
+      trees.length,
+    );
+    canopyMesh.name = 'biome-veg-canopies';
+    canopyMesh.frustumCulled = false;
+    canopyMesh.raycast = () => {};
+
+    trees.forEach((d, i) => {
+      const y = sim.sampleHeight(d.x, d.z);
+      _pos.set(d.x, y, d.z);
+      _quat.setFromAxisAngle(_up, d.rot);
+      _scale.setScalar(d.scale);
+      _matrix.compose(_pos, _quat, _scale);
+      trunkMesh.setMatrixAt(i, _matrix);
+      canopyMesh.setMatrixAt(i, _matrix);
+    });
+    trunkMesh.instanceMatrix.needsUpdate = true;
+    canopyMesh.instanceMatrix.needsUpdate = true;
+    out.push(trunkMesh, canopyMesh);
   }
   return out;
 }

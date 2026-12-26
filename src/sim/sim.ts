@@ -35,6 +35,7 @@ import {
   UNIT_STATS,
   type BoardTwist,
   type BuildingKind,
+  type CoreResourceKind,
   type CostFields,
   type KilnFire,
   type MapFeatureKind,
@@ -428,8 +429,10 @@ export class Simulation {
     Array.from({ length: 64 }, () => []),
     Array.from({ length: 64 }, () => []),
   ];
+  private rngState = 1979;
 
   constructor(seed = 1979, mapId: MapId = 'shattered-mesa', twist: BoardTwist = 'classic') {
+    this.rngState = (seed ^ 0x9e3779b9) >>> 0;
     this.boardTwist = twist;
     this.sandbox = mapId === 'sandbox-mesa';
     this.nextRelicAt = twist === 'relic-rush' ? 35 : this.sandbox ? 30 : RELIC_FIRST_SPAWN;
@@ -826,11 +829,19 @@ export class Simulation {
           feat.active = false;
           feat.respawnLeft = 90;
         }
-        const node = this.spawnBonusNode('shard', x, z, 280);
+        const kinds: readonly CoreResourceKind[] = ['shard', 'flux', 'cinder'];
+        const hash = Math.imul((this.rngState ^ targetId ^ Math.floor(this.time * 10) ^ score) >>> 0, 2654435761) >>> 0;
+        this.rngState = (this.rngState + 0x6d2b79f5) >>> 0;
+        const discovered = kinds[hash % kinds.length] ?? 'shard';
+        const label = RESOURCE_LABEL[discovered];
+        const node = this.spawnBonusNode(discovered, x, z, 280);
         spawnedNodeId = node?.id;
-        player.flux += 25;
-        effect = node ? 'Bloom cleared — new Crystal vein exposed (+25 Fuel)' : '+60 Crystal & +25 Fuel salvaged';
-        if (!node) player.shard += 60;
+        player[discovered] += 25;
+        if (!node) player[discovered] += 60;
+        if (tier === 'beacon') player.shard += 15;
+        effect = node
+          ? `Brush cleared — hidden ${label} vein uncovered (+25 ${label})`
+          : `Brush cleared — +85 ${label} salvaged`;
         break;
       }
       case 'field-plant-charges': {

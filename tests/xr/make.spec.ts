@@ -9,7 +9,7 @@ const QUERY = 'match&harness=1&pauseAi=1&instantBuild=1';
 
 test('desktop: costs, queue, crew cap, and the missing resources', async ({ page }) => {
   await openGame(page, true, QUERY);
-  await expect(page.getByTestId('queue-strip')).toContainText('Select the Command Rig');
+  await expect(page.getByTestId('queue-strip')).toBeHidden();
   await expect(page.getByTestId('dock-select.armory')).toContainText('Build an Armory first');
 
   await page.getByTestId('dock-select.foundry').click();
@@ -17,13 +17,20 @@ test('desktop: costs, queue, crew cap, and the missing resources', async ({ page
   const courier = page.getByTestId('dock-train.courier');
   await expect(courier).toContainText('Crystal');
   await expect(courier).toContainText('crew');
-  await expect(page.getByTestId('queue-strip')).toContainText('need an Armory');
+  await expect(page.getByTestId('queue-strip')).toBeHidden();
   await expect(page.locator('#drillbar')).toContainText('Drill');
-  await expect(page.locator('#selection')).toContainText('Queue empty');
+  await expect(page.locator('#selection')).not.toContainText('Queue empty');
 
   await courier.click();
+  await courier.click();
   await frames(page, 3);
-  await expect(page.getByTestId('queue-strip')).toContainText('Rigger');
+  const pill = page.getByTestId('queue-item-courier');
+  await expect(pill).toContainText('Rigger');
+  await expect(pill).toContainText('×2');
+  // Clicking the stacked pill cancels one unit from that exact stack
+  await pill.click();
+  await frames(page, 2);
+  await expect(pill).not.toContainText('×2');
   const started = queueLeft(await state(page), 'foundry');
   expect(started).toBeGreaterThan(4);
   await page.waitForTimeout(1400);
@@ -36,7 +43,7 @@ test('desktop: costs, queue, crew cap, and the missing resources', async ({ page
   await openGame(page, true, QUERY);
   await page.getByTestId('dock-select.foundry').click();
   await frames(page, 2);
-  await expect(page.getByTestId('queue-strip')).toContainText('need an Armory');
+  await expect(page.getByTestId('queue-strip')).toBeHidden();
   await page.getByTestId('dock-build.menu').click();
   await frames(page, 2);
   await page.getByTestId('dock-build.armory').click();

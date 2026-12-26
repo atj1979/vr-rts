@@ -1,6 +1,7 @@
 import { BOARD_TWIST_IDS, LIVERY_IDS, type BoardTwist, type LiveryId, type MapId } from '../sim/defs.ts';
 import { PLAYER_FACTION_IDS, RIVAL_IDS, type PlayerFactionId, type RivalId } from '../theme/frontier.ts';
 import type { AiDifficulty, AiTemperament } from '../sim/ai.ts';
+import { isTrackId, type MusicSelection } from '../audio/soundtrack.ts';
 
 export interface MapPreset {
   id: MapId;
@@ -91,6 +92,10 @@ export interface GameSettings {
   rival: RivalId;
   /** Optional match rule preset (Classic, Relic Rush, Open Board). */
   boardTwist: BoardTwist;
+  /** Radial geometry smoothness multiplier for rings, circles, and domes (1..10). */
+  ringSmoothness: number;
+  /** Background soundtrack selection ('auto' cycles all 12 tracks, or pin a specific TrackId). */
+  musicTrack: MusicSelection;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -112,6 +117,8 @@ export function defaultSettings(): GameSettings {
     playerFaction: 'redline',
     boardTwist: 'classic',
     rival: 'varn',
+    ringSmoothness: 1,
+    musicTrack: 'auto',
   };
 }
 
@@ -159,6 +166,14 @@ export function loadSettings(): GameSettings {
       rival: typeof parsed.rival === 'string' && RIVAL_IDS.includes(parsed.rival as RivalId)
         ? (parsed.rival as RivalId)
         : fallback.rival,
+      ringSmoothness:
+        typeof parsed.ringSmoothness === 'number' && Number.isFinite(parsed.ringSmoothness)
+          ? Math.max(1, Math.min(10, Math.round(parsed.ringSmoothness)))
+          : fallback.ringSmoothness,
+      musicTrack:
+        parsed.musicTrack === 'auto' || isTrackId(parsed.musicTrack)
+          ? parsed.musicTrack
+          : fallback.musicTrack,
     };
   } catch {
     return fallback;

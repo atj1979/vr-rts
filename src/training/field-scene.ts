@@ -397,6 +397,18 @@ export class FieldScene implements TrainingScene {
   private spliceCables: { mesh: THREE.Mesh; anchor: THREE.Vector3; leadId: string }[] = [];
   private rivetHatch: THREE.Mesh | null = null;
   private wardenVisorMat: THREE.MeshStandardMaterial | null = null;
+  private sliceBugs: {
+    item: FieldItem;
+    angle: number;
+    speed: number;
+    radius: number;
+    baseY: number;
+    wingL: THREE.Mesh;
+    wingR: THREE.Mesh;
+  }[] = [];
+  private hiddenResource: THREE.Group | null = null;
+  private hiddenResourceKind: 'shard' | 'flux' | 'cinder' = 'shard';
+  private hiddenRevealT = 0;
   private cooldown = 0;
   private time = 0;
   private escalated = false;
@@ -456,82 +468,116 @@ export class FieldScene implements TrainingScene {
     const theme = BIOME_THEMES[this.mapId];
     const mech = this.fieldMeta.mechanic;
 
-    // 1. SLICE: Cut Overgrowth (detailed plasma cutter + gnarled vines + spore pods around crystal cluster)
+    // 1. SLICE: Clear Brush (swat 4 buzzing bugs -> grab Frontier Machete -> hack 4 dense brush clumps -> reveal random resource)
     if (mech === 'slice') {
       const meso = typeof document !== 'undefined' ? getBiomeMesoMaps(theme.groundStyle) : null;
       const plinth = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.25, 0.32, 0.075, 8),
+        new THREE.CylinderGeometry(0.29, 0.36, 0.075, 10),
         new THREE.MeshStandardMaterial({
-          color: theme.propColor,
-          ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.5, 0.5), roughnessMap: meso.roughness } : {}),
-          roughness: 0.88,
-          metalness: 0.08,
-          flatShading: true,
+          color: '#3f3224',
+          ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: meso.roughness } : {}),
+          roughness: 0.92,
+          metalness: 0.06,
         }),
       );
       plinth.position.set(0, 1.215, -0.62);
       this.root.add(plinth);
-      const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.014, 5, 16), makeMat('#4d5a6b', '#000000', 0, 0.5, 0.45));
+      const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.014, 5, 18), makeMat('#4b7548', '#1d3a1c', 0.15, 0.8, 0.12));
       collarRing.rotation.x = Math.PI / 2;
-      collarRing.position.set(0, 1.248, -0.62);
+      collarRing.position.set(0, 1.25, -0.62);
       this.root.add(collarRing);
 
-      const cluster = new THREE.Group();
-      const crystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.11, 0),
-        makeMat('#7ef0e4', '#38e8dc', 0.95, 0.14, 0.22),
-      );
-      crystal.scale.set(0.85, 1.45, 0.85);
-      const shardL = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), makeMat('#9efaf0', '#38e8dc', 0.85, 0.15, 0.2));
-      shardL.position.set(-0.08, -0.02, 0.02);
-      shardL.rotation.z = 0.4;
-      const shardR = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), makeMat('#9efaf0', '#38e8dc', 0.85, 0.15, 0.2));
-      shardR.position.set(0.08, -0.03, -0.01);
-      shardR.rotation.z = -0.35;
-      cluster.add(crystal, shardL, shardR);
-      cluster.position.set(0, 1.38, -0.62);
-      this.root.add(cluster);
-      this.coreGlows.push(crystal);
+      // Hidden mystery resource buried inside the brush thicket
+      const resGroup = new THREE.Group();
+      resGroup.position.set(0, 1.32, -0.62);
+      resGroup.scale.setScalar(0.25);
+      this.root.add(resGroup);
+      this.hiddenResource = resGroup;
+      this.setSliceHiddenResource(this.hiddenResourceKind);
 
-      const cutter = new THREE.Group();
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.13, 8), makeMat('#2b3340', '#0e141c', 0.15, 0.72, 0.3));
-      const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.08, 6), makeMat('#7ef0e4', '#38e8dc', 0.85));
-      cell.position.set(-0.02, 0.01, 0.018);
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.024, 0.048), makeMat('#6c7a8d', '#1c2430', 0.2, 0.42, 0.48));
-      guard.position.y = 0.065;
-      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.06, 8), makeMat('#9aa8b8', '#1c2430', 0.15, 0.34, 0.55));
-      nozzle.position.y = 0.095;
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.145, 0.032), makeMat('#ff9e52', '#ff5a1f', 1.4));
-      blade.position.y = 0.19;
-      cutter.add(grip, cell, guard, nozzle, blade);
-      cutter.position.set(-0.34, 1.30, -0.44);
-      cutter.rotation.z = -0.25;
-      this.addItem({ id: 'cutter', role: 'grabbable', obj: cutter, home: cutter.position.clone(), holder: null, done: false, progress: 0, primary: true });
+      // Frontier Machete (wrapped handle, brass cross-guard, heavy curved steel blade)
+      const machete = new THREE.Group();
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.13, 8), makeMat('#4d3320', '#000000', 0, 0.82, 0.12));
+      const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.022, 8), makeMat('#d4aa5a', '#442c08', 0.25, 0.35, 0.6));
+      pommel.position.y = -0.07;
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.022, 0.036), makeMat('#d4aa5a', '#442c08', 0.25, 0.35, 0.65));
+      guard.position.y = 0.07;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.23, 0.056), makeMat('#a8b4c4', '#182430', 0.18, 0.28, 0.88));
+      blade.position.set(0, 0.19, 0.008);
+      blade.rotation.x = -0.08;
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.22, 0.016), makeMat('#e2f6ff', '#8ee6ff', 0.72, 0.18, 0.65));
+      edge.position.set(0, 0.19, 0.036);
+      edge.rotation.x = -0.08;
+      machete.add(grip, pommel, guard, blade, edge);
+      machete.position.set(-0.36, 1.30, -0.42);
+      machete.rotation.z = -0.22;
+      this.addItem({ id: 'cutter', role: 'grabbable', obj: machete, home: machete.position.clone(), holder: null, done: false, progress: 0, primary: true, group: 'machete' });
 
-      const vineCurves: [THREE.Vector3, THREE.Vector3, THREE.Vector3][] = [
-        [new THREE.Vector3(-0.24, 1.18, -0.64), new THREE.Vector3(-0.18, 1.38, -0.50), new THREE.Vector3(-0.04, 1.48, -0.58)],
-        [new THREE.Vector3(0.24, 1.18, -0.64), new THREE.Vector3(0.18, 1.38, -0.50), new THREE.Vector3(0.04, 1.48, -0.58)],
-        [new THREE.Vector3(-0.20, 1.18, -0.56), new THREE.Vector3(-0.14, 1.30, -0.49), new THREE.Vector3(0.02, 1.35, -0.54)],
-        [new THREE.Vector3(0.20, 1.18, -0.56), new THREE.Vector3(0.14, 1.30, -0.49), new THREE.Vector3(-0.02, 1.35, -0.54)],
+      // Stage 2: 4 dense leafy brush clusters shielding the hidden resource
+      const brushCoords: [number, number, number, number][] = [
+        [-0.17, 1.34, -0.53, 0.35],
+        [0.17, 1.34, -0.53, -0.35],
+        [-0.13, 1.44, -0.64, 0.18],
+        [0.13, 1.44, -0.64, -0.18],
       ];
-      vineCurves.forEach(([p0, p1, p2], i) => {
-        const vineGroup = new THREE.Group();
-        const curve = new THREE.QuadraticBezierCurve3(p0.clone().sub(p1), new THREE.Vector3(0, 0, 0), p2.clone().sub(p1));
-        const stem = new THREE.Mesh(
-          new THREE.TubeGeometry(curve, 12, 0.017, 6, false),
-          makeMat('#5e264d', '#34122e', 0.3, 0.65, 0.12),
-        );
-        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.008, 5, 10), makeMat('#b84596', '#72185a', 0.65));
-        const node = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.032, 0),
-          makeMat('#ff82df', '#ff40c0', 1.15, 0.2, 0.18),
-        );
-        const bud = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), makeMat('#ffb8f0', '#ff64cc', 1.0));
-        bud.position.set(i % 2 === 0 ? -0.022 : 0.022, 0.028, 0.016);
-        vineGroup.add(stem, collar, node, bud);
-        vineGroup.position.copy(p1);
-        this.addItem({ id: `vine-${i}`, role: 'socket', obj: vineGroup, home: vineGroup.position.clone(), holder: null, done: false, progress: 0, primary: i === 0 });
+      brushCoords.forEach(([x, y, z, yaw], i) => {
+        const bush = new THREE.Group();
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.024, 0.18, 5), makeMat('#4d3b28', '#000000', 0, 0.9, 0.05));
+        stem.rotation.z = i % 2 === 0 ? -0.25 : 0.25;
+        bush.add(stem);
+        const leafMatA = makeMat('#3a8244', '#16381c', 0.18, 0.76, 0.06);
+        const leafMatB = makeMat('#54a85a', '#1e4a22', 0.22, 0.7, 0.06);
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2 + yaw;
+          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.2, 4), k % 2 === 0 ? leafMatA : leafMatB);
+          frond.rotation.x = 0.85;
+          frond.rotation.y = a;
+          frond.position.set(Math.sin(a) * 0.06, 0.04 + (k % 2) * 0.03, Math.cos(a) * 0.06);
+          bush.add(frond);
+        }
+        const clump = new THREE.Mesh(new THREE.DodecahedronGeometry(0.072, 0), leafMatA);
+        clump.scale.set(1.2, 0.85, 1.0);
+        clump.position.y = 0.05;
+        bush.add(clump);
+        bush.position.set(x, y, z);
+        this.addItem({ id: `vine-${i}`, role: 'socket', obj: bush, home: bush.position.clone(), holder: null, done: false, progress: 0, primary: i === 0, group: 'brush' });
       });
+
+      // Stage 1: 4 buzzing iridescent bugs orbiting over the brush thicket
+      this.sliceBugs = [];
+      for (let i = 0; i < 4; i++) {
+        const bug = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.032, 7, 6), makeMat('#243028', '#ffe066', 0.25, 0.35, 0.5));
+        body.scale.set(0.85, 0.85, 1.45);
+        const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.007, 4, 10), makeMat('#ffe066', '#ffb84d', 1.1));
+        stripe.position.z = -0.005;
+        const eyeMat = makeMat('#ff5c38', '#ff3b14', 1.2);
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.008, 5, 5), eyeMat);
+        eyeL.position.set(-0.014, 0.01, 0.036);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 0.014;
+        const wingMat = new THREE.MeshBasicMaterial({ color: '#c8f6ff', transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+        const wingL = new THREE.Mesh(new THREE.PlaneGeometry(0.072, 0.028), wingMat);
+        wingL.position.set(-0.038, 0.022, -0.004);
+        const wingR = new THREE.Mesh(new THREE.PlaneGeometry(0.072, 0.028), wingMat);
+        wingR.position.set(0.038, 0.022, -0.004);
+        bug.add(body, stripe, eyeL, eyeR, wingL, wingR);
+
+        const angle = (i / 4) * Math.PI * 2;
+        const radius = 0.16 + (i % 2) * 0.08;
+        const baseY = 1.48 + (i % 2) * 0.07;
+        bug.position.set(Math.cos(angle) * radius, baseY, -0.5 + Math.sin(angle) * 0.08);
+        const item = this.addItem({ id: `bug-${i}`, role: 'socket', obj: bug, home: bug.position.clone(), holder: null, done: false, progress: 0, primary: i === 0, group: 'bug' });
+        this.sliceBugs.push({
+          item,
+          angle,
+          speed: (i % 2 === 0 ? 1 : -1) * (1.25 + i * 0.2),
+          radius,
+          baseY,
+          wingL,
+          wingR,
+        });
+      }
       return;
     }
 
@@ -1002,6 +1048,35 @@ export class FieldScene implements TrainingScene {
     });
   }
 
+  private setSliceHiddenResource(kind: 'shard' | 'flux' | 'cinder'): void {
+    const group = this.hiddenResource;
+    if (!group) return;
+    while (group.children.length > 0) {
+      const child = group.children.pop()!;
+      disposeTree(child);
+    }
+    if (kind === 'shard') {
+      const main = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), makeMat('#7ef0e4', '#38e8dc', 1.0, 0.14, 0.22));
+      main.scale.set(0.85, 1.5, 0.85);
+      const side = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), makeMat('#9efaf0', '#38e8dc', 0.9, 0.14, 0.2));
+      side.position.set(-0.08, -0.02, 0.03);
+      side.rotation.z = 0.4;
+      group.add(main, side);
+    } else if (kind === 'flux') {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.16, 10), makeMat('#ff7ad9', '#ff34b8', 1.05, 0.18, 0.2));
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), makeMat('#ffc2ef', '#ff4ec6', 1.1));
+      dome.position.y = 0.09;
+      group.add(pod, dome);
+    } else {
+      const barA = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.07, 0.08), makeMat('#ffb84d', '#ff8c1a', 0.85, 0.3, 0.65));
+      barA.position.set(-0.03, 0, 0.02);
+      const barB = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.065, 0.075), makeMat('#ffd97d', '#ffb84d', 0.9, 0.25, 0.7));
+      barB.position.set(0.04, 0.055, -0.02);
+      barB.rotation.y = 0.45;
+      group.add(barA, barB);
+    }
+  }
+
   private ensureToolHalo(): void {
     const mech = this.fieldMeta.mechanic;
     if (mech !== 'slice' && mech !== 'dig' && mech !== 'rivets' && mech !== 'weld' && mech !== 'stakes') return;
@@ -1119,6 +1194,13 @@ export class FieldScene implements TrainingScene {
         it.obj.visible = true;
         it.obj.position.copy(it.home);
       }
+    }
+    if (this.fieldMeta.mechanic === 'slice') {
+      const kinds: readonly ('shard' | 'flux' | 'cinder')[] = ['shard', 'flux', 'cinder'];
+      this.hiddenResourceKind = kinds[(this.waveCount + Math.floor(Math.random() * 2 + 1)) % kinds.length] ?? 'shard';
+      this.setSliceHiddenResource(this.hiddenResourceKind);
+      if (this.hiddenResource) this.hiddenResource.scale.setScalar(0.25);
+      this.hiddenRevealT = 0;
     }
     if (this.fieldMeta.mechanic === 'cipher' || this.fieldMeta.mechanic === 'cipher-timing') {
       this.cipherRingIndex = 0;
@@ -1315,13 +1397,51 @@ export class FieldScene implements TrainingScene {
     // Pulsing golden pickup halo around unheld primary tools so tool-first affordance is obvious
     this.ensureToolHalo();
     if (this.toolHalo) {
+      const bugsPending = mech === 'slice' && this.items.some((it) => it.group === 'bug' && !it.done);
       const primaryTool = this.items.find((it) => it.role === 'grabbable' && it.primary && !it.done && it.obj.visible);
-      if (primaryTool && !primaryTool.holder) {
+      if (primaryTool && !primaryTool.holder && !bugsPending) {
         this.toolHalo.visible = true;
         this.toolHalo.position.set(primaryTool.obj.position.x, primaryTool.obj.position.y - 0.04, primaryTool.obj.position.z);
         this.toolHalo.scale.setScalar(0.92 + Math.sin(this.time * 5.2) * 0.14);
       } else {
         this.toolHalo.visible = false;
+      }
+    }
+
+    // Animate buzzing bugs & hidden resource reveal on Clear Brush
+    if (mech === 'slice') {
+      const speedMul = 1 + Math.min(0.6, this.waveCount * 0.15);
+      for (const b of this.sliceBugs) {
+        if (b.item.done || !b.item.obj.visible) continue;
+        b.angle += dt * b.speed * speedMul;
+        const flap = Math.sin(this.time * 48 + b.angle * 3) * 0.65;
+        b.wingL.rotation.z = flap;
+        b.wingR.rotation.z = -flap;
+        b.item.obj.position.set(
+          Math.cos(b.angle) * b.radius,
+          b.baseY + Math.sin(b.angle * 2.1) * 0.04,
+          -0.5 + Math.sin(b.angle) * 0.09,
+        );
+        b.item.obj.rotation.y = -b.angle;
+      }
+      const bugsLeft = this.items.filter((it) => it.group === 'bug' && !it.done).length;
+      const brushLeft = this.items.filter((it) => it.group === 'brush' && !it.done).length;
+      const machete = this.items.find((it) => it.group === 'machete');
+      if (this.hiddenResource) {
+        this.hiddenResource.rotation.y += dt * 1.1;
+        const targetScale = this.hiddenRevealT > 0 ? 1.15 : 0.25 + ((4 - brushLeft) / 4) * 0.8;
+        const nextScale = THREE.MathUtils.lerp(this.hiddenResource.scale.x, targetScale, Math.min(1, dt * 8));
+        this.hiddenResource.scale.setScalar(nextScale);
+      }
+      if (this.hiddenRevealT > 0) {
+        this.hiddenRevealT -= dt;
+        if (this.hiddenRevealT <= 0) this.resetWave();
+      } else if (bugsLeft > 0) {
+        this.instruction = `Swat the buzzing bugs (${bugsLeft} left) — tap or swipe!`;
+      } else if (!machete?.holder) {
+        this.instruction = 'Bugs cleared! Grab the machete to hack the brush!';
+      } else {
+        this.instruction = `Hack through the overgrown brush (${brushLeft} left)!`;
       }
     }
 
@@ -1335,19 +1455,39 @@ export class FieldScene implements TrainingScene {
       .map(({ pos }) => pos);
     for (const pt of toolPoints) activePoints.push(pt);
 
-    if (mech === 'slice' && this.cooldown <= 0) {
-      for (const vine of this.items) {
-        if (vine.role !== 'socket' || vine.done) continue;
-        if (toolPoints.some((pt) => pt.distanceTo(vine.obj.position) < HIT_RADIUS)) {
-          vine.done = true;
-          vine.obj.visible = false;
-          this.pop(vine.obj.position, '#7ef0e4');
-          this.award(25);
-          this.cooldown = 0.14;
-          break;
+    if (mech === 'slice' && this.cooldown <= 0 && this.hiddenRevealT <= 0) {
+      const bugs = this.items.filter((it) => it.group === 'bug' && !it.done);
+      if (bugs.length > 0) {
+        const swatPoints: THREE.Vector3[] = localHands.map(({ pos }) => pos);
+        for (const pt of activePoints) swatPoints.push(pt);
+        for (const bug of bugs) {
+          if (swatPoints.some((pt) => pt.distanceTo(bug.obj.position) < HIT_RADIUS * 1.15)) {
+            bug.done = true;
+            bug.obj.visible = false;
+            this.pop(bug.obj.position, '#ffe066', 7, 1.0);
+            this.award(15, 'stake');
+            this.cooldown = 0.1;
+            break;
+          }
+        }
+      } else {
+        for (const brush of this.items) {
+          if (brush.group !== 'brush' || brush.done) continue;
+          if (toolPoints.some((pt) => pt.distanceTo(brush.obj.position) < HIT_RADIUS * 1.1)) {
+            brush.done = true;
+            brush.obj.visible = false;
+            this.pop(brush.obj.position, '#5ee87a', 9, 1.15);
+            this.award(25, 'slice');
+            this.cooldown = 0.14;
+            break;
+          }
+        }
+        if (!this.items.some((it) => it.group === 'brush' && !it.done)) {
+          this.pop(new THREE.Vector3(0, 1.38, -0.62), '#ffe066', 12, 1.35);
+          this.award(20, 'slice');
+          this.hiddenRevealT = 0.55;
         }
       }
-      if (!this.nextOpen('socket')) this.resetWave();
     } else if (mech === 'charge') {
       for (const ch of this.items.filter((it) => it.group === 'charge' && !it.done)) {
         const sock = this.items.find(
@@ -1635,6 +1775,17 @@ export class FieldScene implements TrainingScene {
     if (this.cooldown > 0) return;
     this.root.worldToLocal(this.localPos.copy(worldPoint));
     const mech = this.fieldMeta.mechanic;
+    if (mech === 'slice' && this.hiddenRevealT <= 0) {
+      const bug = this.items.find((it) => it.group === 'bug' && !it.done && this.localPos.distanceTo(it.obj.position) < HIT_RADIUS * 1.35);
+      if (bug) {
+        bug.done = true;
+        bug.obj.visible = false;
+        this.pop(bug.obj.position, '#ffe066', 7, 1.0);
+        this.award(15, 'stake');
+        this.cooldown = 0.1;
+      }
+      return;
+    }
     if (mech === 'charge') {
       const seamsLeft = this.items.some((it) => it.group === 'seam' && !it.done);
       const det = this.items.find((it) => it.id === 'detonator');
@@ -1678,6 +1829,21 @@ export class FieldScene implements TrainingScene {
   }
 
   demoAnchors(): DemoAnchors {
+    if (this.fieldMeta.mechanic === 'slice') {
+      const nextBug = this.items.find((it) => it.group === 'bug' && !it.done);
+      if (nextBug) {
+        return {
+          from: new THREE.Vector3(0.32, 1.48, -0.34),
+          to: nextBug.obj.position.clone(),
+        };
+      }
+      const machete = this.items.find((it) => it.group === 'machete');
+      const nextBrush = this.items.find((it) => it.group === 'brush' && !it.done);
+      return {
+        from: (machete?.obj.position ?? new THREE.Vector3(-0.36, 1.3, -0.42)).clone(),
+        to: (nextBrush?.obj.position ?? new THREE.Vector3(0, 1.36, -0.56)).clone(),
+      };
+    }
     if (this.fieldMeta.mechanic === 'dish') {
       return {
         from: new THREE.Vector3(-0.22, 1.58, -0.62),

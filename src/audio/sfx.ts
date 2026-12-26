@@ -2,6 +2,7 @@ import type { BuildingKind } from '../sim/defs.ts';
 import type { DrillMode } from '../training/catalog.ts';
 import type { FieldAudioCue, FieldDrillId } from '../training/field-catalog.ts';
 import type { FactionSkin, WeaponVoice } from '../theme/frontier.ts';
+import { SoundtrackEngine, type MusicSelection, type SoundtrackTrackInfo } from './soundtrack.ts';
 
 /** Where a cue sits on the mesa, and where that point is in the room. */
 export interface CuePlace {
@@ -55,18 +56,12 @@ export class Sfx {
   private headUp: [number, number, number] = [0, 1, 0];
   private cue: { kind: Heard['kind']; x: number; z: number; at: [number, number, number] } | null = null;
   private side = 0;
-  private ambOscs: OscillatorNode[] = [];
-  private ambMasterGain: GainNode | null = null;
   private ambNoiseFilter: BiquadFilterNode | null = null;
   private ambNoiseGain: GainNode | null = null;
   private trenchActive = false;
-  private tensionGain: GainNode | null = null;
   private tensionLevel = 0;
-  private pulseAccum = 0;
-  private pulseStep = 0;
-  private calmAccum = 0;
-  private calmStep = 0;
-  private duckUntil = 0;
+  private readonly soundtrack = new SoundtrackEngine();
+  private musicSelection: MusicSelection = 'auto';
   private biomeId = 'shattered-mesa';
   private noiseBuf: AudioBuffer | null = null;
   private wsGain: GainNode | null = null;
@@ -138,6 +133,10 @@ export class Sfx {
       for (let i = 0; i < nLen; i++) nData[i] = Math.random() * 2 - 1;
       this.noiseBuf = nBuf;
       this.ambient(ctx, master);
+      this.soundtrack.attach(ctx, master, nBuf);
+      this.soundtrack.setBiome(this.biomeId);
+      this.soundtrack.setSelection(this.musicSelection);
+      this.soundtrack.setTension(this.tensionLevel);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -362,24 +361,7 @@ export class Sfx {
   }
 
   private duck(sec: number): void {
-    if (!this.ctx) return;
-    this.duckUntil = Math.max(this.duckUntil, this.ctx.currentTime + sec);
-  }
-
-  private swell(freq: number, dur: number, peak: number): void {
-    if (!this.ctx || !this.master) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const amp = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, t);
-    amp.gain.setValueAtTime(0.0005, t);
-    amp.gain.linearRampToValueAtTime(Math.max(0.001, peak), t + 0.35);
-    amp.gain.exponentialRampToValueAtTime(0.0005, t + dur);
-    osc.connect(amp);
-    amp.connect(this.master);
-    osc.start(t);
-    osc.stop(t + dur + 0.05);
+    this.soundtrack.duck(sec);
   }
 
   /**
@@ -718,18 +700,24 @@ export class Sfx {
     src.stop(t + dur + 0.02);
   }
 
+  setMusicTrack(selection: MusicSelection): void {
+    this.musicSelection = selection;
+    this.soundtrack.setSelection(selection);
+  }
+
+  currentTrack(): SoundtrackTrackInfo {
+    return this.soundtrack.getCurrentTrack();
+  }
+
   setBiome(mapId: string): void {
     this.biomeId = mapId;
-    if (!this.ctx || !this.ambOscs.length) return;
-    const freqs = this.biomeFreqs(mapId);
+    this.soundtrack.setBiome(mapId);
+    if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.ambOscs.forEach((osc, i) => {
-      osc.frequency.setTargetAtTime(freqs[i] ?? 110, t, 0.35);
-    });
     if (this.ambNoiseFilter && this.ambNoiseGain) {
       const bed = this.biomeBed(mapId);
       const q = this.trenchActive ? Math.max(0.65, bed.q * 0.7) : bed.q;
-      const gain = this.trenchActive ? bed.gain * 2.15 : bed.gain;
+      const gain = this.trenchActive ? bed.gain * 1.15 : bed.gain * 0.45;
       this.ambNoiseFilter.type = bed.type;
       this.ambNoiseFilter.frequency.setTargetAtTime(bed.freq, t, 0.4);
       this.ambNoiseFilter.Q.setTargetAtTime(q, t, 0.4);
@@ -742,85 +730,24 @@ export class Sfx {
     this.trenchActive = inTrench;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    if (this.ambMasterGain) {
-      this.ambMasterGain.gain.setTargetAtTime(inTrench ? 0.052 : 0.035, t, 0.45);
-    }
     if (this.ambNoiseFilter && this.ambNoiseGain) {
       const bed = this.biomeBed(this.biomeId);
       this.ambNoiseFilter.Q.setTargetAtTime(inTrench ? Math.max(0.65, bed.q * 0.7) : bed.q, t, 0.45);
-      this.ambNoiseGain.gain.setTargetAtTime(inTrench ? bed.gain * 2.15 : bed.gain, t, 0.45);
+      this.ambNoiseGain.gain.setTargetAtTime(inTrench ? bed.gain * 1.15 : bed.gain * 0.45, t, 0.45);
     }
   }
 
-  /** Ramp subtle low-end battle tension (0 = calm, 1 = active clash / contested Obelisk / Foundry siege). */
+  /** Ramp battle tension (0 = calm, 1 = active clash / contested Obelisk / Foundry siege). */
   setTension(level: number): void {
     const clamped = Math.max(0, Math.min(1, level));
     this.tensionLevel = clamped;
-    if (!this.ctx || !this.tensionGain) return;
-    this.tensionGain.gain.setTargetAtTime(clamped * 0.045, this.ctx.currentTime, 0.4);
+    this.soundtrack.setTension(clamped);
   }
 
-  /**
-   * Advance the procedural adaptive soundtrack:
-   * - Calm (tension <= 0.35): gentle biome-tuned harmonic swells breathing during economy building.
-   * - Combat (tension > 0.35): glass-marimba & muted tabletop drum pulse scaling with clash intensity.
-   * Ducks cleanly during horn/victory/defeat stingers.
-   */
+  /** Advance the 12-track procedural soundtrack engine. */
   tick(dt: number): void {
-    if (this.muted || !this.ctx || !this.master || this.ctx.state !== 'running') {
-      this.pulseAccum = 0;
-      this.calmAccum = 0;
-      return;
-    }
-    if (this.ctx.currentTime < this.duckUntil) return;
-    const clampedDt = Math.min(0.1, dt);
-    if (this.tensionLevel <= 0.35) {
-      this.pulseAccum = 0;
-      this.calmAccum += clampedDt;
-      if (this.calmAccum >= 3.4) {
-        this.calmAccum -= 3.4;
-        const [root, fifth] = this.biomeFreqs(this.biomeId);
-        const ratios = [1, 1.5, 2, 1.25];
-        const mul = ratios[this.calmStep++ % ratios.length];
-        const calmScale = 1 - this.tensionLevel / 0.35;
-        this.swell(root * 2 * mul * 0.5, 2.4, 0.014 * Math.max(0.2, calmScale));
-        this.swell(fifth * mul, 2.1, 0.008 * Math.max(0.2, calmScale));
-      }
-      return;
-    }
-    this.calmAccum = 0;
-    const intensity = Math.min(1, (this.tensionLevel - 0.35) / 0.65);
-    const stepInterval = 0.48 - intensity * 0.16;
-    this.pulseAccum += clampedDt;
-    if (this.pulseAccum < stepInterval) return;
-    this.pulseAccum -= stepInterval;
-
-    const step = this.pulseStep++ % 8;
-    const [root] = this.biomeFreqs(this.biomeId);
-    // Warm muted tabletop drum on strong beats (and syncopated pulse at climax)
-    if (step === 0 || step === 4 || (intensity > 0.65 && (step === 2 || step === 6))) {
-      const strong = step === 0 || step === 4;
-      this.tone(strong ? 82 : 68, strong ? 0.12 : 0.08, 'triangle', (strong ? 0.032 : 0.018) * (0.55 + intensity * 0.45), 42);
-    }
-    // Delicate glass-marimba motif derived from the active biome harmonic series
-    const motif = [2, 0, 3, 2.5, 0, 4, 3, 2.5];
-    const ratio = motif[step];
-    if (ratio && (intensity > 0.35 || step === 0 || step === 3 || step === 5)) {
-      const freq = root * ratio;
-      this.tone(freq, 0.095, 'sine', 0.014 * (0.5 + intensity * 0.5));
-      if (intensity > 0.6) {
-        this.tone(freq * 1.5, 0.06, 'triangle', 0.007 * intensity);
-      }
-    }
-  }
-
-  private biomeFreqs(mapId: string): [number, number, number] {
-    if (mapId === 'twin-spires') return [130.8, 196.0, 293.7];
-    if (mapId === 'sun-basin') return [98.0, 146.8, 196.0];
-    if (mapId === 'frost-rift') return [146.8, 220.0, 329.6];
-    if (mapId === 'mirror-atoll') return [164.8, 246.9, 370.0];
-    if (mapId === 'stepped-quarry') return [116.5, 174.6, 261.6];
-    return [110, 164.8, 220];
+    if (this.muted || !this.ctx || !this.master || this.ctx.state !== 'running') return;
+    this.soundtrack.tick(dt);
   }
 
   private biomeBed(mapId: string): { type: BiquadFilterType; freq: number; q: number; gain: number } {
@@ -833,24 +760,7 @@ export class Sfx {
   }
 
   private ambient(ctx: AudioContext, master: GainNode): void {
-    const amp = ctx.createGain();
-    amp.gain.value = this.trenchActive ? 0.052 : 0.035;
-    amp.connect(master);
-    this.ambMasterGain = amp;
-    this.ambOscs = [];
-    const freqs = this.biomeFreqs(this.biomeId);
-    freqs.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const g = ctx.createGain();
-      g.gain.value = idx === 0 ? 0.4 : 0.18;
-      osc.connect(g);
-      g.connect(amp);
-      osc.start();
-      this.ambOscs.push(osc);
-    });
-    // Gentle biome surface ambience bed (filtered noise — wind, caldera rumble, frost shimmer, or lagoon wash)
+    // Subtle biome surface ambience bed (filtered noise — wind, caldera rumble, frost shimmer, or lagoon wash)
     const bedLen = Math.floor(ctx.sampleRate * 2);
     const bedBuf = ctx.createBuffer(1, bedLen, ctx.sampleRate);
     const bedData = bedBuf.getChannelData(0);
@@ -864,23 +774,13 @@ export class Sfx {
     bedFilter.frequency.value = bedCfg.freq;
     bedFilter.Q.value = bedCfg.q;
     const bedGain = ctx.createGain();
-    bedGain.gain.value = bedCfg.gain;
+    bedGain.gain.value = bedCfg.gain * (this.trenchActive ? 1.15 : 0.45);
     bedSrc.connect(bedFilter);
     bedFilter.connect(bedGain);
     bedGain.connect(master);
     bedSrc.start();
     this.ambNoiseFilter = bedFilter;
     this.ambNoiseGain = bedGain;
-
-    const tOsc = ctx.createOscillator();
-    tOsc.type = 'triangle';
-    tOsc.frequency.value = 73.4;
-    const tGain = ctx.createGain();
-    tGain.gain.value = 0;
-    tOsc.connect(tGain);
-    tGain.connect(master);
-    tOsc.start();
-    this.tensionGain = tGain;
   }
 }
 

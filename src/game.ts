@@ -286,10 +286,12 @@ export async function boot(root: HTMLElement): Promise<void> {
     settings = { ...next };
     saveSettings(settings);
     sfx.setOutput(settings.sfxVolume, settings.muted);
+    sfx.setMusicTrack(settings.musicTrack ?? 'auto');
     session.haptics.enabled = settings.haptics;
     xr.shoulderRay = settings.shoulderRay;
     session.setDraftingTilt(settings.draftingTilt);
     desktop.panSpeed = settings.cameraSpeed;
+    view.setCurveSmoothness(settings.ringSmoothness ?? 1);
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
     session.setAiDifficulty(settings.aiDifficulty);
@@ -311,6 +313,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.haptics.pulse('detent', hand);
   };
   desktop.panSpeed = settings.cameraSpeed;
+  view.setCurveSmoothness(settings.ringSmoothness ?? 1);
   session.pauseMatch = settings.pauseTraining;
   session.setAiTemperament(settings.aiTemperament);
   session.setAiDifficulty(settings.aiDifficulty);
@@ -1007,6 +1010,7 @@ class Match {
     private readonly loadTraining: () => Promise<TrainingSession>,
     private readonly harness: HarnessOptions,
   ) {
+    this.hud.onCancelQueue = (index) => this.cancelQueuedUnit(index);
     const geo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(),
     ]);
@@ -3219,12 +3223,12 @@ class Match {
     else this.focusMap(latest.x, latest.z);
   }
 
-  private cancelQueuedUnit(): void {
+  private cancelQueuedUnit(index?: number): void {
     const preferred = [...this.selected].find((id) => {
       const b = this.sim.buildingById(id);
       return !!b?.alive && b.owner === 0 && b.queue.length > 0;
     });
-    const res = this.sim.cancelQueue(0, preferred);
+    const res = this.sim.cancelQueue(0, preferred, index);
     if (!res.ok) {
       this.note(res.reason ?? 'Nothing queued');
       return;

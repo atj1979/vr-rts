@@ -30,6 +30,7 @@ export class Phase3Fx {
       linked: boolean;
     }
   >();
+  private readonly coreRing: THREE.Mesh;
   private readonly previewLine: THREE.Line;
   private readonly deckRing: THREE.Mesh;
   private readonly underGlow: THREE.Mesh;
@@ -83,6 +84,7 @@ export class Phase3Fx {
     const coreRing = new THREE.Mesh(new THREE.TorusGeometry(13.5, 0.34, 8, 32), coreMat);
     coreRing.rotation.x = Math.PI / 2;
     coreRing.position.set(MAP_W / 2, -1.85, MAP_H / 2);
+    this.coreRing = coreRing;
     this.root.add(coreRing);
 
     const underCoreMat = new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.95 });
@@ -200,6 +202,26 @@ export class Phase3Fx {
     this.hullMat.emissiveIntensity = 0.45;
     this.coreMat.color.set(theme.underCoreColor);
     this.underCoreMat.color.set(theme.underCoreColor);
+  }
+
+  setCurveSmoothness(mult: number): void {
+    const m = Math.max(1, Math.min(10, Math.round(mult)));
+    const seg = (base: number, max = 256) => Math.min(max, Math.max(3, Math.round(base * m)));
+    this.coreRing.geometry.dispose();
+    this.coreRing.geometry = new THREE.TorusGeometry(13.5, 0.34, seg(8, 32), seg(32));
+    this.deckRing.geometry.dispose();
+    this.deckRing.geometry = new THREE.RingGeometry(4.2, 4.7, seg(32));
+    this.underGlow.geometry.dispose();
+    this.underGlow.geometry = new THREE.RingGeometry(6.5, 13.5, seg(24));
+    this.breachRing.geometry.dispose();
+    this.breachRing.geometry = new THREE.RingGeometry(0.95, 1.45, seg(20));
+    if (this.bridgeMeshes.size > 0) {
+      const nextRingGeo = new THREE.RingGeometry(0.55, 0.82, seg(16));
+      for (const b of this.bridgeMeshes.values()) {
+        b.ringA.geometry = nextRingGeo;
+        b.ringB.geometry = nextRingGeo;
+      }
+    }
   }
 
   setDeckFocus(focus: DeckFocus, sim: Simulation): void {
