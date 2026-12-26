@@ -10,6 +10,7 @@ export type FieldDrillId =
   | 'field-dig-cache'
   | 'field-tap-vent'
   | 'field-cipher-relic'
+  | 'field-cipher-timing'
   | 'field-splice-warden'
   | 'field-pop-rivets'
   | 'field-weld-tether'
@@ -22,6 +23,7 @@ export type FieldMechanic =
   | 'dig'
   | 'valve'
   | 'cipher'
+  | 'cipher-timing'
   | 'splice'
   | 'rivets'
   | 'weld'
@@ -35,6 +37,7 @@ export type FieldAudioCue =
   | 'dig'
   | 'valve'
   | 'cipher'
+  | 'cipher-timing'
   | 'splice'
   | 'rivet'
   | 'weld'
@@ -111,12 +114,22 @@ export const FIELD_DRILL_CATALOG: readonly FieldDrillMeta[] = [
   },
   {
     id: 'field-cipher-relic',
-    title: 'Align Cipher',
+    title: 'Cipher · Dial (A)',
     mechanic: 'cipher',
     duration: 15,
     dragPlane: 'vertical',
-    instruction: 'Turn all 3 glowing rings until gold notches lock up top.',
-    escalation: 'Core humming — lock the next ring channel!',
+    instruction: 'Grab the active ring notch and turn it to the top gold arrow.',
+    escalation: 'Vault unlocked — dial the next cipher channel fast!',
+    rewardHint: 'Relic catalyst or +45% Core surge + 60 Crystal',
+  },
+  {
+    id: 'field-cipher-timing',
+    title: 'Cipher · Timing (B)',
+    mechanic: 'cipher-timing',
+    duration: 15,
+    dragPlane: 'vertical',
+    instruction: 'Tap or pinch when the spinning gold notch enters the top window!',
+    escalation: 'Spinning faster — hit the 12 o’clock gold window!',
     rewardHint: 'Relic catalyst or +45% Core surge + 60 Crystal',
   },
   {

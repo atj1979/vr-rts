@@ -15,7 +15,7 @@ function assert(cond: unknown, msg: string): void {
 }
 
 // 1. Catalog integrity
-assert(FIELD_DRILL_CATALOG.length === 10, 'exactly 10 field drills');
+assert(FIELD_DRILL_CATALOG.length === 11, 'exactly 11 field drills (incl. Cipher A & B)');
 const seen = new Set<string>();
 for (const d of FIELD_DRILL_CATALOG) {
   assert(!seen.has(d.id), `unique id ${d.id}`);
@@ -86,14 +86,20 @@ for (const d of FIELD_DRILL_CATALOG) {
   assert(anchors.from && anchors.to, `${d.id} demo anchors`);
   const before = scene.snapshot();
   assert(before.length >= 2, `${d.id} snapshot items`);
-  // Touch the first socket with a simulated active hand to verify interaction wiring
+  // Touch the first socket with a simulated active hand (holding tool first when required)
   const sock = before.find((p) => p.role === 'socket');
   if (sock) {
+    const needsTool = d.mechanic === 'slice' || d.mechanic === 'dig' || d.mechanic === 'rivets' || d.mechanic === 'weld' || d.mechanic === 'stakes';
+    if (needsTool) {
+      const tool = before.find((p) => p.role === 'grabbable' && p.primary);
+      assert(!!tool, `${d.id} has primary tool`);
+      scene.update(0.05, [{ id: 'test', hand: 'right', position: new THREE.Vector3(tool!.x, tool!.y, tool!.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.5, d.duration);
+    }
     const hand: HandSample = {
       id: 'test',
       hand: 'right',
       position: new THREE.Vector3(sock.x, sock.y, sock.z),
-      grabDown: true,
+      grabDown: !needsTool,
       grabHeld: true,
       releaseDown: false,
     };
@@ -230,6 +236,65 @@ for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar
   }
   assert(sValve.score >= 55, `pumping capped valve scores >=55 (got ${sValve.score})`);
   sValve.dispose();
+}
+
+// 7. Fusion Cipher Dial (A), Timing (B), and Tune Survey Dish gimbal regression checks
+{
+  // 7a. Cipher A (Dial): rotating outer -> middle -> inner ring notch to 12 o'clock locks all 3 & scores >= 105
+  const sDial = createFieldScene('field-cipher-relic', 'shattered-mesa');
+  const radii = [0.27, 0.20, 0.13];
+  for (let i = 0; i < 3; i++) {
+    const r = radii[i];
+    // Grab on active ring radius at 3 o'clock, then drag straight to 12 o'clock (0, 1.46 + r, -0.60)
+    sDial.update(0.05, [{ id: 'd', hand: 'right', position: new THREE.Vector3(r, 1.46, -0.60), grabDown: true, grabHeld: true, releaseDown: false }], 1 + i, 15);
+    sDial.update(0.05, [{ id: 'd', hand: 'right', position: new THREE.Vector3(0, 1.46 + r, -0.60), grabDown: false, grabHeld: true, releaseDown: false }], 1.1 + i, 15);
+    sDial.update(0.05, [{ id: 'd', hand: 'right', position: new THREE.Vector3(0, 1.46 + r, -0.60), grabDown: false, grabHeld: false, releaseDown: true }], 1.2 + i, 15);
+  }
+  assert(sDial.score >= 105, `cipher dial A locks all 3 rings score>=105 (got ${sDial.score})`);
+  sDial.dispose();
+
+  // 7b. Cipher B (Timing): tapping off-window emits miss; tapping at 12 o'clock locks & scores >= 30
+  const sTime = createFieldScene('field-cipher-timing', 'shattered-mesa');
+  const ring0 = sTime.root.children.find((c) => c.type === 'Group');
+  assert(!!ring0, 'cipher timing ring exists');
+  // Force far off-window -> miss
+  const rings = sTime.snapshot().filter((p) => p.id.startsWith('ring-'));
+  assert(rings.length === 3, 'cipher timing has 3 rings');
+  sTime.update(0.05, [], 0.1, 15);
+  sTime.poke?.(new THREE.Vector3(0, 1.46, -0.60));
+  const missEvs = sTime.drainEvents();
+  assert(missEvs.some((e) => e.kind === 'miss'), 'cipher timing off-window tap emits miss');
+  // Step until ring 0 is near 12 o'clock and tap
+  let locked = false;
+  for (let i = 0; i < 120; i++) {
+    sTime.update(0.05, [], 0.5 + i * 0.05, 15);
+    if (sTime.score === 0) sTime.poke?.(new THREE.Vector3(0, 1.46, -0.60));
+    if (sTime.score >= 30) {
+      locked = true;
+      break;
+    }
+  }
+  assert(locked, `cipher timing B locks ring on 12 o'clock tap (score=${sTime.score})`);
+  sTime.dispose();
+
+  // 7c. Bare-finger bypass prevented on Cut Overgrowth (`slice`)
+  const sSlice = createFieldScene('field-cut-bloom', 'frost-rift');
+  const vine0 = sSlice.snapshot().find((p) => p.id === 'vine-0')!;
+  sSlice.update(0.05, [{ id: 'bare', hand: 'right', position: new THREE.Vector3(vine0.x, vine0.y, vine0.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.5, 15);
+  assert(sSlice.score === 0, 'slice ignores bare finger without cutter tool');
+  sSlice.dispose();
+
+  // 7d. Tune Survey Dish stays bolted to tripod pivot while aiming & locks orbital band
+  const sDish = createFieldScene('field-tune-dish', 'frost-rift');
+  const pivot = new THREE.Vector3(-0.18, 1.38, -0.52);
+  const band0 = sDish.snapshot().find((p) => p.id === 'band-0')!;
+  for (let i = 0; i < 10; i++) {
+    sDish.update(0.05, [{ id: 'a', hand: 'right', position: new THREE.Vector3(band0.x, band0.y, band0.z), grabDown: i === 0, grabHeld: true, releaseDown: false }], 1 + i * 0.05, 15);
+    const dishCur = sDish.snapshot().find((p) => p.id === 'dish')!;
+    assert(pivot.distanceTo(new THREE.Vector3(dishCur.x, dishCur.y, dishCur.z)) < 0.002, 'dish stays permanently bolted to tripod pivot');
+  }
+  assert(sDish.score >= 35, `dish gimbal beam locks orbital band (score=${sDish.score})`);
+  sDish.dispose();
 }
 
 console.log('field drill checks passed');

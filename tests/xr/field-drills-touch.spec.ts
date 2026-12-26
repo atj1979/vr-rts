@@ -140,3 +140,35 @@ test('iPhone touch plant charges recovery & cap vent hinged handle', async ({ pa
   await expect.poll(async () => (await getTraining(page)).score).toBeGreaterThanOrEqual(55);
   expect(errors).toEqual([]);
 });
+
+test('iPhone touch Cipher A (Dial), Cipher B (Timing), and Tune Survey Dish gimbal', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  // Cipher A (Dial)
+  await page.goto('/vr-rts/?train=field-cipher-relic&freeplay=1&skipIntro=1', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'sandbox');
+  await frames(page, 6);
+
+  // Cipher B (Timing)
+  await page.goto('/vr-rts/?train=field-cipher-timing&freeplay=1&skipIntro=1', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'sandbox');
+  await frames(page, 8);
+
+  // Tune Survey Dish gimbal
+  await page.goto('/vr-rts/?train=field-tune-dish&freeplay=1&skipIntro=1', { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'sandbox');
+  await frames(page, 6);
+  const dish0 = (await getTraining(page)).props.find((p) => p.id === 'dish')!;
+  const band0 = (await getTraining(page)).props.find((p) => p.id === 'band-0')!;
+  const cdp = await page.context().newCDPSession(page);
+  const bPt = await proj(page, band0.x, band0.y, band0.z);
+  expect(bPt).toBeTruthy();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bPt!.x, y: bPt!.y, id: 0 }] });
+  await frames(page, 14);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await frames(page, 4);
+  const dishAfter = (await getTraining(page)).props.find((p) => p.id === 'dish')!;
+  expect(Math.hypot(dishAfter.x - dish0.x, dishAfter.y - dish0.y, dishAfter.z - dish0.z)).toBeLessThan(0.01);
+  expect(errors).toEqual([]);
+});
