@@ -1,4 +1,4 @@
-import { BUILDING_STATS, isRelicKind, MAP_H, MAP_W, UNIT_STATS, type CoreResourceKind, type UnitKind } from './defs.ts';
+import { BUILDING_STATS, isRelicKind, MAX_BUILDINGS_PER_PLAYER, MAX_UNITS_PER_PLAYER, UNIT_STATS, type CoreResourceKind, type UnitKind } from './defs.ts';
 import { canAfford, type Simulation, type Unit } from './sim.ts';
 
 export type AiTemperament = 'scout' | 'balanced' | 'siege';
@@ -223,8 +223,8 @@ export class Opponent {
         fighters.map((u) => u.id),
         {
           type: 'move',
-          x: Math.max(1, Math.min(MAP_W - 2, enemyFoundry.cx + stat.w / 2)),
-          z: Math.max(1, Math.min(MAP_H - 2, enemyFoundry.cz + stat.h / 2)),
+          x: Math.max(1, Math.min(sim.map.w - 2, enemyFoundry.cx + stat.w / 2)),
+          z: Math.max(1, Math.min(sim.map.h - 2, enemyFoundry.cz + stat.h / 2)),
           attackMove: true,
         },
       );
@@ -283,8 +283,8 @@ export class Opponent {
       idle.map((u) => u.id),
       {
         type: 'move',
-        x: Math.max(1, Math.min(MAP_W - 2, enemyFoundry.cx + stat.w / 2)),
-        z: Math.max(1, Math.min(MAP_H - 2, enemyFoundry.cz + stat.h / 2)),
+        x: Math.max(1, Math.min(sim.map.w - 2, enemyFoundry.cx + stat.w / 2)),
+        z: Math.max(1, Math.min(sim.map.h - 2, enemyFoundry.cz + stat.h / 2)),
         attackMove: true,
       },
     );
@@ -363,6 +363,7 @@ export class Opponent {
     const armyCap = Math.max(4, tune.armyCap + diff.armyDelta + (lateClimax ? 2 : 0));
     const stock = sim.players[1];
     if (this.combatUnits(sim).length >= armyCap) return false;
+    if (sim.unitUsed(1) >= MAX_UNITS_PER_PLAYER) return false;
     if (sim.crewUsed(1) >= sim.crewMax(1)) return false;
     const kiln = sim.kilnOf(1);
     if (kiln === 'plate') {
@@ -472,6 +473,7 @@ export class Opponent {
   }
 
   private trySecondaryBuildings(sim: Simulation, couriers: Unit[]): boolean {
+    if (sim.buildingCount(1) >= MAX_BUILDINGS_PER_PLAYER) return false;
     const tune = TUNING[this.temperament];
     const diff = DIFFICULTY[this.difficulty];
     const courierCap = Math.max(4, tune.courierCap + diff.courierDelta);
@@ -480,7 +482,9 @@ export class Opponent {
     const foundry = sim.buildings.find((b) => b.alive && b.owner === 1 && b.kind === 'foundry');
 
     if (armoryUp && !sim.hasStructure(1, 'waystation', true) && this.canAffordBuilding(sim, 'waystation') && couriers.length >= 5) {
-      const spot = sim.findBuildSite(1, 'waystation', 24, 24);
+      const wx = foundry ? Math.max(4, foundry.cx - 9) : Math.round(sim.map.w * 0.6);
+      const wz = foundry ? Math.max(4, foundry.cz - 9) : Math.round(sim.map.h * 0.6);
+      const spot = sim.findBuildSite(1, 'waystation', wx, wz);
       if (spot) {
         const spare = couriers.filter((u) => !u.carry).slice(0, 2).map((u) => u.id);
         if (sim.place(1, 'waystation', spot.x, spot.z, spare).ok) return true;

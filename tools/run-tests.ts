@@ -17,6 +17,7 @@ const SPECS = [
   'tests/soundtrack.spec.ts',
   'tests/locomotion.spec.ts',
   'tests/deaths.spec.ts',
+  'tests/large-map.spec.ts',
 ];
 
 interface SpecResult {

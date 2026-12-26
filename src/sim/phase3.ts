@@ -72,10 +72,12 @@ function snapWalkable(
   avoid: readonly { x: number; z: number; r: number }[],
   prefX: number,
   prefZ: number,
+  w: number,
+  h: number,
 ): { x: number; z: number } | null {
   const clear = (x: number, z: number) => {
-    if (x < 3 || z < 3 || x >= MAP_W - 3 || z >= MAP_H - 3) return false;
-    if (terrainBlocked[z * MAP_W + x]) return false;
+    if (x < 3 || z < 3 || x >= w - 3 || z >= h - 3) return false;
+    if (terrainBlocked[z * w + x]) return false;
     for (const a of avoid) {
       if (Math.hypot(x + 0.5 - a.x, z + 0.5 - a.z) < a.r) return false;
     }
@@ -127,25 +129,29 @@ export function generateTetherBridges(
     nodes: readonly { x: number; z: number }[];
     features: readonly { cx: number; cz: number }[];
   },
+  w: number = MAP_W,
+  h: number = MAP_H,
 ): TetherBridge[] {
   const avoid: { x: number; z: number; r: number }[] = [
     { x: sites.playerFoundry.x + 1.5, z: sites.playerFoundry.z + 1.5, r: 5.5 },
     { x: sites.aiFoundry.x + 1.5, z: sites.aiFoundry.z + 1.5, r: 5.5 },
-    { x: MAP_W / 2, z: MAP_H / 2, r: 4.5 },
+    { x: w / 2, z: h / 2, r: 4.5 },
     ...sites.nodes.map((n) => ({ x: n.x + 1, z: n.z + 1, r: 2.6 })),
     ...sites.features.map((f) => ({ x: f.cx + 0.5, z: f.cz + 0.5, r: 2.0 })),
   ];
 
   // Primary flank tether on lower-left sector, paired with its exact 180-degree twin.
-  const baseA = snapWalkable(terrainBlocked, avoid, 10, 23) ?? { x: 10, z: 23 };
-  const baseB = snapWalkable(terrainBlocked, avoid, 14, 27) ?? { x: 14, z: 27 };
+  const prefAx = w <= 64 ? Math.round((10 / 40) * w) : 14;
+  const prefAz = h <= 64 ? Math.round((23 / 40) * h) : 26;
+  const baseA = snapWalkable(terrainBlocked, avoid, prefAx, prefAz, w, h) ?? { x: prefAx, z: prefAz };
+  const baseB = snapWalkable(terrainBlocked, avoid, prefAx + 4, prefAz + 4, w, h) ?? { x: prefAx + 4, z: prefAz + 4 };
   if (Math.hypot(baseB.x - baseA.x, baseB.z - baseA.z) < 3) {
-    baseB.x = Math.min(MAP_W - 4, baseA.x + 4);
-    baseB.z = Math.min(MAP_H - 4, baseA.z + 2);
+    baseB.x = Math.min(w - 4, baseA.x + 4);
+    baseB.z = Math.min(h - 4, baseA.z + 2);
   }
 
-  const twinA = { x: MAP_W - 1 - baseA.x, z: MAP_H - 1 - baseA.z };
-  const twinB = { x: MAP_W - 1 - baseB.x, z: MAP_H - 1 - baseB.z };
+  const twinA = { x: w - 1 - baseA.x, z: h - 1 - baseA.z };
+  const twinB = { x: w - 1 - baseB.x, z: h - 1 - baseB.z };
 
   const bridges: TetherBridge[] = [];
   const specs: [{ x: number; z: number }, { x: number; z: number }][] = [
@@ -203,13 +209,15 @@ export function tetherAnchorHit(
 }
 
 /** Computes camera/highlight focus anchors for stacked deck views on the current heightfield. */
-export function deckPointsFor(heights: Float32Array): ShardDeckInfo[] {
-  let hiX = MAP_W / 2;
-  let hiZ = MAP_H / 2;
+export function deckPointsFor(heights: Float32Array, w: number = MAP_W, h: number = MAP_H): ShardDeckInfo[] {
+  let hiX = w / 2;
+  let hiZ = h / 2;
   let hiY = -Infinity;
-  for (let z = 4; z <= MAP_H - 4; z += 2) {
-    for (let x = 4; x <= MAP_W - 4; x += 2) {
-      const y = heights[z * (MAP_W + 1) + x] ?? 0;
+  const step = Math.max(2, Math.floor(w / 20));
+  const stride = w + 1;
+  for (let z = 4; z <= h - 4; z += step) {
+    for (let x = 4; x <= w - 4; x += step) {
+      const y = heights[z * stride + x] ?? 0;
       if (y > hiY) {
         hiY = y;
         hiX = x;
@@ -219,8 +227,8 @@ export function deckPointsFor(heights: Float32Array): ShardDeckInfo[] {
   }
   return [
     { focus: 'upper', x: hiX, z: hiZ, y: Math.max(0.4, hiY), label: 'Upper Overlook' },
-    { focus: 'mid', x: MAP_W / 2, z: MAP_H / 2, y: 0.35, label: 'Main Deck' },
-    { focus: 'under', x: MAP_W / 2, z: MAP_H / 2, y: -1.4, label: 'Underside Hull' },
+    { focus: 'mid', x: w / 2, z: h / 2, y: 0.35, label: 'Main Deck' },
+    { focus: 'under', x: w / 2, z: h / 2, y: -1.4, label: 'Underside Hull' },
   ];
 }
 

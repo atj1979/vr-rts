@@ -1,4 +1,4 @@
-import { BOARD_TWIST_IDS, LIVERY_IDS, type BoardTwist, type LiveryId, type MapId } from '../sim/defs.ts';
+import { BOARD_TWIST_IDS, LIVERY_IDS, MAP_SIZES, type BoardTwist, type LiveryId, type MapId, type MapSize } from '../sim/defs.ts';
 import { PLAYER_FACTION_IDS, RIVAL_IDS, type PlayerFactionId, type RivalId } from '../theme/frontier.ts';
 import type { AiDifficulty, AiTemperament } from '../sim/ai.ts';
 import { isTrackId, type MusicSelection } from '../audio/soundtrack.ts';
@@ -10,6 +10,8 @@ export interface MapPreset {
   description: string;
   /** Peaceful build-and-practice level with no Umbra opponent (excluded from random Quick Start). */
   sandbox?: boolean;
+  /** Default map edge size in tiles (40, 64, 128, or 512). Defaults to 40. */
+  size?: MapSize;
 }
 
 export const MAP_PRESETS: readonly MapPreset[] = [
@@ -56,10 +58,17 @@ export const MAP_PRESETS: readonly MapPreset[] = [
     description: 'No enemies · Extra crystal veins, relics, and features to practice builds, patrols, and workshop jobs.',
     sandbox: true,
   },
+  {
+    id: 'grand-frontier',
+    name: 'Grand Frontier (512×512)',
+    seed: 5120,
+    size: 512,
+    description: 'Massive 512×512 frontier theater · Multi-sector basins, expansion rings, and hierarchical routing.',
+  },
 ];
 
 export function pickRandomMap(rng: () => number = Math.random): MapPreset {
-  const skirmish = MAP_PRESETS.filter((m) => !m.sandbox);
+  const skirmish = MAP_PRESETS.filter((m) => !m.sandbox && !(m.size && m.size > 64));
   const index = Math.floor(rng() * skirmish.length) % skirmish.length;
   return skirmish[index] ?? skirmish[0];
 }
@@ -96,6 +105,8 @@ export interface GameSettings {
   ringSmoothness: number;
   /** Background soundtrack selection ('auto' cycles all 12 tracks, or pin a specific TrackId). */
   musicTrack: MusicSelection;
+  /** Selected skirmish map size in tiles (40, 64, 128, or 512). */
+  mapSize: MapSize;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -119,6 +130,7 @@ export function defaultSettings(): GameSettings {
     rival: 'varn',
     ringSmoothness: 1,
     musicTrack: 'auto',
+    mapSize: 40,
   };
 }
 
@@ -174,6 +186,10 @@ export function loadSettings(): GameSettings {
         parsed.musicTrack === 'auto' || isTrackId(parsed.musicTrack)
           ? parsed.musicTrack
           : fallback.musicTrack,
+      mapSize:
+        typeof parsed.mapSize === 'number' && MAP_SIZES.includes(parsed.mapSize as MapSize)
+          ? (parsed.mapSize as MapSize)
+          : fallback.mapSize,
     };
   } catch {
     return fallback;

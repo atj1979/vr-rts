@@ -12,8 +12,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BIOME_THEMES,
-  MAP_H,
-  MAP_W,
   type BiomeSurfaceFloorKind,
   type MapId,
 } from '../sim/defs.ts';
@@ -395,7 +393,7 @@ export class EnvironmentLayer {
       fog: false,
       depthWrite: false,
     });
-    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(34, 24, 16), skyMat);
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(96, 24, 16), skyMat);
     this.skyDome.name = 'biome-sky-dome';
     this.skyDome.renderOrder = -10;
     this.skyDome.frustumCulled = false;
@@ -533,6 +531,7 @@ export class EnvironmentLayer {
     this.scatterMesh = null;
     this.stepPuffs.length = 0;
     this.stepPuffMesh.count = 0;
+    this.distantGroup.scale.setScalar(sim.map.w > 64 || sim.map.h > 64 ? 2.4 : 1);
 
     // Hero landmarks (`lod0`, `lod1`, and glowing `accent`)
     const sites = sim.map.sites.props;
@@ -607,28 +606,31 @@ export class EnvironmentLayer {
     this.skirtMesh.frustumCulled = false;
     this.skirtMesh.raycast = () => {};
     let sIdx = 0;
+    const w = sim.map.w;
+    const h = sim.map.h;
     const perSide = SKIRT_COUNT / 4;
     for (let side = 0; side < 4; side++) {
       for (let k = 0; k < perSide && sIdx < SKIRT_COUNT; k++) {
-        const t = ((k + 0.5) / perSide) * MAP_W;
+        const tx = ((k + 0.5) / perSide) * w;
+        const tz = ((k + 0.5) / perSide) * h;
         const jitter = (hashCell(side, k, 91) - 0.5) * 0.45;
-        let px = t;
+        let px = tx;
         let pz = -0.35 + jitter * 0.4;
         let rotY = 0;
         if (side === 1) {
-          px = t;
-          pz = MAP_H + 0.35 + jitter * 0.4;
+          px = tx;
+          pz = h + 0.35 + jitter * 0.4;
           rotY = Math.PI;
         } else if (side === 2) {
           px = -0.35 + jitter * 0.4;
-          pz = t;
+          pz = tz;
           rotY = Math.PI / 2;
         } else if (side === 3) {
-          px = MAP_W + 0.35 + jitter * 0.4;
-          pz = t;
+          px = w + 0.35 + jitter * 0.4;
+          pz = tz;
           rotY = -Math.PI / 2;
         }
-        const edgeY = sim.sampleHeight(Math.max(0, Math.min(MAP_W, px)), Math.max(0, Math.min(MAP_H, pz)));
+        const edgeY = sim.sampleHeight(Math.max(0, Math.min(w, px)), Math.max(0, Math.min(h, pz)));
         _pos.set(px, edgeY - 0.52, pz);
         _euler.set((hashCell(side, k, 13) - 0.5) * 0.16, rotY + (hashCell(side, k, 27) - 0.5) * 0.25, (hashCell(side, k, 41) - 0.5) * 0.1);
         _quat.setFromEuler(_euler);
@@ -664,10 +666,10 @@ export class EnvironmentLayer {
         opacity: sf.kind === 'water' ? 0.58 : sf.kind === 'ice' ? 0.72 : 0.96,
         depthWrite: sf.kind === 'magma',
       });
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(MAP_W - 0.15, MAP_H - 0.15, 1, 1), mat);
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.15, h - 0.15, 1, 1), mat);
       plane.name = 'biome-water';
       plane.rotation.x = -Math.PI / 2;
-      plane.position.set(MAP_W / 2, sf.level, MAP_H / 2);
+      plane.position.set(w / 2, sf.level, h / 2);
       plane.renderOrder = 1;
       plane.raycast = () => {};
       this.propGroup.add(plane);
@@ -775,7 +777,7 @@ export class EnvironmentLayer {
     }
 
     // Biome-specific weather motion + animated landmark life + unit step puffs
-    this.updateWeather(theme.weather, sim);
+    this.updateWeather(theme.weather, sim, camMapPos);
     this.updateLandmarkFx(sim);
     this.updateStepPuffs(dt, sim, focusDist);
 
@@ -794,49 +796,59 @@ export class EnvironmentLayer {
     this.lastFocusKey = '';
   }
 
-  private updateWeather(weather: string, sim: Simulation): void {
+  private updateWeather(weather: string, sim: Simulation, camMapPos: THREE.Vector3): void {
     const activeCount = this.qualityTier === 0 ? Math.floor(WEATHER_COUNT * 0.5) : WEATHER_COUNT;
     this.weatherMesh.count = activeCount;
+    const w = sim.map.w;
+    const h = sim.map.h;
+    // Keep weather dense around the camera on large maps (> 64x64) instead of stretching over 512x512.
+    const local = w > 64 || h > 64;
+    const spanX = local ? 48 : w;
+    const spanZ = local ? 48 : h;
+    const baseX = local ? Math.max(0, Math.min(w - spanX, camMapPos.x - spanX * 0.5)) : 0;
+    const baseZ = local ? Math.max(0, Math.min(h - spanZ, camMapPos.z - spanZ * 0.5)) : 0;
     for (let i = 0; i < activeCount; i++) {
       const seed = i * 19.37 + 1.7;
-      let x = (Math.sin(seed * 1.3) * 0.5 + 0.5) * (MAP_W - 2) + 1;
-      let z = (Math.cos(seed * 2.1) * 0.5 + 0.5) * (MAP_H - 2) + 1;
+      let x = (Math.sin(seed * 1.3) * 0.5 + 0.5) * (spanX - 2) + 1;
+      let z = (Math.cos(seed * 2.1) * 0.5 + 0.5) * (spanZ - 2) + 1;
       let y = 1.0;
       let sx = 0.85;
       let sy = 0.85;
       let sz = 0.85;
 
       if (weather === 'snow') {
-        x = ((x + this.time * 1.15 + Math.sin(this.time * 0.9 + i) * 0.55) % MAP_W + MAP_W) % MAP_W;
-        z = ((z + this.time * 0.48) % MAP_H + MAP_H) % MAP_H;
+        x = baseX + (((x + this.time * 1.15 + Math.sin(this.time * 0.9 + i) * 0.55) % spanX + spanX) % spanX);
+        z = baseZ + (((z + this.time * 0.48) % spanZ + spanZ) % spanZ);
         const cycle = ((seed * 0.37 - this.time * 0.75) % 2.8 + 2.8) % 2.8;
         y = sim.sampleHeight(x, z) + 0.25 + cycle;
         sx = sy = sz = 0.6 + (i % 3) * 0.2;
       } else if (weather === 'embers') {
         const cycle = ((seed * 0.29 + this.time * 1.15) % 4.2);
-        x += Math.sin(this.time * 1.8 + i) * 0.55;
-        z += Math.cos(this.time * 1.4 + i) * 0.55;
+        x = baseX + x + Math.sin(this.time * 1.8 + i) * 0.55;
+        z = baseZ + z + Math.cos(this.time * 1.4 + i) * 0.55;
         y = sim.sampleHeight(x, z) + 0.2 + cycle * 1.05;
         const fade = Math.max(0.1, 1 - cycle / 4.2);
         sx = sz = 0.55 * fade;
         sy = 1.4 * fade;
       } else if (weather === 'mist') {
-        x = ((x + this.time * 0.45) % MAP_W + MAP_W) % MAP_W;
+        x = baseX + (((x + this.time * 0.45) % spanX + spanX) % spanX);
+        z = baseZ + z;
         y = sim.sampleHeight(x, z) + 0.35 + Math.sin(this.time * 0.9 + i) * 0.14;
         sx = sz = 1.8 + Math.sin(this.time * 0.7 + i) * 0.4;
         sy = 0.28;
       } else if (weather === 'wisps') {
         const ang = this.time * 0.5 + i * 0.9;
         const rad = 3.5 + (i % 5) * 2.2;
-        x = MAP_W / 2 + Math.cos(ang) * rad;
-        z = MAP_H / 2 + Math.sin(ang) * rad;
+        x = baseX + spanX / 2 + Math.cos(ang) * rad;
+        z = baseZ + spanZ / 2 + Math.sin(ang) * rad;
         y = sim.sampleHeight(x, z) + 0.6 + ((this.time * 0.45 + i * 0.23) % 3.6);
         const s = 0.55 + Math.sin(this.time * 2.5 + i) * 0.25;
         sx = sz = s * 0.7;
         sy = s * 1.4;
       } else {
         // Horizontal sunlit desert/quarry dust motes
-        x = ((x + this.time * 1.1) % MAP_W + MAP_W) % MAP_W;
+        x = baseX + (((x + this.time * 1.1) % spanX + spanX) % spanX);
+        z = baseZ + z;
         y = sim.sampleHeight(x, z) + 0.5 + Math.sin(this.time * 0.8 + i) * 0.35;
         sx = 1.35;
         sy = 0.35;
@@ -986,8 +998,10 @@ export class EnvironmentLayer {
       this.lastFocusKey = '';
       return;
     }
-    const fx = Math.max(2, Math.min(MAP_W - 2, camMapPos.x));
-    const fz = Math.max(2, Math.min(MAP_H - 2, camMapPos.z));
+    const w = sim.map.w;
+    const h = sim.map.h;
+    const fx = Math.max(2, Math.min(w - 2, camMapPos.x));
+    const fz = Math.max(2, Math.min(h - 2, camMapPos.z));
     const gx0 = Math.floor(fx / SCATTER_CELL);
     const gz0 = Math.floor(fz / SCATTER_CELL);
     const key = `${gx0}:${gz0}:${Math.round(zoomFade * 10)}`;
@@ -1006,10 +1020,10 @@ export class EnvironmentLayer {
         const rz = hashCell(ix, iz, 29);
         const sx = (ix + rx) * SCATTER_CELL;
         const sz = (iz + rz) * SCATTER_CELL;
-        if (sx < 1 || sx > MAP_W - 1 || sz < 1 || sz > MAP_H - 1) continue;
+        if (sx < 1 || sx > w - 1 || sz < 1 || sz > h - 1) continue;
         const cx = Math.floor(sx);
         const cz = Math.floor(sz);
-        if (sim.map.terrainBlocked[cz * MAP_W + cx]) continue;
+        if (sim.map.terrainBlocked[cz * w + cx]) continue;
         const sy = sim.sampleHeight(sx, sz);
         if (sy < minWaterY) continue;
         const dist = Math.hypot(sx - fx, sz - fz);

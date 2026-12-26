@@ -6,6 +6,8 @@ import {
   MAP_FEATURE_STATS,
   MAP_H,
   MAP_W,
+  MAX_BUILDINGS_PER_PLAYER,
+  MAX_UNITS_PER_PLAYER,
   RESOURCE_COLOR,
   RESOURCE_LABEL,
   UNIT_STATS,
@@ -83,6 +85,8 @@ export class Hud {
   private banner: HTMLElement;
   private selectionEl: HTMLElement;
   private minimap: HTMLCanvasElement;
+  private mapW = MAP_W;
+  private mapH = MAP_H;
 
   get minimapCanvas(): HTMLCanvasElement {
     return this.minimap;
@@ -311,7 +315,7 @@ export class Hud {
       const rect = this.minimap.getBoundingClientRect();
       const u = (ev.clientX - rect.left) / rect.width;
       const v = (ev.clientY - rect.top) / rect.height;
-      this.onMinimap(u * MAP_W, v * MAP_H);
+      this.onMinimap(u * this.mapW, v * this.mapH);
     });
     this.relicAlertEl.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -516,8 +520,11 @@ export class Hud {
       groups: [0, 0, 0] as [number, number, number],
       hoverIntent: null,
     };
+    this.mapW = sim.map.w;
+    this.mapH = sim.map.h;
     const stock = sim.players[0];
     const crew = `${sim.crewUsed(0)}/${sim.crewMax(0)}`;
+    const capTitle = `Units ${sim.unitUsed(0)}/${MAX_UNITS_PER_PLAYER} · Buildings ${sim.buildingCount(0)}/${MAX_BUILDINGS_PER_PLAYER}`;
     let boosts = '';
     for (let i = 0; i < sim.buildings.length; i++) {
       const b = sim.buildings[i];
@@ -548,7 +555,7 @@ export class Hud {
       <span><i class="cinder"></i> ${RESOURCE_LABEL.cinder} <b>${Math.floor(stock.cinder)}</b></span>
       <span class="${prismVal === 0 ? 'zero-relic' : ''}"><i class="prism"></i> ${RESOURCE_LABEL.prism} <b>${prismVal}</b></span>
       <span class="${geodeVal === 0 ? 'zero-relic' : ''}"><i class="geode"></i> ${RESOURCE_LABEL.geode} <b>${geodeVal}</b></span>
-      <span>Crew <b>${crew}</b></span>${waveBadge}${idleBadge}${boosts}`;
+      <span title="${capTitle}">Crew <b>${crew}</b></span>${waveBadge}${idleBadge}${boosts}`;
     if (stocksHtml !== this.lastStocksHtml) {
       this.lastStocksHtml = stocksHtml;
       (this.root.querySelector('#stocks') as HTMLElement).innerHTML = stocksHtml;
@@ -972,13 +979,15 @@ export class Hud {
     this.lastMinimapAt = now;
     if (fogChanged) {
       this.minimapFogSerial = sim.fogSerial;
+      const mw = sim.map.w;
+      const mh = sim.map.h;
       const fog = sim.fog[0];
       const img = this.minimapBase ?? ctx.createImageData(w, w);
       for (let y = 0; y < w; y++) {
         for (let x = 0; x < w; x++) {
-          const gx = Math.min(MAP_W - 1, Math.floor((x / w) * MAP_W));
-          const gz = Math.min(MAP_H - 1, Math.floor((y / w) * MAP_H));
-          const cellIdx = gz * MAP_W + gx;
+          const gx = Math.min(mw - 1, Math.floor((x / w) * mw));
+          const gz = Math.min(mh - 1, Math.floor((y / w) * mh));
+          const cellIdx = gz * mw + gx;
           const state = fog[cellIdx];
           const surf = sim.map.surfaces[cellIdx] ?? 0;
           const o = (y * w + x) * 4;
@@ -1008,15 +1017,17 @@ export class Hud {
       this.minimapBgCtx?.putImageData(img, 0, 0);
     }
     ctx.drawImage(this.minimapBgCanvas, 0, 0);
+    const mw = sim.map.w;
+    const mh = sim.map.h;
     const dot = (x: number, z: number, color: string, r: number) => {
       ctx.fillStyle = color;
-      ctx.fillRect((x / MAP_W) * w - r, (z / MAP_H) * w - r, r * 2, r * 2);
+      ctx.fillRect((x / mw) * w - r, (z / mh) * w - r, r * 2, r * 2);
     };
     for (const node of sim.nodes) {
       if (node.amount <= 0) continue;
       if (isRelicKind(node.kind)) {
-        const px = ((node.cx + 1) / MAP_W) * w;
-        const pz = ((node.cz + 1) / MAP_H) * w;
+        const px = ((node.cx + 1) / mw) * w;
+        const pz = ((node.cz + 1) / mh) * w;
         ctx.fillStyle = RESOURCE_COLOR[node.kind];
         ctx.beginPath();
         ctx.moveTo(px, pz - 5);
@@ -1053,8 +1064,8 @@ export class Hud {
     // Explored landmark field-drill sites (subtle amber hollow diamonds)
     for (const site of sim.map.sites.props) {
       if (!sim.footprintExplored(0, Math.floor(site.x), Math.floor(site.z), 1, 1)) continue;
-      const sx = (site.x / MAP_W) * w;
-      const sz = (site.z / MAP_H) * w;
+      const sx = (site.x / mw) * w;
+      const sz = (site.z / mh) * w;
       ctx.strokeStyle = 'rgba(240, 194, 122, 0.85)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -1068,8 +1079,8 @@ export class Hud {
     // Resonant Glass Pad scouting perches (cyan diamond outlines once explored)
     for (const pad of sim.map.sites.resonantPads) {
       if (!sim.footprintExplored(0, Math.floor(pad.x - 1), Math.floor(pad.z - 1), 2, 2)) continue;
-      const px = (pad.x / MAP_W) * w;
-      const pz = (pad.z / MAP_H) * w;
+      const px = (pad.x / mw) * w;
+      const pz = (pad.z / mh) * w;
       ctx.strokeStyle = '#7ef0e4';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -1083,8 +1094,8 @@ export class Hud {
     // Central Sun Obelisk marker (ring + owner tint)
     {
       const ob = sim.obelisk;
-      const ox = (ob.x / MAP_W) * w;
-      const oz = (ob.z / MAP_H) * w;
+      const ox = (ob.x / mw) * w;
+      const oz = (ob.z / mh) * w;
       const obColor = ob.contested ? '#ff7a6b' : ob.owner === 0 ? this.liveryColors[0] : ob.owner === 1 ? this.liveryColors[1] : '#ffe066';
       ctx.strokeStyle = obColor;
       ctx.lineWidth = 1.8;
@@ -1097,23 +1108,23 @@ export class Hud {
     // Active Scan Flares (revealed radar rings)
     for (const flare of sim.scanFlares) {
       if (flare.owner !== 0) continue;
-      const fx = (flare.x / MAP_W) * w;
-      const fz = (flare.z / MAP_H) * w;
+      const fx = (flare.x / mw) * w;
+      const fz = (flare.z / mh) * w;
       ctx.strokeStyle = 'rgba(255, 224, 102, 0.85)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(fx, fz, (7.5 / MAP_W) * w, 0, Math.PI * 2);
+      ctx.arc(fx, fz, Math.max(2.5, (7.5 / mw) * w), 0, Math.PI * 2);
       ctx.stroke();
     }
     // Active Brood subterranean tunnels (glowing trail + pulsing breach diamond)
     for (const tunnel of sim.tunnels) {
       if (!tunnel.active) continue;
-      const sx = (tunnel.startX / MAP_W) * w;
-      const sz = (tunnel.startZ / MAP_H) * w;
-      const tx = (tunnel.targetX / MAP_W) * w;
-      const tz = (tunnel.targetZ / MAP_H) * w;
-      const px = (tunnel.x / MAP_W) * w;
-      const pz = (tunnel.z / MAP_H) * w;
+      const sx = (tunnel.startX / mw) * w;
+      const sz = (tunnel.startZ / mh) * w;
+      const tx = (tunnel.targetX / mw) * w;
+      const tz = (tunnel.targetZ / mh) * w;
+      const px = (tunnel.x / mw) * w;
+      const pz = (tunnel.z / mh) * w;
       ctx.strokeStyle = 'rgba(69, 240, 134, 0.72)';
       ctx.lineWidth = 1.6;
       ctx.setLineDash([3, 3]);
@@ -1145,15 +1156,15 @@ export class Hud {
         const u = sim.unitById(id);
         if (!u || !u.alive || u.owner !== 0 || u.order?.type !== 'patrol') continue;
         ctx.beginPath();
-        ctx.moveTo((u.order.ax / MAP_W) * w, (u.order.az / MAP_H) * w);
-        ctx.lineTo((u.order.bx / MAP_W) * w, (u.order.bz / MAP_H) * w);
+        ctx.moveTo((u.order.ax / mw) * w, (u.order.az / mh) * w);
+        ctx.lineTo((u.order.bx / mw) * w, (u.order.bz / mh) * w);
         ctx.stroke();
       }
       ctx.setLineDash([]);
     }
     if (this.contactMark) {
-      const px = (this.contactMark.x / MAP_W) * w;
-      const pz = (this.contactMark.z / MAP_H) * w;
+      const px = (this.contactMark.x / mw) * w;
+      const pz = (this.contactMark.z / mh) * w;
       const phase = (performance.now() % 1000) / 1000;
       ctx.strokeStyle = `rgba(255, 110, 74, ${(1 - phase) * 0.85})`;
       ctx.lineWidth = 1.6;
@@ -1173,9 +1184,9 @@ export class Hud {
       ctx.stroke();
     }
     if (camView) {
-      const cx = (camView.x / MAP_W) * w;
-      const cz = (camView.z / MAP_H) * w;
-      const halfW = Math.max(10, Math.min(w * 0.45, (camView.span / MAP_W) * w * 0.5));
+      const cx = (camView.x / mw) * w;
+      const cz = (camView.z / mh) * w;
+      const halfW = Math.max(4, Math.min(w * 0.45, (camView.span / mw) * w * 0.5));
       const halfH = halfW * 0.68;
       const rx = Math.max(1, Math.min(w - halfW * 2 - 1, cx - halfW));
       const rz = Math.max(1, Math.min(w - halfH * 2 - 1, cz - halfH));

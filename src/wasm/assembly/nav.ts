@@ -7,6 +7,9 @@ const DIAG: i32 = 14;
 let grid = new Uint8Array(0);
 let gridW: i32 = 0;
 let gridH: i32 = 0;
+let fineGrid = new Uint8Array(0);
+let fineW: i32 = 0;
+let fineH: i32 = 0;
 
 // Persistent pathfinding/flow scratch buffers (resized on uploadBlocked, zero per-call alloc).
 let pGScore = new Int32Array(0);
@@ -19,7 +22,7 @@ let pTraceX = new Int32Array(0);
 let pTraceZ = new Int32Array(0);
 
 // Persistent zero-copy unit scratch buffers for 72-90Hz separate/integrate ticks.
-export const SCRATCH_CAP: i32 = 256;
+export const SCRATCH_CAP: i32 = 512;
 const uX = new Float32Array(SCRATCH_CAP);
 const uZ = new Float32Array(SCRATCH_CAP);
 const uRad = new Float32Array(SCRATCH_CAP);
@@ -89,6 +92,8 @@ export function uploadBlocked(blocked: Uint8Array, w: i32, h: i32): void {
   for (let i = 0; i < blocked.length; i++) grid[i] = blocked[i];
   gridW = w;
   gridH = h;
+  fineW = 0;
+  fineH = 0;
   if (pGScore.length < size) {
     pGScore = new Int32Array(size);
     pCame = new Int32Array(size);
@@ -99,6 +104,13 @@ export function uploadBlocked(blocked: Uint8Array, w: i32, h: i32): void {
     pTraceX = new Int32Array(size);
     pTraceZ = new Int32Array(size);
   }
+}
+
+export function uploadFineBlocked(blocked: Uint8Array, w: i32, h: i32): void {
+  if (fineGrid.length != blocked.length) fineGrid = new Uint8Array(blocked.length);
+  for (let i = 0; i < blocked.length; i++) fineGrid[i] = blocked[i];
+  fineW = w;
+  fineH = h;
 }
 
 function siftUp(heapI: Int32Array, heapF: Int32Array, count: i32, i: i32): void {
@@ -476,6 +488,10 @@ function stepUnitInto(out: Float32Array, off: i32, x: f32, z: f32, tx: f32, tz: 
 function walkable(px: f32, pz: f32): bool {
   const cx = i32(Math.floor(px));
   const cz = i32(Math.floor(pz));
+  if (fineW > 0 && fineH > 0) {
+    if (cx < 0 || cz < 0 || cx >= fineW || cz >= fineH) return false;
+    return fineGrid[cz * fineW + cx] == 0;
+  }
   if (!inb(cx, cz)) return false;
   return grid[cz * gridW + cx] == 0;
 }
