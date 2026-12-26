@@ -21,7 +21,7 @@ test('desktop field drills: point at bloom, slice overgrowth, and deep-link biom
   await page.mouse.move(bloom!.screen!.x, bloom!.screen!.y);
   await frames(page, 4);
   await expect(page.getByTestId('field-drill-btn')).toBeVisible();
-  await expect(page.getByTestId('field-drill-btn')).toContainText(/Cut Overgrowth/i);
+  await expect(page.getByTestId('field-drill-btn')).toContainText(/Clear Brush/i);
 
   // Launch the open-air field drill
   await page.getByTestId('field-drill-btn').click();

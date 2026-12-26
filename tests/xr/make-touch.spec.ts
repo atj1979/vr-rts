@@ -22,13 +22,13 @@ test('iPhone: tap a hall, read the price, and see why training stops', async ({ 
   await openGame(page, false, QUERY);
   expect(await page.evaluate(() => 'xr' in navigator)).toBe(false);
 
-  await expect(page.getByTestId('queue-strip')).toContainText('Select the Command Rig');
+  await expect(page.getByTestId('queue-strip')).toBeHidden();
   await page.getByTestId('dock-select.foundry').tap();
   await frames(page, 3);
   const courier = page.getByTestId('dock-train.courier');
   await expect(courier).toContainText('Crystal');
   await expect(courier).toContainText('crew');
-  await expect(page.getByTestId('queue-strip')).toContainText('need an Armory');
+  await expect(page.getByTestId('queue-strip')).toBeHidden();
 
   await courier.tap();
   await frames(page, 3);

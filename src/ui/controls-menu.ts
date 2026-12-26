@@ -20,6 +20,7 @@ import {
 } from '../input/profiles.ts';
 import { surfacePoint, type SurfacePoint } from '../input/xr.ts';
 import { GUILD_LIVERIES, LIVERY_IDS } from '../sim/defs.ts';
+import { SOUNDTRACK_TRACKS, TRACK_IDS, trackById, type MusicSelection } from '../audio/soundtrack.ts';
 import { defaultSettings, type GameSettings } from './settings.ts';
 
 export type ControlsScreen = 'pause' | 'tech' | 'settings' | 'audio' | 'vrcam' | 'controls' | 'remap';
@@ -413,6 +414,14 @@ export class ControlsMenu {
       this.patchSettings({ playerLivery: LIVERY_IDS[nextIdx] });
       return;
     }
+    if (id === 'set:music-prev' || id === 'set:music-next') {
+      const s = this.getSettings();
+      const list: MusicSelection[] = ['auto', ...TRACK_IDS];
+      const idx = Math.max(0, list.indexOf(s.musicTrack ?? 'auto'));
+      const nextIdx = (idx + (id === 'set:music-next' ? 1 : -1) + list.length) % list.length;
+      this.patchSettings({ musicTrack: list[nextIdx] });
+      return;
+    }
     if (id.startsWith('set:cam:')) {
       const num = Number(id.slice(8));
       if (Number.isFinite(num)) this.patchSettings({ cameraSpeed: num });
@@ -744,12 +753,22 @@ export class ControlsMenu {
               </div>
             </div>
             <div class="slate-row">
-              <span class="slate-row-label">Pulses</span>
-              <label class="slate-toggle"><input type="checkbox" data-menu-toggle="haptics" data-testid="settings-haptics" ${settings.haptics ? 'checked' : ''} /> Haptics on orders</label>
+              <span class="slate-row-label">Music</span>
+              <div class="slate-stepper">
+                <button type="button" class="slate-step-btn" data-menu="set:music-prev" data-testid="music-prev" aria-label="Previous track">◄</button>
+                <div class="slate-stepper-val">
+                  <strong data-testid="music-value">${settings.musicTrack === 'auto' || !settings.musicTrack ? `Auto (${SOUNDTRACK_TRACKS.length} Tracks)` : `${TRACK_IDS.indexOf(settings.musicTrack) + 1}/${SOUNDTRACK_TRACKS.length} · ${trackById(settings.musicTrack).title}`}</strong>
+                  <small>${settings.musicTrack === 'auto' || !settings.musicTrack ? 'Shuffled by shard' : `${trackById(settings.musicTrack).vibe} · ${trackById(settings.musicTrack).bpm} BPM`}</small>
+                </div>
+                <button type="button" class="slate-step-btn" data-menu="set:music-next" data-testid="music-next" aria-label="Next track">►</button>
+              </div>
             </div>
             <div class="slate-row">
-              <span class="slate-row-label">Drills</span>
-              <label class="slate-toggle"><input type="checkbox" data-menu-toggle="pause-train" data-testid="settings-pause-train" ${settings.pauseTraining ? 'checked' : ''} /> Pause match in drill</label>
+              <span class="slate-row-label">Feel</span>
+              <div class="slate-inline">
+                <label class="slate-toggle"><input type="checkbox" data-menu-toggle="haptics" data-testid="settings-haptics" ${settings.haptics ? 'checked' : ''} /> Haptics</label>
+                <label class="slate-toggle"><input type="checkbox" data-menu-toggle="pause-train" data-testid="settings-pause-train" ${settings.pauseTraining ? 'checked' : ''} /> Drill pause</label>
+              </div>
             </div>
             <div class="slate-row">
               <span class="slate-row-label">Livery</span>
@@ -899,11 +918,12 @@ function layout(profile: ControlProfile, settings: GameSettings, menu: ControlsM
   }
   if (menu.screen === 'audio') {
     const liv = GUILD_LIVERIES[settings.playerLivery]?.name.split(' ')[0] ?? 'Sunburst';
+    const musicShort = !settings.musicTrack || settings.musicTrack === 'auto' ? 'Auto' : trackById(settings.musicTrack).title.split(' ')[0];
     return [
       { id: 'nav:settings', label: 'Back', x: 616, y: 24, w: 112, h: 48 },
       { id: 'set:mute', label: settings.muted ? 'Sound: Off' : `Sound: ${Math.round(settings.sfxVolume * 100)}%`, x: 40, y: 128, w: 330, h: 110 },
-      { id: 'set:haptics', label: settings.haptics ? 'Pulses: On' : 'Pulses: Off', x: 398, y: 128, w: 330, h: 110 },
-      { id: 'set:pause-train', label: settings.pauseTraining ? 'Drill Pause: On' : 'Drill Pause: Off', x: 40, y: 260, w: 330, h: 110 },
+      { id: 'set:music-next', label: `Music: ${musicShort}`, x: 398, y: 128, w: 330, h: 110 },
+      { id: 'set:haptics', label: settings.haptics ? 'Pulses: On' : 'Pulses: Off', x: 40, y: 260, w: 330, h: 110 },
       { id: 'set:livery-next', label: `Livery: ${liv}`, x: 398, y: 260, w: 330, h: 110 },
       { id: 'nav:settings', label: 'Done', x: 200, y: 404, w: 368, h: 72, primary: true },
     ];

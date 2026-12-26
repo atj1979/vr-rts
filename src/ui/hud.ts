@@ -11,6 +11,7 @@ import {
   UNIT_STATS,
   type BuildingKind,
   type GuildLivery,
+  type UnitKind,
 } from '../sim/defs.ts';
 import type { Building, Simulation, Unit } from '../sim/sim.ts';
 import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../sim/map.ts';
@@ -48,6 +49,7 @@ export class Hud {
   readonly root: HTMLElement;
   readonly vrCanvas: HTMLCanvasElement;
   onAction: (id: HudAction) => void = () => {};
+  onCancelQueue: (index?: number) => void = () => {};
   onMinimap: (x: number, z: number) => void = () => {};
   onTrain: (sceneId: string) => void = () => {};
   onTogglePause: () => void = () => {};
@@ -70,12 +72,14 @@ export class Hud {
   private lastTrialKey = '';
   private trainKey = '';
   private toastEl: HTMLElement;
+  private readonly toasts: { id: number; text: string; count: number; tone: 'info' | 'good' | 'warn'; expiresAt: number }[] = [];
+  private nextToastId = 1;
+  private lastToastSig = '';
   private alertEl: HTMLButtonElement;
   private rimEl!: HTMLElement;
   private coachEl!: HTMLElement;
   private coachSkip!: HTMLButtonElement;
   private rimTimer = 0;
-  private toastUntil = 0;
   private banner: HTMLElement;
   private selectionEl: HTMLElement;
   private minimap: HTMLCanvasElement;
@@ -318,7 +322,9 @@ export class Hud {
       const target = (ev.target as HTMLElement).closest<HTMLElement>('[data-action="queue.cancel"]');
       if (!target) return;
       ev.stopPropagation();
-      this.onAction('queue.cancel');
+      const raw = target.dataset.queueIndex;
+      const idx = raw !== undefined ? Number(raw) : undefined;
+      this.onCancelQueue(idx !== undefined && Number.isFinite(idx) ? idx : undefined);
     });
   }
 
@@ -426,10 +432,49 @@ export class Hud {
   }
 
   toast(message: string): void {
+    const now = performance.now();
     this.toastText = message;
-    this.toastEl.textContent = message;
+    const tone: 'info' | 'good' | 'warn' =
+      /cannot|blocked|need|full|insufficient|under attack|lost|breach|\bno\s|\blow\s/i.test(message)
+        ? 'warn'
+        : /ready|cleared|uncovered|completed|claimed|woke|linked|built|victory|surge|restored/i.test(message)
+          ? 'good'
+          : 'info';
+    const last = this.toasts[this.toasts.length - 1];
+    if (last && last.text === message && last.expiresAt > now) {
+      last.count += 1;
+      last.expiresAt = now + 3200;
+    } else {
+      this.toasts.push({ id: this.nextToastId++, text: message, count: 1, tone, expiresAt: now + 3200 });
+      while (this.toasts.length > 5) this.toasts.shift();
+    }
+    this.syncToasts(now);
+  }
+
+  private syncToasts(now: number): void {
+    while (this.toasts.length > 0 && now >= this.toasts[0].expiresAt) {
+      this.toasts.shift();
+    }
+    if (!this.toasts.length) {
+      this.toastText = '';
+    } else {
+      this.toastText = this.toasts[this.toasts.length - 1].text;
+    }
+    const sig = this.toasts.map((t) => `${t.id}:${t.count}`).join('|');
+    if (sig === this.lastToastSig) return;
+    this.lastToastSig = sig;
+    if (!this.toasts.length) {
+      this.toastEl.classList.remove('show');
+      this.toastEl.replaceChildren();
+      return;
+    }
     this.toastEl.classList.add('show');
-    this.toastUntil = performance.now() + 2200;
+    this.toastEl.innerHTML = this.toasts
+      .map((t) => {
+        const safe = t.text.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] ?? ch));
+        return `<div class="toast-item toast-${t.tone}" data-testid="toast-item"><span>${safe}</span>${t.count > 1 ? `<b>×${t.count}</b>` : ''}</div>`;
+      })
+      .join('');
   }
 
   setHints(hints: Partial<Record<HudAction, string>>): void {
@@ -465,10 +510,7 @@ export class Hud {
     pointedHall: Building | null = null,
     camView?: { x: number; z: number; span: number },
   ): boolean {
-    if (performance.now() > this.toastUntil) {
-      this.toastEl.classList.remove('show');
-      this.toastText = '';
-    }
+    this.syncToasts(performance.now());
     const ctxView = contextView ?? {
       menu: buildContextCommands(sim, selected, false, null),
       groups: [0, 0, 0] as [number, number, number],
@@ -754,36 +796,37 @@ export class Hud {
   private syncQueue(sim: Simulation, selected: ReadonlySet<number>): void {
     const hall = soleHall(sim, selected);
     const producing = hall && (hall.kind === 'foundry' || hall.kind === 'armory') ? hall : null;
-    const empty = selected.size === 0;
-    const needsArmory = !!producing && producing.kind === 'foundry' && !sim.hasStructure(0, 'armory', false);
-    const queueKey = producing
-      ? producing.queue.map((item) => `${item.kind}:${Math.ceil(item.left)}`).join(',')
-      : '';
-    const key = `${empty ? 'empty' : ''}|${producing?.id ?? ''}|${queueKey}|${needsArmory ? 1 : 0}|${sim.kilnOf(0) ?? ''}`;
-    if (key === this.lastQueueKey) return;
-    this.lastQueueKey = key;
-    if (!empty && !producing) {
-      this.queueEl.classList.add('hidden');
-      this.queueEl.replaceChildren();
+    if (!producing || producing.queue.length === 0) {
+      if (this.lastQueueKey !== '') {
+        this.lastQueueKey = '';
+        this.queueEl.classList.add('hidden');
+        this.queueEl.replaceChildren();
+      }
       return;
     }
+    const queueKey = `${producing.id}|${producing.queue.map((item) => `${item.kind}:${Math.ceil(item.left)}`).join(',')}`;
+    if (queueKey === this.lastQueueKey) return;
+    this.lastQueueKey = queueKey;
     this.queueEl.classList.remove('hidden');
-    const parts: string[] = [];
-    if (empty) parts.push('<span class="qempty">Select the Command Rig to make Riggers</span>');
-    if (producing) {
-      if (!producing.queue.length) parts.push('<span class="qempty">Queue empty</span>');
-      for (const item of producing.queue) {
-        const stat = UNIT_STATS[item.kind];
-        const pct = Math.max(4, Math.min(100, Math.round((1 - item.left / stat.train) * 100)));
-        parts.push(
-          `<button type="button" class="qitem" data-action="queue.cancel" title="Click to cancel & refund">${stat.label} <b>${Math.ceil(item.left)}s</b> ×<i class="qbar"><i style="width:${pct}%"></i></i></button>`,
-        );
+
+    // Group consecutive identical units into compact pills (clicking cancels the exact unit type).
+    const groups: { kind: UnitKind; count: number; firstIndex: number; lastIndex: number; left: number }[] = [];
+    producing.queue.forEach((item, index) => {
+      const prev = groups[groups.length - 1];
+      if (prev && prev.kind === item.kind) {
+        prev.count += 1;
+        prev.lastIndex = index;
+      } else {
+        groups.push({ kind: item.kind, count: 1, firstIndex: index, lastIndex: index, left: item.left });
       }
-    }
-    if (needsArmory) parts.push('<span class="need-hall">Darts and Ramparts need an Armory</span>');
-    if (producing?.kind === 'armory' && !sim.kilnOf(0)) {
-      parts.push('<span class="need-hall">One fire for the match — lances or plates</span>');
-    }
+    });
+
+    const parts = groups.map((g) => {
+      const stat = UNIT_STATS[g.kind];
+      const isHead = g.firstIndex === 0;
+      const pct = Math.max(4, Math.min(100, Math.round((1 - g.left / stat.train) * 100)));
+      return `<button type="button" class="qitem${isHead ? ' active' : ''}" data-action="queue.cancel" data-queue-index="${g.lastIndex}" data-testid="queue-item-${g.kind}" title="Click to cancel &amp; refund"><span>${stat.label}</span>${isHead ? ` <b>${Math.ceil(g.left)}s</b>` : ''}${g.count > 1 ? ` <em class="qcount">×${g.count}</em>` : ''} <span class="qx" aria-hidden="true">×</span>${isHead ? `<i class="qbar"><i style="width:${pct}%"></i></i>` : ''}</button>`;
+    });
     this.queueEl.innerHTML = parts.join('');
   }
 
@@ -1732,11 +1775,7 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
             ? '<br>Bulwark Doctrine. Bulwarks and Siege Mechs.'
             : '<br>Choose a doctrine. One lock for the match.'
         : '';
-    const queueLine = building.buildLeft <= 0 && (building.kind === 'foundry' || building.kind === 'armory')
-      ? `<br>${queue ? `Queue: ${queue}` : 'Queue empty'}`
-      : queue
-        ? `<br>Queue: ${queue}`
-        : '';
+    const queueLine = queue ? `<br>Queue: ${queue}` : '';
     const boost =
       building.boostLeft > 0
         ? `<br><i class="glyph ${boostGlyph(building.kind)}"></i> ${effectLine(building.kind, building.boostMag, building.boostStacks)} · ${Math.ceil(building.boostLeft)}s`
@@ -1783,7 +1822,7 @@ function wristQueueLine(sim: Simulation, hall: Building): string {
   if (queue) return `Queue: ${queue}`;
   if (hall.kind === 'foundry' && !sim.hasStructure(0, 'armory', false)) return 'Rifle Troopers and Bulwarks need an Armory';
   if (hall.kind === 'armory' && !sim.kilnOf(0)) return 'One doctrine for the match — Breach or Bulwark';
-  return 'Queue empty';
+  return '';
 }
 
 function wrapCanvasText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
