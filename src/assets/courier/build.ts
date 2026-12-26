@@ -9,11 +9,14 @@ import {
   cyl,
   frames,
   makeUnitMaterials,
+  maxHipYForReach,
   poseModel,
   posTrack,
   quatTrack,
+  sampleFootCycle,
   scaleTrack,
   smooth,
+  solveSagittalLegIK,
   sph,
   taperBox,
   torus,
@@ -858,7 +861,8 @@ function clipIdle(profile: Profile): THREE.AnimationClip {
   ]);
 }
 
-function clipWalk(name: string, duration: number, stride: number, bob: number, refine: boolean): THREE.AnimationClip {
+function clipWalk(name: string, duration: number, _stride: number, bob: number, refine: boolean): THREE.AnimationClip {
+  const isRun = name === 'run';
   const times = frames(duration);
   const n = times.length;
   const hipL: Array<[number, number, number]> = [];
@@ -873,23 +877,52 @@ function clipWalk(name: string, duration: number, stride: number, bob: number, r
   const tool: Array<[number, number, number]> = [];
   const pelvis: number[] = [];
   const pelvisRot: Array<[number, number, number]> = [];
+  const gait = {
+    stanceFrac: isRun ? 0.44 : 0.50,
+    halfStride: isRun ? 0.22 : 0.19,
+    centerZ: 0.025,
+    restY: WORLD.footL[1],
+    lift: isRun ? 0.12 : 0.095,
+    heelStrikePitch: -0.18,
+    toeOffPitch: 0.26,
+  };
+  const hipOffsetY = WORLD.hipL[1] - WORLD.pelvis[1];
+  const hipOffsetZ = WORLD.hipL[2] - WORLD.pelvis[2];
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
-    const left = strideAt(t, 0);
-    const right = strideAt(t, 0.5);
-    hipL.push([left.hip * stride, 0, 0]);
-    hipR.push([right.hip * stride, 0, 0]);
-    kneeL.push([left.knee, 0, 0]);
-    kneeR.push([right.knee, 0, 0]);
-    footL.push([left.foot * stride, 0, 0]);
-    footR.push([right.foot * stride, 0, 0]);
-    const sway = Math.sin(t * Math.PI * 4);
-    chest.push([0.06, -left.hip * 0.2, sway * 0.04]);
-    head.push([-0.05, left.hip * 0.14, -sway * 0.03]);
-    yokeRot.push([0, left.hip * 0.08, -sway * 0.05]);
-    tool.push([0.15 + sway * 0.08, 0, 0]);
-    pelvis.push(0, WORLD.pelvis[1] + Math.abs(sway) * bob, 0);
-    pelvisRot.push([0, 0, left.hip * 0.08]);
+    const left = sampleFootCycle(t, gait);
+    const right = sampleFootCycle(t + 0.5, gait);
+    const pelvisZ = WORLD.pelvis[2];
+    const hipZ = pelvisZ + hipOffsetZ;
+    // Inverted-pendulum vertical bounce: lowest at double-support/contact, highest at mid-stance.
+    const pendulum = 0.5 - 0.5 * Math.cos(t * Math.PI * 4);
+    let desiredHipY = WORLD.hipL[1] - 0.028 + pendulum * (bob * 1.15);
+    const maxReachL = maxHipYForReach(WORLD.hipL, WORLD.kneeL, WORLD.footL, hipZ, left.z, left.y, 0.992);
+    const maxReachR = maxHipYForReach(WORLD.hipR, WORLD.kneeR, WORLD.footR, hipZ, right.z, right.y, 0.992);
+    if (left.stance) desiredHipY = Math.min(desiredHipY, maxReachL);
+    if (right.stance) desiredHipY = Math.min(desiredHipY, maxReachR);
+    desiredHipY = Math.min(desiredHipY, maxReachL, maxReachR);
+    const pelvisY = desiredHipY - hipOffsetY;
+    const pelvisX = Math.sin(t * Math.PI * 2) * (isRun ? 0.015 : 0.012);
+
+    const ikL = solveSagittalLegIK(WORLD.hipL, WORLD.kneeL, WORLD.footL, desiredHipY, hipZ, left.y, left.z, -1, left.pitch);
+    const ikR = solveSagittalLegIK(WORLD.hipR, WORLD.kneeR, WORLD.footR, desiredHipY, hipZ, right.y, right.z, -1, right.pitch);
+    hipL.push([ikL.hipRx, 0, 0]);
+    kneeL.push([ikL.kneeRx, 0, 0]);
+    footL.push([ikL.footRx, 0, 0]);
+    hipR.push([ikR.hipRx, 0, 0]);
+    kneeR.push([ikR.kneeRx, 0, 0]);
+    footR.push([ikR.footRx, 0, 0]);
+
+    const sway = Math.sin(t * Math.PI * 2);
+    const doubleSway = Math.sin(t * Math.PI * 4);
+    chest.push([isRun ? 0.14 : 0.07, sway * 0.16, doubleSway * 0.035]);
+    head.push([isRun ? -0.1 : -0.05, -sway * 0.12, -doubleSway * 0.025]);
+    yokeRot.push([0, -sway * 0.08, -doubleSway * 0.04]);
+    tool.push([0.16 + doubleSway * 0.09, 0, 0]);
+    pelvis.push(pelvisX, pelvisY, pelvisZ);
+    // Keep pelvis unrotated so hip joints stay strictly sagittal and planted soles stay flat on the ground.
+    pelvisRot.push([0, 0, 0]);
   }
   const tracks: THREE.KeyframeTrack[] = [
     quatTrack('hipL', times, hipL),
@@ -906,17 +939,6 @@ function clipWalk(name: string, duration: number, stride: number, bob: number, r
   ];
   if (refine) tracks.push(quatTrack('head', times, head), quatTrack('yoke', times, yokeRot));
   return new THREE.AnimationClip(name, duration, tracks);
-}
-
-/** Positive hip swings the foot toward -Z (back). Negative hip steps forward, toward +Z. */
-function strideAt(t: number, phase: number): { hip: number; knee: number; foot: number } {
-  const theta = (t + phase) * Math.PI * 2;
-  const s = Math.sin(theta);
-  return {
-    hip: -s,
-    knee: Math.max(0, -s) * 1.15,
-    foot: s * 0.35,
-  };
 }
 
 function clipGather(profile: Profile): THREE.AnimationClip {

@@ -365,8 +365,8 @@ export class EnvironmentLayer {
   private landmarkFxMesh: THREE.InstancedMesh | null = null;
   private skirtMesh: THREE.InstancedMesh | null = null;
   private stepPuffMesh: THREE.InstancedMesh;
-  private stepPuffs: { x: number; y: number; z: number; age: number; max: number }[] = [];
-  private puffTimer = 0;
+  private stepPuffs: { x: number; y: number; z: number; age: number; max: number; scale: number }[] = [];
+  private lastFocusDist = 28;
   private floorMesh: THREE.Mesh | null = null;
   private floorKind: BiomeSurfaceFloorKind | null = null;
   private floorTex: THREE.CanvasTexture | null = null;
@@ -907,23 +907,20 @@ export class EnvironmentLayer {
     this.landmarkFxMesh.instanceMatrix.needsUpdate = true;
   }
 
-  private updateStepPuffs(dt: number, sim: Simulation, focusDist: number): void {
+  /** Emit a subtle ground-contact dust puff directly at a planted footfall coordinate. */
+  emitFootstep(x: number, y: number, z: number, scale = 1): void {
+    if (this.lastFocusDist > 28) return;
+    if (this.stepPuffs.length >= STEP_PUFF_CAP) return;
+    this.stepPuffs.push({ x, y: y + 0.05, z, age: 0, max: 0.46, scale });
+  }
+
+  private updateStepPuffs(dt: number, _sim: Simulation, focusDist: number): void {
+    this.lastFocusDist = focusDist;
     // Only show ground-reactive step puffs when reasonably zoomed in
     if (focusDist > 28) {
       this.stepPuffs.length = 0;
       this.stepPuffMesh.count = 0;
       return;
-    }
-    this.puffTimer += dt;
-    if (this.puffTimer >= 0.14) {
-      this.puffTimer = 0;
-      for (const u of sim.units) {
-        if (!u.alive || u.anim !== 'walk') continue;
-        if (this.stepPuffs.length >= STEP_PUFF_CAP) break;
-        if (u.owner !== 0 && !sim.cellVisible(0, u.x, u.z)) continue;
-        const y = sim.sampleHeight(u.x, u.z);
-        this.stepPuffs.push({ x: u.x, y: y + 0.08, z: u.z, age: 0, max: 0.52 });
-      }
     }
     let count = 0;
     for (let i = this.stepPuffs.length - 1; i >= 0; i--) {
@@ -934,10 +931,10 @@ export class EnvironmentLayer {
         continue;
       }
       const f = p.age / p.max;
-      _pos.set(p.x, p.y + f * 0.24, p.z);
+      _pos.set(p.x, p.y + f * 0.2, p.z);
       _quat.identity();
-      const s = (0.45 + f * 1.15) * (1 - f * 0.82);
-      _scale.set(s, s * 0.55, s);
+      const s = (0.36 + f * 0.95) * (1 - f * 0.82) * p.scale;
+      _scale.set(s, s * 0.48, s);
       _mat.compose(_pos, _quat, _scale);
       this.stepPuffMesh.setMatrixAt(count++, _mat);
     }

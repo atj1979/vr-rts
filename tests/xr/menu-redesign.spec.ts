@@ -21,6 +21,49 @@ async function assertNoScroll(page: import('@playwright/test').Page, label: stri
   expect(metrics.sw, `${label} horizontal scroll`).toBeLessThanOrEqual(metrics.cw + 2);
 }
 
+async function dragSlider(
+  page: import('@playwright/test').Page,
+  sliderTestId: string,
+  readoutTestId: string,
+  label: string,
+): Promise<void> {
+  const slider = page.locator(ACTIVE_CARD).locator(`[data-testid="${sliderTestId}"]`).first();
+  const readout = page.locator(ACTIVE_CARD).locator(`[data-testid="${readoutTestId}"]`).first();
+  await expect(slider, `${label} slider visible`).toBeVisible();
+  const box = await slider.boundingBox();
+  expect(box, `${label} bounding box`).toBeTruthy();
+  const cy = box!.y + box!.height / 2;
+
+  await slider.evaluate((el) => {
+    (window as unknown as Record<string, unknown>).__dragSliderRef = el;
+  });
+
+  await page.mouse.move(box!.x + box!.width * 0.15, cy);
+  await page.mouse.down();
+  const vStart = Number(await slider.inputValue());
+
+  const stops = [0.35, 0.55, 0.75, 0.90];
+  let sameNode = true;
+  let connected = true;
+  for (const frac of stops) {
+    await page.mouse.move(box!.x + box!.width * frac, cy, { steps: 4 });
+    const check = await slider.evaluate((el) => ({
+      connected: el.isConnected,
+      same: (window as unknown as Record<string, unknown>).__dragSliderRef === el,
+    }));
+    if (!check.connected) connected = false;
+    if (!check.same) sameNode = false;
+  }
+  await page.mouse.up();
+
+  const vEnd = Number(await slider.inputValue());
+  const readoutText = (await readout.textContent())?.trim() ?? '';
+  expect(connected, `${label}: slider stayed connected throughout drag`).toBe(true);
+  expect(sameNode, `${label}: exact same <input> DOM node survived drag`).toBe(true);
+  expect(vEnd, `${label}: drag advanced slider past initial click (${vStart} -> ${vEnd})`).toBeGreaterThan(vStart);
+  expect(readoutText, `${label}: readout reflects final value ${vEnd}`).toContain(String(vEnd));
+}
+
 test('desktop command-slate menu redesign: 4-level tree, zero scroll, paged remap', async ({ page }) => {
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
@@ -46,6 +89,12 @@ test('desktop command-slate menu redesign: 4-level tree, zero scroll, paged rema
   await page.getByTestId('remap-back').click();
   await page.getByTestId('controls-back').click();
   await expect(page.getByTestId('controls-menu')).toBeHidden();
+  await page.getByTestId('settings-audio').click();
+  await dragSlider(page, 'settings-volume', 'volume-readout', 'Title Audio Volume');
+  await page.getByTestId('audio-done').click();
+  await page.getByTestId('settings-vrcam').click();
+  await dragSlider(page, 'settings-ring-smoothness', 'ring-smoothness-readout', 'Title Ring Detail');
+  await page.getByTestId('vrcam-done').click();
   await page.getByTestId('settings-back').click();
   await assertNoScroll(page, 'Title Deck After Controls');
 
@@ -86,12 +135,14 @@ test('desktop command-slate menu redesign: 4-level tree, zero scroll, paged rema
   // L3 Audio & Feel
   await page.getByTestId('settings-audio').click();
   await assertNoScroll(page, 'Audio & Feel');
+  await dragSlider(page, 'settings-volume', 'volume-readout', 'Pause Audio Volume');
   await frames(page, 3);
   await page.getByTestId('audio-done').click();
 
   // L3 VR & Camera
   await page.getByTestId('settings-vrcam').click();
   await assertNoScroll(page, 'VR & Camera');
+  await dragSlider(page, 'settings-ring-smoothness', 'ring-smoothness-readout', 'Pause Ring Detail');
   await frames(page, 3);
   await page.getByTestId('vrcam-done').click();
 

@@ -20,6 +20,7 @@ import type { GameAsset } from '../assets/registry.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFeatureModel } from '../assets/flora/build.ts';
+import { WALK_STRIDE_CYCLE_LOCAL } from '../assets/rigkit.ts';
 import {
   crackHeight,
   createHoverHighlightMaterial,
@@ -71,6 +72,7 @@ interface SkinnedSlot {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   action: string;
+  activeAction: THREE.AnimationAction | null;
   lastOwner: number;
   lastFlash: boolean;
   lastWound: number;
@@ -184,6 +186,14 @@ interface UnitPose {
   recoil: number;
   lastFlash: number;
   lastAttackT: number;
+  prevX: number;
+  prevZ: number;
+  frameDist: number;
+  speedSmooth: number;
+  yawRate: number;
+  slopePitch: number;
+  slopeRoll: number;
+  walkCycleNorm: number;
 }
 
 interface Flare {
@@ -2307,18 +2317,59 @@ export class Battlefield {
       buckets[unit.kind].push(unit);
     }
     const turnAlpha = Math.min(1, 1 - Math.exp(-14 * Math.max(dt, 0.016)));
+    const tiltAlpha = Math.min(1, 1 - Math.exp(-10 * Math.max(dt, 0.016)));
+    const safeDt = Math.max(dt, 1e-4);
     for (const kind of UNIT_KINDS) {
       for (const unit of buckets[kind]) {
         let pose = this.unitPoses.get(unit.id);
         if (!pose) {
-          pose = { yaw: unit.yaw, recoil: 0, lastFlash: unit.flash, lastAttackT: unit.attackT };
+          pose = {
+            yaw: unit.yaw,
+            recoil: 0,
+            lastFlash: unit.flash,
+            lastAttackT: unit.attackT,
+            prevX: unit.x,
+            prevZ: unit.z,
+            frameDist: 0,
+            speedSmooth: 0,
+            yawRate: 0,
+            slopePitch: 0,
+            slopeRoll: 0,
+            walkCycleNorm: (unit.id * 0.37) % 1,
+          };
           this.unitPoses.set(unit.id, pose);
         } else {
           // Shortest-arc damped yaw interpolation + physical recoil on hit or shot
+          const prevYaw = pose.yaw;
           let diff = unit.yaw - pose.yaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
           pose.yaw += diff * turnAlpha;
+          const rawYawRate = (pose.yaw - prevYaw) / safeDt;
+          pose.yawRate += (Math.max(-6, Math.min(6, rawYawRate)) - pose.yawRate) * tiltAlpha;
+
+          const dx = unit.x - pose.prevX;
+          const dz = unit.z - pose.prevZ;
+          const rawDist = Math.hypot(dx, dz);
+          pose.frameDist = rawDist > 2.5 ? 0 : rawDist;
+          pose.prevX = unit.x;
+          pose.prevZ = unit.z;
+          const instSpeed = pose.frameDist / safeDt;
+          pose.speedSmooth += (Math.min(12, instSpeed) - pose.speedSmooth) * tiltAlpha;
+
+          const sy = Math.sin(pose.yaw);
+          const cy = Math.cos(pose.yaw);
+          const probe = 0.35;
+          const hF = this.sim.sampleHeight(unit.x + sy * probe, unit.z + cy * probe);
+          const hB = this.sim.sampleHeight(unit.x - sy * probe, unit.z - cy * probe);
+          const hR = this.sim.sampleHeight(unit.x + cy * probe, unit.z - sy * probe);
+          const hL = this.sim.sampleHeight(unit.x - cy * probe, unit.z + sy * probe);
+          const maxSlope = unit.kind === 'bastion' ? 0.38 : unit.kind === 'prism' || unit.kind === 'warden' ? 0.28 : 0.22;
+          const targetPitch = Math.max(-maxSlope, Math.min(maxSlope, Math.atan2(hB - hF, probe * 2)));
+          const targetRoll = Math.max(-maxSlope, Math.min(maxSlope, Math.atan2(hR - hL, probe * 2)));
+          pose.slopePitch += (targetPitch - pose.slopePitch) * tiltAlpha;
+          pose.slopeRoll += (targetRoll - pose.slopeRoll) * tiltAlpha;
+
           if (unit.flash > pose.lastFlash + 0.01 || (unit.anim === 'attack' && unit.attackT > pose.lastAttackT + 0.05)) {
             pose.recoil = 1;
           } else {
@@ -2351,6 +2402,7 @@ export class Battlefield {
         for (const slot of batch.skinnedById.values()) {
           slot.mixer.stopAllAction();
           slot.action = '';
+          slot.activeAction = null;
           slot.root.visible = false;
           batch.skinnedPool.push(slot);
         }
@@ -2548,6 +2600,7 @@ export class Battlefield {
       if (wanted.has(id)) continue;
       slot.mixer.stopAllAction();
       slot.action = '';
+      slot.activeAction = null;
       slot.root.visible = false;
       batch.skinnedById.delete(id);
       batch.skinnedPool.push(slot);
@@ -2577,6 +2630,7 @@ export class Battlefield {
             root,
             mixer,
             action: '',
+            activeAction: null,
             lastOwner: -1,
             lastFlash: false,
             lastWound: -1,
@@ -2595,8 +2649,13 @@ export class Battlefield {
       const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
       const fallRoll = unit.alive ? 0 : Math.min(Math.PI * 0.48, sink * 1.55) * (unit.id % 2 === 0 ? 1 : -1);
       const size = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
+      const isHover = unit.kind === 'prism' || unit.kind === 'warden';
+      const hoverPitch = isHover && pose ? Math.min(0.18, pose.speedSmooth * 0.032) : 0;
+      const turnBank = isHover && pose ? Math.max(-0.22, Math.min(0.22, -pose.yawRate * 0.06)) : 0;
+      const slopePitch = unit.alive && pose ? pose.slopePitch : 0;
+      const slopeRoll = unit.alive && pose ? pose.slopeRoll : 0;
       slot.root.position.set(unit.x, y - sink * 0.45, unit.z);
-      slot.root.rotation.set(recoilPitch, renderYaw, fallRoll, 'YXZ');
+      slot.root.rotation.set(recoilPitch + slopePitch + hoverPitch, renderYaw, fallRoll + slopeRoll + turnBank, 'YXZ');
       slot.root.scale.setScalar(size);
       const flashing = unit.flash > 0;
       const frac = unit.alive && unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
@@ -2642,18 +2701,67 @@ export class Battlefield {
       }
       setSelectionHighlight(slot.root, selected.has(unit.id), 0.5 + 0.5 * Math.sin(this.time * 6));
       const clipName = unit.anim;
+      const strideLocal = WALK_STRIDE_CYCLE_LOCAL[unit.kind];
+      const clip = THREE.AnimationClip.findByName(batch.asset.clips, clipName) || batch.asset.clips[0];
       if (slot.action !== clipName) {
-        slot.mixer.stopAllAction();
-        const clip = THREE.AnimationClip.findByName(batch.asset.clips, clipName) || batch.asset.clips[0];
+        const prevAction = slot.activeAction;
         if (clip) {
           const action = slot.mixer.clipAction(clip);
+          action.reset();
           action.clampWhenFinished = clipName === 'death';
           action.setLoop(clipName === 'death' ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+          if (clipName === 'walk' && strideLocal && pose) {
+            action.time = pose.walkCycleNorm * clip.duration;
+          }
           action.play();
+          if (prevAction && prevAction !== action && clipName !== 'death') {
+            action.crossFadeFrom(prevAction, 0.14, false);
+          } else if (prevAction && prevAction !== action) {
+            prevAction.stop();
+          }
+          slot.activeAction = action;
+        } else {
+          slot.mixer.stopAllAction();
+          slot.activeAction = null;
         }
         slot.action = clipName;
       }
-      slot.mixer.update(dt);
+      if (unit.alive && clipName === 'walk' && strideLocal && pose) {
+        const strideWorld = strideLocal * unitScaleFor(unit.kind);
+        const deltaCycle = pose.frameDist / strideWorld;
+        const walkDt = clip && deltaCycle > 1e-5 ? Math.min(dt * 2.5, deltaCycle * clip.duration) : 0;
+        slot.mixer.update(walkDt);
+        if (deltaCycle > 1e-5) {
+          const prevNorm = pose.walkCycleNorm;
+          const nextNorm = prevNorm + deltaCycle;
+          const boundaries = unit.kind === 'bastion' ? [0, 0.25, 0.5, 0.75] : [0, 0.5];
+          const sinY = Math.sin(renderYaw);
+          const cosY = Math.cos(renderYaw);
+          for (const b of boundaries) {
+            if (Math.floor(nextNorm - b) > Math.floor(prevNorm - b)) {
+              const s = unitScaleFor(unit.kind);
+              let lx = 0;
+              let lz = 0;
+              if (unit.kind === 'bastion') {
+                // BL=0, FL=0.25, BR=0.5, FR=0.75
+                lx = (b === 0.5 || b === 0.75 ? 0.34 : -0.34) * s;
+                lz = (b === 0.25 || b === 0.75 ? 0.27 : -0.27) * s;
+              } else {
+                const side = b === 0 ? -1 : 1;
+                lx = side * (unit.kind === 'rampart' ? 0.23 : unit.kind === 'dart' ? 0.13 : 0.1) * s;
+                lz = (unit.kind === 'dart' ? 0.22 : 0.18) * s;
+              }
+              const fx = unit.x + lx * cosY + lz * sinY;
+              const fz = unit.z - lx * sinY + lz * cosY;
+              const fy = this.sim.sampleHeight(fx, fz);
+              this.env.emitFootstep(fx, fy, fz, unit.kind === 'bastion' || unit.kind === 'rampart' ? 1.25 : 0.85);
+            }
+          }
+          pose.walkCycleNorm = ((nextNorm % 1) + 1) % 1;
+        }
+      } else {
+        slot.mixer.update(dt);
+      }
     }
   }
 

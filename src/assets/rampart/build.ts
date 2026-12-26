@@ -9,10 +9,13 @@ import {
   frames,
   makeSkeleton,
   makeUnitMaterials,
+  maxHipYForReach,
   posTrack,
   quatTrack,
+  sampleFootCycle,
   scaleTrack,
   smooth,
+  solveSagittalLegIK,
   sph,
   taperBox,
   torus,
@@ -220,8 +223,8 @@ function leg(parts: Chunk[], side: -1 | 1, profile: RampartProfile, lod: 0 | 1):
   const x = side * 0.225;
   if (profile.tier === 0) {
     const seg = lod === 0 ? 10 : 5;
-    parts.push({ geo: cyl(0.08, 0.09, 0.18, seg, x, 0.26, 0.01), bone: hip, bone2: knee, weight: 0.72, team: false });
-    parts.push({ geo: cyl(0.07, 0.085, 0.16, seg, x, 0.11, 0.04), bone: knee, bone2: foot, weight: 0.78, team: false });
+    parts.push({ geo: cyl(0.08, 0.09, 0.18, seg, x, 0.26, 0.01), bone: hip, team: false });
+    parts.push({ geo: cyl(0.07, 0.085, 0.16, seg, x, 0.11, 0.04), bone: knee, team: false });
     parts.push({ geo: box(0.18, 0.07, 0.25, x, 0.035, 0.05), bone: foot, team: false });
     parts.push({ geo: box(0.12, 0.03, 0.07, x, 0.045, 0.18), bone: foot, team: true });
     if (lod === 0) {
@@ -234,8 +237,8 @@ function leg(parts: Chunk[], side: -1 | 1, profile: RampartProfile, lod: 0 | 1):
     return;
   }
   const seg = lod === 0 ? 12 : 5;
-  parts.push({ geo: cyl(0.072, 0.086, 0.18, seg, x, 0.26, 0.01), bone: hip, bone2: knee, weight: 0.72, team: false });
-  parts.push({ geo: cyl(0.064, 0.078, 0.17, seg, x, 0.115, 0.04), bone: knee, bone2: foot, weight: 0.78, team: false });
+  parts.push({ geo: cyl(0.072, 0.086, 0.18, seg, x, 0.26, 0.01), bone: hip, team: false });
+  parts.push({ geo: cyl(0.064, 0.078, 0.17, seg, x, 0.115, 0.04), bone: knee, team: false });
   parts.push({ geo: taperBox(0.15, 0.052, 0.18, 0.068, 0.18, x, 0.034, 0.025), bone: foot, team: false });
   parts.push({ geo: taperBox(0.07, 0.036, 0.11, 0.05, 0.11, x, 0.028, 0.125), bone: foot, team: false });
   parts.push({ geo: taperBox(0.038, 0.024, 0.064, 0.032, 0.07, x, 0.042, 0.11), bone: foot, team: true });
@@ -243,7 +246,7 @@ function leg(parts: Chunk[], side: -1 | 1, profile: RampartProfile, lod: 0 | 1):
     parts.push({ geo: cyl(0.078, 0.078, 0.13, 10, x, 0.18, 0.03, 0, 0, Math.PI / 2), bone: knee, team: false });
     parts.push({ geo: cyl(0.082, 0.082, 0.055, 10, x, 0.34, 0, 0, 0, Math.PI / 2), bone: hip, team: false });
     parts.push({ geo: torus(0.086, 0.014, 6, 12, x, 0.25, 0.01, Math.PI / 2, 0, 0), bone: hip, team: false });
-    parts.push({ geo: along([x, 0.2, -0.05], [x, 0.07, -0.015], 0.022, 8), bone: knee, bone2: foot, weight: 0.78, team: false });
+    parts.push({ geo: along([x, 0.2, -0.05], [x, 0.07, -0.015], 0.022, 8), bone: knee, team: false });
     parts.push({ geo: taperBox(0.13, 0.12, 0.16, 0.14, 0.1, x, 0.195, 0.095, -0.18, 0, 0), bone: knee, team: false });
     parts.push({ geo: taperBox(0.042, 0.028, 0.056, 0.036, 0.09, x - side * 0.052, 0.022, 0.11, 0, -side * 0.28, 0), bone: foot, team: false });
     parts.push({ geo: taperBox(0.042, 0.028, 0.056, 0.036, 0.09, x + side * 0.052, 0.022, 0.11, 0, side * 0.28, 0), bone: foot, team: false });
@@ -542,7 +545,8 @@ function clipIdle(profile: RampartProfile): THREE.AnimationClip {
   ]);
 }
 
-function clipWalk(name: string, duration: number, stride: number, bob: number): THREE.AnimationClip {
+function clipWalk(name: string, duration: number, _stride: number, bob: number): THREE.AnimationClip {
+  const isRun = name === 'run';
   const times = frames(duration);
   const n = times.length;
   const hipL: Array<[number, number, number]> = [];
@@ -552,20 +556,50 @@ function clipWalk(name: string, duration: number, stride: number, bob: number): 
   const footL: Array<[number, number, number]> = [];
   const footR: Array<[number, number, number]> = [];
   const chest: Array<[number, number, number]> = [];
+  const shieldL: Array<[number, number, number]> = [];
+  const shieldR: Array<[number, number, number]> = [];
   const pelvis: number[] = [];
+  const gait = {
+    stanceFrac: isRun ? 0.50 : 0.56,
+    halfStride: isRun ? 0.16 : 0.135,
+    centerZ: 0.02,
+    restY: WORLD.footL[1],
+    lift: isRun ? 0.08 : 0.062,
+    heelStrikePitch: -0.10,
+    toeOffPitch: 0.16,
+  };
+  const hipOffsetY = WORLD.hipL[1] - WORLD.pelvis[1];
+  const hipOffsetZ = WORLD.hipL[2] - WORLD.pelvis[2];
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
-    const l = strideAt(t, 0);
-    const r = strideAt(t, 0.5);
-    hipL.push([l.hip * stride, 0, 0]);
-    hipR.push([r.hip * stride, 0, 0]);
-    kneeL.push([l.knee, 0, 0]);
-    kneeR.push([r.knee, 0, 0]);
-    footL.push([l.foot * stride, 0, 0]);
-    footR.push([r.foot * stride, 0, 0]);
+    const l = sampleFootCycle(t, gait);
+    const r = sampleFootCycle(t + 0.5, gait);
+    const pelvisZ = WORLD.pelvis[2];
+    const hipZ = pelvisZ + hipOffsetZ;
+    const pendulum = 0.5 - 0.5 * Math.cos(t * Math.PI * 4);
+    let desiredHipY = WORLD.hipL[1] - 0.024 + pendulum * (bob * 1.1);
+    const maxReachL = maxHipYForReach(WORLD.hipL, WORLD.kneeL, WORLD.footL, hipZ, l.z, l.y, 0.992);
+    const maxReachR = maxHipYForReach(WORLD.hipR, WORLD.kneeR, WORLD.footR, hipZ, r.z, r.y, 0.992);
+    if (l.stance) desiredHipY = Math.min(desiredHipY, maxReachL);
+    if (r.stance) desiredHipY = Math.min(desiredHipY, maxReachR);
+    desiredHipY = Math.min(desiredHipY, maxReachL, maxReachR);
+    const pelvisY = desiredHipY - hipOffsetY;
+    const pelvisX = Math.sin(t * Math.PI * 2) * (isRun ? 0.02 : 0.018);
+
+    const ikL = solveSagittalLegIK(WORLD.hipL, WORLD.kneeL, WORLD.footL, desiredHipY, hipZ, l.y, l.z, -1, l.pitch);
+    const ikR = solveSagittalLegIK(WORLD.hipR, WORLD.kneeR, WORLD.footR, desiredHipY, hipZ, r.y, r.z, -1, r.pitch);
+    hipL.push([ikL.hipRx, 0, 0]);
+    kneeL.push([ikL.kneeRx, 0, 0]);
+    footL.push([ikL.footRx, 0, 0]);
+    hipR.push([ikR.hipRx, 0, 0]);
+    kneeR.push([ikR.kneeRx, 0, 0]);
+    footR.push([ikR.footRx, 0, 0]);
+
     const sway = Math.sin(t * Math.PI * 2);
-    chest.push([0.05, -sway * 0.08, sway * 0.06]);
-    pelvis.push(0, WORLD.pelvis[1] + Math.abs(Math.sin(t * Math.PI * 2)) * bob, 0);
+    chest.push([isRun ? 0.08 : 0.05, -sway * 0.09, sway * 0.055]);
+    shieldL.push([sway * 0.06, sway * 0.06, 0]);
+    shieldR.push([-sway * 0.06, -sway * 0.06, 0]);
+    pelvis.push(pelvisX, pelvisY, pelvisZ);
   }
   return new THREE.AnimationClip(name, duration, [
     quatTrack('hipL', times, hipL),
@@ -575,13 +609,10 @@ function clipWalk(name: string, duration: number, stride: number, bob: number): 
     quatTrack('footL', times, footL),
     quatTrack('footR', times, footR),
     quatTrack('chest', times, chest),
+    quatTrack('shieldL', times, shieldL),
+    quatTrack('shieldR', times, shieldR),
     posTrack('pelvis', times, pelvis),
   ]);
-}
-
-function strideAt(t: number, phase: number): { hip: number; knee: number; foot: number } {
-  const s = Math.sin((t + phase) * Math.PI * 2);
-  return { hip: -s, knee: Math.max(0, -s) * 0.75, foot: s * 0.25 };
 }
 
 function clipAttack(profile: RampartProfile): THREE.AnimationClip {

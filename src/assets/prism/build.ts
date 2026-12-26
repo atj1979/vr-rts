@@ -398,9 +398,10 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     const baseRot: [number, number, number][] = [];
     const outerRot: [number, number, number][] = [];
     const innerRot: [number, number, number][] = [];
+    const liftBias = name === 'walk' || name === 'run' ? 0.025 : 0;
     for (const t of times) {
       const p = (t / dur) * Math.PI * 2;
-      basePos.push(...localPos('base', 0, Math.sin(p) * 0.03, 0));
+      basePos.push(...localPos('base', 0, liftBias + Math.sin(p) * 0.03, 0));
       baseRot.push([tilt + Math.sin(p) * 0.035, 0, Math.cos(p) * 0.025]);
       outerRot.push([Math.sin(p) * 0.14, p * spinMul, Math.cos(p) * 0.12]);
       innerRot.push([Math.cos(p) * 0.2, -p * spinMul * 1.5, Math.sin(p) * 0.18]);

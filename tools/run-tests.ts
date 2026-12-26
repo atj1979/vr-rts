@@ -15,6 +15,7 @@ const SPECS = [
   'tests/touch-tap.spec.ts',
   'tests/ear.spec.ts',
   'tests/soundtrack.spec.ts',
+  'tests/locomotion.spec.ts',
 ];
 
 interface SpecResult {

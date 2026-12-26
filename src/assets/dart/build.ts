@@ -10,10 +10,13 @@ import {
   frames,
   makeSkeleton,
   makeUnitMaterials,
+  maxHipYForReach,
   posTrack,
   quatTrack,
+  sampleFootCycle,
   scaleTrack,
   smooth,
+  solveSagittalLegIK,
   sph,
   sweptBlade,
   taperBox,
@@ -539,7 +542,8 @@ function clipIdle(profile: DartProfile): THREE.AnimationClip {
   ]);
 }
 
-function clipWalk(name: string, duration: number, stride: number, bob: number, roll: number, levelHead: boolean): THREE.AnimationClip {
+function clipWalk(name: string, duration: number, _stride: number, bob: number, roll: number, levelHead: boolean): THREE.AnimationClip {
+  const isRun = name === 'run';
   const times = frames(duration);
   const n = times.length;
   const hipL: Array<[number, number, number]> = [];
@@ -554,23 +558,51 @@ function clipWalk(name: string, duration: number, stride: number, bob: number, r
   const vaneL: Array<[number, number, number]> = [];
   const vaneR: Array<[number, number, number]> = [];
   const pelvis: number[] = [];
+  const gait = {
+    stanceFrac: isRun ? 0.40 : 0.46,
+    halfStride: isRun ? 0.25 : 0.22,
+    centerZ: 0.01,
+    restY: WORLD.footL[1],
+    lift: isRun ? 0.135 : 0.115,
+    heelStrikePitch: -0.16,
+    toeOffPitch: 0.30,
+  };
+  const hipOffsetY = WORLD.hipL[1] - WORLD.pelvis[1];
+  const hipOffsetZ = WORLD.hipL[2] - WORLD.pelvis[2];
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
-    const l = strideAt(t, 0);
-    const r = strideAt(t, 0.5);
-    hipL.push([l.hip * stride, 0, 0]);
-    hipR.push([r.hip * stride, 0, 0]);
-    kneeL.push([-l.knee, 0, 0]);
-    kneeR.push([-r.knee, 0, 0]);
-    footL.push([l.foot * stride, 0, 0]);
-    footR.push([r.foot * stride, 0, 0]);
+    const l = sampleFootCycle(t, gait);
+    const r = sampleFootCycle(t + 0.5, gait);
+    const pelvisZ = WORLD.pelvis[2];
+    const hipZ = pelvisZ + hipOffsetZ;
+    const pendulum = 0.5 - 0.5 * Math.cos(t * Math.PI * 4);
+    let desiredHipY = WORLD.hipL[1] - 0.02 + pendulum * (bob * 1.15);
+    const maxReachL = maxHipYForReach(WORLD.hipL, WORLD.kneeL, WORLD.footL, hipZ, l.z, l.y, 0.992);
+    const maxReachR = maxHipYForReach(WORLD.hipR, WORLD.kneeR, WORLD.footR, hipZ, r.z, r.y, 0.992);
+    if (l.stance) desiredHipY = Math.min(desiredHipY, maxReachL);
+    if (r.stance) desiredHipY = Math.min(desiredHipY, maxReachR);
+    desiredHipY = Math.min(desiredHipY, maxReachL, maxReachR);
+    const pelvisY = desiredHipY - hipOffsetY;
+    const pelvisX = Math.sin(t * Math.PI * 2) * (isRun ? 0.014 : 0.011);
+
+    // Digitigrade reverse knee bends toward -Z (bendSign = +1).
+    const ikL = solveSagittalLegIK(WORLD.hipL, WORLD.kneeL, WORLD.footL, desiredHipY, hipZ, l.y, l.z, 1, l.pitch);
+    const ikR = solveSagittalLegIK(WORLD.hipR, WORLD.kneeR, WORLD.footR, desiredHipY, hipZ, r.y, r.z, 1, r.pitch);
+    hipL.push([ikL.hipRx, 0, 0]);
+    kneeL.push([ikL.kneeRx, 0, 0]);
+    footL.push([ikL.footRx, 0, 0]);
+    hipR.push([ikR.hipRx, 0, 0]);
+    kneeR.push([ikR.kneeRx, 0, 0]);
+    footR.push([ikR.footRx, 0, 0]);
+
     const bounce = Math.abs(Math.sin(t * Math.PI * 2));
-    chest.push([0.12 + bounce * 0.05, l.hip * 0.12, l.hip * roll * 0.4]);
-    head.push([-0.1 - bounce * 0.04, -l.hip * 0.09, 0]);
-    lance.push([-0.06, -l.hip * 0.08, 0]);
-    vaneL.push([0, 0, bounce * roll * 0.8]);
-    vaneR.push([0, 0, -bounce * roll * 0.8]);
-    pelvis.push(0, WORLD.pelvis[1] + bounce * bob, -0.02);
+    const sway = Math.sin(t * Math.PI * 2);
+    chest.push([(isRun ? 0.16 : 0.11) + bounce * 0.04, sway * 0.11, sway * roll * 0.35]);
+    head.push([(isRun ? -0.14 : -0.09) - bounce * 0.035, -sway * 0.09, 0]);
+    lance.push([-0.06, -sway * 0.08, 0]);
+    vaneL.push([0, 0, bounce * roll * 0.85]);
+    vaneR.push([0, 0, -bounce * roll * 0.85]);
+    pelvis.push(pelvisX, pelvisY, pelvisZ);
   }
   const tracks: THREE.KeyframeTrack[] = [
     quatTrack('hipL', times, hipL),
@@ -587,11 +619,6 @@ function clipWalk(name: string, duration: number, stride: number, bob: number, r
   ];
   if (levelHead) tracks.push(quatTrack('head', times, head));
   return new THREE.AnimationClip(name, duration, tracks);
-}
-
-function strideAt(t: number, phase: number): { hip: number; knee: number; foot: number } {
-  const s = Math.sin((t + phase) * Math.PI * 2);
-  return { hip: -s, knee: Math.max(0, -s) * 0.9, foot: s * 0.3 };
 }
 
 function clipAttack(profile: DartProfile): THREE.AnimationClip {

@@ -11,9 +11,12 @@ import {
   makeSkeleton,
   makeUnitMaterials,
   posTrack,
+  quatListTrack,
   quatTrack,
+  sampleFootCycle,
   scaleTrack,
   smooth,
+  solve3DLegIK,
   sph,
   taperBox,
   torus,
@@ -89,9 +92,17 @@ const BONES = [
   'armL',
   'armR',
   'legFL',
+  'kneeFL',
+  'footFL',
   'legFR',
+  'kneeFR',
+  'footFR',
   'legBL',
+  'kneeBL',
+  'footBL',
   'legBR',
+  'kneeBR',
+  'footBR',
 ] as const;
 
 type BoneName = (typeof BONES)[number];
@@ -105,9 +116,17 @@ const PARENT: Record<BoneName, BoneName | null> = {
   armL: 'torso',
   armR: 'torso',
   legFL: 'chassis',
+  kneeFL: 'legFL',
+  footFL: 'kneeFL',
   legFR: 'chassis',
+  kneeFR: 'legFR',
+  footFR: 'kneeFR',
   legBL: 'chassis',
+  kneeBL: 'legBL',
+  footBL: 'kneeBL',
   legBR: 'chassis',
+  kneeBR: 'legBR',
+  footBR: 'kneeBR',
 };
 
 const WORLD: Record<BoneName, [number, number, number]> = {
@@ -117,10 +136,18 @@ const WORLD: Record<BoneName, [number, number, number]> = {
   head: [0, 0.78, 0.04],
   armL: [-0.34, 0.56, 0.08],
   armR: [0.34, 0.56, 0.08],
-  legFL: [-0.26, 0.26, 0.22],
-  legFR: [0.26, 0.26, 0.22],
-  legBL: [-0.26, 0.26, -0.22],
-  legBR: [0.26, 0.26, -0.22],
+  legFL: [-0.22, 0.27, 0.19],
+  kneeFL: [-0.36, 0.20, 0.28],
+  footFL: [-0.34, 0.032, 0.27],
+  legFR: [0.22, 0.27, 0.19],
+  kneeFR: [0.36, 0.20, 0.28],
+  footFR: [0.34, 0.032, 0.27],
+  legBL: [-0.22, 0.27, -0.19],
+  kneeBL: [-0.36, 0.20, -0.28],
+  footBL: [-0.34, 0.032, -0.27],
+  legBR: [0.22, 0.27, -0.19],
+  kneeBR: [0.36, 0.20, -0.28],
+  footBR: [0.34, 0.032, -0.27],
 };
 
 export function buildBastion(version = 'v1'): BuiltModel {
@@ -161,24 +188,24 @@ function buildV1(low: boolean): Chunk[] {
   push(taperBox(0.46, 0.36, 0.16, 0.46, 0.36, 0, 0.28, 0, 0, 0, 0), 'chassis', false);
   push(cyl(0.18, 0.22, 0.12, seg, 0, 0.38, 0, 0, 0, 0), 'chassis', false);
 
-  const legs: Array<[BoneName, number, number]> = [
-    ['legFL', -1, 1],
-    ['legFR', 1, 1],
-    ['legBL', -1, -1],
-    ['legBR', 1, -1],
+  const legs: Array<[BoneName, BoneName, BoneName, number, number]> = [
+    ['legFL', 'kneeFL', 'footFL', -1, 1],
+    ['legFR', 'kneeFR', 'footFR', 1, 1],
+    ['legBL', 'kneeBL', 'footBL', -1, -1],
+    ['legBR', 'kneeBR', 'footBR', 1, -1],
   ];
-  for (const [bone, sx, sz] of legs) {
+  for (const [hipBone, kneeBone, footBone, sx, sz] of legs) {
     const hx = sx * 0.24;
     const hz = sz * 0.2;
     const kx = sx * 0.34;
     const kz = sz * 0.28;
     const fx = sx * 0.32;
     const fz = sz * 0.26;
-    push(along([hx, 0.26, hz], [kx, 0.18, kz], 0.068, seg), bone, false);
-    push(along([kx, 0.18, kz], [fx, 0.04, fz], 0.062, seg), bone, false);
-    push(taperBox(0.13, 0.16, 0.06, 0.16, 0.18, fx, 0.035, fz, 0, 0, 0), bone, false);
+    parts.push({ geo: along([hx, 0.26, hz], [kx, 0.18, kz], 0.068, seg), bone: hipBone, team: false });
+    parts.push({ geo: along([kx, 0.18, kz], [fx, 0.04, fz], 0.062, seg), bone: kneeBone, team: false });
+    push(taperBox(0.13, 0.16, 0.06, 0.16, 0.18, fx, 0.035, fz, 0, 0, 0), footBone, false);
     if (!low) {
-      push(sph(0.068, 6, 5, kx, 0.18, kz), bone, true);
+      push(sph(0.068, 6, 5, kx, 0.18, kz), kneeBone, true);
     }
   }
 
@@ -229,29 +256,29 @@ function buildV2(low: boolean): Chunk[] {
   }
 
   // Heavy articulated quad walker legs with armored thigh shields, glowing knee drums & splayed anchor toes
-  const legs: Array<[BoneName, number, number]> = [
-    ['legFL', -1, 1],
-    ['legFR', 1, 1],
-    ['legBL', -1, -1],
-    ['legBR', 1, -1],
+  const legs: Array<[BoneName, BoneName, BoneName, number, number]> = [
+    ['legFL', 'kneeFL', 'footFL', -1, 1],
+    ['legFR', 'kneeFR', 'footFR', 1, 1],
+    ['legBL', 'kneeBL', 'footBL', -1, -1],
+    ['legBR', 'kneeBR', 'footBR', 1, -1],
   ];
-  for (const [bone, sx, sz] of legs) {
+  for (const [hipBone, kneeBone, footBone, sx, sz] of legs) {
     const hx = sx * 0.22;
     const hz = sz * 0.19;
     const kx = sx * 0.35;
     const kz = sz * 0.28;
     const fx = sx * 0.34;
     const fz = sz * 0.27;
-    push(along([hx, 0.27, hz], [kx, 0.2, kz], 0.072, low ? 4 : 8), bone, false);
-    push(along([kx, 0.2, kz], [fx, 0.05, fz], 0.068, low ? 4 : 8), bone, false);
+    parts.push({ geo: along([hx, 0.27, hz], [kx, 0.2, kz], 0.072, low ? 4 : 8), bone: hipBone, team: false });
+    parts.push({ geo: along([kx, 0.2, kz], [fx, 0.05, fz], 0.068, low ? 4 : 8), bone: kneeBone, team: false });
     // Beveled armored shin greave & splayed siege foot
     if (!low) {
-      push(taperBox(0.11, 0.15, 0.12, 0.15, 0.17, fx, 0.09, fz + sz * 0.02, sz * 0.14, 0, sx * -0.1), bone, false);
+      push(taperBox(0.105, 0.11, 0.12, 0.12, 0.14, fx, 0.125, fz + sz * 0.02, sz * 0.1, 0, sx * -0.08), kneeBone, false);
     }
-    push(taperBox(0.13, 0.17, 0.055, 0.18, 0.21, fx, 0.032, fz + sz * 0.02, 0, 0, 0), bone, false);
+    push(taperBox(0.13, 0.17, 0.055, 0.18, 0.21, fx, 0.032, fz + sz * 0.02, 0, 0, 0), footBone, false);
     if (!low) {
-      push(cyl(0.058, 0.058, 0.1, 8, kx, 0.2, kz, 0, 0, Math.PI / 2), bone, true);
-      push(box(0.08, 0.04, 0.05, fx, 0.035, fz + sz * 0.11, 0, 0, 0), bone, true);
+      push(cyl(0.058, 0.058, 0.1, 8, kx, 0.2, kz, 0, 0, Math.PI / 2), kneeBone, true);
+      push(box(0.08, 0.04, 0.05, fx, 0.035, fz + sz * 0.11, 0, 0, 0), footBone, true);
     }
   }
 
@@ -326,28 +353,28 @@ function buildV3Plus(p: BastionProfile, low: boolean): Chunk[] {
   }
 
   // Heavy articulated quad walker legs with armored shin plates, glowing knees & splayed anchor toes
-  const legs: Array<[BoneName, number, number]> = [
-    ['legFL', -1, 1],
-    ['legFR', 1, 1],
-    ['legBL', -1, -1],
-    ['legBR', 1, -1],
+  const legs: Array<[BoneName, BoneName, BoneName, number, number]> = [
+    ['legFL', 'kneeFL', 'footFL', -1, 1],
+    ['legFR', 'kneeFR', 'footFR', 1, 1],
+    ['legBL', 'kneeBL', 'footBL', -1, -1],
+    ['legBR', 'kneeBR', 'footBR', 1, -1],
   ];
-  for (const [bone, sx, sz] of legs) {
+  for (const [hipBone, kneeBone, footBone, sx, sz] of legs) {
     const hx = sx * (p.tier >= 5 ? 0.17 : 0.22);
     const hz = sz * (p.tier >= 5 ? 0.14 : 0.19);
     const kx = sx * 0.36;
     const kz = sz * 0.28;
     const fx = sx * 0.34;
     const fz = sz * 0.27;
-    push(along([hx, 0.27, hz], [kx, 0.2, kz], 0.072, low ? 4 : 8), bone, false);
-    push(along([kx, 0.2, kz], [fx, 0.05, fz], 0.068, low ? 4 : 8), bone, false);
+    parts.push({ geo: along([hx, 0.27, hz], [kx, 0.2, kz], 0.072, low ? 4 : 8), bone: hipBone, team: false });
+    parts.push({ geo: along([kx, 0.2, kz], [fx, 0.05, fz], 0.068, low ? 4 : 8), bone: kneeBone, team: false });
     if (!low) {
       // Sloped outer shin shield + glowing knee drum + toe claw bumper
-      push(taperBox(0.1, 0.11, 0.13, 0.14, 0.11, fx, 0.11, fz + sz * 0.03, sz * 0.14, 0, sx * -0.1), bone, false);
-      push(cyl(0.056, 0.056, 0.1, 8, kx, 0.2, kz, 0, 0, Math.PI / 2), bone, true);
-      push(box(0.08, 0.04, 0.05, fx, 0.035, fz + sz * 0.11, 0, 0, 0), bone, true);
+      push(taperBox(0.1, 0.095, 0.125, 0.115, 0.1, fx, 0.132, fz + sz * 0.025, sz * 0.1, 0, sx * -0.08), kneeBone, false);
+      push(cyl(0.056, 0.056, 0.1, 8, kx, 0.2, kz, 0, 0, Math.PI / 2), kneeBone, true);
+      push(box(0.08, 0.04, 0.05, fx, 0.035, fz + sz * 0.11, 0, 0, 0), footBone, true);
     }
-    push(taperBox(0.15, 0.05, 0.17, 0.06, 0.2, fx, 0.032, fz + sz * 0.02, 0, 0, 0), bone, false);
+    push(taperBox(0.15, 0.05, 0.17, 0.06, 0.2, fx, 0.032, fz + sz * 0.02, 0, 0, 0), footBone, false);
   }
 
   // Broad, muscular sloped fortress torso (true wFront/hFront/wBack/hBack/depth -> sits cleanly under the head!)
@@ -466,32 +493,77 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     ]);
   })();
 
-  const makeStride = (name: string, dur: number, swing: number) => {
+  const makeStride = (name: string, dur: number, swingScale: number) => {
+    const isRun = name === 'run';
     const times = frames(dur);
     const chassisPos: number[] = [];
-    const fl: [number, number, number][] = [];
-    const fr: [number, number, number][] = [];
-    const bl: [number, number, number][] = [];
-    const br: [number, number, number][] = [];
     const torsoRot: [number, number, number][] = [];
-    for (const t of times) {
-      const p = (t / dur) * Math.PI * 2;
-      const s = Math.sin(p) * swing;
-      chassisPos.push(...localPos('chassis', 0, Math.abs(Math.sin(p)) * 0.025, 0));
-      fl.push([s, 0, 0]);
-      br.push([s, 0, 0]);
-      fr.push([-s, 0, 0]);
-      bl.push([-s, 0, 0]);
-      torsoRot.push([0.05, Math.sin(p) * 0.07, Math.cos(p) * 0.04]);
+    const armLRot: [number, number, number][] = [];
+    const armRRot: [number, number, number][] = [];
+    type LegBone =
+      | 'legFL' | 'kneeFL' | 'footFL'
+      | 'legFR' | 'kneeFR' | 'footFR'
+      | 'legBL' | 'kneeBL' | 'footBL'
+      | 'legBR' | 'kneeBR' | 'footBR';
+    const qTracks: Record<LegBone, THREE.Quaternion[]> = {
+      legFL: [], kneeFL: [], footFL: [],
+      legFR: [], kneeFR: [], footFR: [],
+      legBL: [], kneeBL: [], footBL: [],
+      legBR: [], kneeBR: [], footBR: [],
+    };
+    const legSpecs: Array<[LegBone, LegBone, LegBone, number, number, number]> = [
+      ['legFL', 'kneeFL', 'footFL', -1, 1, 0.25],
+      ['legFR', 'kneeFR', 'footFR', 1, 1, 0.75],
+      ['legBL', 'kneeBL', 'footBL', -1, -1, 0.0],
+      ['legBR', 'kneeBR', 'footBR', 1, -1, 0.5],
+    ];
+    const halfStride = 0.11 * (isRun ? 1.12 : swingScale / 0.34);
+    const stanceFrac = isRun ? 0.56 : 0.62;
+    const lift = isRun ? 0.082 : 0.068;
+    for (let i = 0; i < times.length; i++) {
+      const u = i / (times.length - 1);
+      const p = u * Math.PI * 2;
+      const heave = Math.sin(p * 2) * 0.014;
+      const chassisDy = -0.022 + heave;
+      chassisPos.push(...localPos('chassis', 0, chassisDy, 0));
+      for (const [hipBone, kneeBone, footBone, sx, sz, phase] of legSpecs) {
+        const footRest = WORLD[footBone];
+        const sample = sampleFootCycle(u + phase, {
+          stanceFrac,
+          halfStride,
+          centerZ: footRest[2] + sz * 0.02,
+          restY: footRest[1],
+          lift,
+          heelStrikePitch: -0.08,
+          toeOffPitch: 0.10,
+        });
+        const hipRest = WORLD[hipBone];
+        const hipCur: [number, number, number] = [hipRest[0], hipRest[1] + chassisDy, hipRest[2]];
+        const footTarget: [number, number, number] = [footRest[0], sample.y, sample.z];
+        const poleDir: [number, number, number] = [sx * 0.75, 0.90, sz * 0.55];
+        const ik = solve3DLegIK(hipRest, WORLD[kneeBone], footRest, hipCur, footTarget, poleDir, sample.pitch);
+        qTracks[hipBone].push(ik.qHip);
+        qTracks[kneeBone].push(ik.qKnee);
+        qTracks[footBone].push(ik.qFoot);
+      }
+      torsoRot.push([0.045, Math.sin(p) * 0.055, Math.cos(p) * 0.032]);
+      armLRot.push([Math.sin(p) * 0.08, 0, -0.04]);
+      armRRot.push([-Math.sin(p) * 0.08, 0, 0.04]);
     }
-    return new THREE.AnimationClip(name, dur, [
+    const tracks: THREE.KeyframeTrack[] = [
       posTrack('chassis', times, chassisPos),
-      quatTrack('legFL', times, fl),
-      quatTrack('legFR', times, fr),
-      quatTrack('legBL', times, bl),
-      quatTrack('legBR', times, br),
       quatTrack('torso', times, torsoRot),
-    ]);
+      quatTrack('armL', times, armLRot),
+      quatTrack('armR', times, armRRot),
+    ];
+    for (const [hipBone, kneeBone, footBone] of legSpecs) {
+      tracks.push(
+        quatListTrack(hipBone, times, qTracks[hipBone]),
+        quatListTrack(kneeBone, times, qTracks[kneeBone]),
+        quatListTrack(footBone, times, qTracks[footBone]),
+      );
+    }
+    return new THREE.AnimationClip(name, dur, tracks);
   };
 
   const attackClip = (() => {
@@ -525,6 +597,8 @@ function buildClips(tier: number): THREE.AnimationClip[] {
     const armRRot: [number, number, number][] = [];
     const flRot: [number, number, number][] = [];
     const frRot: [number, number, number][] = [];
+    const kflRot: [number, number, number][] = [];
+    const kfrRot: [number, number, number][] = [];
     const torsoScale: number[] = [];
     for (const t of times) {
       const u = smooth(t, 0, dur);
@@ -544,6 +618,8 @@ function buildClips(tier: number): THREE.AnimationClip[] {
         armRRot.push([u * 0.85, 0, u * 0.45]);
         flRot.push([-u * 0.55, 0, -u * 0.32]);
         frRot.push([-u * 0.55, 0, u * 0.32]);
+        kflRot.push([u * 0.65, 0, 0]);
+        kfrRot.push([u * 0.65, 0, 0]);
         const s = 1 - u * 0.1;
         torsoScale.push(s, s, s);
       }
@@ -565,6 +641,8 @@ function buildClips(tier: number): THREE.AnimationClip[] {
       quatTrack('armR', times, armRRot),
       quatTrack('legFL', times, flRot),
       quatTrack('legFR', times, frRot),
+      quatTrack('kneeFL', times, kflRot),
+      quatTrack('kneeFR', times, kfrRot),
       scaleTrack('torso', times, torsoScale),
     ]);
   })();
