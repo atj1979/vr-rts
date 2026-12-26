@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ATTACHMENTS, assetCategory, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
 import { structureTemplate, unitGeometry } from './placeholders.ts';
 import { hullMaterial, teamMaterial } from '../render/materials.ts';
@@ -60,7 +59,13 @@ export const FEATURE_RIGS: Record<
   'dormant-warden': { versions: DORMANT_WARDEN_VERSIONS, build: buildDormantWarden },
 };
 
-const loader = new GLTFLoader();
+let gltfLoaderPromise: Promise<{ loadAsync(url: string): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> }> | null = null;
+async function getGltfLoader() {
+  if (!gltfLoaderPromise) {
+    gltfLoaderPromise = import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader());
+  }
+  return gltfLoaderPromise;
+}
 
 /** Procedural builder or glTF, for the render studio and the showroom. */
 export async function loadShowcase(id: string, version?: string): Promise<BuiltModel> {
@@ -106,6 +111,7 @@ async function tryGlb(id: string): Promise<BuiltModel | null> {
     const manifest = (await res.json()) as { assets: { id: string; glb: string }[] };
     const entry = manifest.assets.find((item) => item.id === id);
     if (!entry?.glb) return null;
+    const loader = await getGltfLoader();
     const gltf = await loader.loadAsync(`${base}${entry.glb}`);
     const root = gltf.scene;
     root.name = id;

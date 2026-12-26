@@ -263,6 +263,7 @@ export class Battlefield {
   private damageSmokeT = 0;
   private fieldMarkers: THREE.InstancedMesh;
   private waypointPips: THREE.InstancedMesh;
+  private vetBadges: THREE.InstancedMesh;
   private shadows: THREE.InstancedMesh;
   private shadowCursor = 0;
   private prevShadowCount = 0;
@@ -337,6 +338,7 @@ export class Battlefield {
   private readonly _camForward = new THREE.Vector3();
   private readonly _camForwardMap = new THREE.Vector3();
   private readonly _focusPoint = new THREE.Vector3(MAP_W / 2, 0.5, MAP_H / 2);
+  private readonly _focusSummary = { x: MAP_W / 2, z: MAP_H / 2, span: 16 };
   private readonly _tmpMatInv = new THREE.Matrix4();
 
   private readonly rootScene: THREE.Scene;
@@ -520,6 +522,13 @@ export class Battlefield {
     );
     this.waypointPips.name = 'waypoint-pips';
     this.waypointPips.raycast = () => {};
+    this.vetBadges = this.makeInstances(
+      new THREE.OctahedronGeometry(0.11, 0),
+      new THREE.MeshBasicMaterial({ color: '#ffe066', depthWrite: false }),
+      48,
+    );
+    this.vetBadges.name = 'veteran-badges';
+    this.vetBadges.raycast = () => {};
     this.orientFlat(this.rings);
     this.orientFlat(this.umbraRings);
     this.orientFlat(this.wavesMesh);
@@ -663,6 +672,7 @@ export class Battlefield {
     this.smokeMesh.count = 0;
     this.fieldMarkers.count = 0;
     this.waypointPips.count = 0;
+    this.vetBadges.count = 0;
     this.shadows.count = 0;
     this.prevShadowCount = 0;
     this.rings.count = 0;
@@ -817,6 +827,18 @@ export class Battlefield {
   }
 
   /** Rival silhouette. Redline is always the player. Call before or after bind(). */
+  setQualityTier(tier: 0 | 1): void {
+    this.env.setQualityTier(tier);
+  }
+
+  /** Active camera ground focus & approximate visible span for minimap viewport rectangle. */
+  cameraFocus(): { x: number; z: number; span: number } {
+    this._focusSummary.x = this._focusPoint.x;
+    this._focusSummary.z = this._focusPoint.z;
+    this._focusSummary.span = Math.max(4, Math.min(MAP_W, this._camMapPos.distanceTo(this._focusPoint) * 0.65));
+    return this._focusSummary;
+  }
+
   setRivalSkin(skin: FactionSkin): void {
     this.rivalSkin = skin === 'aegis' ? 'aegis' : 'varn';
     this.liverySerial++;
@@ -1961,6 +1983,7 @@ export class Battlefield {
     let ring = 0;
     let umbraRing = 0;
     let carry = 0;
+    let vet = 0;
     for (const kind of UNIT_KINDS) {
       const list = buckets[kind];
       const batch = this.batches.get(kind);
@@ -2034,6 +2057,13 @@ export class Battlefield {
           const frac = Math.max(0.05, unit.hp / Math.max(1, unit.hpMax));
           this.pushHealthBar(unit.x, y + 1.02, unit.z, 0.72, frac, _color.setRGB(1 - frac, frac, 0.25));
         }
+        if (unit.alive && unit.kills >= 3 && vet < 48) {
+          _pos.set(unit.x, y + 1.24 + Math.sin(this.time * 3.5 + unit.id) * 0.03, unit.z);
+          _quat.setFromAxisAngle(_up, this.time * 2.0 + unit.id);
+          _scale.set(1.15, 0.55, 1.15);
+          _matrix.compose(_pos, _quat, _scale);
+          this.vetBadges.setMatrixAt(vet++, _matrix);
+        }
         if (unit.alive && unit.hp < unit.hpMax) {
           const frac = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
           const height = crackHeight(frac, false);
@@ -2075,6 +2105,8 @@ export class Battlefield {
     this.rings.count = ring;
     this.umbraRings.count = umbraRing;
     this.carries.count = carry;
+    this.vetBadges.count = vet;
+    if (vet > 0) this.vetBadges.instanceMatrix.needsUpdate = true;
     if (ring > 0 || this.prevRingCount > 0) {
       this.rings.instanceMatrix.needsUpdate = true;
       if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
@@ -3829,6 +3861,77 @@ function unitRingScaleFor(kind: UnitKind): number {
 }
 
 /** Procedural faction crown/crest silhouette added on top of structures (no hitbox impact). */
+const heraldryGeoCache = new Map<string, { hull: THREE.BufferGeometry | null; team: THREE.BufferGeometry | null }>();
+
+function mergeNormalizedParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+  if (!parts.length) return null;
+  const clean = parts.map((raw) => {
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    if (!g.getAttribute('uv')) {
+      const count = g.getAttribute('position').count;
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    for (const name of Object.keys(g.attributes)) {
+      if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+    }
+    return g;
+  });
+  const merged = clean.length === 1 ? clean[0] : mergeGeometries(clean, false);
+  if (clean.length > 1) {
+    for (const g of clean) g.dispose();
+  }
+  for (const r of parts) r.dispose();
+  merged?.computeBoundingSphere();
+  return merged ?? null;
+}
+
+function getHeraldryGeos(kind: string, skin: FactionSkin, baseY: number): { hull: THREE.BufferGeometry | null; team: THREE.BufferGeometry | null } {
+  const key = `${kind}:${skin}`;
+  const cached = heraldryGeoCache.get(key);
+  if (cached) return cached;
+  const hullParts: THREE.BufferGeometry[] = [];
+  const teamParts: THREE.BufferGeometry[] = [];
+  const push = (bucket: THREE.BufferGeometry[], geo: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+      new THREE.Vector3(1, 1, 1),
+    );
+    geo.applyMatrix4(m);
+    bucket.push(geo);
+  };
+  if (skin === 'redline') {
+    if (kind === 'foundry') {
+      push(hullParts, new THREE.BoxGeometry(0.08, 0.7, 0.08), -0.42, baseY - 0.2, 0.35);
+      push(hullParts, new THREE.BoxGeometry(0.08, 0.7, 0.08), 0.42, baseY - 0.2, 0.35);
+      push(teamParts, new THREE.BoxGeometry(0.96, 0.08, 0.1), 0, baseY + 0.12, 0.35);
+    }
+    if (kind === 'spire') {
+      push(hullParts, new THREE.CylinderGeometry(0.07, 0.09, 0.72, 6), 0, baseY - 0.15, 0.28, Math.PI / 2);
+    }
+    push(teamParts, new THREE.BoxGeometry(0.46, 0.08, 0.08), 0, baseY + 0.22, 0, 0, 0, 0.5);
+    push(teamParts, new THREE.BoxGeometry(0.46, 0.08, 0.08), 0, baseY + 0.22, 0, 0, 0, -0.5);
+  } else if (skin === 'aegis') {
+    push(teamParts, new THREE.TorusGeometry(kind === 'spire' ? 0.3 : 0.42, 0.036, 6, 16), 0, baseY + 0.22, 0, Math.PI / 2.5);
+    push(teamParts, new THREE.TorusGeometry(kind === 'spire' ? 0.19 : 0.26, 0.024, 5, 14), 0, baseY + 0.28, 0, Math.PI / 3.2, 0.4, 0.45);
+    push(hullParts, new THREE.CylinderGeometry(0.05, 0.095, 0.78, 5), 0, baseY - 0.14, 0);
+    push(hullParts, new THREE.ConeGeometry(0.055, 0.46, 4), -0.34, baseY + 0.02, 0, 0, 0, 0.28);
+    push(hullParts, new THREE.ConeGeometry(0.055, 0.46, 4), 0.34, baseY + 0.02, 0, 0, 0, -0.28);
+    push(teamParts, new THREE.OctahedronGeometry(0.11, 0), 0, baseY + 0.32, 0);
+  } else {
+    push(hullParts, new THREE.ConeGeometry(0.095, 0.58, 5), -0.28, baseY + 0.16, 0, 0, 0, 0.56);
+    push(hullParts, new THREE.ConeGeometry(0.095, 0.58, 5), 0.28, baseY + 0.16, 0, 0, 0, -0.56);
+    push(hullParts, new THREE.TorusGeometry(0.32, 0.045, 5, 12, Math.PI), 0, baseY - 0.02, -0.06);
+    push(teamParts, new THREE.SphereGeometry(0.16, 6, 5), 0, baseY + 0.06, 0.1);
+    push(teamParts, new THREE.SphereGeometry(0.095, 5, 4), -0.2, baseY - 0.02, 0.14);
+    push(teamParts, new THREE.SphereGeometry(0.095, 5, 4), 0.2, baseY - 0.02, 0.14);
+  }
+  const entry = { hull: mergeNormalizedParts(hullParts), team: mergeNormalizedParts(teamParts) };
+  heraldryGeoCache.set(key, entry);
+  return entry;
+}
+
 function buildStructureHeraldry(
   kind: string,
   owner: number,
@@ -3844,82 +3947,32 @@ function buildStructureHeraldry(
   };
   const baseY = heightByKind[kind];
   if (baseY === undefined) return null;
+  const geos = getHeraldryGeos(kind, skin, baseY);
   const group = new THREE.Group();
   group.name = 'faction-heraldry';
-  const hullMat = new THREE.MeshStandardMaterial({
-    name: 'hull',
-    color: hullColor.clone(),
-    roughness: owner === 0 ? 0.34 : 0.48,
-    metalness: owner === 0 ? 0.46 : 0.78,
-  });
-  const teamMat = new THREE.MeshStandardMaterial({
-    name: 'team_color',
-    color: teamColor.clone(),
-    emissive: teamColor.clone(),
-    emissiveIntensity: 0.25,
-    roughness: 0.35,
-    metalness: 0.25,
-  });
-  if (skin === 'redline') {
-    // Drop-bay gantry and a hazard chevron. The Command Rig reads as a bay, the turret as a barrel.
-    if (kind === 'foundry') {
-      const postL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 0.08), hullMat);
-      const postR = postL.clone();
-      postL.position.set(-0.42, baseY - 0.2, 0.35);
-      postR.position.set(0.42, baseY - 0.2, 0.35);
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.08, 0.1), teamMat);
-      beam.position.set(0, baseY + 0.12, 0.35);
-      group.add(postL, postR, beam);
-    }
-    if (kind === 'spire') {
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.72, 6), hullMat);
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, baseY - 0.15, 0.28);
-      group.add(barrel);
-    }
-    const chevron = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.08), teamMat);
-    chevron.position.set(0, baseY + 0.22, 0);
-    chevron.rotation.z = 0.5;
-    const chevronB = chevron.clone();
-    chevronB.rotation.z = -0.5;
-    group.add(chevron, chevronB);
-  } else if (skin === 'aegis') {
-    // Dual tilted concentric halo rings + flanking crystalline pylons
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(kind === 'spire' ? 0.3 : 0.42, 0.036, 6, 16), teamMat);
-    ring.rotation.x = Math.PI / 2.5;
-    ring.position.set(0, baseY + 0.22, 0);
-    const innerRing = new THREE.Mesh(new THREE.TorusGeometry(kind === 'spire' ? 0.19 : 0.26, 0.024, 5, 14), teamMat);
-    innerRing.rotation.set(Math.PI / 3.2, 0.4, 0.45);
-    innerRing.position.set(0, baseY + 0.28, 0);
-    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.095, 0.78, 5), hullMat);
-    pylon.position.set(0, baseY - 0.14, 0);
-    const sideL = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.46, 4), hullMat);
-    sideL.position.set(-0.34, baseY + 0.02, 0);
-    sideL.rotation.z = 0.28;
-    const sideR = sideL.clone();
-    sideR.position.x = 0.34;
-    sideR.rotation.z = -0.28;
-    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), teamMat);
-    cap.position.set(0, baseY + 0.32, 0);
-    group.add(ring, innerRing, pylon, sideL, sideR, cap);
-  } else {
-    // Varn Brood: sweeping curved bio-rib arches + twin glowing spore sacs
-    const hornGeo = new THREE.ConeGeometry(0.095, 0.58, 5);
-    const leftHorn = new THREE.Mesh(hornGeo, hullMat);
-    leftHorn.position.set(-0.28, baseY + 0.16, 0);
-    leftHorn.rotation.z = 0.56;
-    const rightHorn = new THREE.Mesh(hornGeo, hullMat);
-    rightHorn.position.set(0.28, baseY + 0.16, 0);
-    rightHorn.rotation.z = -0.56;
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.045, 5, 12, Math.PI), hullMat);
-    arch.position.set(0, baseY - 0.02, -0.06);
-    const sac = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), teamMat);
-    sac.position.set(0, baseY + 0.06, 0.1);
-    const sacL = new THREE.Mesh(new THREE.SphereGeometry(0.095, 5, 4), teamMat);
-    sacL.position.set(-0.2, baseY - 0.02, 0.14);
-    const sacR = sacL.clone();
-    sacR.position.x = 0.2;
-    group.add(leftHorn, rightHorn, arch, sac, sacL, sacR);
+  if (geos.hull) {
+    const hullMat = new THREE.MeshStandardMaterial({
+      name: 'hull',
+      color: hullColor.clone(),
+      roughness: owner === 0 ? 0.34 : 0.48,
+      metalness: owner === 0 ? 0.46 : 0.78,
+    });
+    const hullMesh = new THREE.Mesh(geos.hull, hullMat);
+    hullMesh.userData.sharedGeometry = true;
+    group.add(hullMesh);
+  }
+  if (geos.team) {
+    const teamMat = new THREE.MeshStandardMaterial({
+      name: 'team_color',
+      color: teamColor.clone(),
+      emissive: teamColor.clone(),
+      emissiveIntensity: 0.25,
+      roughness: 0.35,
+      metalness: 0.25,
+    });
+    const teamMesh = new THREE.Mesh(geos.team, teamMat);
+    teamMesh.userData.sharedGeometry = true;
+    group.add(teamMesh);
   }
   return group;
 }
@@ -4111,7 +4164,7 @@ function disposeObject(root: THREE.Object3D, disposeMaps = false): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.geometry?.dispose();
+    if (!mesh.userData?.sharedGeometry) mesh.geometry?.dispose();
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (!mat || mat.userData?.shared) continue;

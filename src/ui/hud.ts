@@ -447,6 +447,7 @@ export class Hud {
     contextView?: HudContextView,
     fieldTarget: FieldDrillTarget | null = null,
     pointedHall: Building | null = null,
+    camView?: { x: number; z: number; span: number },
   ): boolean {
     if (performance.now() > this.toastUntil) {
       this.toastEl.classList.remove('show');
@@ -531,7 +532,7 @@ export class Hud {
     this.syncIntent(ctxView.hoverIntent);
     this.syncHelp(ctxView.menu.help);
     this.syncTrain(sim, selected, fieldTarget);
-    this.lastMinimapDrawn = this.drawMinimap(sim, selected);
+    this.lastMinimapDrawn = this.drawMinimap(sim, selected, camView);
     const wristDirty = presenting ? this.drawWrist(sim, selected, backend, wristHover, ctxView, fieldTarget, pointedHall, idleCount, combatCount) : false;
     if (sim.winner === null) {
       this.banner.classList.add('hidden');
@@ -893,7 +894,11 @@ export class Hud {
     this.helpEl.innerHTML = html;
   }
 
-  private drawMinimap(sim: Simulation, selected: ReadonlySet<number>): boolean {
+  private drawMinimap(
+    sim: Simulation,
+    selected: ReadonlySet<number>,
+    camView?: { x: number; z: number; span: number },
+  ): boolean {
     const ctx = this.minimap.getContext('2d');
     if (!ctx) return false;
     const w = this.minimap.width;
@@ -1102,6 +1107,17 @@ export class Hud {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    }
+    if (camView) {
+      const cx = (camView.x / MAP_W) * w;
+      const cz = (camView.z / MAP_H) * w;
+      const halfW = Math.max(10, Math.min(w * 0.45, (camView.span / MAP_W) * w * 0.5));
+      const halfH = halfW * 0.68;
+      const rx = Math.max(1, Math.min(w - halfW * 2 - 1, cx - halfW));
+      const rz = Math.max(1, Math.min(w - halfH * 2 - 1, cz - halfH));
+      ctx.strokeStyle = 'rgba(220, 248, 255, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(rx, rz, halfW * 2, halfH * 2);
     }
     return true;
   }

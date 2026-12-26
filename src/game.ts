@@ -280,6 +280,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.setLiveries(lumen, umbra);
     session.setPlayerFaction(pf);
     session.setRival(s.rival === 'aegis' ? 'aegis' : 'varn');
+    session.setSnapTurn(s.snapTurnDeg ?? 0);
   };
   const applySettings = (next: GameSettings) => {
     settings = { ...next };
@@ -796,6 +797,13 @@ export async function boot(root: HTMLElement): Promise<void> {
   });
 
   const fps = new FpsIndicator(root, scene);
+  fps.harnessEnabled = harness.enabled;
+  fps.onQualityChange = (tier) => {
+    view.setQualityTier(tier);
+    if (!renderer.xr.isPresenting) {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier === 0 ? 1.25 : 2));
+    }
+  };
   view.warmShaders(renderer, camera);
 
   window.__glassreach = {
@@ -1133,6 +1141,8 @@ class Match {
   private aiTemperament: AiTemperament = 'balanced';
   private rival: RivalId = 'varn';
   private playerFaction: PlayerFactionId = 'redline';
+  private snapTurnDeg: 0 | 30 | 45 = 0;
+  private snapAccum = 0;
   private aiDifficulty: AiDifficulty = 'casual';
   private boardTwist: BoardTwist = 'classic';
   private draftingTilt = false;
@@ -1172,6 +1182,11 @@ class Match {
     this.playerFaction = next;
     this.sim.playerFaction = next;
     this.view.setPlayerSkin(next);
+  }
+
+  setSnapTurn(deg: 0 | 30 | 45): void {
+    this.snapTurnDeg = deg;
+    this.snapAccum = 0;
   }
 
   setAiTemperament(next: AiTemperament): void {
@@ -1399,7 +1414,7 @@ class Match {
     const fieldTarget = this.refreshFieldTarget(dt, presenting);
     const pointedHall = this.refreshPointedHall(dt, presenting);
     this.view.showFieldTarget(fieldTarget);
-    const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView, fieldTarget, pointedHall);
+    const wristDirty = this.hud.update(this.sim, this.selected, this.backend, presenting, this.xr.hoverWrist, contextView, fieldTarget, pointedHall, this.view.cameraFocus());
     if (this.menu.open) this.menu.draw();
     if (wristDirty) this.xr.texture.needsUpdate = true;
     if (presenting && this.hud.minimapDirty) this.view.markRimMinimapDirty();
@@ -2433,6 +2448,19 @@ class Match {
 
   private yawTable(yaw: number): void {
     if (Math.abs(yaw) < 1e-6) return;
+    if (this.renderer.xr.isPresenting && this.snapTurnDeg > 0) {
+      this.snapAccum += yaw;
+      const stepRad = (this.snapTurnDeg * Math.PI) / 180;
+      const threshold = stepRad * 0.45;
+      if (Math.abs(this.snapAccum) >= threshold) {
+        const dir = this.snapAccum > 0 ? 1 : -1;
+        this.snapAccum = 0;
+        _yaw.setFromAxisAngle(_up, dir * stepRad);
+        this.view.table.quaternion.premultiply(_yaw);
+        this.feel('select');
+      }
+      return;
+    }
     _yaw.setFromAxisAngle(_up, yaw);
     this.view.table.quaternion.premultiply(_yaw);
   }

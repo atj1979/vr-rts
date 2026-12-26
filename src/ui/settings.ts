@@ -81,6 +81,8 @@ export interface GameSettings {
   shoulderRay: boolean;
   /** Gentle 12-degree drafting-table tilt toward the player for neck comfort in VR. */
   draftingTilt: boolean;
+  /** VR table yaw snap-turn increment in degrees (0 = smooth). */
+  snapTurnDeg: 0 | 30 | 45;
   /** Selected corps livery for Redline forces. */
   playerLivery: LiveryId;
   /** Playable player faction (Redline Corps or Aegis Wardens). */
@@ -105,6 +107,7 @@ export function defaultSettings(): GameSettings {
     aiDifficulty: 'casual',
     shoulderRay: false,
     draftingTilt: false,
+    snapTurnDeg: 0,
     playerLivery: 'sunburst',
     playerFaction: 'redline',
     boardTwist: 'classic',
@@ -140,6 +143,7 @@ export function loadSettings(): GameSettings {
           : fallback.aiDifficulty,
       shoulderRay: typeof parsed.shoulderRay === 'boolean' ? parsed.shoulderRay : fallback.shoulderRay,
       draftingTilt: typeof parsed.draftingTilt === 'boolean' ? parsed.draftingTilt : fallback.draftingTilt,
+      snapTurnDeg: parsed.snapTurnDeg === 30 || parsed.snapTurnDeg === 45 ? parsed.snapTurnDeg : 0,
       playerLivery:
         typeof parsed.playerLivery === 'string' && LIVERY_IDS.includes(parsed.playerLivery as LiveryId)
           ? (parsed.playerLivery as LiveryId)
@@ -338,4 +342,64 @@ export function recordDrillScore(
     /* ignore */
   }
   return { best, medal, isNewBest: score > prev && score > 0 };
+}
+
+const HOLDOUT_BEST_KEY = 'glassreach.holdoutBest.v1';
+
+export function loadHoldoutBest(): number {
+  try {
+    const raw = localStorage.getItem(HOLDOUT_BEST_KEY);
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function recordHoldoutWave(wave: number): number {
+  const prev = loadHoldoutBest();
+  const next = Math.max(prev, Math.floor(wave));
+  if (next > prev) {
+    try {
+      localStorage.setItem(HOLDOUT_BEST_KEY, String(next));
+    } catch {
+      /* ignore */
+    }
+  }
+  return next;
+}
+
+export function serviceRecordSummary(campaignDone: number, totalCampaign: number): {
+  biomeWins: number;
+  biomesCleared: number;
+  totalBiomes: number;
+  campaignDone: number;
+  totalCampaign: number;
+  drillsGold: number;
+  drillsMedaled: number;
+  totalDrills: number;
+  bestHoldoutWave: number;
+} {
+  const recs = loadBiomeRecords();
+  let biomeWins = 0;
+  for (const id of CIRCUIT_MAPS) biomeWins += recs[id]?.wins ?? 0;
+  const circuit = circuitProgress();
+  const drills = loadDrillRecords();
+  let drillsGold = 0;
+  let drillsMedaled = 0;
+  for (const rec of Object.values(drills)) {
+    if (rec.medal !== 'none') drillsMedaled++;
+    if (rec.medal === 'gold') drillsGold++;
+  }
+  return {
+    biomeWins,
+    biomesCleared: circuit.cleared,
+    totalBiomes: circuit.total,
+    campaignDone,
+    totalCampaign,
+    drillsGold,
+    drillsMedaled,
+    totalDrills: 18,
+    bestHoldoutWave: loadHoldoutBest(),
+  };
 }

@@ -147,6 +147,8 @@ export interface Unit {
   returnStallT: number;
   /** Last node id this Courier gathered from (for Waystation proximity bonus). */
   lastGatherNodeId: number;
+  /** Kills scored by this unit (3+ grants Veteran +10% damage & gold chevron). */
+  kills: number;
   /** True when explicitly tasked to a node by the player (suppresses auto-rescore until depleted). */
   manualGather?: boolean;
   /** True when stopped or moved while carrying so it stays put instead of auto-returning cargo. */
@@ -2435,6 +2437,9 @@ export class Simulation {
   private damage(target: Unit | Building, amount: number, attacker: Unit | null, attackerOwner?: Owner): void {
     if (!target.alive || this.winner !== null) return;
     let finalAmount = amount;
+    if (attacker && attacker.kills >= 3) {
+      finalAmount *= 1.1;
+    }
     if (this.isUnit(target) && target.kind === 'rampart' && this.kilnFire[target.owner] === 'plate') {
       finalAmount *= 1 - KILN_PLATE_ARMOR;
     }
@@ -2481,6 +2486,9 @@ export class Simulation {
     if (target.hp > 0) return;
     target.hp = 0;
     target.alive = false;
+    if (attacker && attacker.alive && attacker.owner !== target.owner) {
+      attacker.kills += 1;
+    }
     const point = this.aimPoint(target);
     if (this.isUnit(target)) {
       target.deathT = 0;
@@ -2683,6 +2691,7 @@ export class Simulation {
       rescoreT: (this.nextId % 10) * (GATHER_RESCORE_INTERVAL / 10),
       returnStallT: 0,
       lastGatherNodeId: 0,
+      kills: 0,
     };
     this.units.push(unit);
     this.unitMap.set(unit.id, unit);

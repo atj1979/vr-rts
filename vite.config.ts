@@ -19,7 +19,7 @@ export default defineConfig({
       output: {
         manualChunks(id: string) {
           const norm = id.replace(/\\/g, '/');
-          if (norm.includes('/node_modules/three/')) return 'three';
+          if (norm.includes('/node_modules/three/')) return 'vendor-three';
           if (norm.includes('/src/sim/')) return 'sim';
           if (norm.includes('/src/assets/')) return 'assets';
           if (norm.includes('/src/render/')) return 'render';

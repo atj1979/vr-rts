@@ -383,6 +383,17 @@ export class ControlsMenu {
       this.patchSettings({ draftingTilt: !s.draftingTilt });
       return;
     }
+    if (id === 'set:turn-cycle') {
+      const s = this.getSettings();
+      const next = s.snapTurnDeg === 0 ? 30 : s.snapTurnDeg === 30 ? 45 : 0;
+      this.patchSettings({ snapTurnDeg: next });
+      return;
+    }
+    if (id.startsWith('set:turn:')) {
+      const num = Number(id.slice(9));
+      if (num === 0 || num === 30 || num === 45) this.patchSettings({ snapTurnDeg: num });
+      return;
+    }
     if (id === 'set:livery-prev' || id === 'set:livery-next') {
       const s = this.getSettings();
       const idx = Math.max(0, LIVERY_IDS.indexOf(s.playerLivery));
@@ -763,6 +774,10 @@ export class ControlsMenu {
               <div class="slate-inline">${camBtns}</div>
             </div>
             <div class="slate-row">
+              <span class="slate-row-label">VR Turn</span>
+              <div class="slate-inline">${([0, 30, 45] as const).map((deg) => `<button type="button" class="slate-btn${(settings.snapTurnDeg ?? 0) === deg ? ' active' : ''}" data-menu="set:turn:${deg}" data-testid="snap-turn-${deg}">${deg === 0 ? 'Smooth' : `${deg}°`}</button>`).join('')}</div>
+            </div>
+            <div class="slate-row">
               <span class="slate-row-label">VR Aiming</span>
               <label class="slate-toggle"><input type="checkbox" data-menu-toggle="shoulder-ray" data-testid="settings-shoulder-ray" ${settings.shoulderRay ? 'checked' : ''} /> Shoulder ray</label>
             </div>
@@ -876,11 +891,13 @@ function layout(profile: ControlProfile, settings: GameSettings, menu: ControlsM
   }
   if (menu.screen === 'vrcam') {
     const cam = CAM_SPEEDS.find((c) => Math.abs(c.value - settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
+    const turnLbl = (settings.snapTurnDeg ?? 0) === 0 ? 'Smooth' : `${settings.snapTurnDeg}°`;
     return [
       { id: 'nav:settings', label: 'Back', x: 616, y: 24, w: 112, h: 48 },
       { id: 'set:cam-cycle', label: `Pan: ${cam.label}`, x: 40, y: 138, w: 330, h: 110 },
       { id: 'set:shoulder-ray', label: settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', x: 398, y: 138, w: 330, h: 110 },
-      { id: 'set:drafting-tilt', label: settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', x: 219, y: 270, w: 330, h: 100 },
+      { id: 'set:turn-cycle', label: `Turn: ${turnLbl}`, x: 40, y: 270, w: 330, h: 100 },
+      { id: 'set:drafting-tilt', label: settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', x: 398, y: 270, w: 330, h: 100 },
       { id: 'nav:settings', label: 'Done', x: 200, y: 404, w: 368, h: 72, primary: true },
     ];
   }
