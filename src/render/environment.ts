@@ -373,6 +373,7 @@ export class EnvironmentLayer {
   private scatterMesh: THREE.InstancedMesh | null = null;
   private weatherMesh: THREE.InstancedMesh;
   private currentBiome: MapId = 'shattered-mesa';
+  private qualityTier: 0 | 1 = 1;
   private time = 0;
   private lodTimer = 1;
   private lastMapDist = 28;
@@ -769,8 +770,16 @@ export class EnvironmentLayer {
     }
   }
 
+  setQualityTier(tier: 0 | 1): void {
+    if (this.qualityTier === tier) return;
+    this.qualityTier = tier;
+    this.lastFocusKey = '';
+  }
+
   private updateWeather(weather: string, sim: Simulation): void {
-    for (let i = 0; i < WEATHER_COUNT; i++) {
+    const activeCount = this.qualityTier === 0 ? Math.floor(WEATHER_COUNT * 0.5) : WEATHER_COUNT;
+    this.weatherMesh.count = activeCount;
+    for (let i = 0; i < activeCount; i++) {
       const seed = i * 19.37 + 1.7;
       let x = (Math.sin(seed * 1.3) * 0.5 + 0.5) * (MAP_W - 2) + 1;
       let z = (Math.cos(seed * 2.1) * 0.5 + 0.5) * (MAP_H - 2) + 1;
@@ -973,8 +982,9 @@ export class EnvironmentLayer {
     const theme = BIOME_THEMES[this.currentBiome];
     const minWaterY = theme.surfaceFloor?.kind === 'water' ? theme.surfaceFloor.level + 0.04 : -10;
     let count = 0;
-    for (let dz = -SCATTER_HALF_GRID; dz < SCATTER_HALF_GRID && count < SCATTER_CAP; dz++) {
-      for (let dx = -SCATTER_HALF_GRID; dx < SCATTER_HALF_GRID && count < SCATTER_CAP; dx++) {
+    const scatterCap = this.qualityTier === 0 ? Math.floor(SCATTER_CAP * 0.45) : SCATTER_CAP;
+    for (let dz = -SCATTER_HALF_GRID; dz < SCATTER_HALF_GRID && count < scatterCap; dz++) {
+      for (let dx = -SCATTER_HALF_GRID; dx < SCATTER_HALF_GRID && count < scatterCap; dx++) {
         const ix = gx0 + dx;
         const iz = gz0 + dz;
         const rx = hashCell(ix, iz, 11);

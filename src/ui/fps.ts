@@ -25,6 +25,11 @@ export class FpsIndicator {
   private accumMs = 0;
   private frames = 0;
   private lastSignature = '';
+  private qualityTier: 0 | 1 = 1;
+  private slowWindows = 0;
+  private fastWindows = 0;
+  harnessEnabled = false;
+  onQualityChange: ((tier: 0 | 1) => void) | null = null;
 
   get summary(): { fps: number; ms: number; calls: number; triangles: number } {
     return {
@@ -83,6 +88,27 @@ export class FpsIndicator {
       this.accumMs = 0;
       this.frames = 0;
       this.syncReadout(presenting);
+      if (!this.harnessEnabled && this.onQualityChange) {
+        const slowLimit = presenting ? 18 : 24;
+        if (this.currentMs > slowLimit) {
+          this.slowWindows += 1;
+          this.fastWindows = 0;
+          if (this.qualityTier === 1 && this.slowWindows >= 4) {
+            this.qualityTier = 0;
+            this.onQualityChange(0);
+          }
+        } else if (this.currentMs < 14) {
+          this.fastWindows += 1;
+          this.slowWindows = 0;
+          if (this.qualityTier === 0 && this.fastWindows >= 8) {
+            this.qualityTier = 1;
+            this.onQualityChange(1);
+          }
+        } else {
+          this.slowWindows = 0;
+          this.fastWindows = 0;
+        }
+      }
     }
 
     if (this.el.classList.contains('hidden') !== presenting) {

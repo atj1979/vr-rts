@@ -15,6 +15,45 @@ interface BarrageFx {
   duration: number;
 }
 
+let cachedHexTex: THREE.CanvasTexture | null = null;
+function getDomeHexTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedHexTex) return cachedHexTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(180, 255, 248, 0.72)';
+  ctx.lineWidth = 2;
+  const r = 16;
+  const h = Math.sqrt(3) * r;
+  for (let row = -1; row < 6; row++) {
+    for (let col = -1; col < 6; col++) {
+      const cx = col * r * 1.5;
+      const cy = row * h + (col % 2 === 0 ? 0 : h * 0.5);
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const px = cx + Math.cos(a) * (r - 1);
+        const py = cy + Math.sin(a) * (r - 1);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 3);
+  cachedHexTex = tex;
+  return tex;
+}
+
 export class Phase4Fx {
   readonly root = new THREE.Group();
   private readonly barrages: BarrageFx[] = [];
@@ -32,12 +71,14 @@ export class Phase4Fx {
     // Pre-allocate 2 dome slots (max 1 per player) to avoid allocations on Quest 3.
     for (let i = 0; i < 2; i++) {
       const group = new THREE.Group();
+      const hexTex = getDomeHexTexture();
       const shell = new THREE.Mesh(
         this.domeGeo,
         new THREE.MeshBasicMaterial({
           color: '#7ef0e4',
+          ...(hexTex ? { map: hexTex } : {}),
           transparent: true,
-          opacity: 0.24,
+          opacity: 0.28,
           side: THREE.FrontSide,
           depthWrite: false,
         }),
@@ -131,6 +172,9 @@ export class Phase4Fx {
   }
 
   private syncDomes(domes: readonly AegisDome[], sim: Simulation): void {
+    if (cachedHexTex && domes.length > 0) {
+      cachedHexTex.offset.y = (this.time * 0.14) % 1;
+    }
     for (let i = 0; i < this.domePool.length; i++) {
       const slot = this.domePool[i]!;
       const dome = domes[i];

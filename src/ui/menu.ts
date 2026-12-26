@@ -4,6 +4,7 @@ import {
   loadDrillRecords,
   MAP_PRESETS,
   medalColor,
+  serviceRecordSummary,
   type DailyMesaPreset,
   type GameSettings,
   type MapPreset,
@@ -28,8 +29,9 @@ import { SCENE_CATALOG } from '../training/catalog.ts';
 import { FIELD_DRILL_CATALOG } from '../training/field-catalog.ts';
 import { PLAYER_FACTION_IDS, PLAYER_FACTIONS, RIVAL_IDS, RIVALS, type PlayerFactionId, type RivalId } from '../theme/frontier.ts';
 
-export type FrontMenuView = 'home' | 'campaign' | 'drills' | 'maps' | 'settings' | 'settings-audio' | 'settings-vrcam';
+export type FrontMenuView = 'home' | 'campaign' | 'drills' | 'records' | 'maps' | 'settings' | 'settings-audio' | 'settings-vrcam';
 const DRILL_PAGE_SIZE = 4;
+const TURN_MODES: readonly (0 | 30 | 45)[] = [0, 30, 45];
 
 const AI_TEMPERAMENTS: { value: AiTemperament; label: string; hint: string }[] = [
   { value: 'scout', label: 'Scout', hint: 'Fast raids' },
@@ -299,6 +301,7 @@ export class FrontMenu {
   private activate(action: string, value?: string): void {
     if (action === 'quickstart') this.onQuickStart();
     else if (action === 'campaign') this.setView('campaign');
+    else if (action === 'records') this.setView('records');
     else if (action === 'drills') {
       this.drillPage = 0;
       this.setView('drills');
@@ -343,6 +346,9 @@ export class FrontMenu {
     } else if (action === 'cam-speed' && value) {
       const num = Number(value);
       if (Number.isFinite(num)) this.updateSettings({ cameraSpeed: num });
+    } else if (action === 'snap-turn' && value) {
+      const num = Number(value);
+      if (num === 0 || num === 30 || num === 45) this.updateSettings({ snapTurnDeg: num });
     } else if (action === 'controls') this.onOpenControls();
     else if (action === 'dev') this.onOpenDev();
   }
@@ -350,6 +356,7 @@ export class FrontMenu {
   private activateXr(id: string): void {
     if (id === 'home:quickstart') this.onQuickStart();
     else if (id === 'home:campaign') this.setView('campaign');
+    else if (id === 'nav:records') this.setView('records');
     else if (id === 'nav:drills') {
       this.drillPage = 0;
       this.setView('drills');
@@ -397,6 +404,10 @@ export class FrontMenu {
       this.updateSettings({ cameraSpeed: CAM_SPEEDS[wrapIndex(Math.max(0, idx), 1, CAM_SPEEDS.length)].value });
     } else if (id === 'set:aim') this.updateSettings({ shoulderRay: !this.settings.shoulderRay });
     else if (id === 'set:tilt') this.updateSettings({ draftingTilt: !this.settings.draftingTilt });
+    else if (id === 'set:turn') {
+      const cur = TURN_MODES.indexOf(this.settings.snapTurnDeg ?? 0);
+      this.updateSettings({ snapTurnDeg: TURN_MODES[wrapIndex(Math.max(0, cur), 1, TURN_MODES.length)] });
+    }
   }
 
   private render(): void {
@@ -456,11 +467,42 @@ export class FrontMenu {
           <div class="slate-head">
             <h2>Frontier Trials (${done.size}/${CAMPAIGN_TRIALS.length})</h2>
             <div class="slate-inline">
-              <button type="button" class="slate-btn" data-action="drills" data-testid="menu-drills">Drills (18)</button>
+              <button type="button" class="slate-btn" data-action="drills" data-testid="menu-drills">Drills</button>
+              <button type="button" class="slate-btn" data-action="records" data-testid="menu-records">Records</button>
               <button type="button" class="slate-btn" data-action="back" data-testid="menu-back">Back</button>
             </div>
           </div>
           <div class="slate-campaign-grid">${cards}</div>
+        </div>`;
+      return;
+    }
+
+    if (this.view === 'records') {
+      const rec = serviceRecordSummary(loadCampaignProgress().size, CAMPAIGN_TRIALS.length);
+      this.root.innerHTML = `
+        <div class="slate-card">
+          <div class="slate-head">
+            <h2>Service Record</h2>
+            <button type="button" class="slate-btn" data-action="campaign" data-testid="records-back">Back</button>
+          </div>
+          <div class="slate-grid">
+            <div class="slate-tile">
+              <strong>Campaign Trials</strong>
+              <small>${rec.campaignDone}/${rec.totalCampaign} cleared</small>
+            </div>
+            <div class="slate-tile">
+              <strong>Shard Mastery</strong>
+              <small>${rec.biomesCleared}/${rec.totalBiomes} shards · ${rec.biomeWins} wins</small>
+            </div>
+            <div class="slate-tile">
+              <strong>Drills Medals</strong>
+              <small>${rec.drillsMedaled}/${rec.totalDrills} medaled · ${rec.drillsGold} ★ Gold</small>
+            </div>
+            <div class="slate-tile">
+              <strong>Endless Holdout</strong>
+              <small>Best Wave ${rec.bestHoldoutWave}</small>
+            </div>
+          </div>
         </div>`;
       return;
     }
@@ -649,6 +691,11 @@ export class FrontMenu {
       const active = Math.abs(this.settings.cameraSpeed - opt.value) < 0.08;
       return `<button type="button" class="slate-btn${active ? ' active' : ''}" data-action="cam-speed" data-value="${opt.value}" data-testid="cam-speed-${opt.label.toLowerCase()}">${opt.label}</button>`;
     }).join('');
+    const turnBtns = TURN_MODES.map((deg) => {
+      const active = (this.settings.snapTurnDeg ?? 0) === deg;
+      const lbl = deg === 0 ? 'Smooth' : `${deg}°`;
+      return `<button type="button" class="slate-btn${active ? ' active' : ''}" data-action="snap-turn" data-value="${deg}" data-testid="snap-turn-${deg}">${lbl}</button>`;
+    }).join('');
     this.root.innerHTML = `
       <div class="slate-card">
         <div class="slate-head">
@@ -659,6 +706,10 @@ export class FrontMenu {
           <div class="slate-row">
             <span class="slate-row-label">Pan Speed</span>
             <div class="slate-inline">${camBtns}</div>
+          </div>
+          <div class="slate-row">
+            <span class="slate-row-label">VR Turn</span>
+            <div class="slate-inline">${turnBtns}</div>
           </div>
           <div class="slate-row">
             <span class="slate-row-label">VR Aiming</span>
@@ -714,8 +765,18 @@ export class FrontMenu {
           0.15,
         );
       });
-      this.makeButton('nav:drills', 'Drills (18)', 'Practice hub', -0.29, 1.02, -1.25, false, 0.54, 0.14);
-      this.makeButton('nav:home', 'Back', '', 0.29, 1.02, -1.25, false, 0.54, 0.14);
+      this.makeButton('nav:drills', 'Drills', '18 practice ops', -0.34, 1.02, -1.25, false, 0.3, 0.14);
+      this.makeButton('nav:records', 'Records', 'Service log', 0, 1.02, -1.25, false, 0.3, 0.14);
+      this.makeButton('nav:home', 'Back', '', 0.34, 1.02, -1.25, false, 0.3, 0.14);
+      return;
+    }
+
+    if (this.view === 'records') {
+      const rec = serviceRecordSummary(loadCampaignProgress().size, CAMPAIGN_TRIALS.length);
+      this.makeButton('nav:campaign', 'Campaign', `${rec.campaignDone}/${rec.totalCampaign} cleared`, -0.27, 1.44, -1.25, false, 0.48, 0.22);
+      this.makeButton('nav:campaign', 'Shards', `${rec.biomesCleared}/${rec.totalBiomes} · ${rec.biomeWins} wins`, 0.27, 1.44, -1.25, false, 0.48, 0.22);
+      this.makeButton('nav:drills', 'Drills Medals', `${rec.drillsMedaled}/${rec.totalDrills} · ${rec.drillsGold} Gold`, -0.27, 1.18, -1.25, false, 0.48, 0.22);
+      this.makeButton('nav:campaign', 'Holdout Best', `Wave ${rec.bestHoldoutWave}`, 0.27, 1.18, -1.25, false, 0.48, 0.22);
       return;
     }
 
@@ -775,9 +836,11 @@ export class FrontMenu {
     }
 
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
+    const turnLbl = (this.settings.snapTurnDeg ?? 0) === 0 ? 'Smooth' : `${this.settings.snapTurnDeg}°`;
     this.makeButton('set:cam', `Cam: ${camOpt.label}`, 'Tap to cycle', -0.25, 1.44, -1.25, false, 0.46, 0.17);
     this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 'VR ray anchor', 0.25, 1.44, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0, 1.24, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:turn', `Turn: ${turnLbl}`, 'VR snap-turn', -0.25, 1.24, -1.25, false, 0.46, 0.17);
+    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0.25, 1.24, -1.25, false, 0.46, 0.17);
     this.makeButton('nav:settings', 'Done', '', 0, 1.04, -1.25, true, 0.46, 0.16);
   }
 

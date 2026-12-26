@@ -16,7 +16,7 @@ import type { HapticReason } from './audio/haptics.ts';
 import { factionName, factionShort, skinForOwner, weaponVoice, type RivalId } from './theme/frontier.ts';
 import { doctrinePowerShort } from './sim/phase4.ts';
 import { nextTrial, recordTrialClear, type CampaignTrial } from './sim/campaign.ts';
-import { circuitProgress, recordBiomeWin, recordDailyWin } from './ui/settings.ts';
+import { circuitProgress, recordBiomeWin, recordDailyWin, recordHoldoutWave } from './ui/settings.ts';
 
 export interface MatchEventContext {
   sim: Simulation;
@@ -298,6 +298,9 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
       sfx.ready(ctx.cueAt(event.x, event.z));
       ctx.feel('ready');
     } else if (event.type === 'win') {
+      if (sim.boardTwist === 'endless-waves') {
+        recordHoldoutWave(sim.holdoutWave);
+      }
       if (event.winner === 0) {
         recordBiomeWin(ctx.mapId, sim.time, ctx.aiTemperament);
         if (ctx.activeDailyDate) {

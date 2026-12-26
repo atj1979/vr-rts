@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ATTACHMENTS, boundingRadiusOf, footprintOf, type AttachmentMap } from '../sim/defs.ts';
 import { attachmentMap, structureTemplate, unitGeometry } from './placeholders.ts';
@@ -66,7 +65,13 @@ export interface GameAsset {
   structure: (team: THREE.Color) => THREE.Group;
 }
 
-const loader = new GLTFLoader();
+let gltfLoaderPromise: Promise<{ loadAsync(url: string): Promise<{ animations: THREE.AnimationClip[]; scene: THREE.Group }> }> | null = null;
+async function getGltfLoader() {
+  if (!gltfLoaderPromise) {
+    gltfLoaderPromise = import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader());
+  }
+  return gltfLoaderPromise;
+}
 
 export async function loadRegistry(): Promise<Map<string, GameAsset>> {
   const base = import.meta.env.BASE_URL;
@@ -134,6 +139,7 @@ async function resolveEntry(base: string, entry: ManifestEntry): Promise<GameAss
   let clips: THREE.AnimationClip[] = [];
   if (entry.glb) {
     try {
+      const loader = await getGltfLoader();
       const gltf = await loader.loadAsync(`${base}${entry.glb}`);
       clips = gltf.animations ?? [];
       let skinned = false;
@@ -229,6 +235,10 @@ function assetFromUnit(kind: RiggedUnitKind, version: string, id: string): GameA
 
 function assetFromStructure(kind: StructureAssetKind, version: string, id: string): GameAsset {
   const sample = STRUCTURE_BUILDERS[kind].build(version);
+  sample.root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh) mesh.userData.sharedGeometry = true;
+  });
   return {
     id,
     source: 'procedural',
@@ -244,10 +254,20 @@ function assetFromStructure(kind: StructureAssetKind, version: string, id: strin
     skinnedTemplate: null,
     clips: [],
     structure: (team) => {
-      const built = STRUCTURE_BUILDERS[kind].build(version);
-      built.root.name = id;
-      paintTeam(built.root, team, false);
-      return built.root;
+      const root = sample.root.clone(true);
+      root.name = id;
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.userData.sharedGeometry = true;
+        if (Array.isArray(mesh.material)) {
+          mesh.material = mesh.material.map((m) => (m.userData?.shared ? m : m.clone()));
+        } else if (mesh.material && !mesh.material.userData?.shared) {
+          mesh.material = mesh.material.clone();
+        }
+      });
+      paintTeam(root, team, false);
+      return root;
     },
   };
 }

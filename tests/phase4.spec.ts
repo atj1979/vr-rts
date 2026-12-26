@@ -8,6 +8,8 @@ import {
   DOME_RADIUS,
   VARN_SPEED_BONUS,
 } from '../src/sim/phase4.ts';
+import { resolveMatchLiveries } from '../src/sim/defs.ts';
+import { defaultSettings, recordHoldoutWave, serviceRecordSummary } from '../src/ui/settings.ts';
 import { Simulation } from '../src/sim/sim.ts';
 
 let failed = 0;
@@ -140,6 +142,26 @@ function check(cond: boolean, message: string): void {
 
   endless.playerFaction = 'aegis';
   check(endless.playerFaction === 'aegis', 'playerFaction supports aegis');
+
+  // 7. Veteran kills +10% damage bonus, High Contrast livery, VR snap-turn & Service Record
+  const vetSim = new Simulation(1979, 'shattered-mesa');
+  const attacker = vetSim.units.find((u) => u.owner === 0)!;
+  const victim = vetSim.units.find((u) => u.owner === 1)!;
+  const baseHp = victim.hp;
+  (vetSim as unknown as { damage: (t: unknown, amt: number, a: unknown) => void }).damage(victim, 10, attacker);
+  const dmgRaw = baseHp - victim.hp;
+  attacker.kills = 3;
+  const hpBeforeVet = victim.hp;
+  (vetSim as unknown as { damage: (t: unknown, amt: number, a: unknown) => void }).damage(victim, 10, attacker);
+  const dmgVet = hpBeforeVet - victim.hp;
+  check(dmgVet > dmgRaw * 1.08, `Veteran grants +10% damage (raw=${dmgRaw.toFixed(2)}, vet=${dmgVet.toFixed(2)})`);
+
+  const [hcP, hcR] = resolveMatchLiveries('highcontrast', 'balanced');
+  check(hcP.color === '#0072b2' && hcR.color === '#e69f00', 'highcontrast resolves Okabe-Ito blue vs orange');
+  check(defaultSettings().snapTurnDeg === 0, 'snapTurnDeg defaults to smooth (0)');
+  check(typeof recordHoldoutWave(4) === 'number', 'recordHoldoutWave returns number');
+  const rec = serviceRecordSummary(2, 6);
+  check(rec.totalDrills === 18 && rec.totalCampaign === 6, 'serviceRecordSummary reports 18 drills and 6 trials');
 }
 
 if (failed) {

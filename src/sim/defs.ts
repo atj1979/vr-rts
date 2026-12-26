@@ -418,7 +418,7 @@ export const FACTIONS: readonly [FactionInfo, FactionInfo] = [
   { id: 'varn', name: 'Varn Brood', short: 'Varn', color: '#3ddc7a' },
 ];
 
-export type LiveryId = 'sunburst' | 'jade' | 'cobalt' | 'crimson' | 'amethyst';
+export type LiveryId = 'sunburst' | 'jade' | 'cobalt' | 'crimson' | 'amethyst' | 'highcontrast';
 
 export interface GuildLivery {
   id: LiveryId;
@@ -437,7 +437,7 @@ export interface GuildLivery {
   beamAlt: string;
 }
 
-export const LIVERY_IDS: readonly LiveryId[] = ['sunburst', 'jade', 'cobalt', 'crimson', 'amethyst'];
+export const LIVERY_IDS: readonly LiveryId[] = ['sunburst', 'jade', 'cobalt', 'crimson', 'amethyst', 'highcontrast'];
 
 export const GUILD_LIVERIES: Record<LiveryId, GuildLivery> = {
   sunburst: {
@@ -490,6 +490,16 @@ export const GUILD_LIVERIES: Record<LiveryId, GuildLivery> = {
     beam: '#ff7ad9',
     beamAlt: '#ffc2ee',
   },
+  highcontrast: {
+    id: 'highcontrast',
+    name: 'High Contrast (Okabe-Ito)',
+    color: '#0072b2',
+    lumenHull: '#f4f7fb',
+    umbraHull: '#2b313a',
+    bolt: '#56b4e9',
+    beam: '#56b4e9',
+    beamAlt: '#e6f7ff',
+  },
 };
 
 export function rivalLiveryFor(
@@ -509,6 +519,19 @@ export function resolveMatchLiveries(
   temperament: 'scout' | 'balanced' | 'siege',
 ): [GuildLivery, GuildLivery] {
   const mine = GUILD_LIVERIES[playerLivery] ?? GUILD_LIVERIES.sunburst;
+  if (mine.id === 'highcontrast') {
+    const hcRival: GuildLivery = {
+      id: 'sunburst',
+      name: 'High Contrast Rival',
+      color: '#e69f00',
+      lumenHull: '#f4f7fb',
+      umbraHull: '#2b2418',
+      bolt: '#f0b840',
+      beam: '#e69f00',
+      beamAlt: '#ffe08a',
+    };
+    return [mine, hcRival];
+  }
   return [mine, rivalLiveryFor(mine.id, temperament)];
 }
 
