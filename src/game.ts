@@ -47,7 +47,7 @@ import { simplifyArc, type MapPoint } from './sim/phase2.ts';
 import { DECK_CYCLE, DECK_LABEL, tetherAnchorHit, type DeckFocus } from './sim/phase3.ts';
 import { doctrinePowerRadius, doctrinePowerShort } from './sim/phase4.ts';
 import { LEAN_UNDER } from './input/lean.ts';
-import { Battlefield } from './render/view.ts';
+import { Battlefield, type HoverTarget } from './render/view.ts';
 import { Hud, type HudAction } from './ui/hud.ts';
 import { buildingRoleCard, featureRoleCard, nodeRoleCard, obeliskRoleCard, unitRoleCard } from './ui/role-hints.ts';
 import {
@@ -176,7 +176,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   const xr = new XrRig(renderer, scene, view.table, hud.vrCanvas);
   const rimMinimap = view.mountRimMinimap(hud.minimapCanvas);
   xr.setMinimapMesh(rimMinimap.mesh);
-  const controls = new ControlsMenu(scene, hud.root);
+  const controls = new ControlsMenu(scene, root);
   xr.setMenuMesh(controls.mesh);
   const harness = readHarness();
   let training: TrainingSession | null = null;
@@ -564,6 +564,11 @@ export async function boot(root: HTMLElement): Promise<void> {
   bindNavButton(sandboxChrome.querySelector('#sandbox-menu'), 'menu', () => training?.exitSandbox());
 
   window.addEventListener('keydown', (ev) => {
+    if (controls.open && mode !== 'match' && controls.capturing && !ev.repeat && ev.code !== 'Escape') {
+      ev.preventDefault();
+      controls.offer({ kind: 'key', code: ev.code, gesture: 'press' });
+      return;
+    }
     if (controls.open && mode !== 'match' && ev.code === 'Escape') {
       ev.preventDefault();
       controls.handleEscape();
@@ -713,6 +718,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   const markTouchUi = () => {
     document.documentElement.classList.add('touch-ui');
     hud.setTouch(true);
+    session.touchUi = true;
     session.refreshHints();
   };
   if (window.matchMedia('(pointer: coarse)').matches) markTouchUi();
@@ -933,6 +939,8 @@ export async function boot(root: HTMLElement): Promise<void> {
 class Match {
   selected = new Set<number>();
   build: BuildingKind | null = null;
+  touchUi = false;
+  private lastCursor = '';
   targetPower: 'scan' | 'overcharge' | 'patrol' | 'drop' | 'doctrine' | null = null;
   private arcArmed = false;
   private arcStroke: MapPoint[] = [];
@@ -1366,9 +1374,22 @@ class Match {
               : this.hover.kind === 'unit'
                 ? 0.95
                 : 0.65;
-    this.view.setHoverEntity(
-      this.hover && (this.hover.kind === 'unit' || this.hover.kind === 'building') ? this.hover.id : null,
-    );
+    const hoverSelectable =
+      !presenting && !menuOpen && !inDrill && !this.touchUi && !!this.hover && this.hover.kind !== 'ground';
+    const hoverTarget: HoverTarget | null =
+      !hoverSelectable || !this.hover || this.hover.kind === 'ground'
+        ? null
+        : this.hover.kind === 'unit' || this.hover.kind === 'building'
+          ? { kind: this.hover.kind, id: this.hover.id, owner: this.hover.owner }
+          : this.hover.kind === 'obelisk'
+            ? { kind: 'obelisk', id: 0 }
+            : { kind: this.hover.kind, id: this.hover.id };
+    this.view.setHoverTarget(hoverTarget);
+    const nextCursor = hoverSelectable ? 'pointer' : '';
+    if (nextCursor !== this.lastCursor) {
+      this.lastCursor = nextCursor;
+      this.renderer.domElement.style.cursor = nextCursor;
+    }
     this.updateHoverReadout(menuOpen || inDrill);
     this.view.showCursor(
       this.hover?.x ?? 0,

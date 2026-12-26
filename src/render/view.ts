@@ -22,6 +22,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFeatureModel } from '../assets/flora/build.ts';
 import {
   crackHeight,
+  createHoverHighlightMaterial,
   createUnitMaterial,
   paintHullFinish,
   paintTeam,
@@ -29,6 +30,12 @@ import {
   setUnitTime,
   woundTint,
 } from './materials.ts';
+
+export type HoverTarget = {
+  kind: 'unit' | 'building' | 'node' | 'feature' | 'obelisk';
+  id: number;
+  owner?: number;
+};
 import type { RoleCard } from '../ui/role-hints.ts';
 import type { FieldDrillTarget } from '../training/field-catalog.ts';
 import type { FactionSkin, RivalId } from '../theme/frontier.ts';
@@ -283,6 +290,12 @@ export class Battlefield {
   private dropArcPos = new Float32Array(17 * 3);
   private rallyFlag: THREE.Group;
   private hoverEntityId: number | null = null;
+  private hoverTarget: HoverTarget | null = null;
+  private hoverShaderMat = createHoverHighlightMaterial();
+  private hoverOverlay = new THREE.Group();
+  private hoverOverlayKey = '';
+  private hoverProxyPairs: { proxy: THREE.Mesh; src: THREE.Mesh }[] = [];
+  private readonly _invMapRoot = new THREE.Matrix4();
   private hoverCard: THREE.Sprite | null = null;
   private hoverCardCanvas: HTMLCanvasElement | null = null;
   private hoverCardTex: THREE.CanvasTexture | null = null;
@@ -636,6 +649,11 @@ export class Battlefield {
     this.fieldTargetRing.visible = false;
     this.fieldTargetRing.raycast = () => {};
     this.mapRoot.add(this.fieldTargetRing);
+    this.hoverOverlay.name = 'hover-shader-overlay';
+    this.hoverOverlay.visible = false;
+    this.hoverOverlay.renderOrder = 20;
+    this.hoverOverlay.raycast = () => {};
+    this.mapRoot.add(this.hoverOverlay);
     for (const kind of UNIT_KINDS) this.batches.set(kind, this.makeBatch(kind));
     this.ensureFactionMarks();
     this.rebuildMap();
@@ -689,6 +707,8 @@ export class Battlefield {
     this.phase2.clearAttackArc();
     this.rallyFlag.visible = false;
     this.hoverEntityId = null;
+    this.hoverTarget = null;
+    this.clearHoverOverlay();
     for (const batch of this.batches.values()) {
       for (const slot of batch.skinnedById.values()) {
         slot.mixer.stopAllAction();
@@ -1259,6 +1279,114 @@ export class Battlefield {
     this.hoverEntityId = id;
   }
 
+  setHoverTarget(target: HoverTarget | null): void {
+    this.hoverTarget = target;
+    this.hoverEntityId = target && (target.kind === 'unit' || target.kind === 'building') ? target.id : null;
+  }
+
+  private clearHoverOverlay(): void {
+    while (this.hoverOverlay.children.length > 0) {
+      this.hoverOverlay.remove(this.hoverOverlay.children[0]);
+    }
+    this.hoverProxyPairs = [];
+    this.hoverOverlayKey = '';
+    this.hoverOverlay.visible = false;
+  }
+
+  private syncHoverOverlay(): void {
+    this.hoverShaderMat.uniforms.uTime.value = this.time;
+    const t = this.hoverTarget;
+    if (this.vr || !t) {
+      if (this.hoverOverlay.visible) this.hoverOverlay.visible = false;
+      return;
+    }
+    let source: THREE.Object3D | null = null;
+    let colorHex = '#ffe066';
+    if (t.kind === 'unit') {
+      let skinnedRoot: THREE.Object3D | null = null;
+      for (const batch of this.batches.values()) {
+        const slot = batch.skinnedById.get(t.id);
+        if (slot && slot.root.visible) {
+          skinnedRoot = slot.root;
+          break;
+        }
+      }
+      // Instanced units are highlighted directly in `createUnitMaterial` v5 with zero extra draw calls.
+      if (!skinnedRoot) {
+        if (this.hoverOverlay.visible) this.hoverOverlay.visible = false;
+        return;
+      }
+      source = skinnedRoot;
+      colorHex = t.owner === 1 ? '#ff7a5c' : '#7ef0e4';
+    } else if (t.kind === 'building') {
+      source = this.buildings.get(t.id) ?? null;
+      colorHex = t.owner === 1 ? '#ff7a5c' : '#7ef0e4';
+    } else if (t.kind === 'node') {
+      source = this.nodeMeshes.get(t.id) ?? null;
+      colorHex = '#ffe066';
+    } else if (t.kind === 'feature') {
+      source = this.featureMeshes.get(t.id) ?? null;
+      colorHex = '#ffe066';
+    } else if (t.kind === 'obelisk') {
+      source = this.obeliskGroup;
+      colorHex = '#ffe066';
+    }
+    if (!source || !source.visible) {
+      if (this.hoverOverlay.visible) this.hoverOverlay.visible = false;
+      return;
+    }
+    (this.hoverShaderMat.uniforms.uColor.value as THREE.Color).set(colorHex);
+    const key = `${t.kind}:${t.id}`;
+    if (key !== this.hoverOverlayKey) {
+      this.clearHoverOverlay();
+      this.hoverOverlayKey = key;
+      const skipNames = new Set([
+        'mini-drill-diorama',
+        'repair-aura',
+        'hover-role-card',
+        'build-scaffold',
+        'kiln-crest',
+        'boost-glow',
+        'forge-glow',
+      ]);
+      const visit = (obj: THREE.Object3D) => {
+        if (!obj.visible || skipNames.has(obj.name)) return;
+        const asMesh = obj as THREE.Mesh;
+        if (asMesh.isMesh && !(asMesh as THREE.SkinnedMesh).isSkinnedMesh && !(obj as THREE.Sprite).isSprite && asMesh.geometry) {
+          const mat = Array.isArray(asMesh.material) ? asMesh.material[0] : asMesh.material;
+          const isBasicTransparentVfx = mat instanceof THREE.MeshBasicMaterial && mat.transparent;
+          if (!isBasicTransparentVfx && asMesh.geometry.getAttribute('normal')) {
+            const proxy = new THREE.Mesh(asMesh.geometry, this.hoverShaderMat);
+            proxy.matrixAutoUpdate = false;
+            proxy.frustumCulled = false;
+            proxy.renderOrder = 20;
+            proxy.raycast = () => {};
+            this.hoverOverlay.add(proxy);
+            this.hoverProxyPairs.push({ proxy, src: asMesh });
+          }
+        }
+        for (const child of obj.children) visit(child);
+      };
+      visit(source);
+    }
+    if (this.hoverProxyPairs.length === 0) {
+      this.hoverOverlay.visible = false;
+      return;
+    }
+    this.mapRoot.updateMatrixWorld(false);
+    this._invMapRoot.copy(this.mapRoot.matrixWorld).invert();
+    for (const pair of this.hoverProxyPairs) {
+      if (!pair.src.visible) {
+        pair.proxy.visible = false;
+        continue;
+      }
+      pair.proxy.visible = true;
+      pair.src.updateWorldMatrix(true, false);
+      pair.proxy.matrix.copy(this._invMapRoot).multiply(pair.src.matrixWorld);
+    }
+    this.hoverOverlay.visible = true;
+  }
+
   /** Glowing 3D VR sweep selection dome previewed while dragging the trigger across the mesa. */
   showSweepBubble(cx: number, cz: number, radius: number): void {
     if (radius <= 0.1) {
@@ -1504,6 +1632,7 @@ export class Battlefield {
     }
     this.finishShadows();
     this.syncObelisk();
+    this.syncHoverOverlay();
     this.env.update(dt, this.sim, this._focusPoint, focusDist);
     this.lodTimer += dt;
     if (this.lodTimer >= 0.1) {
@@ -2035,7 +2164,10 @@ export class Battlefield {
           }
           batch.hull.setXYZ(i, _color.r, _color.g, _color.b);
           const state = unit.anim === 'walk' ? 1 : unit.anim === 'attack' ? 2 : unit.anim === 'gather' || unit.anim === 'build' ? 3 : 0;
-          batch.anim.setXYZ(i, unit.animPhase, state, selected.has(unit.id) ? 1 : 0);
+          const isSelected = selected.has(unit.id);
+          const isHovered = !this.vr && this.hoverTarget?.kind === 'unit' && this.hoverTarget.id === unit.id;
+          const selVal = isSelected && isHovered ? 1.5 : isSelected ? 1.0 : isHovered ? (unit.owner === 1 ? 2.5 : 0.5) : 0.0;
+          batch.anim.setXYZ(i, unit.animPhase, state, selVal);
         }
         if (selected.has(unit.id)) {
           _pos.y = y + 0.05;
@@ -2436,6 +2568,9 @@ export class Battlefield {
       const kilnFire = kind === 'armory' ? this.sim.kilnOf(owner as 0 | 1) : null;
       const forgeActive = !ghost && !!live && (live.queue.length > 0 || (kind === 'armory' && live.buildLeft <= 0 && kilnFire !== null));
       this.paintForge(group, forgeActive, kind, kilnFire);
+      const miniDrillActive = !ghost && !!live && live.buildLeft <= 0;
+      const miniDrillBoosted = !!live && (live.boostLeft > 0 || live.queue.length > 0);
+      this.paintMiniDrill(group, miniDrillActive, miniDrillBoosted, kind);
       if (stat?.repairRange) {
         let aura = group.getObjectByName('repair-aura') as THREE.Mesh | undefined;
         const showAura = !ghost && owner === 0 && !!live && live.buildLeft <= 0;
@@ -3118,6 +3253,141 @@ export class Battlefield {
       orb.scale.setScalar(0.85 + 0.25 * Math.sin(this.time * 7));
     }
     if (halo) (halo.material as THREE.MeshBasicMaterial).color.set(color);
+  }
+
+  /** Miniature living workshop animation inside/beside each hall echoing its real VR/iPhone drills. */
+  private paintMiniDrill(group: THREE.Group, active: boolean, boosted: boolean, kind: string): void {
+    if (kind !== 'foundry' && kind !== 'armory' && kind !== 'waystation' && kind !== 'spire') return;
+    let rig = group.userData.miniDrill as THREE.Group | undefined;
+    if (!active) {
+      if (rig) rig.visible = false;
+      return;
+    }
+    if (!rig) {
+      rig = new THREE.Group();
+      rig.name = 'mini-drill-diorama';
+      rig.raycast = () => {};
+      const brassMat = new THREE.MeshStandardMaterial({ color: '#d4aa5a', roughness: 0.3, metalness: 0.78 });
+      if (kind === 'foundry') {
+        const mold = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.036, 6, 14), brassMat);
+        mold.name = 'mold';
+        mold.rotation.x = Math.PI / 2;
+        mold.position.set(-0.35, 1.48, 0.18);
+        const billet = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.055, 0.055, 0.16, 8),
+          new THREE.MeshBasicMaterial({ color: '#ff8c28' }),
+        );
+        billet.name = 'billet';
+        billet.position.set(-0.35, 1.56, 0.18);
+        const rack = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.18), brassMat);
+        rack.position.set(0.38, 1.42, 0.18);
+        rig.add(mold, billet, rack);
+      } else if (kind === 'armory') {
+        const arm = new THREE.Group();
+        arm.name = 'hammer-arm';
+        arm.position.set(0.25, 1.05, 0.34);
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.05), brassMat);
+        shaft.position.set(0, 0.15, 0);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.11), brassMat);
+        head.position.set(0, 0.30, 0);
+        arm.add(shaft, head);
+        const plate = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 0.05, 0.18),
+          new THREE.MeshBasicMaterial({ color: '#ff9040' }),
+        );
+        plate.name = 'hot-plate';
+        plate.position.set(0.46, 0.96, 0.34);
+        const lance = new THREE.Mesh(
+          new THREE.BoxGeometry(0.44, 0.045, 0.045),
+          new THREE.MeshBasicMaterial({ color: '#7ef0e4' }),
+        );
+        lance.position.set(-0.28, 1.02, 0.38);
+        rig.add(arm, plate, lance);
+      } else if (kind === 'waystation') {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.04, 0.22), brassMat);
+        deck.position.set(0, 0.94, 0.34);
+        const cA = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.12), new THREE.MeshBasicMaterial({ color: '#7ef0e4' }));
+        cA.name = 'crate-a';
+        cA.position.set(0, 1.01, 0.34);
+        const cB = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.10, 0.12), new THREE.MeshBasicMaterial({ color: '#ff7ad9' }));
+        cB.name = 'crate-b';
+        cB.position.set(0, 1.01, 0.34);
+        const lever = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.05), brassMat);
+        lever.name = 'pump-lever';
+        lever.position.set(0.44, 1.06, 0.24);
+        const tube = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.042, 0.042, 0.28, 8),
+          new THREE.MeshBasicMaterial({ color: '#ff7ad9' }),
+        );
+        tube.name = 'flux-tube';
+        tube.position.set(0.54, 1.06, 0.24);
+        rig.add(deck, cA, cB, lever, tube);
+      } else {
+        // 'spire': 3 orbiting mirror nodes emitting pulsing cyan micro-laser beams into summit crystal
+        const target = new THREE.Vector3(0, 1.72, 0);
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2;
+          const p = new THREE.Vector3(Math.cos(a) * 0.55, 1.32, Math.sin(a) * 0.55);
+          const node = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), new THREE.MeshBasicMaterial({ color: '#ffe066' }));
+          node.position.copy(p);
+          const dir = new THREE.Vector3().subVectors(target, p);
+          const len = dir.length();
+          const beam = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.018, 0.018, len, 6),
+            new THREE.MeshBasicMaterial({ color: '#64f8ff', transparent: true, opacity: 0.72, depthWrite: false }),
+          );
+          beam.name = `spire-beam-${i}`;
+          beam.position.copy(p).addScaledVector(dir, 0.5);
+          beam.quaternion.setFromUnitVectors(_up, dir.normalize());
+          rig.add(node, beam);
+        }
+      }
+      rig.traverse((o) => { o.raycast = () => {}; });
+      group.add(rig);
+      group.userData.miniDrill = rig;
+    }
+    rig.visible = true;
+    const spd = boosted ? 1.85 : 1.0;
+    const t = this.time * spd;
+    if (kind === 'foundry') {
+      const mold = rig.getObjectByName('mold');
+      const billet = rig.getObjectByName('billet') as THREE.Mesh | undefined;
+      if (mold) mold.rotation.z = t * 2.2;
+      if (billet) {
+        const u = (t * 0.45) % 1;
+        const carry = u < 0.45 ? 0 : Math.min(1, (u - 0.45) / 0.4);
+        billet.position.x = -0.35 + carry * 0.73;
+        billet.position.y = 1.56 + Math.sin(carry * Math.PI) * 0.24;
+        (billet.material as THREE.MeshBasicMaterial).color.set(u > 0.3 ? '#64f8ff' : '#ff8c28');
+      }
+    } else if (kind === 'armory') {
+      const arm = rig.getObjectByName('hammer-arm');
+      const plate = rig.getObjectByName('hot-plate') as THREE.Mesh | undefined;
+      const swing = Math.sin(t * 5.2);
+      if (arm) arm.rotation.z = -0.42 - Math.max(0, swing) * 0.72;
+      if (plate) {
+        const hit = swing > 0.85;
+        (plate.material as THREE.MeshBasicMaterial).color.set(hit ? '#fff6c2' : '#ff8c30');
+      }
+    } else if (kind === 'waystation') {
+      const cA = rig.getObjectByName('crate-a');
+      const cB = rig.getObjectByName('crate-b');
+      const lever = rig.getObjectByName('pump-lever');
+      const tube = rig.getObjectByName('flux-tube');
+      const u = (t * 0.55) % 1;
+      if (cA) cA.position.x = -u * 0.34;
+      if (cB) cB.position.x = ((u + 0.5) % 1) * 0.34;
+      if (lever) lever.rotation.z = Math.sin(t * 3.8) * 0.48;
+      if (tube) tube.scale.y = 0.45 + (Math.sin(t * 3.8) * 0.5 + 0.5) * 0.75;
+    } else {
+      for (let i = 0; i < 3; i++) {
+        const beam = rig.getObjectByName(`spire-beam-${i}`) as THREE.Mesh | undefined;
+        if (beam) {
+          const pulse = 0.35 + 0.6 * Math.max(0, Math.sin(t * 3.6 - i * 1.1));
+          (beam.material as THREE.MeshBasicMaterial).opacity = pulse;
+        }
+      }
+    }
   }
 
   private buildObelisk(): void {

@@ -366,6 +366,7 @@ export class FieldScene implements TrainingScene {
   private boulderMesh: THREE.Object3D | null = null;
   private boulderPulse = 0;
   private valveArm: THREE.Mesh | null = null;
+  private rivetHatch: THREE.Mesh | null = null;
   private wardenVisorMat: THREE.MeshStandardMaterial | null = null;
   private cooldown = 0;
   private time = 0;
@@ -802,12 +803,13 @@ export class FieldScene implements TrainingScene {
       return;
     }
 
-    // 7. RIVETS: Torch 4 glowing orange thermal rivets, then pull fusion cell out
+    // 7. RIVETS: Torch 4 glowing orange thermal rivets, pop stationary hatch off, then pull fusion cell out
     if (mech === 'rivets') {
       const hatch = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.06), makeMat('#3a424e', '#101620', 0.2, 0.4, 0.78));
+      hatch.name = 'rivet-hatch';
       hatch.position.set(0, 1.38, -0.56);
       this.root.add(hatch);
-      this.coreGlows.push(hatch);
+      this.rivetHatch = hatch;
 
       const torch = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.22, 6), makeMat('#ff8040', '#ff5a1f', 1.1));
       torch.position.set(-0.38, 1.3, -0.4);
@@ -824,6 +826,7 @@ export class FieldScene implements TrainingScene {
       const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 8), makeMat('#7ef0e4', '#3ad0c4', 0.95));
       cell.position.set(0, 1.38, -0.56);
       cell.visible = false;
+      this.coreGlows.push(cell);
       this.addItem({ id: 'fusion-cell', role: 'grabbable', obj: cell, home: cell.position.clone(), holder: null, done: false, progress: 0, primary: false, group: 'cell' });
       return;
     }
@@ -949,6 +952,7 @@ export class FieldScene implements TrainingScene {
       this.items.filter((it) => it.role === 'socket').forEach((it, i) => { it.obj.visible = i === 0; });
     }
     if (this.fieldMeta.mechanic === 'rivets') {
+      if (this.rivetHatch) this.rivetHatch.visible = true;
       const cell = this.items.find((it) => it.id === 'fusion-cell');
       if (cell) {
         cell.obj.visible = false;
@@ -1252,6 +1256,10 @@ export class FieldScene implements TrainingScene {
       const rivLeft = this.items.some((it) => it.group === 'rivet' && !it.done);
       const cell = this.items.find((it) => it.id === 'fusion-cell');
       if (!rivLeft && cell && !cell.done) {
+        if (this.rivetHatch?.visible) {
+          this.rivetHatch.visible = false;
+          this.pop(new THREE.Vector3(0, 1.38, -0.54), '#ffb14a', 8, 1.25);
+        }
         cell.obj.visible = true;
         if (cell.obj.position.distanceTo(cell.home) > 0.18 || activePoints.some((pt) => pt.distanceTo(cell.obj.position) < HIT_RADIUS)) {
           cell.done = true;

@@ -18,7 +18,7 @@ export function createUnitMaterial(): THREE.MeshStandardMaterial {
     emissive: new THREE.Color('#000000'),
     emissiveIntensity: 1,
   });
-  material.customProgramCacheKey = () => 'glassreach-unit-v4';
+  material.customProgramCacheKey = () => 'glassreach-unit-v5';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = { value: 0 };
     const entry: CompiledShader = {
@@ -43,7 +43,8 @@ uniform float uTime;
 varying float vTeamMask;
 varying vec3 vTeamColor;
 varying vec3 vHullColor;
-varying float vSelected;`,
+varying float vSelected;
+varying float vLocalY;`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -71,7 +72,8 @@ transformed.y += halo * (sin(uTime * 3.8 + aAnim.x) * 0.045 + working * sin(uTim
 vTeamMask = teamMask;
 vTeamColor = aTeam;
 vHullColor = aHull;
-vSelected = aAnim.z;`,
+vSelected = aAnim.z;
+vLocalY = transformed.y;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -81,7 +83,8 @@ uniform float uTime;
 varying float vTeamMask;
 varying vec3 vTeamColor;
 varying vec3 vHullColor;
-varying float vSelected;`,
+varying float vSelected;
+varying float vLocalY;`,
       )
       .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(vHullColor, vTeamColor, vTeamMask);')
       .replace(
@@ -90,10 +93,24 @@ varying float vSelected;`,
 totalEmissiveRadiance += vTeamColor * vTeamMask * 0.32;
 float unitRim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 3.0);
 totalEmissiveRadiance += mix(vHullColor, vTeamColor, 0.45 + 0.45 * vTeamMask) * unitRim * 0.22;
-if (vSelected > 0.5) {
-  float rim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.0);
+if (vSelected > 0.25) {
+  float rim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 1.9);
+  float scan = 0.72 + 0.28 * sin(vLocalY * 14.0 - uTime * 7.5);
   float selPulse = 0.72 + 0.28 * sin(uTime * 6.0);
-  totalEmissiveRadiance += vec3(0.49, 0.94, 0.89) * (0.24 + rim * 1.45) * selPulse;
+  if (vSelected > 2.25) {
+    // Hovered enemy unit: crisp coral-amber Fresnel rim + scanline
+    totalEmissiveRadiance += vec3(1.0, 0.52, 0.36) * (0.20 + rim * 1.45) * scan;
+  } else if (vSelected > 1.25) {
+    // Selected + hovered: selection pulse + bright hover rim crest
+    totalEmissiveRadiance += vec3(0.49, 0.94, 0.89) * (0.26 + rim * 1.55) * selPulse
+      + vec3(0.65, 1.0, 0.96) * (0.14 + rim * 0.85) * scan;
+  } else if (vSelected > 0.75) {
+    // Selected unit
+    totalEmissiveRadiance += vec3(0.49, 0.94, 0.89) * (0.24 + rim * 1.45) * selPulse;
+  } else {
+    // Hovered friendly unit: crisp cyan-white Fresnel rim + rising holographic scanline
+    totalEmissiveRadiance += vec3(0.55, 0.98, 0.94) * (0.18 + rim * 1.40) * scan;
+  }
 }`,
       );
   };
@@ -133,6 +150,58 @@ export function teamMaterial(color: THREE.Color): THREE.MeshStandardMaterial {
 }
 
 const SEL_RIM = new THREE.Color('#7ef0e4');
+
+/** Additive Fresnel rim + rising holographic scanline overlay for desktop hover selection feedback. */
+export function createHoverHighlightMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color('#7ef0e4') },
+      uExpand: { value: 0.028 },
+      uOpacity: { value: 0.92 },
+    },
+    vertexShader: `
+      uniform float uExpand;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying float vWorldY;
+      void main() {
+        vec3 n = length(normal) > 0.0 ? normalize(normal) : vec3(0.0, 1.0, 0.0);
+        vec3 p = position + n * uExpand;
+        vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+        vec4 worldPos = modelMatrix * vec4(p, 1.0);
+        vNormalView = normalize(normalMatrix * n);
+        vViewDir = -mvPos.xyz;
+        vWorldY = worldPos.y;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying float vWorldY;
+      void main() {
+        vec3 n = normalize(vNormalView);
+        vec3 v = normalize(vViewDir);
+        float rim = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 1.9);
+        float scan = 0.72 + 0.28 * sin(vWorldY * 14.0 - uTime * 7.5);
+        vec3 glow = uColor * (0.14 + rim * 1.35) * scan;
+        float alpha = clamp((0.12 + rim * 0.95) * uOpacity, 0.0, 1.0);
+        gl_FragColor = vec4(glow, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+}
 
 /** Applies or clears a luminous cyan-gold emissive selection glow on skinned units and structures. */
 export function setSelectionHighlight(root: THREE.Object3D, selected: boolean, pulse = 1): void {
