@@ -115,7 +115,7 @@ for (const d of FIELD_DRILL_CATALOG) {
 }
 
 // 4. All 7 procedural field tool demo props build cleanly (incl. field-lead for Splice Warden)
-for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar', 'field-mallet', 'field-torch', 'field-lead']) {
+for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar', 'field-mallet', 'field-torch', 'field-welder', 'field-lead']) {
   const g = spawnProp(tool, null);
   assert(g.children.length >= 2, `${tool} has multi-part geometry`);
   disposeTree(g);
@@ -318,17 +318,50 @@ for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar
   }
   assert(foundKinds.size >= 2, `Clear Brush uncovers multiple random resource types (found: ${[...foundKinds].join(', ')})`);
 
-  // 7d. Tune Survey Dish stays bolted to tripod pivot while aiming & locks orbital band
+  // 7d. Tune Survey Dish stays bolted to tripod pivot while its articulated U-yoke swivels in azimuth
   const sDish = createFieldScene('field-tune-dish', 'frost-rift');
   const pivot = new THREE.Vector3(-0.18, 1.38, -0.52);
+  const yoke = sDish.root.getObjectByName('dish-yoke');
+  assert(!!yoke, 'survey dish has articulated dish-yoke');
   const band0 = sDish.snapshot().find((p) => p.id === 'band-0')!;
   for (let i = 0; i < 10; i++) {
     sDish.update(0.05, [{ id: 'a', hand: 'right', position: new THREE.Vector3(band0.x, band0.y, band0.z), grabDown: i === 0, grabHeld: true, releaseDown: false }], 1 + i * 0.05, 15);
     const dishCur = sDish.snapshot().find((p) => p.id === 'dish')!;
     assert(pivot.distanceTo(new THREE.Vector3(dishCur.x, dishCur.y, dishCur.z)) < 0.002, 'dish stays permanently bolted to tripod pivot');
   }
+  const yawRight = yoke!.rotation.y;
+  sDish.update(0.05, [{ id: 'a', hand: 'right', position: new THREE.Vector3(-0.42, 1.56, -0.62), grabDown: false, grabHeld: true, releaseDown: false }], 1.6, 15);
+  assert(Math.abs(yoke!.rotation.y - yawRight) > 0.25, `dish-yoke swivels in azimuth (${yawRight.toFixed(2)} -> ${yoke!.rotation.y.toFixed(2)})`);
   assert(sDish.score >= 35, `dish gimbal beam locks orbital band (score=${sDish.score})`);
   sDish.dispose();
+
+  // 7e. Weld Anchor: fit-up required before stick arc welding, steady pass grades S/A/B/C and resets cleanly
+  const sWeld = createFieldScene('field-weld-tether', 'shattered-mesa');
+  const welder0 = sWeld.snapshot().find((p) => p.id === 'welder')!;
+  // Welding before bracket fit-up does not score
+  sWeld.update(0.05, [{ id: 'w', hand: 'right', position: new THREE.Vector3(welder0.x, welder0.y, welder0.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.1, 15);
+  sWeld.update(0.08, [{ id: 'w', hand: 'right', position: new THREE.Vector3(0, 1.28, -0.56), grabDown: false, grabHeld: true, releaseDown: false }], 0.2, 15);
+  assert(sWeld.score === 0, 'welding before bracket alignment scores 0');
+  sWeld.update(0.05, [{ id: 'w', hand: 'right', position: new THREE.Vector3(welder0.x, welder0.y, welder0.z), grabDown: false, grabHeld: false, releaseDown: true }], 0.25, 15);
+  // Fit-up loose anchor bracket flush onto target
+  const brk = sWeld.snapshot().find((p) => p.id === 'anchor-bracket')!;
+  sWeld.update(0.05, [{ id: 'b', hand: 'left', position: new THREE.Vector3(brk.x, brk.y, brk.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.3, 15);
+  sWeld.update(0.05, [{ id: 'b', hand: 'left', position: new THREE.Vector3(0, 1.24, -0.50), grabDown: false, grabHeld: true, releaseDown: false }], 0.35, 15);
+  assert(sWeld.score === 20, `bracket fit-up awards 20 (got ${sWeld.score})`);
+  // Grab stick welder and run steady pass across all 10 seam segments
+  const wHome = sWeld.snapshot().find((p) => p.id === 'welder')!;
+  sWeld.update(0.05, [{ id: 'w', hand: 'right', position: new THREE.Vector3(wHome.x, wHome.y, wHome.z), grabDown: true, grabHeld: true, releaseDown: false }], 0.45, 15);
+  let sawGrade = false;
+  for (let i = 0; i <= 24; i++) {
+    const x = -0.17 + (i / 24) * 0.34;
+    sWeld.update(0.08, [{ id: 'w', hand: 'right', position: new THREE.Vector3(x, 1.28, -0.56), grabDown: false, grabHeld: true, releaseDown: false }], 0.5 + i * 0.08, 15);
+    if (sWeld.instruction.includes('Weld Grade')) sawGrade = true;
+  }
+  assert(sawGrade && sWeld.score >= 95, `stick weld pass grades output cleanly (score=${sWeld.score}, instr=${sWeld.instruction})`);
+  // Advance past inspect window -> resets for next bracket
+  for (let i = 0; i < 14; i++) sWeld.update(0.08, [], 2.6 + i * 0.08, 15);
+  assert(!sWeld.snapshot().find((p) => p.id === 'anchor-bracket')!.filled, 'weld wave resets cleanly for next bracket');
+  sWeld.dispose();
 }
 
 console.log('field drill checks passed');
