@@ -38,6 +38,7 @@ import {
   InputRouter,
   onAction,
   primaryHint,
+  setActiveProfile,
   type ActionPulse,
   type ContextId,
   type ActionFrame,
@@ -313,6 +314,10 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.setAiTemperament(settings.aiTemperament);
     session.setAiDifficulty(settings.aiDifficulty);
     session.setBoardTwist(settings.boardTwist);
+    session.setSwapMouseButtons(settings.swapMouseButtons);
+    if (prev.handLayout !== settings.handLayout) {
+      session.refreshHints();
+    }
     if (
       prev.playerLivery !== settings.playerLivery ||
       prev.aiTemperament !== settings.aiTemperament ||
@@ -345,6 +350,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   session.setAiTemperament(settings.aiTemperament);
   session.setAiDifficulty(settings.aiDifficulty);
   session.setBoardTwist(settings.boardTwist);
+  session.setSwapMouseButtons(settings.swapMouseButtons);
+  if (settings.handLayout === 'right-kb' && activeProfile().id === 'default') {
+    setActiveProfile('left-handed');
+  }
   syncLiveries(settings);
   controls.muted = settings.muted;
   controls.onRestart = () => emitAction('match.restart');
@@ -1268,16 +1277,36 @@ class Match {
     }
   }
 
+  setSwapMouseButtons(swap: boolean): void {
+    this.router.swapMouseButtons = swap;
+  }
+
   refreshHints(): void {
     const profile = activeProfile();
     const hints: Partial<Record<HudAction, string>> = {};
     const menu = this.currentContextMenu();
     for (const slot of menu.slots) {
       const bound = primaryHint(profile, 'battlefield', slot.id);
-      if (bound) hints[slot.id] = bound;
+      if (bound && bound !== '—') hints[slot.id] = bound;
     }
     this.hud.setHints(hints);
-    this.lookHint = primaryHint(profile, 'battlefield', 'alert.look') || 'L';
+    const k = (action: string, fallback: string) => {
+      const v = primaryHint(profile, 'battlefield', action);
+      return v && v !== '—' ? v : fallback;
+    };
+    this.hud.syncProfileKeys({
+      trench: k('camera.trench', 'Y'),
+      beacon: k('drop.beacon', '6'),
+      arc: k('order.arc', 'N'),
+      lever: k('doctrine.lever', 'Shift+R'),
+      bridge: k('tether.bridge', 'Shift+B'),
+      deck: k('level.focus', 'Tab'),
+      power: k('doctrine.power', 'R'),
+      lean: k('table.tilt.step', 'G'),
+      groups: [k('group.smart.1', 'Z'), k('group.smart.2', 'X'), k('group.smart.3', 'C')],
+      slots: [k('slot.1', '1'), k('slot.2', '2'), k('slot.3', '3'), k('slot.4', '4'), k('slot.5', '5')],
+    });
+    this.lookHint = k('alert.look', '`');
   }
 
   /** Next sim step damages the Lumen Foundry as if Umbra had struck it. */

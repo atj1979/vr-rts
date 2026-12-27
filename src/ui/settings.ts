@@ -73,6 +73,8 @@ export function pickRandomMap(rng: () => number = Math.random): MapPreset {
   return skirmish[index] ?? skirmish[0];
 }
 
+export type HandLayout = 'left-kb' | 'right-kb';
+
 export interface GameSettings {
   /** Master SFX & ambient audio level, 0..1. */
   sfxVolume: number;
@@ -109,6 +111,10 @@ export interface GameSettings {
   mapSize: MapSize;
   /** Quest VR fixed foveated rendering (default ON for sharper center + faster edges). */
   foveatedRendering: boolean;
+  /** Ergonomic handedness preset: left-hand keyboard + right mouse (default) or opposite. */
+  handLayout: HandLayout;
+  /** Swap physical left and right mouse buttons (for left-hand mouse play). */
+  swapMouseButtons: boolean;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -134,6 +140,8 @@ export function defaultSettings(): GameSettings {
     musicTrack: 'auto',
     mapSize: 40,
     foveatedRendering: true,
+    handLayout: 'left-kb',
+    swapMouseButtons: false,
   };
 }
 
@@ -194,6 +202,8 @@ export function loadSettings(): GameSettings {
           ? (parsed.mapSize as MapSize)
           : fallback.mapSize,
       foveatedRendering: typeof parsed.foveatedRendering === 'boolean' ? parsed.foveatedRendering : fallback.foveatedRendering,
+      handLayout: parsed.handLayout === 'right-kb' ? 'right-kb' : 'left-kb',
+      swapMouseButtons: typeof parsed.swapMouseButtons === 'boolean' ? parsed.swapMouseButtons : fallback.swapMouseButtons,
     };
   } catch {
     return fallback;

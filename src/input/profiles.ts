@@ -34,7 +34,7 @@ export interface ControlsStore {
 }
 
 export const CONTEXTS: ContextId[] = ['battlefield', 'placement', 'menu', 'scene'];
-const STORAGE_KEY = 'glassreach.controls.v2';
+const STORAGE_KEY = 'glassreach.controls.v3';
 
 interface ExtraDefault {
   context: ContextId;
@@ -111,6 +111,18 @@ function keyName(code: string): string {
   if (code.startsWith('Arrow')) return code.slice(5);
   if (code === 'Space') return 'Space';
   if (code === 'Escape') return 'Esc';
+  if (code === 'Backspace') return 'Bksp';
+  if (code === 'Backquote') return '`';
+  if (code === 'Minus') return '-';
+  if (code === 'Equal') return '=';
+  if (code === 'BracketLeft') return '[';
+  if (code === 'BracketRight') return ']';
+  if (code === 'Backslash') return '\\';
+  if (code === 'Semicolon') return ';';
+  if (code === 'Quote') return "'";
+  if (code === 'Comma') return ',';
+  if (code === 'Period') return '.';
+  if (code === 'Slash') return '/';
   if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
   return code;
 }
@@ -264,12 +276,12 @@ export function loadControls(): ControlsStore {
 }
 
 export function builtinProfiles(): ControlProfile[] {
-  const layers = defaultLayers();
-  const handed = mirrorLayers(layers);
+  const layers = buildLayers(desktopPlay(), xrPlay(), 'KeyM');
+  const rightKb = buildLayers(desktopPlayRightHand(), mirrorBindings(xrPlay()), 'Backspace');
   const hands = handLayers(layers);
   return [
-    { id: 'default', name: 'Default', builtin: true, wrist: 'left', resetTo: 'default', layers },
-    { id: 'left-handed', name: 'Left-handed', builtin: true, wrist: 'right', resetTo: 'left-handed', layers: handed },
+    { id: 'default', name: 'Left KB · Right Mouse', builtin: true, wrist: 'left', resetTo: 'default', layers },
+    { id: 'left-handed', name: 'Right KB · Left Mouse', builtin: true, wrist: 'right', resetTo: 'left-handed', layers: rightKb },
     { id: 'hand-tracking', name: 'Hand-tracking', builtin: true, wrist: 'left', resetTo: 'hand-tracking', layers: hands },
   ];
 }
@@ -294,12 +306,8 @@ function cloneLayers(layers: Record<ContextId, Binding[]>): Record<ContextId, Bi
   };
 }
 
-function mirrorLayers(layers: Record<ContextId, Binding[]>): Record<ContextId, Binding[]> {
-  const cloned = cloneLayers(layers);
-  for (const context of CONTEXTS) {
-    cloned[context] = cloned[context].map((binding) => ({ action: binding.action, input: mirrorInput(binding.input) }));
-  }
-  return cloned;
+function mirrorBindings(bindings: Binding[]): Binding[] {
+  return bindings.map((binding) => ({ action: binding.action, input: mirrorInput(binding.input) }));
 }
 
 function mirrorInput(input: InputSource): InputSource {
@@ -331,8 +339,8 @@ function handLayers(layers: Record<ContextId, Binding[]>): Record<ContextId, Bin
   return cloned;
 }
 
-function defaultLayers(): Record<ContextId, Binding[]> {
-  const battlefield = [...desktopPlay(), ...xrPlay()];
+function buildLayers(desktop: Binding[], xr: Binding[], menuKey: string): Record<ContextId, Binding[]> {
+  const battlefield = [...desktop, ...xr];
   const drop = new Set(['select', 'select.add', 'select.box', 'select.box.add', 'command', 'pointer.use', 'menu.toggle']);
   const placement = battlefield.filter((binding) => {
     if (drop.has(binding.action)) return false;
@@ -343,7 +351,7 @@ function defaultLayers(): Record<ContextId, Binding[]> {
     return true;
   });
   placement.push(
-    { action: 'menu.toggle', input: { kind: 'key', code: 'KeyM', gesture: 'press' } },
+    { action: 'menu.toggle', input: { kind: 'key', code: menuKey, gesture: 'press' } },
     { action: 'build.confirm', input: { kind: 'mouse', button: 'left', gesture: 'click' } },
     { action: 'build.cancel', input: { kind: 'mouse', button: 'right', gesture: 'click' } },
     { action: 'build.cancel', input: { kind: 'key', code: 'Escape', gesture: 'press' } },
@@ -354,7 +362,7 @@ function defaultLayers(): Record<ContextId, Binding[]> {
   );
   const menu: Binding[] = [
     { action: 'menu.close', input: { kind: 'key', code: 'Escape', gesture: 'press' } },
-    { action: 'menu.close', input: { kind: 'key', code: 'KeyM', gesture: 'press' } },
+    { action: 'menu.close', input: { kind: 'key', code: menuKey, gesture: 'press' } },
     { action: 'menu.close', input: { kind: 'controller', hand: 'either', control: 'secondary', gesture: 'click' } },
     { action: 'menu.point', input: { kind: 'controller', hand: 'either', control: 'trigger', gesture: 'click' } },
     { action: 'menu.point', input: { kind: 'gesture', hand: 'either', gesture: 'pinch', phase: 'click' } },
@@ -392,6 +400,7 @@ function desktopPlay(): Binding[] {
     input: { kind: 'mouse', button, gesture, ...(shift ? { shift: true } : shift === false ? { shift: false } : {}) },
   });
   const bindings: Binding[] = [
+    // Left-hand keyboard + right-hand mouse ergonomic default (with non-conflicting legacy aliases)
     key('Digit1', 'slot.1'),
     key('Digit2', 'slot.2'),
     key('Digit3', 'slot.3'),
@@ -399,15 +408,20 @@ function desktopPlay(): Binding[] {
     key('Digit5', 'slot.5'),
     key('KeyB', 'build.menu'),
     key('KeyF', 'order.focus'),
+    key('KeyH', 'order.patrol'),
     key('KeyP', 'order.patrol'),
-    key('Pause', 'match.pause'),
     key('Space', 'match.pause', 'press', { shift: true }),
+    key('Pause', 'match.pause'),
     key('KeyT', 'train.drill'),
+    key('Digit6', 'drop.beacon'),
     key('KeyO', 'drop.beacon'),
     key('KeyY', 'camera.trench'),
+    key('KeyN', 'order.arc'),
     key('KeyU', 'order.arc'),
-    key('KeyK', 'doctrine.lever'),
     key('KeyR', 'doctrine.power'),
+    key('KeyR', 'doctrine.lever', 'press', { shift: true }),
+    key('KeyK', 'doctrine.lever'),
+    key('KeyB', 'tether.bridge', 'press', { shift: true }),
     key('KeyJ', 'tether.bridge'),
     key('Tab', 'level.focus'),
     key('KeyZ', 'group.smart.1'),
@@ -426,11 +440,14 @@ function desktopPlay(): Binding[] {
     key('ArrowRight', 'camera.pan.right', 'hold'),
     key('KeyQ', 'camera.orbit.left', 'hold'),
     key('KeyE', 'camera.orbit.right', 'hold'),
-    key('Space', 'camera.home'),
-    key('KeyL', 'alert.look'),
-    key('KeyG', 'table.tilt.step'),
+    key('KeyQ', 'table.tilt.near', 'hold', { shift: true }),
+    key('KeyE', 'table.tilt.far', 'hold', { shift: true }),
     key('BracketLeft', 'table.tilt.near', 'hold'),
     key('BracketRight', 'table.tilt.far', 'hold'),
+    key('Space', 'camera.home'),
+    key('Backquote', 'alert.look'),
+    key('KeyL', 'alert.look'),
+    key('KeyG', 'table.tilt.step'),
     key('KeyV', 'camera.reset'),
     key('Escape', 'menu.toggle'),
     key('KeyM', 'menu.toggle'),
@@ -448,6 +465,74 @@ function desktopPlay(): Binding[] {
     { action: 'camera.zoom.out', input: { kind: 'wheel', direction: 'down' } },
   ];
   return bindings;
+}
+
+/** Mirrored right-hand keyboard + left-hand mouse layout (zero key conflicts on the right half of QWERTY). */
+function desktopPlayRightHand(): Binding[] {
+  const key = (code: string, action: string, gesture: 'press' | 'hold' = 'press', mods: Partial<Pick<InputSource & { kind: 'key' }, 'ctrl' | 'shift' | 'alt'>> = {}): Binding => ({
+    action,
+    input: { kind: 'key', code, gesture, ...mods },
+  });
+  const mouse = (button: 'left' | 'right' | 'middle', gesture: 'click' | 'drag', action: string, shift?: boolean): Binding => ({
+    action,
+    input: { kind: 'mouse', button, gesture, ...(shift ? { shift: true } : shift === false ? { shift: false } : {}) },
+  });
+  return [
+    key('Digit7', 'slot.1'),
+    key('Digit8', 'slot.2'),
+    key('Digit9', 'slot.3'),
+    key('Digit0', 'slot.4'),
+    key('Minus', 'slot.5'),
+    key('KeyN', 'build.menu'),
+    key('KeyN', 'tether.bridge', 'press', { shift: true }),
+    key('KeyH', 'order.focus'),
+    key('Quote', 'order.patrol'),
+    key('Space', 'match.pause', 'press', { shift: true }),
+    key('Pause', 'match.pause'),
+    key('KeyP', 'train.drill'),
+    key('Digit6', 'drop.beacon'),
+    key('BracketLeft', 'camera.trench'),
+    key('BracketRight', 'order.arc'),
+    key('KeyY', 'doctrine.power'),
+    key('KeyY', 'doctrine.lever', 'press', { shift: true }),
+    key('Backslash', 'level.focus'),
+    key('Comma', 'group.smart.1'),
+    key('Period', 'group.smart.2'),
+    key('Slash', 'group.smart.3'),
+    key('Digit7', 'group.save.1', 'press', { ctrl: true }),
+    key('Digit8', 'group.save.2', 'press', { ctrl: true }),
+    key('Digit9', 'group.save.3', 'press', { ctrl: true }),
+    key('KeyI', 'camera.pan.forward', 'hold'),
+    key('KeyK', 'camera.pan.back', 'hold'),
+    key('KeyJ', 'camera.pan.left', 'hold'),
+    key('KeyL', 'camera.pan.right', 'hold'),
+    key('ArrowUp', 'camera.pan.forward', 'hold'),
+    key('ArrowDown', 'camera.pan.back', 'hold'),
+    key('ArrowLeft', 'camera.pan.left', 'hold'),
+    key('ArrowRight', 'camera.pan.right', 'hold'),
+    key('KeyU', 'camera.orbit.left', 'hold'),
+    key('KeyO', 'camera.orbit.right', 'hold'),
+    key('KeyU', 'table.tilt.near', 'hold', { shift: true }),
+    key('KeyO', 'table.tilt.far', 'hold', { shift: true }),
+    key('Space', 'camera.home'),
+    key('Equal', 'alert.look'),
+    key('Semicolon', 'table.tilt.step'),
+    key('KeyM', 'camera.reset'),
+    key('Escape', 'menu.toggle'),
+    key('Backspace', 'menu.toggle'),
+    key('ShiftRight', 'select.modifier', 'hold', { shift: true }),
+    key('ShiftLeft', 'select.modifier', 'hold', { shift: true }),
+    mouse('left', 'click', 'select', false),
+    mouse('left', 'click', 'select.add', true),
+    mouse('left', 'drag', 'select.box', false),
+    mouse('left', 'drag', 'select.box.add', true),
+    mouse('right', 'click', 'command'),
+    mouse('middle', 'drag', 'camera.orbit.pointer'),
+    mouse('right', 'drag', 'camera.pan.pointer', true),
+    { action: 'order.arc', input: { kind: 'mouse', button: 'right', gesture: 'drag', alt: true } },
+    { action: 'camera.zoom.in', input: { kind: 'wheel', direction: 'up' } },
+    { action: 'camera.zoom.out', input: { kind: 'wheel', direction: 'down' } },
+  ];
 }
 
 function xrPlay(): Binding[] {
