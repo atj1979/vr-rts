@@ -55,6 +55,17 @@ function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
+/** Pure hysteresis LOD resolver shared by environment landmarks, battlefield objects, and unit tests. */
+export function resolveLodNear(
+  distSq: number,
+  wasNear: boolean,
+  nearDist: number,
+  farDist: number,
+): boolean {
+  const limit = wasNear ? farDist : nearDist;
+  return distSq <= limit * limit;
+}
+
 /**
  * Pure geometry factory for each shard's hero landmark pair (`lod0` detailed + `lod1` silhouette)
  * plus optional glowing `accent` geometry. Safe to call in Node unit tests.
@@ -379,8 +390,15 @@ export class EnvironmentLayer {
   private lastScatterCount = 0;
   private lastLod0Count = 0;
   private lastLod1Count = 0;
+  private propLodState: Uint8Array = new Uint8Array(0);
+  private lodOverride: 'auto' | 'lod0' | 'lod1' = 'auto';
   private passthrough = false;
   private lastFocusKey = '';
+
+  setLodOverride(mode: 'auto' | 'lod0' | 'lod1'): void {
+    this.lodOverride = mode;
+    this.lodTimer = 1;
+  }
 
   private readonly scene: THREE.Scene;
 
@@ -535,6 +553,8 @@ export class EnvironmentLayer {
 
     // Hero landmarks (`lod0`, `lod1`, and glowing `accent`)
     const sites = sim.map.sites.props;
+    this.propLodState = new Uint8Array(sites.length);
+    this.propLodState.fill(1);
     if (sites.length > 0) {
       const geo = buildBiomeLandmarkPair(this.currentBiome);
       const meso = getBiomeMesoMaps(theme.groundStyle);
@@ -961,7 +981,13 @@ export class EnvironmentLayer {
       return;
     }
     const sites = sim.map.sites.props;
-    const thresholdSq = focusDist < 18 ? 30 * 30 : 20 * 20;
+    if (this.propLodState.length !== sites.length) {
+      this.propLodState = new Uint8Array(sites.length);
+      this.propLodState.fill(1);
+    }
+    const boost = focusDist < 18 ? 6 : 0;
+    const nearDist = 22 + boost;
+    const farDist = 27 + boost;
     let c0 = 0;
     let c1 = 0;
     for (let i = 0; i < sites.length; i++) {
@@ -969,7 +995,17 @@ export class EnvironmentLayer {
       const y = sim.sampleHeight(site.x, site.z);
       const dx = site.x - camMapPos.x;
       const dz = site.z - camMapPos.z;
-      const isNear = dx * dx + dz * dz <= thresholdSq;
+      const d2 = dx * dx + dz * dz;
+      let isNear: boolean;
+      if (this.lodOverride === 'lod0') {
+        isNear = true;
+      } else if (this.lodOverride === 'lod1') {
+        isNear = false;
+      } else {
+        const wasNear = this.propLodState[i] === 0;
+        isNear = resolveLodNear(d2, wasNear, nearDist, farDist);
+      }
+      this.propLodState[i] = isNear ? 0 : 1;
       _pos.set(site.x, y, site.z);
       _quat.setFromAxisAngle(_up, site.rot);
       _scale.setScalar(site.scale);

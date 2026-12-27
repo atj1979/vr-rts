@@ -153,8 +153,25 @@ export class FrontMenu {
   setVisible(on: boolean): void {
     this.root.classList.toggle('hidden', !on);
     this.group.visible = on;
-    if (!on) return;
+    if (!on) {
+      this.unloadVr();
+      return;
+    }
     this.render();
+  }
+
+  /** Dispose and remove all 3D VR button meshes/textures when the menu is closed. */
+  unloadVr(): void {
+    for (const btn of this.buttons) {
+      this.group.remove(btn);
+      const mesh = btn as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+    }
+    this.buttons.length = 0;
+    this.pokedButtons.clear();
   }
 
   setView(next: FrontMenuView): void {

@@ -30,6 +30,7 @@ export class DevToolsMenu {
   onGallery: () => void = () => {};
   onMatch: (opts: DevMatchOptions) => void = () => {};
   onStressLab: () => void = () => {};
+  onLodLab: () => void = () => {};
   onBack: () => void = () => {};
 
   sandbox: DevSandboxOptions = { freeplay: false, skipIntro: false };
@@ -60,13 +61,29 @@ export class DevToolsMenu {
 
     this.bindDom();
     this.group.name = 'dev-tools-vr';
-    this.buildVrBoard();
     this.group.visible = false;
   }
 
   setVisible(on: boolean, presenting = false): void {
     this.root.classList.toggle('hidden', !on || presenting);
     this.group.visible = on;
+    if (on) {
+      if (this.vrButtons.length === 0) this.buildVrBoard();
+    } else {
+      this.unloadVr();
+    }
+  }
+
+  /** Dispose and remove all 3D VR board meshes/textures while Dev Tools is closed. */
+  unloadVr(): void {
+    for (const b of this.vrButtons) {
+      this.group.remove(b.mesh);
+      b.mesh.geometry?.dispose();
+      const mat = b.mesh.material as THREE.MeshStandardMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+    }
+    this.vrButtons.length = 0;
   }
 
   poke(pointers: readonly XrPointer[]): void {
@@ -147,6 +164,7 @@ export class DevToolsMenu {
             <div class="dev-btn-row">
               <button type="button" class="primary" id="dev-launch-match" data-testid="dev-launch-match">Launch debug skirmish</button>
               <button type="button" id="dev-stress-lab" data-testid="dev-stress-lab">Stress Test Lab (512×512)</button>
+              <button type="button" id="dev-lod-lab" data-testid="dev-lod-lab">LOD Inspector Lab</button>
             </div>
           </div>
         </section>
@@ -176,6 +194,9 @@ export class DevToolsMenu {
     });
     this.root.querySelector('#dev-stress-lab')?.addEventListener('click', () => {
       this.onStressLab();
+    });
+    this.root.querySelector('#dev-lod-lab')?.addEventListener('click', () => {
+      this.onLodLab();
     });
   }
 
@@ -216,6 +237,10 @@ export class DevToolsMenu {
       this.onStressLab();
       return;
     }
+    if (id === 'lod-lab') {
+      this.onLodLab();
+      return;
+    }
     if (id === 'menu') {
       this.onBack();
     }
@@ -239,6 +264,7 @@ export class DevToolsMenu {
       { id: 'freeplay', label: 'Free-play: OFF', color: '#7ef0e4' },
       { id: 'debug-match', label: 'Debug skirmish', color: '#ff9adf' },
       { id: 'stress-lab', label: 'Stress Lab (512)', color: '#ffe066' },
+      { id: 'lod-lab', label: 'LOD Inspector', color: '#7dff9b' },
       { id: 'menu', label: 'Main menu', color: '#e39b3a' },
     ];
     actions.forEach((act, i) => {

@@ -43,15 +43,24 @@ import { skinForOwner } from '../theme/frontier.ts';
 import { Phase2Fx } from './phase2fx.ts';
 import { Phase3Fx } from './phase3fx.ts';
 import { Phase4Fx } from './phase4fx.ts';
-import { EnvironmentLayer } from './environment.ts';
+import { EnvironmentLayer, resolveLodNear } from './environment.ts';
 import { attachMicroDetail, getBiomeMesoMaps, setDetailTableScale } from './detail-maps.ts';
 import type { MapPoint } from '../sim/phase2.ts';
 
 const MAX = 256;
-const SKINNED_CAP = 72;
+const SKINNED_CAP_DESKTOP = 48;
+const SKINNED_CAP_VR = 18;
+const UNIT_SKIN_DIST_DESKTOP = 44;
+const UNIT_SKIN_DIST_VR = 26;
+const LOD_NEAR_DIST_DESKTOP = 26;
+const LOD_FAR_DIST_DESKTOP = 31;
+const LOD_NEAR_DIST_VR = 20;
+const LOD_FAR_DIST_VR = 25;
 const TERRAIN_CHUNK = 64;
 const TERRAIN_LOD0_DIST = 96;
 const TERRAIN_LOD1_DIST = 116;
+const TERRAIN_LOD0_DIST_VR = 64;
+const TERRAIN_LOD1_DIST_VR = 80;
 const MAX_LOD0_BUILDS_PER_FRAME = 2;
 
 interface TerrainChunk {
@@ -388,6 +397,7 @@ export class Battlefield {
   private lodTimer = 1;
   private lod0Buildings = 0;
   private lod1Buildings = 0;
+  private lodOverride: 'auto' | 'lod0' | 'lod1' = 'auto';
   private readonly _camWorldPos = new THREE.Vector3();
   private readonly _camMapPos = new THREE.Vector3(20, 22, 38);
   private readonly _camForward = new THREE.Vector3();
@@ -810,9 +820,18 @@ export class Battlefield {
     };
   }
 
+  setLodOverride(mode: 'auto' | 'lod0' | 'lod1'): void {
+    this.lodOverride = mode;
+    this.env.setLodOverride(mode);
+    this.lodTimer = 1;
+  }
+
   setVr(vr: boolean): void {
     this.vr = vr;
-    if (this.rimMinimapGroup) this.rimMinimapGroup.visible = vr;
+    if (this.rimMinimapGroup) {
+      this.rimMinimapGroup.visible = vr && this.sim.map.w <= 64 && this.sim.map.h <= 64;
+    }
+    this.lodTimer = 1;
     for (const batch of this.batches.values()) {
       for (const slot of batch.skinnedById.values()) this.applyLod(slot.root);
       for (const slot of batch.skinnedPool) this.applyLod(slot.root);
@@ -1941,30 +1960,33 @@ export class Battlefield {
   }
 
   private updateDistanceLod(focusDist: number): void {
-    const baseDist = this.vr ? 22 : 30;
-    const threshold = focusDist < 18 ? 32 : baseDist;
-    const threshSq = threshold * threshold;
+    const boost = focusDist < 18 ? 6 : 0;
+    const nearDist = (this.vr ? LOD_NEAR_DIST_VR : LOD_NEAR_DIST_DESKTOP) + boost;
+    const farDist = (this.vr ? LOD_FAR_DIST_VR : LOD_FAR_DIST_DESKTOP) + boost;
+    const evalNear = (obj: THREE.Object3D): boolean => {
+      if (this.lodOverride === 'lod0') return true;
+      if (this.lodOverride === 'lod1') return false;
+      const dx = obj.position.x - this._camMapPos.x;
+      const dy = obj.position.y - this._camMapPos.y;
+      const dz = obj.position.z - this._camMapPos.z;
+      const wasNear = obj.userData._lodNear !== false;
+      return resolveLodNear(dx * dx + dy * dy + dz * dz, wasNear, nearDist, farDist);
+    };
     let b0 = 0;
     let b1 = 0;
     for (const group of this.buildings.values()) {
-      const dx = group.position.x - this._camMapPos.x;
-      const dz = group.position.z - this._camMapPos.z;
-      const near = !this.vr || focusDist < 18 || dx * dx + dz * dz <= threshSq;
+      const near = evalNear(group);
       this.applyLodNear(group, near);
       if (near) b0++;
       else b1++;
     }
     for (const group of this.featureMeshes.values()) {
-      const dx = group.position.x - this._camMapPos.x;
-      const dz = group.position.z - this._camMapPos.z;
-      const near = !this.vr || focusDist < 18 || dx * dx + dz * dz <= threshSq;
+      const near = evalNear(group);
       this.applyLodNear(group, near);
     }
     for (const batch of this.batches.values()) {
       for (const slot of batch.skinnedById.values()) {
-        const dx = slot.root.position.x - this._camMapPos.x;
-        const dz = slot.root.position.z - this._camMapPos.z;
-        const near = !this.vr || focusDist < 18 || dx * dx + dz * dz <= threshSq;
+        const near = evalNear(slot.root);
         this.applyLodNear(slot.root, near);
       }
     }
@@ -1977,8 +1999,10 @@ export class Battlefield {
     if (this.terrainChunks.length === 0) return;
     const camX = this._camMapPos.x;
     const camZ = this._camMapPos.z;
-    const lod0Sq = TERRAIN_LOD0_DIST * TERRAIN_LOD0_DIST;
-    const lod1Sq = TERRAIN_LOD1_DIST * TERRAIN_LOD1_DIST;
+    const lod0Dist = this.vr ? TERRAIN_LOD0_DIST_VR : TERRAIN_LOD0_DIST;
+    const lod1Dist = this.vr ? TERRAIN_LOD1_DIST_VR : TERRAIN_LOD1_DIST;
+    const lod0Sq = lod0Dist * lod0Dist;
+    const lod1Sq = lod1Dist * lod1Dist;
     let built = 0;
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const ch = this.terrainChunks[i];
@@ -2162,6 +2186,7 @@ export class Battlefield {
     this.coachMesh.position.set(0, 1.7, h / 2 + 0.85);
     if (this.rimMinimapGroup) {
       this.rimMinimapGroup.position.set(w / 2 - 4.2, 0.42, h / 2 + 4.3);
+      this.rimMinimapGroup.visible = this.vr && w <= 64 && h <= 64;
     }
     if (this.dressedW !== w || this.dressedH !== h) {
       this.dressTable(w, h);
@@ -2169,7 +2194,7 @@ export class Battlefield {
     const theme = BIOME_THEMES[this.sim.map.mapId];
     if (this.plinthMat) this.plinthMat.color.set(theme.plinthColor);
     if (this.obeliskSocketMat) this.obeliskSocketMat.color.set(theme.underHullColor);
-    if (this.chamberGlassMat) this.chamberGlassMat.color.set(theme.waterColor ?? theme.plinthColor).lerp(new THREE.Color('#243850'), 0.45);
+    if (this.chamberGlassMat) this.chamberGlassMat.color.set(theme.waterColor ?? theme.plinthColor).lerp(new THREE.Color('#4b7499'), 0.45);
     if (this.chamberTrimMat) this.chamberTrimMat.color.set(theme.propAccent);
     this.syncTrimMaterial(theme.lipColor);
 
@@ -2534,16 +2559,36 @@ export class Battlefield {
       const batch = this.batches.get(kind);
       if (!batch) continue;
       const count = Math.min(list.length, MAX);
-      // On Quest VR, switch large unit crowds (>14 of a kind) to the 1-draw-call GPU-instanced LOD1 mesh.
-      const fullInstanced = !batch.asset.skinnedTemplate || (this.vr && count > 14 && !!batch.asset.geometry);
-      const hybridOverflow = !fullInstanced && count > SKINNED_CAP && !!batch.asset.geometry;
-      if (hybridOverflow) {
-        const cx = this._camMapPos.x;
-        const cz = this._camMapPos.z;
-        list.sort((a, b) => (a.x - cx) ** 2 + (a.z - cz) ** 2 - ((b.x - cx) ** 2 + (b.z - cz) ** 2));
+      // Smooth per-unit distance-based hybrid instancing: nearest units stay SkinnedMesh; distant units render via GPU InstancedMesh (LOD1).
+      const hasSkinned = !!batch.asset.skinnedTemplate;
+      const canInstance = !!batch.asset.geometry;
+      const skinnedCap = this.vr ? SKINNED_CAP_VR : SKINNED_CAP_DESKTOP;
+      const skinDist = this.vr ? UNIT_SKIN_DIST_VR : UNIT_SKIN_DIST_DESKTOP;
+      const skinDistSq = skinDist * skinDist;
+      const cx = this._camMapPos.x;
+      const cz = this._camMapPos.z;
+      let skinnedCount = 0;
+      if (hasSkinned) {
+        if (canInstance) {
+          list.sort((a, b) => (a.x - cx) ** 2 + (a.z - cz) ** 2 - ((b.x - cx) ** 2 + (b.z - cz) ** 2));
+          const maxSkin = Math.min(count, skinnedCap);
+          if (this.lodOverride === 'lod0') {
+            skinnedCount = maxSkin;
+          } else if (this.lodOverride === 'lod1') {
+            skinnedCount = 0;
+          } else {
+            while (skinnedCount < maxSkin) {
+              const u = list[skinnedCount];
+              const d2 = (u.x - cx) ** 2 + (u.z - cz) ** 2;
+              if (d2 > skinDistSq) break;
+              skinnedCount++;
+            }
+          }
+        } else {
+          skinnedCount = Math.min(count, skinnedCap);
+        }
       }
-      const skinnedCount = fullInstanced ? 0 : Math.min(count, SKINNED_CAP);
-      if (!fullInstanced) {
+      if (skinnedCount > 0) {
         this.syncSkinned(batch, list, skinnedCount, dt, selected);
       } else if (batch.skinnedById.size > 0) {
         for (const slot of batch.skinnedById.values()) {
@@ -2555,7 +2600,7 @@ export class Battlefield {
         }
         batch.skinnedById.clear();
       }
-      const instancedCount = fullInstanced ? count : hybridOverflow ? count - skinnedCount : 0;
+      const instancedCount = canInstance ? count - skinnedCount : 0;
       batch.mesh.count = instancedCount;
       for (let i = 0; i < count; i++) {
         const unit = list[i];
@@ -2574,9 +2619,9 @@ export class Battlefield {
         const s = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
         _scale.setScalar(s);
         _matrix.compose(_pos, _quat, _scale);
-        const drawInstanced = fullInstanced || (hybridOverflow && i >= skinnedCount);
+        const drawInstanced = canInstance && i >= skinnedCount;
         if (drawInstanced) {
-          const dst = fullInstanced ? i : i - skinnedCount;
+          const dst = i - skinnedCount;
           batch.mesh.setMatrixAt(dst, _matrix);
           const frac = unit.hpMax > 0 ? unit.hp / unit.hpMax : 1;
           const kiln = this.sim.kilnOf(unit.owner);
@@ -2741,7 +2786,7 @@ export class Battlefield {
   private syncSkinned(batch: UnitBatch, list: Unit[], count: number, dt: number, selected: ReadonlySet<number>): void {
     const template = batch.asset.skinnedTemplate;
     if (!template) return;
-    const cap = SKINNED_CAP;
+    const cap = this.vr ? SKINNED_CAP_VR : SKINNED_CAP_DESKTOP;
     const activeCount = Math.min(count, cap);
     const wanted = this.wantedSkinned;
     wanted.clear();
@@ -4307,12 +4352,12 @@ export class Battlefield {
   private buildCommandChamber(): THREE.Group {
     const group = new THREE.Group();
     group.name = 'command-chamber';
-    const stone = new THREE.MeshStandardMaterial({ color: '#1b1f28', roughness: 0.9, metalness: 0.12 });
-    const brass = new THREE.MeshStandardMaterial({ color: '#b48a44', roughness: 0.36, metalness: 0.78 });
+    const stone = new THREE.MeshStandardMaterial({ color: '#495466', roughness: 0.85, metalness: 0.12 });
+    const brass = new THREE.MeshStandardMaterial({ color: '#cfa156', roughness: 0.34, metalness: 0.72 });
     const glassMat = new THREE.MeshBasicMaterial({
-      color: '#1e324a',
+      color: '#4b7499',
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.16,
       side: THREE.FrontSide,
       depthWrite: false,
     });

@@ -92,6 +92,7 @@ import {
   type MapPreset,
 } from './ui/settings.ts';
 import type { Gallery } from './gallery/showroom.ts';
+import type { LodLab } from './ui/lod-lab.ts';
 import './globals.ts';
 
 const _worldRay = new THREE.Ray();
@@ -104,6 +105,8 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _ear = new THREE.Vector3();
 const _earForward = new THREE.Vector3();
 const _earUp = new THREE.Vector3();
+const _vrPivot = new THREE.Vector3();
+const _vrRight = new THREE.Vector3();
 
 export async function boot(root: HTMLElement): Promise<void> {
   const canvas = document.createElement('canvas');
@@ -115,33 +118,34 @@ export async function boot(root: HTMLElement): Promise<void> {
   renderer.setClearColor('#12151c', 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.18;
   renderer.xr.enabled = true;
   renderer.xr.setFramebufferScaleFactor(1);
   renderer.xr.setReferenceSpaceType('local-floor');
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#12151c');
-  scene.fog = new THREE.Fog('#12151c', 7, 18);
-  const hemi = new THREE.HemisphereLight('#d7e6ff', '#6d5a44', 1.15);
+  scene.background = new THREE.Color('#2b405c');
+  scene.fog = new THREE.Fog('#2b405c', 14, 42);
+  const hemi = new THREE.HemisphereLight('#eef5ff', '#8f7e68', 1.48);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#fff3df', 1.55);
+  const sun = new THREE.DirectionalLight('#fff5e0', 1.85);
   sun.position.set(6, 10, 3);
   scene.add(sun);
-  const rim = new THREE.DirectionalLight('#66d8e4', 0.62);
+  const rim = new THREE.DirectionalLight('#7be8f2', 0.78);
   rim.position.set(-6, 4.5, -3);
   scene.add(rim);
   const applyBiomeAtmosphere = (mapId: MapId | null, mapSpan = 40) => {
     if (!mapId) {
-      scene.background = new THREE.Color('#121822');
-      scene.fog = new THREE.Fog('#121822', 9, 22);
-      hemi.color.set('#d7e6ff');
-      hemi.groundColor.set('#6d5a44');
-      sun.color.set('#fff3df');
-      sun.intensity = 1.55;
+      scene.background = new THREE.Color('#345072');
+      scene.fog = new THREE.Fog('#345072', 16, 48);
+      hemi.color.set('#eef5ff');
+      hemi.groundColor.set('#8f7e68');
+      hemi.intensity = 1.48;
+      sun.color.set('#fff5e0');
+      sun.intensity = 1.85;
       sun.position.set(6, 10, 3);
-      rim.color.set('#66d8e4');
-      rim.intensity = 0.6;
+      rim.color.set('#7be8f2');
+      rim.intensity = 0.78;
       rim.position.set(-6, 4.5, -3);
       return;
     }
@@ -149,10 +153,11 @@ export async function boot(root: HTMLElement): Promise<void> {
     scene.background = new THREE.Color(theme.bgHex);
     const fogScale = mapSpan > 40 ? Math.max(1.5, (mapSpan / 40) * 0.45) : 1;
     if (!arSession || !renderer.xr.isPresenting) {
-      scene.fog = new THREE.Fog(theme.bgHex, 8 * fogScale, 22 * fogScale);
+      scene.fog = new THREE.Fog(theme.bgHex, 14 * fogScale, 42 * fogScale);
     }
     hemi.color.set(theme.hemiSky);
     hemi.groundColor.set(theme.hemiGround);
+    hemi.intensity = 1.48;
     sun.color.set(theme.sunColor);
     sun.intensity = theme.sunIntensity;
     sun.position.set(...theme.sunPos);
@@ -163,7 +168,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(5, 48),
-    new THREE.MeshStandardMaterial({ color: '#191c22', roughness: 1, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ color: '#3c4758', roughness: 0.92, metalness: 0 }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.name = 'room-floor';
@@ -318,6 +323,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   let gallery: Gallery | null = null;
   let galleryPromise: Promise<Gallery> | null = null;
+  let lodLab: LodLab | null = null;
+  let lodLabPromise: Promise<LodLab> | null = null;
   const front = new FrontMenu(root, settings);
   scene.add(front.group);
   sfx.setOutput(settings.sfxVolume, settings.muted);
@@ -360,7 +367,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   sandboxChrome.innerHTML = `<button type="button" id="sandbox-dev" data-testid="sandbox-dev">Dev tools</button><button type="button" id="sandbox-menu" data-testid="sandbox-menu">Main menu</button><span class="gallery-hint">Esc · end drill · Enter · start / return</span>`;
   root.appendChild(sandboxChrome);
 
-  type AppMode = 'menu' | 'match' | 'dev' | 'gallery' | 'sandbox';
+  type AppMode = 'menu' | 'match' | 'dev' | 'gallery' | 'sandbox' | 'lod';
   const params = new URLSearchParams(location.search);
   const trainParam = params.get('train');
   const devRoute = params.has('dev') || location.hash === '#/dev' || /\/dev(?:\/index\.html)?\/?$/.test(location.pathname);
@@ -373,21 +380,24 @@ export async function boot(root: HTMLElement): Promise<void> {
     stressLab.setActive(false, renderer.xr.isPresenting);
     applyMode('dev');
   };
-  let mode: AppMode = params.has('gallery')
-    ? 'gallery'
-    : devRoute
-      ? 'dev'
-      : trainParam
-        ? 'sandbox'
-        : params.has('stress') || params.has('match') || params.has('harness')
-          ? 'match'
-          : 'menu';
+  let mode: AppMode = params.has('lod')
+    ? 'lod'
+    : params.has('gallery')
+      ? 'gallery'
+      : devRoute
+        ? 'dev'
+        : trainParam
+          ? 'sandbox'
+          : params.has('stress') || params.has('match') || params.has('harness')
+            ? 'match'
+            : 'menu';
 
   const syncChrome = () => {
     const presenting = renderer.xr.isPresenting;
     galleryChrome.classList.toggle('hidden', mode !== 'gallery' || presenting);
     sandboxChrome.classList.toggle('hidden', mode !== 'sandbox' || presenting);
     devMenu?.setVisible(mode === 'dev', presenting);
+    if (stressLab.active) stressLab.setActive(mode === 'match', presenting);
   };
 
   const launchStressLab = () => {
@@ -433,6 +443,9 @@ export async function boot(root: HTMLElement): Promise<void> {
         instance.onStressLab = () => {
           launchStressLab();
         };
+        instance.onLodLab = () => {
+          applyMode('lod');
+        };
         instance.setVisible(mode === 'dev', renderer.xr.isPresenting);
         devMenu = instance;
         return instance;
@@ -455,10 +468,25 @@ export async function boot(root: HTMLElement): Promise<void> {
     return galleryPromise;
   };
 
+  const ensureLodLab = async (): Promise<LodLab> => {
+    if (lodLab) return lodLab;
+    if (!lodLabPromise) {
+      lodLabPromise = import('./ui/lod-lab.ts').then(({ LodLab: LodLabClass }) => {
+        const instance = new LodLabClass(root, scene, assets, camera);
+        instance.onBack = () => applyMode('dev');
+        instance.setVisible(mode === 'lod', renderer.xr.isPresenting);
+        lodLab = instance;
+        return instance;
+      });
+    }
+    return lodLabPromise;
+  };
+
   let arSession = false;
 
   const applyMode = (next: AppMode) => {
     mode = next;
+    if (next !== 'menu' && controls.open) controls.close();
     if (next !== 'match') {
       sfx.setTension(0);
       if (stressLab.active) stressLab.setActive(false, renderer.xr.isPresenting);
@@ -466,13 +494,15 @@ export async function boot(root: HTMLElement): Promise<void> {
     controls.inMatch = next === 'match';
     const inMatchDrill = next === 'match' && session.drilling;
     view.table.visible = next === 'match' && !session.drilling;
-    floor.visible = next !== 'gallery' && (next !== 'match' || renderer.xr.isPresenting);
+    floor.visible = next !== 'gallery' && next !== 'lod' && (next !== 'match' || (renderer.xr.isPresenting && session.mapSpan <= 40));
     hud.root.style.display = next === 'match' || next === 'sandbox' ? '' : 'none';
     hud.setSandbox(next === 'sandbox');
     front.setVisible(next === 'menu');
     if (next === 'gallery' && !gallery) void ensureGallery();
     if (next === 'dev' && !devMenu) void ensureDevMenu();
+    if (next === 'lod' && !lodLab) void ensureLodLab();
     gallery?.setVisible(next === 'gallery');
+    lodLab?.setVisible(next === 'lod', renderer.xr.isPresenting);
     desktop.enabled = next === 'match' || next === 'sandbox';
     xr.grabEnabled = next === 'match' && !inMatchDrill;
     xr.panelEnabled = next === 'match' && !inMatchDrill;
@@ -487,15 +517,19 @@ export async function boot(root: HTMLElement): Promise<void> {
       view.setPassthrough(false);
       renderer.setClearAlpha(1);
       applyBiomeAtmosphere(session.mapId, session.mapSpan);
-    } else if (next === 'gallery') {
+    } else if (next === 'gallery' || next === 'lod') {
       view.setPassthrough(false);
       renderer.setClearAlpha(1);
       applyBiomeAtmosphere(null);
+      if (next === 'lod') {
+        scene.background = new THREE.Color('#4b6788');
+        scene.fog = new THREE.Fog('#4b6788', 22, 60);
+      }
     } else {
       view.setPassthrough(false);
       renderer.setClearAlpha(1);
-      scene.background = new THREE.Color('#121822');
-      scene.fog = new THREE.Fog('#121822', 8, 22);
+      scene.background = new THREE.Color('#2b405c');
+      scene.fog = new THREE.Fog('#2b405c', 14, 42);
     }
     if ((next === 'menu' || next === 'dev') && !renderer.xr.isPresenting) {
       camera.position.set(0, 1.55, 0.55);
@@ -633,10 +667,13 @@ export async function boot(root: HTMLElement): Promise<void> {
       ev.preventDefault();
       return;
     }
-    if ((mode === 'gallery' || mode === 'dev') && ev.code === 'Escape') {
+    if ((mode === 'gallery' || mode === 'dev' || mode === 'lod') && ev.code === 'Escape') {
       ev.preventDefault();
-      front.setView('home');
-      applyMode('menu');
+      if (mode === 'lod') applyMode('dev');
+      else {
+        front.setView('home');
+        applyMode('menu');
+      }
     }
   });
   window.addEventListener('hashchange', () => {
@@ -718,6 +755,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     if (params.has('paused')) session.holdMatch();
     if (mode === 'gallery') await ensureGallery();
     if (mode === 'dev') await ensureDevMenu();
+    if (mode === 'lod') await ensureLodLab();
     applyMode(mode);
   }
 
@@ -824,9 +862,11 @@ export async function boot(root: HTMLElement): Promise<void> {
       view.setPassthrough(true);
       renderer.setClearAlpha(0);
     } else if (mode === 'match') {
-      floor.visible = true;
+      floor.visible = session.mapSpan <= 40;
       view.setPassthrough(false);
+      if (session.mapSpan > 40) session.focusStartBaseVr();
     }
+    if (stressLab.active) stressLab.resetVrPosition();
     syncChrome();
     sfx.resume();
   });
@@ -834,12 +874,17 @@ export async function boot(root: HTMLElement): Promise<void> {
     arSession = false;
     renderer.setClearAlpha(1);
     view.setPassthrough(false);
-    floor.visible = mode !== 'gallery' && mode !== 'match';
+    floor.visible = mode !== 'gallery' && mode !== 'lod' && mode !== 'match';
     if (mode === 'match') applyBiomeAtmosphere(session.mapId, session.mapSpan);
-    else if (mode === 'gallery') applyBiomeAtmosphere(null);
-    else {
-      scene.background = new THREE.Color('#12151c');
-      scene.fog = new THREE.Fog('#12151c', 7, 18);
+    else if (mode === 'gallery' || mode === 'lod') {
+      applyBiomeAtmosphere(null);
+      if (mode === 'lod') {
+        scene.background = new THREE.Color('#4b6788');
+        scene.fog = new THREE.Fog('#4b6788', 22, 60);
+      }
+    } else {
+      scene.background = new THREE.Color('#2b405c');
+      scene.fog = new THREE.Fog('#2b405c', 14, 42);
     }
     hud.setVr(false);
     view.setVr(false);
@@ -892,6 +937,11 @@ export async function boot(root: HTMLElement): Promise<void> {
 
   window.__glassreach = {
     getState: () => {
+      if (mode === 'lod') {
+        return lodLab
+          ? { fps: fps.currentFps, perf: fps.summary, ...lodLab.getState(renderer.xr.isPresenting) }
+          : { mode: 'loading', fps: fps.currentFps, perf: fps.summary, presenting: renderer.xr.isPresenting };
+      }
       if (mode === 'gallery') {
         return gallery
           ? { fps: fps.currentFps, perf: fps.summary, ...gallery.getState(renderer.xr.isPresenting) }
@@ -981,9 +1031,11 @@ export async function boot(root: HTMLElement): Promise<void> {
           camera.lookAt(0, 1.25, -1.25);
         }
         devMenu?.poke(xr.pointers);
+      } else if (mode === 'lod') {
+        lodLab?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
       } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
-    view.setChamberVisible(mode === 'match' && renderer.xr.isPresenting && !training?.active && !arSession && !session.inTrench);
+    view.setChamberVisible(mode === 'match' && renderer.xr.isPresenting && !training?.active && !arSession && !session.inTrench && session.mapSpan <= 40);
     view.setBackdropVisible((mode === 'match' || mode === 'menu') && !training?.active && !arSession);
     if (vrDiveT < 1) {
       vrDiveT = Math.min(1, vrDiveT + dt / 0.28);
@@ -2510,11 +2562,35 @@ class Match {
     if (!this.arcArmed && (touch.panX !== 0 || touch.panY !== 0)) this.desktop.panByPixels(touch.panX, touch.panY);
   }
 
+  /** Compute the tabletop pivot point directly in front of the player's HMD for natural VR rotate/zoom. */
+  private vrGazePivot(): THREE.Vector3 {
+    const head = this.renderer.xr.getCamera();
+    head.getWorldPosition(_ear);
+    head.getWorldDirection(_earForward);
+    _earForward.y = 0;
+    if (_earForward.lengthSq() < 1e-4) _earForward.set(0, 0, -1);
+    else _earForward.normalize();
+    _vrPivot.set(_ear.x + _earForward.x * 0.65, this.view.table.position.y, _ear.z + _earForward.z * 0.65);
+    return _vrPivot;
+  }
+
   private viewMove(pulse: ActionPulse, forward: number, strafe: number): void {
     if (this.context() === 'menu') return;
     const scale = pulse.value ?? 1;
     if (this.renderer.xr.isPresenting) {
-      this.slideTable(strafe * 0.45 * this.dt * scale, -forward * 0.45 * this.dt * scale);
+      const head = this.renderer.xr.getCamera();
+      head.getWorldDirection(_earForward);
+      _earForward.y = 0;
+      if (_earForward.lengthSq() < 1e-4) _earForward.set(0, 0, -1);
+      else _earForward.normalize();
+      _vrRight.crossVectors(_earForward, _up).normalize();
+      const speed = THREE.MathUtils.clamp(0.06 / Math.max(0.003, this.view.table.scale.x), 0.9, 3.2) * this.desktop.panSpeed;
+      const moveF = forward * speed * this.dt * scale;
+      const moveS = strafe * speed * this.dt * scale;
+      this.slideTable(
+        -_earForward.x * moveF - _vrRight.x * moveS,
+        -_earForward.z * moveF - _vrRight.z * moveS,
+      );
       return;
     }
     this.desktop.pan(forward * scale, strafe * scale, this.dt);
@@ -2533,8 +2609,15 @@ class Match {
     const magnitude = raw > 2 ? raw * 0.001 : raw * this.dt * 0.85;
     if (this.renderer.xr.isPresenting) {
       const max = this.trenchOn ? 0.22 : 0.09;
-      const next = THREE.MathUtils.clamp(this.view.table.scale.x * Math.exp(sign * magnitude), 0.012, max);
-      this.view.table.scale.setScalar(next);
+      const prevScale = this.view.table.scale.x;
+      const next = THREE.MathUtils.clamp(prevScale * Math.exp(sign * magnitude), this.xr.minScale, max);
+      const ratio = next / prevScale;
+      if (Math.abs(ratio - 1) > 1e-5) {
+        const pivot = this.vrGazePivot();
+        _proj.copy(this.view.table.position).sub(pivot).multiplyScalar(ratio);
+        this.view.table.position.copy(pivot).add(_proj);
+        this.view.table.scale.setScalar(next);
+      }
       return;
     }
     this.desktop.zoom(Math.exp(sign * magnitude));
@@ -2598,13 +2681,21 @@ class Match {
       if (Math.abs(this.snapAccum) >= threshold) {
         const dir = this.snapAccum > 0 ? 1 : -1;
         this.snapAccum = 0;
+        const pivot = this.vrGazePivot();
         _yaw.setFromAxisAngle(_up, dir * stepRad);
+        _proj.copy(this.view.table.position).sub(pivot).applyQuaternion(_yaw);
+        this.view.table.position.copy(pivot).add(_proj);
         this.view.table.quaternion.premultiply(_yaw);
         this.feel('select');
       }
       return;
     }
+    const pivot = this.renderer.xr.isPresenting ? this.vrGazePivot() : null;
     _yaw.setFromAxisAngle(_up, yaw);
+    if (pivot) {
+      _proj.copy(this.view.table.position).sub(pivot).applyQuaternion(_yaw);
+      this.view.table.position.copy(pivot).add(_proj);
+    }
     this.view.table.quaternion.premultiply(_yaw);
   }
 
@@ -2623,7 +2714,9 @@ class Match {
     const size = mapSize ?? (mapId === 'grand-frontier' ? 512 : this.mapSize);
     this.mapSize = size;
     this.sim = new Simulation(seed, mapId, this.boardTwist, size, size);
-    this.desktop.maxDist = Math.max(4.4, Math.max(this.sim.map.w, this.sim.map.h) * 0.04 * 1.35);
+    const maxDim = Math.max(this.sim.map.w, this.sim.map.h);
+    this.desktop.maxDist = Math.max(4.4, maxDim * 0.04 * 1.35);
+    this.xr.minScale = Math.min(0.012, 1.4 / maxDim);
     this.sim.rival = this.rival;
     this.sim.playerFaction = this.playerFaction;
     this.sim.stressMode = this.stressMode;
@@ -2671,9 +2764,11 @@ class Match {
       if (this.stressMode) {
         this.focusMap(f.x + 22, f.z + 22);
         this.desktop.dist = 2.8;
+        if (this.renderer.xr.isPresenting) this.bringToGaze(f.x + 22, f.z + 22);
       } else {
         this.focusMap(f.x + 1.5, f.z + 1.5);
         this.desktop.dist = 1.9;
+        if (this.renderer.xr.isPresenting) this.bringToGaze(f.x + 1.5, f.z + 1.5);
       }
     }
     this.sfx.select(); this.feel('select');
@@ -3976,13 +4071,26 @@ class Match {
     }
   }
 
-  /** Slide the table so a map cell sits at the default gaze point. The head stays put. */
+  focusStartBaseVr(): void {
+    const f = this.sim.map.sites.playerFoundry;
+    if (this.stressMode) this.bringToGaze(f.x + 22, f.z + 22);
+    else this.bringToGaze(f.x + 1.5, f.z + 1.5);
+  }
+
+  /** Slide the table so a map cell sits directly at the player's HMD gaze point (or default flat tabletop spot). */
   private bringToGaze(x: number, z: number): void {
     const table = this.view.table;
+    let targetX = 0;
+    let targetZ = -0.45;
+    if (this.renderer.xr.isPresenting) {
+      const pivot = this.vrGazePivot();
+      targetX = pivot.x;
+      targetZ = pivot.z;
+    }
     _proj.set(x - this.sim.map.w / 2, 0, z - this.sim.map.h / 2).multiplyScalar(table.scale.x);
     _proj.applyQuaternion(table.quaternion);
-    table.position.x = -_proj.x;
-    table.position.z = -0.45 - _proj.z;
+    table.position.x = targetX - _proj.x;
+    table.position.z = targetZ - _proj.z;
   }
 
   private resetTable(): void {
@@ -3999,9 +4107,11 @@ class Match {
       if (this.stressMode) {
         this.focusMap(f.x + 22, f.z + 22);
         this.desktop.dist = 2.8;
+        if (this.renderer.xr.isPresenting) this.bringToGaze(f.x + 22, f.z + 22);
       } else {
         this.focusMap(f.x + 1.5, f.z + 1.5);
         this.desktop.dist = 1.9;
+        if (this.renderer.xr.isPresenting) this.bringToGaze(f.x + 1.5, f.z + 1.5);
       }
     } else {
       this.desktop.dist = 1.7;
