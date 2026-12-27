@@ -44,6 +44,8 @@ export class XrRig {
   panelEnabled = true;
   /** Optional Brass-Tactics-style eye/shoulder-through-hand ray aiming for far tabletop precision. */
   shoulderRay = false;
+  /** Minimum table scale (lowered dynamically on large maps so full overview zoom works in VR). */
+  minScale = 0.012;
   /** Fires a short tactile detent pulse when grabbing the table or crossing a lean stop. */
   onDetent?: (hand?: 'left' | 'right') => void;
   private readonly controllers: THREE.Group[] = [];
@@ -58,6 +60,10 @@ export class XrRig {
   private readonly currYaw = [0, 0];
   private readonly prevPitch = [0, 0];
   private readonly currPitch = [0, 0];
+  private readonly grabStartYaw = [0, 0];
+  private readonly grabStartPitch = [0, 0];
+  private readonly yawUnlocked = [false, false];
+  private readonly pitchUnlocked = [false, false];
   private readonly euler = new THREE.Euler();
   private readonly wasGrab = [false, false];
   private readonly wasScale = [false, false];
@@ -298,11 +304,22 @@ export class XrRig {
       const i = ids[0];
       if (this.wasGrab[i]) {
         this.grabDelta.subVectors(this.curr[i], this.prev[i]);
-        this.table.position.add(this.grabDelta);
-        this.rotateAround(this.curr[i], yawDelta(this.currYaw[i], this.prevYaw[i]));
-        const dp = yawDelta(this.currPitch[i], this.prevPitch[i]);
-        const step = THREE.MathUtils.clamp(dp, -0.12, 0.12);
-        if (Math.abs(step) > 1e-4) this.tiltBy(step);
+        const panGain = THREE.MathUtils.clamp(0.055 / Math.max(0.004, this.table.scale.x), 1.25, 2.6);
+        this.table.position.x += this.grabDelta.x * panGain;
+        this.table.position.z += this.grabDelta.z * panGain;
+        this.table.position.y = THREE.MathUtils.clamp(this.table.position.y + this.grabDelta.y * 0.35, 0.55, 1.32);
+        const totalYaw = Math.abs(yawDelta(this.currYaw[i], this.grabStartYaw[i]));
+        if (!this.yawUnlocked[i] && totalYaw >= 0.16) this.yawUnlocked[i] = true;
+        if (this.yawUnlocked[i]) {
+          this.rotateAround(this.curr[i], yawDelta(this.currYaw[i], this.prevYaw[i]));
+        }
+        const totalPitch = Math.abs(yawDelta(this.currPitch[i], this.grabStartPitch[i]));
+        if (!this.pitchUnlocked[i] && totalPitch >= 0.16) this.pitchUnlocked[i] = true;
+        if (this.pitchUnlocked[i]) {
+          const dp = yawDelta(this.currPitch[i], this.prevPitch[i]);
+          const step = THREE.MathUtils.clamp(dp, -0.12, 0.12);
+          if (Math.abs(step) > 1e-4) this.tiltBy(step);
+        }
       }
     } else if (ids.length === 2) {
       const a = ids[0];
@@ -311,7 +328,10 @@ export class XrRig {
         this.grabMid.addVectors(this.curr[a], this.curr[b]).multiplyScalar(0.5);
         this.grabPrevMid.addVectors(this.prev[a], this.prev[b]).multiplyScalar(0.5);
         this.grabDelta.subVectors(this.grabMid, this.grabPrevMid);
-        this.table.position.add(this.grabDelta);
+        const panGain = THREE.MathUtils.clamp(0.055 / Math.max(0.004, this.table.scale.x), 1.0, 2.0);
+        this.table.position.x += this.grabDelta.x * panGain;
+        this.table.position.z += this.grabDelta.z * panGain;
+        this.table.position.y = THREE.MathUtils.clamp(this.table.position.y + this.grabDelta.y * 0.45, 0.55, 1.32);
         const ang = Math.atan2(this.curr[b].z - this.curr[a].z, this.curr[b].x - this.curr[a].x);
         const prevAng = Math.atan2(this.prev[b].z - this.prev[a].z, this.prev[b].x - this.prev[a].x);
         this.rotateAround(this.grabMid, yawDelta(ang, prevAng));
@@ -320,7 +340,7 @@ export class XrRig {
           const prevDist = this.prev[a].distanceTo(this.prev[b]);
           if (prevDist > 0.08) {
             const ratio = THREE.MathUtils.clamp(dist / prevDist, 0.8, 1.2);
-            const next = THREE.MathUtils.clamp(this.table.scale.x * ratio, 0.012, 0.09);
+            const next = THREE.MathUtils.clamp(this.table.scale.x * ratio, this.minScale, 0.09);
             this.scaleAround(this.grabMid, next / this.table.scale.x);
           }
         }
@@ -330,7 +350,14 @@ export class XrRig {
       const nowGrab = grabbing.has(i);
       if (nowGrab && !this.wasGrab[i]) {
         const h = this.lastHanded[i];
+        this.grabStartYaw[i] = this.currYaw[i];
+        this.grabStartPitch[i] = this.currPitch[i];
+        this.yawUnlocked[i] = false;
+        this.pitchUnlocked[i] = false;
         this.onDetent?.(h === 'left' || h === 'right' ? h : undefined);
+      } else if (!nowGrab) {
+        this.yawUnlocked[i] = false;
+        this.pitchUnlocked[i] = false;
       }
       this.wasGrab[i] = nowGrab;
       this.wasScale[i] = scaling.has(i);

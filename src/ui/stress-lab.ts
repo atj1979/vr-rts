@@ -223,6 +223,10 @@ export class StressLabOverlay {
     this.group.visible = on && presenting;
   }
 
+  resetVrPosition(): void {
+    this.vrPositioned = false;
+  }
+
   markFeelsBad(): StressSnapshot | null {
     const c = this.lastComfort;
     const s = this.lastStats;
