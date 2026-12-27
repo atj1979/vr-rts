@@ -126,6 +126,11 @@ define({ id: 'doctrine.lever', label: 'Doctrine lever', group: 'Train', kind: 'i
 define({ id: 'doctrine.power', label: 'Doctrine signature power', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'tether.bridge', label: 'Link tether bridge', group: 'Orders', kind: 'instant', contexts: play });
 define({ id: 'level.focus', label: 'Cycle deck focus', group: 'Camera', kind: 'instant', contexts: play });
+define({ id: 'fp.spire', label: 'Man Auto-Turret', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'fp.orbital', label: 'Orbital Battery', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'fp.unit', label: 'Pilot Unit', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'fp.laser', label: 'Laser Designator', group: 'Orders', kind: 'instant', contexts: play });
+define({ id: 'fp.mortar', label: 'EMP Mortar', group: 'Orders', kind: 'instant', contexts: play });
 
 define({ id: 'table.tilt.near', label: 'Tip table toward you', group: 'Table', kind: 'hold', contexts: play });
 define({ id: 'table.tilt.far', label: 'Tip table back', group: 'Table', kind: 'hold', contexts: play });

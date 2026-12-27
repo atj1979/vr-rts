@@ -65,7 +65,12 @@ export type HudAction =
   | 'doctrine.lever'
   | 'doctrine.power'
   | 'tether.bridge'
-  | 'level.focus';
+  | 'level.focus'
+  | 'fp.spire'
+  | 'fp.orbital'
+  | 'fp.unit'
+  | 'fp.laser'
+  | 'fp.mortar';
 
 export type SelectionContext =
   | 'placement'
@@ -204,18 +209,30 @@ export function buildContextCommands(
     if (combat.length > 0 && couriers.length === 0) {
       const ocCd = Math.ceil(sim.overchargeCooldown[0]);
       const ocReady = ocCd <= 0 && sim.players[0].cinder >= 45;
+      const pilot = combat.find((u) => u.kind === 'prism' || u.kind === 'bastion' || u.kind === 'skydrone');
+      const unitCd = Math.ceil(sim.fpCooldown[0].unit);
+      const slots: ContextSlot[] = [
+        { id: 'order.engage', label: 'Engage', sub: 'seek foes', key: '1', enabled: true },
+        { id: 'order.focus', label: 'Focus', sub: combat.length >= 2 ? 'volley +RoF' : 'mark foe', key: '2', enabled: true },
+        { id: 'order.retreat', label: 'Retreat', sub: 'to Command Rig', key: '3', enabled: true },
+        { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '4', enabled: true },
+        { id: 'power.overcharge', label: 'Overcharge', sub: ocCd > 0 ? `${ocCd}s rest` : `45 ${RESOURCE_LABEL.cinder} · +30%`, key: '5', enabled: ocReady, warn: !ocReady },
+        { id: 'order.patrol', label: 'Patrol', sub: 'guard & loop', key: 'P', enabled: true },
+      ];
+      if (pilot) {
+        slots.push({
+          id: 'fp.unit',
+          label: 'Pilot',
+          sub: unitCd > 0 ? `${unitCd}s rest` : UNIT_STATS[pilot.kind].label,
+          key: '6',
+          enabled: unitCd <= 0,
+        });
+      }
       return {
         kind: 'combat',
         title: combat.length === 1 ? UNIT_STATS[combat[0].kind].label : `${combat.length} Combat`,
         help: `<b>Squad</b> · Right-click enemy to focus · <b>1–5</b> orders · <b>F</b> Focus volley · <b>5</b> Overcharge (45 ${RESOURCE_LABEL.cinder})`,
-        slots: [
-          { id: 'order.engage', label: 'Engage', sub: 'seek foes', key: '1', enabled: true },
-          { id: 'order.focus', label: 'Focus', sub: combat.length >= 2 ? 'volley +RoF' : 'mark foe', key: '2', enabled: true },
-          { id: 'order.retreat', label: 'Retreat', sub: 'to Command Rig', key: '3', enabled: true },
-          { id: 'order.hold', label: 'Hold', sub: 'stand ground', key: '4', enabled: true },
-          { id: 'power.overcharge', label: 'Overcharge', sub: ocCd > 0 ? `${ocCd}s rest` : `45 ${RESOURCE_LABEL.cinder} · +30%`, key: '5', enabled: ocReady, warn: !ocReady },
-          { id: 'order.patrol', label: 'Patrol', sub: 'guard & loop', key: 'P', enabled: true },
-        ],
+        slots,
       };
     }
     return {
@@ -305,13 +322,15 @@ export function buildContextCommands(
       };
     }
     if (hall.kind === 'spire') {
+      const spireCd = Math.ceil(sim.fpCooldown[0].spire);
       return {
         kind: 'spire',
         title: BUILDING_STATS.spire.label,
-        help: '<b>Auto-Turret</b> · <b>1</b> Workshop boost · <b>B</b> Build · Fires at foes within 6.8m',
+        help: '<b>Auto-Turret</b> · <b>1</b> Workshop boost · <b>2</b> Man Turret (first-person fire) · <b>B</b> Build',
         slots: [
           { id: 'train.drill', label: 'Workshop', sub: cd > 0 ? `${cd}s rest` : 'boost rate/range', key: '1', enabled: cd <= 0 },
-          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way / Spire', key: '2', enabled: true },
+          { id: 'fp.spire', label: 'Man Turret', sub: spireCd > 0 ? `${spireCd}s rest` : '18s cockpit fire', key: '2', enabled: spireCd <= 0 },
+          { id: 'build.menu', label: 'Build…', sub: 'Armory / Way / Spire', key: '3', enabled: true },
         ],
       };
     }
