@@ -15,6 +15,7 @@ export default defineConfig({
       input: {
         main: path.resolve(root, 'index.html'),
         dev: path.resolve(root, 'dev/index.html'),
+        riggerB: path.resolve(root, 'dev/rigger-b.html'),
       },
       output: {
         manualChunks(id: string) {

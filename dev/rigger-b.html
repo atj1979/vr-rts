@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Rigger B — Interactive 3D Viewer</title>
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --bg: #dedad0;
+        --panel: rgba(34, 29, 24, 0.84);
+        --panel-border: rgba(255, 238, 210, 0.16);
+        --text: #f5efe4;
+        --muted: #b8ae9e;
+        --accent: #e09a40;
+        --accent-ink: #1e1710;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: var(--text);
+        user-select: none;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: grab;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      .hud {
+        position: fixed;
+        top: 14px;
+        left: 14px;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: min(360px, calc(100vw - 28px));
+        padding: 12px;
+        border-radius: 12px;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        box-shadow: 0 10px 28px rgba(24, 18, 12, 0.24);
+      }
+      .title-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+      }
+      .hint {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .group-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid rgba(255, 240, 215, 0.16);
+        background: rgba(255, 248, 236, 0.08);
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 5px 9px;
+        border-radius: 7px;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+      }
+      button:hover {
+        background: rgba(255, 248, 236, 0.16);
+        border-color: rgba(255, 240, 215, 0.34);
+      }
+      button.active {
+        background: var(--accent);
+        border-color: #f0b96a;
+        color: var(--accent-ink);
+      }
+      .shortcuts {
+        font-size: 10px;
+        color: var(--muted);
+        line-height: 1.35;
+      }
+      @media (max-width: 600px) {
+        .hud {
+          top: 8px;
+          left: 8px;
+          padding: 9px;
+          gap: 6px;
+        }
+        button {
+          font-size: 11px;
+          padding: 4px 7px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="hud" id="hud">
+      <div class="title-row">
+        <h1>Rigger B · 3D Viewer</h1>
+        <span class="hint">Drag to orbit · Scroll to zoom</span>
+      </div>
+
+      <div class="group-label">Pose</div>
+      <div class="row" id="poses">
+        <button data-pose="turnaround" class="active">Turnaround</button>
+        <button data-pose="idle">Idle</button>
+        <button data-pose="gather">Gather</button>
+        <button data-pose="build">Build</button>
+        <button data-pose="attack">Attack</button>
+      </div>
+
+      <div class="group-label">Camera</div>
+      <div class="row" id="views">
+        <button data-view="3/4" class="active">3/4</button>
+        <button data-view="front">Front</button>
+        <button data-view="right">Right</button>
+        <button data-view="back">Back</button>
+        <button data-view="left">Left</button>
+        <button data-view="top">Top</button>
+      </div>
+
+      <div class="group-label">Display</div>
+      <div class="row">
+        <button id="btn-ink" class="active">Ink: On</button>
+        <button id="btn-saw" class="active">Spin Saw: On</button>
+        <button id="btn-spin">Turntable: Off</button>
+      </div>
+
+      <div class="shortcuts">Keys: 1–5 poses · I ink · Space turntable</div>
+    </div>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+      import { buildRiggerB } from '/src/assets/rigger_b/build.ts';
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.NeutralToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      document.body.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#dedad0');
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envTex = pmrem.fromScene(new RoomEnvironment(), 0.06).texture;
+      scene.environment = envTex;
+      scene.environmentIntensity = 0.85;
+
+      const hemi = new THREE.HemisphereLight('#faf5ea', '#a89e8e', 1.28);
+      scene.add(hemi);
+
+      const key = new THREE.DirectionalLight('#fff6e6', 1.22);
+      key.position.set(1.0, 9.2, 2.0);
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.camera.near = 2;
+      key.shadow.camera.far = 16;
+      const sc = 2.6;
+      key.shadow.camera.left = -sc;
+      key.shadow.camera.right = sc;
+      key.shadow.camera.top = sc;
+      key.shadow.camera.bottom = -sc;
+      key.shadow.bias = -0.0012;
+      key.shadow.normalBias = 0.04;
+      key.shadow.radius = 4;
+      scene.add(key);
+
+      const fill = new THREE.DirectionalLight('#dde6f2', 0.9);
+      fill.position.set(-4.5, 4.2, 3.2);
+      scene.add(fill);
+
+      const rim = new THREE.DirectionalLight('#f8ead4', 0.78);
+      rim.position.set(-1.5, 5.0, -5.0);
+      scene.add(rim);
+
+      function makeContactTex(alpha = 0.42) {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d');
+        const g = ctx.createRadialGradient(128, 128, 12, 128, 128, 118);
+        g.addColorStop(0, `rgba(28,22,16,${alpha})`);
+        g.addColorStop(0.55, `rgba(28,22,16,${alpha * 0.42})`);
+        g.addColorStop(1, 'rgba(28,22,16,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 256, 256);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      }
+
+      const contactDisc = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.5, 2.1),
+        new THREE.MeshBasicMaterial({ map: makeContactTex(0.32), transparent: true, depthWrite: false }),
+      );
+      contactDisc.rotation.x = -Math.PI / 2;
+      scene.add(contactDisc);
+
+      const footAOGeo = new THREE.PlaneGeometry(0.68, 0.76);
+      const footAOMat = new THREE.MeshBasicMaterial({ map: makeContactTex(0.58), transparent: true, depthWrite: false });
+      const footAOL = new THREE.Mesh(footAOGeo, footAOMat);
+      const footAOR = new THREE.Mesh(footAOGeo, footAOMat);
+      footAOL.rotation.x = -Math.PI / 2;
+      footAOR.rotation.x = -Math.PI / 2;
+      scene.add(footAOL, footAOR);
+
+      const shadowCatcher = new THREE.Mesh(
+        new THREE.CircleGeometry(4.2, 64),
+        new THREE.ShadowMaterial({ opacity: 0.06, depthWrite: false }),
+      );
+      shadowCatcher.rotation.x = -Math.PI / 2;
+      shadowCatcher.receiveShadow = true;
+      scene.add(shadowCatcher);
+
+      const shadowPlanes = [contactDisc, footAOL, footAOR, shadowCatcher];
+
+      const rig = buildRiggerB();
+      scene.add(rig.root);
+
+      const _box = new THREE.Box3();
+      const _footPos = new THREE.Vector3();
+
+      function groundRig() {
+        rig.root.updateMatrixWorld(true);
+        _box.setFromObject(rig.root);
+        const minY = _box.min.y;
+        shadowCatcher.position.y = minY;
+        contactDisc.position.set(0, minY + 0.002, 0.04);
+
+        rig.joints.footL.getWorldPosition(_footPos);
+        footAOL.position.set(_footPos.x, minY + 0.004, _footPos.z + 0.04);
+        rig.joints.footR.getWorldPosition(_footPos);
+        footAOR.position.set(_footPos.x, minY + 0.004, _footPos.z + 0.04);
+      }
+
+      const camera = new THREE.PerspectiveCamera(28, window.innerWidth / window.innerHeight, 0.1, 50);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.minDistance = 2.2;
+      controls.maxDistance = 14;
+      controls.autoRotateSpeed = 1.4;
+      controls.target.set(0, 1.05, 0);
+
+      const VIEW_PRESETS = {
+        '3/4':   { pos: [4.2, 1.85, 4.6], target: [0, 1.05, 0] },
+        front:   { pos: [0, 1.25, 6.2], target: [0, 1.05, 0] },
+        right:   { pos: [-6.2, 1.25, 0], target: [0, 1.05, 0] },
+        back:    { pos: [0, 1.25, -6.2], target: [0, 1.05, 0] },
+        left:    { pos: [6.2, 1.25, 0], target: [0, 1.05, 0] },
+        top:     { pos: [0, 6.4, 2.1], target: [0, 1.02, 0.04] },
+      };
+
+      function applyView(name) {
+        const preset = VIEW_PRESETS[name] || VIEW_PRESETS['3/4'];
+        camera.position.set(preset.pos[0], preset.pos[1], preset.pos[2]);
+        controls.target.set(preset.target[0], preset.target[1], preset.target[2]);
+        controls.update();
+        document.querySelectorAll('#views button').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.view === name);
+        });
+      }
+
+      function applyPose(pose) {
+        rig.setPose(pose);
+        groundRig();
+        document.querySelectorAll('#poses button').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.pose === pose);
+        });
+      }
+
+      // Live Sobel depth + normal warm-sepia ink post-process
+      const size = new THREE.Vector2();
+      renderer.getDrawingBufferSize(size);
+      const rtW = Math.max(1, size.x);
+      const rtH = Math.max(1, size.y);
+
+      const colorRT = new THREE.WebGLRenderTarget(rtW, rtH, { type: THREE.UnsignedByteType, samples: 0 });
+      const normalRT = new THREE.WebGLRenderTarget(rtW, rtH, { type: THREE.UnsignedByteType });
+      normalRT.depthTexture = new THREE.DepthTexture(rtW, rtH);
+      normalRT.depthTexture.type = THREE.UnsignedIntType;
+
+      const normalMat = new THREE.MeshNormalMaterial();
+      const flatCrystalNormalMat = new THREE.MeshBasicMaterial({ color: '#8080ff' });
+      const savedMats = new Map();
+
+      const postScene = new THREE.Scene();
+      const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const postMat = new THREE.ShaderMaterial({
+        uniforms: {
+          tColor: { value: colorRT.texture },
+          tNormal: { value: normalRT.texture },
+          tDepth: { value: normalRT.depthTexture },
+          res: { value: new THREE.Vector2(rtW, rtH) },
+          near: { value: camera.near },
+          far: { value: camera.far },
+          inkColor: { value: new THREE.Color('#2a221c') },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = vec4(position.xy, 0.0, 1.0);
+          }
+        `,
+        fragmentShader: `
+          #include <packing>
+          uniform sampler2D tColor;
+          uniform sampler2D tNormal;
+          uniform sampler2D tDepth;
+          uniform vec2 res;
+          uniform float near;
+          uniform float far;
+          uniform vec3 inkColor;
+          varying vec2 vUv;
+
+          float linDepth(vec2 uv) {
+            float z = texture2D(tDepth, uv).x;
+            return viewZToOrthographicDepth(perspectiveDepthToViewZ(z, near, far), near, far);
+          }
+
+          void main() {
+            float scale = clamp(min(res.x, res.y) / 960.0, 0.85, 1.6);
+            vec2 px = (1.15 * scale) / res;
+            vec3 base = texture2D(tColor, vUv).rgb;
+
+            float dC = linDepth(vUv);
+            float dL = linDepth(vUv - vec2(px.x, 0.0));
+            float dR = linDepth(vUv + vec2(px.x, 0.0));
+            float dU = linDepth(vUv + vec2(0.0, px.y));
+            float dD = linDepth(vUv - vec2(0.0, px.y));
+            float dEdge = abs(dL - dR) + abs(dU - dD);
+            float sil = smoothstep(0.0085, 0.022, dEdge);
+
+            vec3 nL = texture2D(tNormal, vUv - vec2(px.x * 0.8, 0.0)).rgb;
+            vec3 nR = texture2D(tNormal, vUv + vec2(px.x * 0.8, 0.0)).rgb;
+            vec3 nU = texture2D(tNormal, vUv + vec2(0.0, px.y * 0.8)).rgb;
+            vec3 nD = texture2D(tNormal, vUv - vec2(0.0, px.y * 0.8)).rgb;
+            float nEdge = length(nL - nR) + length(nU - nD);
+            float crease = smoothstep(0.42, 0.95, nEdge) * 0.56;
+
+            float fg = step(dC, 0.86);
+            float ink = clamp(max(sil, crease) * fg, 0.0, 0.88);
+            gl_FragColor = vec4(mix(base, inkColor, ink), 1.0);
+          }
+        `,
+      });
+      postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+
+      function resize() {
+        const w = Math.max(1, window.innerWidth);
+        const h = Math.max(1, window.innerHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h);
+        renderer.getDrawingBufferSize(size);
+        const nw = Math.max(1, size.x);
+        const nh = Math.max(1, size.y);
+        colorRT.setSize(nw, nh);
+        normalRT.setSize(nw, nh);
+        postMat.uniforms.res.value.set(nw, nh);
+      }
+      window.addEventListener('resize', resize);
+
+      let inkEnabled = true;
+      let spinSaw = true;
+
+      const btnInk = document.getElementById('btn-ink');
+      const btnSaw = document.getElementById('btn-saw');
+      const btnSpin = document.getElementById('btn-spin');
+
+      function setInk(on) {
+        inkEnabled = on;
+        btnInk.textContent = `Ink: ${on ? 'On' : 'Off'}`;
+        btnInk.classList.toggle('active', on);
+      }
+      function setSaw(on) {
+        spinSaw = on;
+        btnSaw.textContent = `Spin Saw: ${on ? 'On' : 'Off'}`;
+        btnSaw.classList.toggle('active', on);
+      }
+      function setTurntable(on) {
+        controls.autoRotate = on;
+        btnSpin.textContent = `Turntable: ${on ? 'On' : 'Off'}`;
+        btnSpin.classList.toggle('active', on);
+      }
+
+      btnInk.addEventListener('click', () => setInk(!inkEnabled));
+      btnSaw.addEventListener('click', () => setSaw(!spinSaw));
+      btnSpin.addEventListener('click', () => setTurntable(!controls.autoRotate));
+
+      document.querySelectorAll('#poses button').forEach((btn) => {
+        btn.addEventListener('click', () => applyPose(btn.dataset.pose));
+      });
+      document.querySelectorAll('#views button').forEach((btn) => {
+        btn.addEventListener('click', () => applyView(btn.dataset.view));
+      });
+
+      const POSE_KEYS = ['turnaround', 'idle', 'gather', 'build', 'attack'];
+      window.addEventListener('keydown', (e) => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        if (e.key >= '1' && e.key <= '5') {
+          applyPose(POSE_KEYS[Number(e.key) - 1]);
+        } else if (e.key === ' ') {
+          e.preventDefault();
+          setTurntable(!controls.autoRotate);
+        } else if (e.key === 'i' || e.key === 'I') {
+          setInk(!inkEnabled);
+        }
+      });
+
+      function renderFrame() {
+        if (!inkEnabled) {
+          for (const p of shadowPlanes) p.visible = true;
+          renderer.setRenderTarget(null);
+          renderer.render(scene, camera);
+          return;
+        }
+        for (const p of shadowPlanes) p.visible = true;
+        renderer.setRenderTarget(colorRT);
+        renderer.render(scene, camera);
+
+        for (const p of shadowPlanes) p.visible = false;
+        const prevBg = scene.background;
+        scene.background = new THREE.Color('#8080ff');
+        savedMats.clear();
+        rig.root.traverse((obj) => {
+          if (obj.isMesh) {
+            savedMats.set(obj, obj.material);
+            obj.material = obj.userData.isCrystal ? flatCrystalNormalMat : normalMat;
+          }
+        });
+        renderer.setRenderTarget(normalRT);
+        renderer.render(scene, camera);
+        for (const [obj, mat] of savedMats) {
+          obj.material = mat;
+        }
+        scene.background = prevBg;
+        for (const p of shadowPlanes) p.visible = true;
+
+        renderer.setRenderTarget(null);
+        renderer.render(postScene, postCam);
+      }
+
+      applyPose('turnaround');
+      applyView('3/4');
+
+      let last = performance.now();
+      function tick(now) {
+        const dt = Math.min((now - last) / 1000, 0.1);
+        last = now;
+        if (spinSaw) {
+          rig.joints.sawWheel.rotation.z -= dt * 7.5;
+        }
+        controls.update();
+        renderFrame();
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>
