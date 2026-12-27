@@ -17,6 +17,11 @@
 import * as THREE from 'three';
 
 export type RiggerBPose = 'turnaround' | 'idle' | 'gather' | 'build' | 'attack';
+export type RiggerBStyle = 'illustrated' | 'realistic';
+
+export interface RiggerBOptions {
+  style?: RiggerBStyle;
+}
 
 export interface RiggerBJoints {
   root: THREE.Group;
@@ -354,6 +359,417 @@ function makeGrateTex(): THREE.Texture | null {
   });
 }
 
+// ============================================================
+// PROCEDURAL PBR MAP GENERATORS (used when style === 'realistic')
+// ============================================================
+interface PBRMapSet {
+  map: THREE.Texture | null;
+  normalMap: THREE.Texture | null;
+  roughnessMap: THREE.Texture | null;
+  metalnessMap: THREE.Texture | null;
+}
+
+function makeRawCanvas(size: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  return { canvas, ctx };
+}
+
+function wrapCanvasTex(canvas: HTMLCanvasElement, isSRGB: boolean, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.anisotropy = 4;
+  if (repeatX !== 1 || repeatY !== 1) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+  }
+  return tex;
+}
+
+/** Convert a grayscale height canvas into a tangent-space normal map via Sobel gradients. */
+function heightCanvasToNormalTex(heightCanvas: HTMLCanvasElement, strength = 2.6, repeatX = 1, repeatY = 1): THREE.CanvasTexture | null {
+  const s = heightCanvas.width;
+  const hCtx = heightCanvas.getContext('2d');
+  const out = makeRawCanvas(s);
+  if (!hCtx || !out) return null;
+  const src = hCtx.getImageData(0, 0, s, s).data;
+  const dst = out.ctx.createImageData(s, s);
+  const d = dst.data;
+  const hAt = (x: number, y: number) => {
+    const cx = (x + s) % s;
+    const cy = (y + s) % s;
+    return src[(cy * s + cx) * 4]! / 255;
+  };
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      const tl = hAt(x - 1, y - 1), tc = hAt(x, y - 1), tr = hAt(x + 1, y - 1);
+      const ml = hAt(x - 1, y),                          mr = hAt(x + 1, y);
+      const bl = hAt(x - 1, y + 1), bc = hAt(x, y + 1), br = hAt(x + 1, y + 1);
+      const dx = (tr + 2 * mr + br) - (tl + 2 * ml + bl);
+      const dy = (bl + 2 * bc + br) - (tl + 2 * tc + tr);
+      const nx = -dx * strength;
+      const ny = dy * strength;
+      const nz = 1.0;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      const i = (y * s + x) * 4;
+      d[i] = Math.round((nx * inv * 0.5 + 0.5) * 255);
+      d[i + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
+      d[i + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
+      d[i + 3] = 255;
+    }
+  }
+  out.ctx.putImageData(dst, 0, 0);
+  return wrapCanvasTex(out.canvas, false, repeatX, repeatY);
+}
+
+/** Realistic weathered industrial ochre enamel with recessed seams, hex rivets, oil grime, and bare-steel chips. */
+function makeRealisticEnamelPBR(seed: number, topHex = '#c8862d', midHex = '#b57222', botHex = '#8e5415'): PBRMapSet {
+  const s = 512;
+  const col = makeRawCanvas(s);
+  const hgt = makeRawCanvas(s);
+  const rgh = makeRawCanvas(s);
+  const met = makeRawCanvas(s);
+  if (!col || !hgt || !rgh || !met) {
+    return { map: null, normalMap: null, roughnessMap: null, metalnessMap: null };
+  }
+  const rand = mulberry32(seed);
+
+  // Base weathered enamel
+  const bg = col.ctx.createLinearGradient(0, 0, 0, s);
+  bg.addColorStop(0.0, topHex);
+  bg.addColorStop(0.55, midHex);
+  bg.addColorStop(1.0, botHex);
+  col.ctx.fillStyle = bg;
+  col.ctx.fillRect(0, 0, s, s);
+
+  hgt.ctx.fillStyle = '#8a8a8a';
+  hgt.ctx.fillRect(0, 0, s, s);
+
+  // Matte dusty powdercoat roughness (~0.74-0.84) & dielectric metalness (~0.03)
+  rgh.ctx.fillStyle = '#c8c8c8';
+  rgh.ctx.fillRect(0, 0, s, s);
+  met.ctx.fillStyle = '#080808';
+  met.ctx.fillRect(0, 0, s, s);
+
+  // Subtle powdercoat orange-peel micro-grain & dust mottling
+  for (let i = 0; i < 1600; i++) {
+    const x = rand() * s;
+    const y = rand() * s;
+    const r = 1.5 + rand() * 3.5;
+    const v = 122 + Math.floor(rand() * 28);
+    hgt.ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+    hgt.ctx.fillRect(x, y, r, r);
+  }
+  for (let i = 0; i < 240; i++) {
+    const r = 16 + rand() * 48;
+    const x = rand() * s;
+    const y = rand() * s;
+    const g = col.ctx.createRadialGradient(x, y, 0, x, y, r);
+    const tone = rand() > 0.48 ? '220,175,112' : '74,48,24';
+    g.addColorStop(0, `rgba(${tone},${0.04 + rand() * 0.05})`);
+    g.addColorStop(1, `rgba(${tone},0)`);
+    col.ctx.fillStyle = g;
+    col.ctx.fillRect(x - r, y - r, r * 2, r * 2);
+
+    const rv = 175 + Math.floor(rand() * 55);
+    const rg = rgh.ctx.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, `rgba(${rv},${rv},${rv},0.28)`);
+    rg.addColorStop(1, `rgba(${rv},${rv},${rv},0)`);
+    rgh.ctx.fillStyle = rg;
+    rgh.ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Subtle vertical oil/rain streaks
+  for (let i = 0; i < 36; i++) {
+    const x = rand() * s;
+    const y = rand() * s * 0.65;
+    const len = 35 + rand() * 140;
+    const w = 1.5 + rand() * 4.5;
+    const g = col.ctx.createLinearGradient(x, y, x, y + len);
+    g.addColorStop(0, 'rgba(38,28,18,0.18)');
+    g.addColorStop(1, 'rgba(38,28,18,0)');
+    col.ctx.fillStyle = g;
+    col.ctx.fillRect(x, y, w, len);
+  }
+
+  // Recessed machined panel seam (NO black comic outline!)
+  const inset = 18;
+  col.ctx.strokeStyle = 'rgba(42,32,22,0.55)';
+  col.ctx.lineWidth = 3;
+  col.ctx.strokeRect(inset, inset, s - inset * 2, s - inset * 2);
+  hgt.ctx.strokeStyle = '#383838';
+  hgt.ctx.lineWidth = 4;
+  hgt.ctx.strokeRect(inset, inset, s - inset * 2, s - inset * 2);
+  rgh.ctx.strokeStyle = '#e0e0e0';
+  rgh.ctx.lineWidth = 5;
+  rgh.ctx.strokeRect(inset, inset, s - inset * 2, s - inset * 2);
+
+  // Subtle inner access hatch bevel
+  hgt.ctx.strokeStyle = '#505050';
+  hgt.ctx.lineWidth = 2.5;
+  hgt.ctx.strokeRect(s * 0.18, s * 0.18, s * 0.64, s * 0.64);
+  col.ctx.strokeStyle = 'rgba(46,34,22,0.34)';
+  col.ctx.lineWidth = 2;
+  col.ctx.strokeRect(s * 0.18, s * 0.18, s * 0.64, s * 0.64);
+
+  // Bare machined alloy rivets catching specular highlights
+  const p = inset + 16;
+  const marks = [p, s * 0.34, s * 0.66, s - p];
+  for (const m of marks) {
+    for (const e of [p, s - p]) {
+      const pts: [number, number][] = [[m, e]];
+      if (m !== p && m !== s - p) pts.push([e, m]);
+      for (const [rx, ry] of pts) {
+        hgt.ctx.fillStyle = '#3c3c3c';
+        hgt.ctx.beginPath(); hgt.ctx.arc(rx, ry, 5.2, 0, Math.PI * 2); hgt.ctx.fill();
+        hgt.ctx.fillStyle = '#f2f2f2';
+        hgt.ctx.beginPath(); hgt.ctx.arc(rx, ry, 3.6, 0, Math.PI * 2); hgt.ctx.fill();
+        col.ctx.fillStyle = '#8b9096';
+        col.ctx.beginPath(); col.ctx.arc(rx, ry, 3.6, 0, Math.PI * 2); col.ctx.fill();
+        rgh.ctx.fillStyle = '#484848';
+        rgh.ctx.beginPath(); rgh.ctx.arc(rx, ry, 3.8, 0, Math.PI * 2); rgh.ctx.fill();
+        met.ctx.fillStyle = '#e8e8e8';
+        met.ctx.beginPath(); met.ctx.arc(rx, ry, 3.8, 0, Math.PI * 2); met.ctx.fill();
+      }
+    }
+  }
+
+  // Realistic chipped bare brushed steel edges & scratches (metallic + shiny + lower height!)
+  for (let i = 0; i < 290; i++) {
+    const onEdge = rand() > 0.16;
+    let x = rand() * s;
+    let y = rand() * s;
+    if (onEdge) {
+      const side = Math.floor(rand() * 4);
+      if (side === 0) x = rand() * 24;
+      else if (side === 1) x = s - rand() * 24;
+      else if (side === 2) y = rand() * 24;
+      else y = s - rand() * 24;
+    }
+    const w = 3 + rand() * 14;
+    const h = 1.5 + rand() * 5.5;
+    col.ctx.fillStyle = rand() > 0.35 ? '#a2a7ad' : '#73767b';
+    col.ctx.fillRect(x, y, w, h);
+    hgt.ctx.fillStyle = '#5e5e5e';
+    hgt.ctx.fillRect(x, y, w, h);
+    rgh.ctx.fillStyle = '#3f3f3f'; // glossy bare steel (~0.25)
+    rgh.ctx.fillRect(x, y, w, h);
+    met.ctx.fillStyle = '#e5e5e5'; // bare alloy (~0.90)
+    met.ctx.fillRect(x, y, w, h);
+  }
+
+  // Lower crevice dirt & AO darkening
+  const grime = col.ctx.createLinearGradient(0, s * 0.72, 0, s);
+  grime.addColorStop(0, 'rgba(32,24,18,0)');
+  grime.addColorStop(1, 'rgba(32,24,18,0.28)');
+  col.ctx.fillStyle = grime;
+  col.ctx.fillRect(0, s * 0.72, s, s * 0.28);
+
+  return {
+    map: wrapCanvasTex(col.canvas, true),
+    normalMap: heightCanvasToNormalTex(hgt.canvas, 3.0),
+    roughnessMap: wrapCanvasTex(rgh.canvas, false),
+    metalnessMap: wrapCanvasTex(met.canvas, false),
+  };
+}
+
+/** Realistic stenciled industrial hazard panel with chipped bare-steel scratches & subtle rivets. */
+function makeRealisticHazardPBR(direction: 'backslash' | 'slash', bars = 4): PBRMapSet {
+  const s = 512;
+  const col = makeRawCanvas(s);
+  const hgt = makeRawCanvas(s);
+  const rgh = makeRawCanvas(s);
+  const met = makeRawCanvas(s);
+  if (!col || !hgt || !rgh || !met) {
+    return { map: null, normalMap: null, roughnessMap: null, metalnessMap: null };
+  }
+  const rand = mulberry32(direction === 'backslash' ? 1401 : 1502);
+  const yGrad = col.ctx.createLinearGradient(0, 0, 0, s);
+  yGrad.addColorStop(0, '#d8aa2d');
+  yGrad.addColorStop(1, '#a97d19');
+  col.ctx.fillStyle = yGrad;
+  col.ctx.fillRect(0, 0, s, s);
+  hgt.ctx.fillStyle = '#888888';
+  hgt.ctx.fillRect(0, 0, s, s);
+  rgh.ctx.fillStyle = '#c4c4c4';
+  rgh.ctx.fillRect(0, 0, s, s);
+  met.ctx.fillStyle = '#0a0a0a';
+  met.ctx.fillRect(0, 0, s, s);
+
+  col.ctx.fillStyle = '#252629';
+  rgh.ctx.fillStyle = '#b4b4b4';
+  const pitch = s / (bars * 0.64);
+  const barW = pitch * 0.48;
+  for (let x = -s; x < s * 2; x += pitch) {
+    const drawBar = (ctx: CanvasRenderingContext2D) => {
+      ctx.beginPath();
+      if (direction === 'backslash') {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + barW, 0);
+        ctx.lineTo(x + barW + s * 0.85, s);
+        ctx.lineTo(x + s * 0.85, s);
+      } else {
+        ctx.moveTo(x, s);
+        ctx.lineTo(x + barW, s);
+        ctx.lineTo(x + barW + s * 0.85, 0);
+        ctx.lineTo(x + s * 0.85, 0);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawBar(col.ctx);
+    drawBar(rgh.ctx);
+  }
+
+  // Scratched bare steel wear
+  for (let i = 0; i < 240; i++) {
+    const x = rand() * s;
+    const y = rand() * s;
+    const w = 3 + rand() * 14;
+    const h = 1.5 + rand() * 5;
+    col.ctx.fillStyle = rand() > 0.3 ? '#9da2a8' : '#707479';
+    col.ctx.fillRect(x, y, w, h);
+    hgt.ctx.fillStyle = '#5c5c5c';
+    hgt.ctx.fillRect(x, y, w, h);
+    rgh.ctx.fillStyle = '#444444';
+    rgh.ctx.fillRect(x, y, w, h);
+    met.ctx.fillStyle = '#e0e0e0';
+    met.ctx.fillRect(x, y, w, h);
+  }
+
+  // Corner machined bolts
+  for (const rx of [24, s - 24]) {
+    for (const ry of [24, s - 24]) {
+      hgt.ctx.fillStyle = '#f0f0f0';
+      hgt.ctx.beginPath(); hgt.ctx.arc(rx, ry, 7, 0, Math.PI * 2); hgt.ctx.fill();
+      col.ctx.fillStyle = '#8b9096';
+      col.ctx.beginPath(); col.ctx.arc(rx, ry, 7, 0, Math.PI * 2); col.ctx.fill();
+      rgh.ctx.fillStyle = '#424242';
+      rgh.ctx.beginPath(); rgh.ctx.arc(rx, ry, 7, 0, Math.PI * 2); rgh.ctx.fill();
+      met.ctx.fillStyle = '#ececec';
+      met.ctx.beginPath(); met.ctx.arc(rx, ry, 7, 0, Math.PI * 2); met.ctx.fill();
+    }
+  }
+
+  return {
+    map: wrapCanvasTex(col.canvas, true),
+    normalMap: heightCanvasToNormalTex(hgt.canvas, 2.8),
+    roughnessMap: wrapCanvasTex(rgh.canvas, false),
+    metalnessMap: wrapCanvasTex(met.canvas, false),
+  };
+}
+
+/** Directional brushed forged steel PBR map set. */
+function makeRealisticSteelPBR(baseHex = '#a6aab0', heatBlued = false): PBRMapSet {
+  const s = 512;
+  const col = makeRawCanvas(s);
+  const hgt = makeRawCanvas(s);
+  const rgh = makeRawCanvas(s);
+  if (!col || !hgt || !rgh) {
+    return { map: null, normalMap: null, roughnessMap: null, metalnessMap: null };
+  }
+  const rand = mulberry32(heatBlued ? 909 : 707);
+
+  col.ctx.fillStyle = baseHex;
+  col.ctx.fillRect(0, 0, s, s);
+  hgt.ctx.fillStyle = '#808080';
+  hgt.ctx.fillRect(0, 0, s, s);
+  rgh.ctx.fillStyle = '#6c6c6c';
+  rgh.ctx.fillRect(0, 0, s, s);
+
+  // Subtle horizontal brushed-metal anisotropy lines
+  for (let i = 0; i < 950; i++) {
+    const x = rand() * s;
+    const y = rand() * s;
+    const len = 30 + rand() * 140;
+    const light = rand() > 0.5;
+    col.ctx.fillStyle = light ? 'rgba(235,240,248,0.10)' : 'rgba(42,46,52,0.12)';
+    col.ctx.fillRect(x, y, len, 1.4);
+    const hv = light ? 155 : 102;
+    hgt.ctx.fillStyle = `rgba(${hv},${hv},${hv},0.35)`;
+    hgt.ctx.fillRect(x, y, len, 1.4);
+    const rv = light ? 80 : 128;
+    rgh.ctx.fillStyle = `rgba(${rv},${rv},${rv},0.35)`;
+    rgh.ctx.fillRect(x, y, len, 1.8);
+  }
+
+  // Soft greasy oil mottling
+  for (let i = 0; i < 120; i++) {
+    const r = 14 + rand() * 40;
+    const x = rand() * s;
+    const y = rand() * s;
+    const g = col.ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(32,34,38,0.16)');
+    g.addColorStop(1, 'rgba(32,34,38,0)');
+    col.ctx.fillStyle = g;
+    col.ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  if (heatBlued) {
+    // Thermal temper bands (straw → amber → violet → steel-blue) on plasma cutter barrel!
+    const tg = col.ctx.createLinearGradient(0, 0, 0, s);
+    tg.addColorStop(0.0, 'rgba(72,78,90,0.0)');
+    tg.addColorStop(0.22, 'rgba(196,154,72,0.28)');
+    tg.addColorStop(0.50, 'rgba(128,82,168,0.34)');
+    tg.addColorStop(0.76, 'rgba(56,96,162,0.42)');
+    tg.addColorStop(1.0, 'rgba(64,68,78,0.25)');
+    col.ctx.fillStyle = tg;
+    col.ctx.fillRect(0, 0, s, s);
+  }
+
+  return {
+    map: wrapCanvasTex(col.canvas, true),
+    normalMap: heightCanvasToNormalTex(hgt.canvas, 2.0),
+    roughnessMap: wrapCanvasTex(rgh.canvas, false),
+    metalnessMap: null,
+  };
+}
+
+/** Realistic cross-hatched braided steel/rubber hydraulic hose PBR maps. */
+function makeRealisticHosePBR(): PBRMapSet {
+  const s = 256;
+  const col = makeRawCanvas(s);
+  const hgt = makeRawCanvas(s);
+  const rgh = makeRawCanvas(s);
+  if (!col || !hgt || !rgh) {
+    return { map: null, normalMap: null, roughnessMap: null, metalnessMap: null };
+  }
+  col.ctx.fillStyle = '#383634';
+  col.ctx.fillRect(0, 0, s, s);
+  hgt.ctx.fillStyle = '#484848';
+  hgt.ctx.fillRect(0, 0, s, s);
+  rgh.ctx.fillStyle = '#9c9c9c';
+  rgh.ctx.fillRect(0, 0, s, s);
+
+  // Ribbed corrugation rings + faint braided wire weave
+  for (let x = 0; x < s; x += 22) {
+    col.ctx.fillStyle = '#5a5652';
+    col.ctx.fillRect(x, 0, 10, s);
+    hgt.ctx.fillStyle = '#dcdcdc';
+    hgt.ctx.fillRect(x + 1, 0, 8, s);
+    rgh.ctx.fillStyle = '#707070';
+    rgh.ctx.fillRect(x, 0, 10, s);
+  }
+  col.ctx.strokeStyle = 'rgba(130,130,134,0.24)';
+  col.ctx.lineWidth = 2;
+  for (let i = -s; i < s * 2; i += 16) {
+    col.ctx.beginPath(); col.ctx.moveTo(i, 0); col.ctx.lineTo(i + s, s); col.ctx.stroke();
+    col.ctx.beginPath(); col.ctx.moveTo(i, s); col.ctx.lineTo(i + s, 0); col.ctx.stroke();
+  }
+
+  return {
+    map: wrapCanvasTex(col.canvas, true, 6, 1),
+    normalMap: heightCanvasToNormalTex(hgt.canvas, 3.2, 6, 1),
+    roughnessMap: wrapCanvasTex(rgh.canvas, false, 6, 1),
+    metalnessMap: null,
+  };
+}
+
 function extrudePoly(pts: [number, number][], depth: number, bevel = 0.024, bevelSeg = 1): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(pts[0]![0], pts[0]![1]);
@@ -475,62 +891,186 @@ function addTube(parent: THREE.Object3D, pts: [number, number, number][], radius
   return m;
 }
 
-export function buildRiggerB(): RiggerBRig {
+export function buildRiggerB(options: RiggerBOptions = {}): RiggerBRig {
+  const isRealistic = options.style === 'realistic';
   const root = new THREE.Group();
   root.name = 'rigger_b';
 
   const texList: THREE.Texture[] = [];
-  const keepTex = (t: THREE.Texture | null) => { if (t) texList.push(t); return t; };
+  const keepTex = <T extends THREE.Texture | null>(t: T): T => { if (t) texList.push(t); return t; };
+  const keepSet = (s: PBRMapSet): PBRMapSet => {
+    keepTex(s.map);
+    keepTex(s.normalMap);
+    keepTex(s.roughnessMap);
+    keepTex(s.metalnessMap);
+    return s;
+  };
 
-  // UNIFIED warm muted ochre-amber industrial enamel across torso, limbs, AND upper arms!
-  const orangeA = keepTex(makeOchreEnamel(101, true, '#daa45c', '#c48a3b', '#a06924'));
-  const orangeB = keepTex(makeOchreEnamel(209, true, '#d49c52', '#be8436', '#9a6320'));
-  const hazardBackslash = keepTex(makeHazardPanel('backslash', 4));
-  const hazardSlash = keepTex(makeHazardPanel('slash', 4));
-  const pewTex = keepTex(makePewterTex());
+  let matOrange: THREE.Material;
+  let matOrangeB: THREE.Material;
+  let matHazBack: THREE.Material;
+  let matHazSlash: THREE.Material;
+  let matSteel: THREE.Material;
+  let matDarkSteel: THREE.Material;
+  let matCutterSteel: THREE.Material;
+  let matCanTint: THREE.Material;
+  let matPivot: THREE.Material;
+  let matRod: THREE.Material;
+  let matGrate: THREE.Material;
+  let matHose: THREE.Material;
+  let matCanister: THREE.Material;
+  let matCrystal: THREE.Material;
+  let matVisor: THREE.Material;
+  let matLed: THREE.Material;
+  let matPlasma: THREE.Material;
+  let matLensGlass: THREE.Material | null = null;
+  let matLensPupil: THREE.Material | null = null;
+
   const visorTex = keepTex(makeVisorTex());
-  const hoseTex = keepTex(makeHoseTex());
   const magTex = keepTex(makeDustyMagentaTex());
   const cryTex = keepTex(makeCrystalTex());
   const plaTex = keepTex(makeAmberPlasmaTex());
   const grateTex = keepTex(makeGrateTex());
 
-  const matOrange = new THREE.MeshStandardMaterial({ map: orangeA, color: orangeA ? '#ffffff' : '#c48a3b', roughness: 0.84, metalness: 0.05 });
-  const matOrangeB = new THREE.MeshStandardMaterial({ map: orangeB, color: orangeB ? '#ffffff' : '#be8436', roughness: 0.84, metalness: 0.05 });
-  const matHazBack = new THREE.MeshStandardMaterial({ map: hazardBackslash, color: hazardBackslash ? '#ffffff' : '#e0b42c', roughness: 0.74, metalness: 0.06 });
-  const matHazSlash = new THREE.MeshStandardMaterial({ map: hazardSlash, color: hazardSlash ? '#ffffff' : '#e0b42c', roughness: 0.74, metalness: 0.06 });
+  if (isRealistic) {
+    const enA = keepSet(makeRealisticEnamelPBR(101, '#c8862d', '#b57222', '#8e5415'));
+    const enB = keepSet(makeRealisticEnamelPBR(209, '#bf7d28', '#ac691e', '#864e12'));
+    const hzBack = keepSet(makeRealisticHazardPBR('backslash', 4));
+    const hzSlash = keepSet(makeRealisticHazardPBR('slash', 4));
+    const stMain = keepSet(makeRealisticSteelPBR('#a6aab0', false));
+    const stDark = keepSet(makeRealisticSteelPBR('#62676f', false));
+    const stCut = keepSet(makeRealisticSteelPBR('#8f949d', true));
+    const hosePBR = keepSet(makeRealisticHosePBR());
 
-  // Calibrated weathered pewter-gunmetal (prevents double-linearized crushed black!)
-  const matSteel = new THREE.MeshStandardMaterial({ map: pewTex, color: '#c2bcb2', roughness: 0.52, metalness: 0.22 });
-  const matDarkSteel = new THREE.MeshStandardMaterial({ map: pewTex, color: '#90897e', roughness: 0.58, metalness: 0.18 });
-  const matCanTint = new THREE.MeshStandardMaterial({ color: '#945b78', roughness: 0.58, metalness: 0.12 });
-  const matPivot = new THREE.MeshStandardMaterial({ color: '#aba49a', roughness: 0.48, metalness: 0.28 });
-  const matRod = new THREE.MeshStandardMaterial({ color: '#d5d0c6', roughness: 0.34, metalness: 0.42 });
-  const matGrate = new THREE.MeshStandardMaterial({ map: grateTex, color: grateTex ? '#ccc7bc' : '#7a756c', roughness: 0.64, metalness: 0.20 });
-  const matHose = new THREE.MeshStandardMaterial({ map: hoseTex, color: hoseTex ? '#ffffff' : '#8e7c72', roughness: 0.76, metalness: 0.08 });
-  const matCanister = new THREE.MeshStandardMaterial({ map: magTex, color: magTex ? '#ffffff' : '#b5608a', roughness: 0.52, metalness: 0.14 });
-  const matCrystal = new THREE.MeshStandardMaterial({
-    map: cryTex,
-    color: cryTex ? '#8cf0f2' : '#5ae0e6',
-    emissive: '#1e9ca8',
-    emissiveIntensity: 0.42,
-    roughness: 0.36,
-    metalness: 0.04,
-    flatShading: true,
-    transparent: true,
-    opacity: 0.96,
-  });
-  const matVisor = new THREE.MeshBasicMaterial({ map: visorTex, color: visorTex ? '#ffffff' : '#45e8f0' });
-  const matLed = new THREE.MeshBasicMaterial({ color: '#a4d958' }); // muted recessed yellow-green indicator
-  const matPlasma = new THREE.MeshStandardMaterial({
-    map: plaTex,
-    emissiveMap: plaTex,
-    color: '#ffba52',
-    emissive: '#ff9628',
-    emissiveIntensity: 1.05,
-    roughness: 0.25,
-    metalness: 0.0,
-  });
+    matOrange = new THREE.MeshPhysicalMaterial({
+      map: enA.map, normalMap: enA.normalMap, normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: enA.roughnessMap, metalnessMap: enA.metalnessMap,
+      color: enA.map ? '#ffffff' : '#b57222', roughness: 1.0, metalness: 1.0,
+      clearcoat: 0.14, clearcoatRoughness: 0.55,
+    });
+    matOrangeB = new THREE.MeshPhysicalMaterial({
+      map: enB.map, normalMap: enB.normalMap, normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: enB.roughnessMap, metalnessMap: enB.metalnessMap,
+      color: enB.map ? '#ffffff' : '#ac691e', roughness: 1.0, metalness: 1.0,
+      clearcoat: 0.14, clearcoatRoughness: 0.55,
+    });
+    matHazBack = new THREE.MeshPhysicalMaterial({
+      map: hzBack.map, normalMap: hzBack.normalMap, normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: hzBack.roughnessMap, metalnessMap: hzBack.metalnessMap,
+      color: hzBack.map ? '#ffffff' : '#d8aa2d', roughness: 1.0, metalness: 1.0,
+      clearcoat: 0.10, clearcoatRoughness: 0.62,
+    });
+    matHazSlash = new THREE.MeshPhysicalMaterial({
+      map: hzSlash.map, normalMap: hzSlash.normalMap, normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: hzSlash.roughnessMap, metalnessMap: hzSlash.metalnessMap,
+      color: hzSlash.map ? '#ffffff' : '#d8aa2d', roughness: 1.0, metalness: 1.0,
+      clearcoat: 0.10, clearcoatRoughness: 0.62,
+    });
+    matSteel = new THREE.MeshStandardMaterial({
+      map: stMain.map, normalMap: stMain.normalMap, normalScale: new THREE.Vector2(0.65, 0.65),
+      roughnessMap: stMain.roughnessMap, color: '#ffffff', roughness: 0.92, metalness: 0.86,
+    });
+    matDarkSteel = new THREE.MeshStandardMaterial({
+      map: stDark.map, normalMap: stDark.normalMap, normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: stDark.roughnessMap, color: '#ffffff', roughness: 0.96, metalness: 0.82,
+    });
+    matCutterSteel = new THREE.MeshStandardMaterial({
+      map: stCut.map, normalMap: stCut.normalMap, normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: stCut.roughnessMap, color: '#ffffff', roughness: 0.85, metalness: 0.90,
+    });
+    matCanTint = new THREE.MeshPhysicalMaterial({
+      color: '#7f3e5f', roughness: 0.34, metalness: 0.56, clearcoat: 0.45, clearcoatRoughness: 0.25,
+    });
+    matPivot = new THREE.MeshStandardMaterial({ color: '#b4b9c2', roughness: 0.26, metalness: 0.92 });
+    matRod = new THREE.MeshStandardMaterial({ color: '#e6e9ee', roughness: 0.12, metalness: 0.96 });
+    matGrate = new THREE.MeshStandardMaterial({
+      map: grateTex, normalMap: stDark.normalMap, color: grateTex ? '#7c8188' : '#565b62',
+      roughness: 0.46, metalness: 0.82,
+    });
+    matHose = new THREE.MeshStandardMaterial({
+      map: hosePBR.map, normalMap: hosePBR.normalMap, normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: hosePBR.roughnessMap, color: '#ffffff', roughness: 0.95, metalness: 0.34,
+    });
+    matCanister = new THREE.MeshPhysicalMaterial({
+      map: magTex, normalMap: stMain.normalMap, normalScale: new THREE.Vector2(0.35, 0.35),
+      color: magTex ? '#d48ab0' : '#a84f7c', roughness: 0.34, metalness: 0.52,
+      clearcoat: 0.48, clearcoatRoughness: 0.24,
+    });
+    matCrystal = new THREE.MeshPhysicalMaterial({
+      color: '#4fdbe2', emissive: '#0c5560', emissiveIntensity: 0.32,
+      roughness: 0.12, metalness: 0.02,
+      transmission: 0.52, thickness: 0.45, ior: 1.55,
+      attenuationColor: new THREE.Color('#16929e'), attenuationDistance: 0.65,
+      clearcoat: 0.85, clearcoatRoughness: 0.08,
+      flatShading: true,
+    });
+    matVisor = new THREE.MeshStandardMaterial({
+      map: visorTex, emissiveMap: visorTex, color: '#22c8d8', emissive: '#3ef2ff',
+      emissiveIntensity: 1.8, roughness: 0.16, metalness: 0.25,
+    });
+    matLensPupil = new THREE.MeshPhysicalMaterial({
+      color: '#06131a', roughness: 0.06, metalness: 0.85, clearcoat: 1.0,
+    });
+    matLensGlass = new THREE.MeshPhysicalMaterial({
+      color: '#e8fdff', roughness: 0.04, metalness: 0.0,
+      transmission: 0.72, ior: 1.52, thickness: 0.06,
+      clearcoat: 1.0, clearcoatRoughness: 0.04, reflectivity: 0.95,
+      transparent: true, opacity: 1.0,
+    });
+    matLed = new THREE.MeshStandardMaterial({
+      color: '#8af55a', emissive: '#64ef3c', emissiveIntensity: 1.6, roughness: 0.2,
+    });
+    matPlasma = new THREE.MeshStandardMaterial({
+      map: plaTex, emissiveMap: plaTex, color: '#ffbb5c', emissive: '#ff8e1a',
+      emissiveIntensity: 2.1, roughness: 0.22, metalness: 0.0,
+    });
+  } else {
+    // UNIFIED warm muted ochre-amber industrial enamel across torso, limbs, AND upper arms!
+    const orangeA = keepTex(makeOchreEnamel(101, true, '#daa45c', '#c48a3b', '#a06924'));
+    const orangeB = keepTex(makeOchreEnamel(209, true, '#d49c52', '#be8436', '#9a6320'));
+    const hazardBackslash = keepTex(makeHazardPanel('backslash', 4));
+    const hazardSlash = keepTex(makeHazardPanel('slash', 4));
+    const pewTex = keepTex(makePewterTex());
+    const hoseTex = keepTex(makeHoseTex());
+
+    matOrange = new THREE.MeshStandardMaterial({ map: orangeA, color: orangeA ? '#ffffff' : '#c48a3b', roughness: 0.84, metalness: 0.05 });
+    matOrangeB = new THREE.MeshStandardMaterial({ map: orangeB, color: orangeB ? '#ffffff' : '#be8436', roughness: 0.84, metalness: 0.05 });
+    matHazBack = new THREE.MeshStandardMaterial({ map: hazardBackslash, color: hazardBackslash ? '#ffffff' : '#e0b42c', roughness: 0.74, metalness: 0.06 });
+    matHazSlash = new THREE.MeshStandardMaterial({ map: hazardSlash, color: hazardSlash ? '#ffffff' : '#e0b42c', roughness: 0.74, metalness: 0.06 });
+
+    // Calibrated weathered pewter-gunmetal (prevents double-linearized crushed black!)
+    matSteel = new THREE.MeshStandardMaterial({ map: pewTex, color: '#c2bcb2', roughness: 0.52, metalness: 0.22 });
+    matDarkSteel = new THREE.MeshStandardMaterial({ map: pewTex, color: '#90897e', roughness: 0.58, metalness: 0.18 });
+    matCutterSteel = matDarkSteel;
+    matCanTint = new THREE.MeshStandardMaterial({ color: '#945b78', roughness: 0.58, metalness: 0.12 });
+    matPivot = new THREE.MeshStandardMaterial({ color: '#aba49a', roughness: 0.48, metalness: 0.28 });
+    matRod = new THREE.MeshStandardMaterial({ color: '#d5d0c6', roughness: 0.34, metalness: 0.42 });
+    matGrate = new THREE.MeshStandardMaterial({ map: grateTex, color: grateTex ? '#ccc7bc' : '#7a756c', roughness: 0.64, metalness: 0.20 });
+    matHose = new THREE.MeshStandardMaterial({ map: hoseTex, color: hoseTex ? '#ffffff' : '#8e7c72', roughness: 0.76, metalness: 0.08 });
+    matCanister = new THREE.MeshStandardMaterial({ map: magTex, color: magTex ? '#ffffff' : '#b5608a', roughness: 0.52, metalness: 0.14 });
+    matCrystal = new THREE.MeshStandardMaterial({
+      map: cryTex,
+      color: cryTex ? '#8cf0f2' : '#5ae0e6',
+      emissive: '#1e9ca8',
+      emissiveIntensity: 0.42,
+      roughness: 0.36,
+      metalness: 0.04,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.96,
+    });
+    matVisor = new THREE.MeshBasicMaterial({ map: visorTex, color: visorTex ? '#ffffff' : '#45e8f0' });
+    matLed = new THREE.MeshBasicMaterial({ color: '#a4d958' }); // muted recessed yellow-green indicator
+    matPlasma = new THREE.MeshStandardMaterial({
+      map: plaTex,
+      emissiveMap: plaTex,
+      color: '#ffba52',
+      emissive: '#ff9628',
+      emissiveIntensity: 1.05,
+      roughness: 0.25,
+      metalness: 0.0,
+    });
+  }
 
   const pistons: PistonLink[] = [];
   function createPiston(anchorA: THREE.Object3D, anchorB: THREE.Object3D, bR = 0.044, rR = 0.026): void {
@@ -741,10 +1281,15 @@ export function buildRiggerB(): RiggerBRig {
   torso.add(head);
 
   addMesh(head, makeBevelArmor(0.35, 0.29, 0.36, 0.86, 0.036), matOrange);
-  // Recessed dark bezel + glowing cyan optic lens + machined circular steel lens ring
+  // Recessed dark bezel + glowing cyan optic lens + machined circular steel lens ring (+ physical glass dome in realistic mode!)
   addMesh(head, makeBevelArmor(0.24, 0.19, 0.08, 0.92, 0.018), matDarkSteel, { y: 0.01, z: 0.155, rx: -0.18 });
   addMesh(head, new THREE.BoxGeometry(0.146, 0.142, 0.035), matVisor, { y: 0.014, z: 0.196, rx: -0.18, cast: false });
   addMesh(head, new THREE.TorusGeometry(0.064, 0.014, 10, 20), matSteel, { y: 0.014, z: 0.212, rx: -0.18 });
+  if (isRealistic && matLensGlass && matLensPupil) {
+    // Recessed optical aperture pupil + curved refractive glass dome
+    addMesh(head, new THREE.CylinderGeometry(0.026, 0.026, 0.016, 20), matLensPupil, { y: 0.015, z: 0.212, rx: Math.PI / 2 - 0.18, cast: false });
+    addMesh(head, new THREE.SphereGeometry(0.062, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.45), matLensGlass, { y: 0.014, z: 0.200, rx: Math.PI / 2 - 0.18, cast: false });
+  }
   // Chin/jaw guard below bezel
   addMesh(head, makeBevelArmor(0.24, 0.072, 0.12, 0.82, 0.014), matDarkSteel, { y: -0.128, z: 0.152 });
   // Short retracted top brow cap
@@ -925,9 +1470,9 @@ export function buildRiggerB(): RiggerBRig {
   cutterR.position.set(0, -0.32, 0);
   forearmR.add(cutterR);
 
-  // Machined SOLID slotted pewter barrel pierced by 6 recessed golden-amber glowing slot bars!
+  // Machined SOLID slotted pewter/heat-blued barrel pierced by 6 recessed golden-amber glowing slot bars!
   addMesh(cutterR, new THREE.CylinderGeometry(0.132, 0.122, 0.09, 20), matSteel, { y: -0.03 });
-  addMesh(cutterR, new THREE.CylinderGeometry(0.105, 0.105, 0.28, 20), matDarkSteel, { y: -0.19 });
+  addMesh(cutterR, new THREE.CylinderGeometry(0.105, 0.105, 0.28, 20), matCutterSteel, { y: -0.19 });
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     addMesh(cutterR, new THREE.BoxGeometry(0.024, 0.23, 0.032), matPlasma, {
