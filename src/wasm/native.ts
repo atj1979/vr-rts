@@ -13,6 +13,8 @@ export interface NativeNavigator {
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void;
   uploadFineBlocked(blocked: Uint8Array, w: number, h: number): void;
   findPath(sx: number, sz: number, gx: number, gz: number): Int32Array;
+  findPathWindow?(sx: number, sz: number, gx: number, gz: number, winX: number, winZ: number, winW: number, winH: number): Int32Array;
+  nearestEnemies?(xs: Float32Array, zs: Float32Array, owners: Int32Array, radii: Float32Array, mapW: number, mapH: number): Int32Array;
   flowField(gx: number, gz: number): Uint8Array;
   traceFlow(dirs: Uint8Array, sx: number, sz: number): Int32Array;
   updateFog(fog: Uint8Array, w: number, h: number, cx: Int32Array, cz: Int32Array, radii: Float32Array): Uint8Array;
@@ -35,9 +37,11 @@ interface WasmExports {
   getScratchPtr(slot: number): number;
   separateScratch(count: number): number;
   integrateScratch(count: number, dt: number): number;
+  nearestEnemyScratch(count: number, mapW: number, mapH: number): number;
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void;
   uploadFineBlocked(blocked: Uint8Array, w: number, h: number): void;
   findPath(sx: number, sz: number, gx: number, gz: number): Int32Array;
+  findPathWindow(sx: number, sz: number, gx: number, gz: number, winX: number, winZ: number, winW: number, winH: number): Int32Array;
   flowField(gx: number, gz: number): Uint8Array;
   traceFlow(dirs: Uint8Array, sx: number, sz: number): Int32Array;
   updateFog(fog: Uint8Array, w: number, h: number, cx: Int32Array, cz: Int32Array, radii: Float32Array): Uint8Array;
@@ -93,6 +97,37 @@ class JsNavigator implements NativeNavigator {
     return updateFogJs(fog, w, h, cx, cz, radii);
   }
 
+  nearestEnemies(
+    xs: Float32Array,
+    zs: Float32Array,
+    owners: Int32Array,
+    radii: Float32Array,
+    _mapW: number,
+    _mapH: number,
+  ): Int32Array {
+    const n = xs.length;
+    const out = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      let best = -1;
+      let bestD2 = radii[i] * radii[i];
+      const own = owners[i];
+      const x = xs[i];
+      const z = zs[i];
+      for (let j = 0; j < n; j++) {
+        if (owners[j] === own) continue;
+        const dx = xs[j] - x;
+        const dz = zs[j] - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = j;
+        }
+      }
+      out[i] = best;
+    }
+    return out;
+  }
+
   separate(xs: Float32Array, zs: Float32Array, radii: Float32Array): Float32Array {
     return separateJs(xs, zs, radii);
   }
@@ -124,11 +159,15 @@ class WasmNavigator implements NativeNavigator {
     const rawCap = typeof wasm.SCRATCH_CAP === 'number' ? wasm.SCRATCH_CAP : wasm.SCRATCH_CAP?.value ?? 512;
     this.cap = rawCap;
     this.ptrs = [];
-    for (let i = 0; i < 9; i++) this.ptrs.push(wasm.getScratchPtr(i) >>> 0);
+    for (let i = 0; i < 12; i++) this.ptrs.push(wasm.getScratchPtr(i) >>> 0);
   }
 
   private view(slot: number, len: number): Float32Array {
     return new Float32Array(this.wasm.memory.buffer, this.ptrs[slot], len);
+  }
+
+  private i32View(slot: number, len: number): Int32Array {
+    return new Int32Array(this.wasm.memory.buffer, this.ptrs[slot], len);
   }
 
   uploadBlocked(blocked: Uint8Array, w: number, h: number): void {
@@ -141,6 +180,32 @@ class WasmNavigator implements NativeNavigator {
 
   findPath(sx: number, sz: number, gx: number, gz: number): Int32Array {
     return this.wasm.findPath(sx, sz, gx, gz);
+  }
+
+  findPathWindow(sx: number, sz: number, gx: number, gz: number, winX: number, winZ: number, winW: number, winH: number): Int32Array {
+    return this.wasm.findPathWindow(sx, sz, gx, gz, winX, winZ, winW, winH);
+  }
+
+  nearestEnemies(
+    xs: Float32Array,
+    zs: Float32Array,
+    owners: Int32Array,
+    radii: Float32Array,
+    mapW: number,
+    mapH: number,
+  ): Int32Array {
+    const n = xs.length;
+    if (n <= this.cap) {
+      this.view(0, n).set(xs);
+      this.view(1, n).set(zs);
+      this.i32View(9, n).set(owners);
+      this.view(10, n).set(radii);
+      const outLen = this.wasm.nearestEnemyScratch(n, mapW, mapH);
+      return this.i32View(11, outLen);
+    }
+    const out = new Int32Array(n);
+    out.fill(-1);
+    return out;
   }
 
   flowField(gx: number, gz: number): Uint8Array {

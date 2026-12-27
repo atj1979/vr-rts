@@ -428,6 +428,10 @@ export class Simulation {
   private bufSx = new Float32Array(0);
   private bufSz = new Float32Array(0);
   private bufSpeed = new Float32Array(0);
+  private bufOwner = new Int32Array(0);
+  private bufSight = new Float32Array(0);
+  private readonly nearEnemyById = new Map<number, Unit | null>();
+  private nearEnemyReady = false;
   /** Dynamic O(N) spatial grid rebuilt each tick for nearestFoe queries. */
   private readonly foeCellSize: number;
   private readonly foeCols: number;
@@ -2550,6 +2554,8 @@ export class Simulation {
     this.bufSx = new Float32Array(this.bufCap);
     this.bufSz = new Float32Array(this.bufCap);
     this.bufSpeed = new Float32Array(this.bufCap);
+    this.bufOwner = new Int32Array(this.bufCap);
+    this.bufSight = new Float32Array(this.bufCap);
   }
 
   private rebuildFoeGrid(): void {
@@ -2597,6 +2603,24 @@ export class Simulation {
     for (let i = 0; i < n; i++) {
       alive[i].sepX = out[i * 2];
       alive[i].sepZ = out[i * 2 + 1];
+    }
+    this.nearEnemyById.clear();
+    const native = getNative();
+    if (native.nearestEnemies && n <= 512) {
+      const owners = this.bufOwner.subarray(0, n);
+      const sights = this.bufSight.subarray(0, n);
+      for (let i = 0; i < n; i++) {
+        owners[i] = alive[i].owner;
+        sights[i] = UNIT_STATS[alive[i].kind].sight + 2.0;
+      }
+      const nearIdx = native.nearestEnemies(xs, zs, owners, sights, this.map.w, this.map.h);
+      for (let i = 0; i < n; i++) {
+        const j = nearIdx[i];
+        this.nearEnemyById.set(alive[i].id, j >= 0 && j < n ? alive[j] : null);
+      }
+      this.nearEnemyReady = true;
+    } else {
+      this.nearEnemyReady = false;
     }
   }
 
@@ -3340,12 +3364,33 @@ export class Simulation {
   private nearestFoe(unit: Unit, radius: number): Unit | Building | null {
     let best: Unit | Building | null = null;
     let bestD = radius;
-    this.forEachEnemyUnitNear(unit.owner, unit.x, unit.z, radius, (other, d) => {
-      if (d < bestD) {
-        bestD = d;
-        best = other;
+    const maxCached = UNIT_STATS[unit.kind].sight + 2.0;
+    if (this.nearEnemyReady && radius <= maxCached && this.nearEnemyById.has(unit.id)) {
+      const cached = this.nearEnemyById.get(unit.id);
+      if (cached === null) {
+        best = null;
+      } else if (cached && cached.alive && cached.owner !== unit.owner) {
+        const d = Math.hypot(cached.x - unit.x, cached.z - unit.z);
+        if (d < bestD) {
+          bestD = d;
+          best = cached;
+        }
+      } else {
+        this.forEachEnemyUnitNear(unit.owner, unit.x, unit.z, radius, (other, d) => {
+          if (d < bestD) {
+            bestD = d;
+            best = other;
+          }
+        });
       }
-    });
+    } else {
+      this.forEachEnemyUnitNear(unit.owner, unit.x, unit.z, radius, (other, d) => {
+        if (d < bestD) {
+          bestD = d;
+          best = other;
+        }
+      });
+    }
     for (const building of this.buildings) {
       if (!building.alive || building.owner === unit.owner) continue;
       const d = this.distanceTo(unit, building);

@@ -144,6 +144,8 @@ export class FrontMenu {
         this.updateSettings({ shoulderRay: input.checked });
       } else if (input.dataset.action === 'drafting-tilt') {
         this.updateSettings({ draftingTilt: input.checked });
+      } else if (input.dataset.action === 'foveated-rendering') {
+        this.updateSettings({ foveatedRendering: input.checked });
       }
     });
 
@@ -489,6 +491,7 @@ export class FrontMenu {
       this.updateSettings({ cameraSpeed: CAM_SPEEDS[wrapIndex(Math.max(0, idx), 1, CAM_SPEEDS.length)].value });
     } else if (id === 'set:aim') this.updateSettings({ shoulderRay: !this.settings.shoulderRay });
     else if (id === 'set:tilt') this.updateSettings({ draftingTilt: !this.settings.draftingTilt });
+    else if (id === 'set:foveation') this.updateSettings({ foveatedRendering: !this.settings.foveatedRendering });
     else if (id === 'set:turn') {
       const cur = TURN_MODES.indexOf(this.settings.snapTurnDeg ?? 0);
       this.updateSettings({ snapTurnDeg: TURN_MODES[wrapIndex(Math.max(0, cur), 1, TURN_MODES.length)] });
@@ -816,8 +819,11 @@ export class FrontMenu {
             <label class="slate-toggle"><input type="checkbox" data-action="shoulder-ray" data-testid="settings-shoulder-ray" ${this.settings.shoulderRay ? 'checked' : ''} /> Shoulder ray</label>
           </div>
           <div class="slate-row">
-            <span class="slate-row-label">Table Tilt</span>
-            <label class="slate-toggle"><input type="checkbox" data-action="drafting-tilt" data-testid="settings-drafting-tilt" ${this.settings.draftingTilt ? 'checked' : ''} /> 12° drafting tilt</label>
+            <span class="slate-row-label">Comfort &amp; VR</span>
+            <div class="slate-inline">
+              <label class="slate-toggle"><input type="checkbox" data-action="drafting-tilt" data-testid="settings-drafting-tilt" ${this.settings.draftingTilt ? 'checked' : ''} /> 12° drafting tilt</label>
+              <label class="slate-toggle"><input type="checkbox" data-action="foveated-rendering" data-testid="settings-foveated-rendering" ${this.settings.foveatedRendering ? 'checked' : ''} /> Foveated VR</label>
+            </div>
           </div>
           <div class="slate-row">
             <span class="slate-row-label">Ring Detail</span>
@@ -948,12 +954,13 @@ export class FrontMenu {
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
     const turnLbl = (this.settings.snapTurnDeg ?? 0) === 0 ? 'Smooth' : `${this.settings.snapTurnDeg}°`;
     const smooth = this.settings.ringSmoothness ?? 1;
-    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 'Tap to cycle', -0.25, 1.48, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 'VR ray anchor', 0.25, 1.48, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:turn', `Turn: ${turnLbl}`, 'VR snap-turn', -0.25, 1.28, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0.25, 1.28, -1.25, false, 0.46, 0.17);
-    this.makeButton('set:smooth', `Rings: ${smooth}×`, 'Curve detail', -0.25, 1.06, -1.25, false, 0.46, 0.16);
-    this.makeButton('nav:settings', 'Done', '', 0.25, 1.06, -1.25, true, 0.46, 0.16);
+    this.makeButton('set:cam', `Cam: ${camOpt.label}`, 'Tap to cycle', -0.25, 1.54, -1.25, false, 0.46, 0.15);
+    this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 'VR ray anchor', 0.25, 1.54, -1.25, false, 0.46, 0.15);
+    this.makeButton('set:turn', `Turn: ${turnLbl}`, 'VR snap-turn', -0.25, 1.37, -1.25, false, 0.46, 0.15);
+    this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0.25, 1.37, -1.25, false, 0.46, 0.15);
+    this.makeButton('set:smooth', `Rings: ${smooth}×`, 'Curve detail', -0.25, 1.2, -1.25, false, 0.46, 0.15);
+    this.makeButton('set:foveation', this.settings.foveatedRendering ? 'Foveation: On' : 'Foveation: Off', 'Quest perf', 0.25, 1.2, -1.25, false, 0.46, 0.15);
+    this.makeButton('nav:settings', 'Done', '', 0, 1.03, -1.25, true, 0.56, 0.15);
   }
 
   private hit(ray: THREE.Ray): string | null {

@@ -15,6 +15,7 @@ import {
 import type { MapFeature, ResourceNode, Simulation, Unit } from '../sim/sim.ts';
 import { SURFACE_CAUSEWAY, SURFACE_RESONANT, SURFACE_SCREE } from '../sim/map.ts';
 import type { GameAsset } from '../assets/registry.ts';
+import { getCoreNodeLayers } from '../assets/placeholders.ts';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildFeatureModel } from '../assets/flora/build.ts';
@@ -260,8 +261,12 @@ export class Battlefield {
   private rimMinimapTex: THREE.CanvasTexture | null = null;
   private sim: Simulation;
   private batches = new Map<UnitKind, UnitBatch>();
+  private farBuildingBatches = new Map<string, { hull: THREE.InstancedMesh; team: THREE.InstancedMesh; hullCount: number; teamCount: number; prevHull: number; prevTeam: number }>();
   private buildings = new Map<number, THREE.Group>();
   private nodeMeshes = new Map<number, THREE.Object3D>();
+  private nodeSockets!: THREE.InstancedMesh;
+  private nodeSocketMat!: THREE.MeshStandardMaterial;
+  private coreNodeBatches!: Record<'shard' | 'flux' | 'cinder', { mesh: THREE.InstancedMesh; bob?: boolean; baseY?: number; prevCount: number }[]>;
   private featureMeshes = new Map<number, THREE.Group>();
   private fogMesh: THREE.Mesh | null = null;
   private fogColors: Float32Array | null = null;
@@ -537,6 +542,33 @@ export class Battlefield {
     this.buildingPads.name = 'building-foundation-pads';
     this.buildingPads.count = 0;
     this.buildingPads.raycast = () => {};
+    this.nodeSocketMat = new THREE.MeshStandardMaterial({
+      color: '#5a5a5a',
+      roughness: 0.86,
+      metalness: 0.14,
+      flatShading: true,
+    });
+    this.nodeSockets = this.makeInstances(
+      new THREE.CylinderGeometry(1.08, 1.48, 0.16, 8),
+      this.nodeSocketMat,
+      96,
+    );
+    this.nodeSockets.name = 'resource-node-sockets';
+    this.nodeSockets.count = 0;
+    this.nodeSockets.raycast = () => {};
+    const makeCoreBatch = (kind: 'shard' | 'flux' | 'cinder') =>
+      getCoreNodeLayers(kind).map((layer, idx) => {
+        const mesh = this.makeInstances(layer.geometry, layer.material, 64);
+        mesh.name = `core-node-${kind}-${idx}`;
+        mesh.count = 0;
+        mesh.raycast = () => {};
+        return { mesh, bob: layer.bob, baseY: layer.baseY, prevCount: 0 };
+      });
+    this.coreNodeBatches = {
+      shard: makeCoreBatch('shard'),
+      flux: makeCoreBatch('flux'),
+      cinder: makeCoreBatch('cinder'),
+    };
     this.shardsMesh = this.makeInstances(
       new THREE.OctahedronGeometry(0.11, 0),
       new THREE.MeshStandardMaterial({
@@ -2194,6 +2226,15 @@ export class Battlefield {
     const theme = BIOME_THEMES[this.sim.map.mapId];
     if (this.plinthMat) this.plinthMat.color.set(theme.plinthColor);
     if (this.obeliskSocketMat) this.obeliskSocketMat.color.set(theme.underHullColor);
+    if (this.nodeSocketMat) {
+      const meso = getBiomeMesoMaps(theme.groundStyle);
+      this.nodeSocketMat.color.set(theme.underHullColor);
+      this.nodeSocketMat.normalMap = meso.normal;
+      this.nodeSocketMat.normalScale.set(0.45, 0.45);
+      this.nodeSocketMat.roughnessMap = meso.roughness;
+      this.nodeSocketMat.roughness = this.sim.map.mapId === 'frost-rift' ? 0.42 : 0.86;
+      this.nodeSocketMat.needsUpdate = true;
+    }
     if (this.chamberGlassMat) this.chamberGlassMat.color.set(theme.waterColor ?? theme.plinthColor).lerp(new THREE.Color('#4b7499'), 0.45);
     if (this.chamberTrimMat) this.chamberTrimMat.color.set(theme.propAccent);
     this.syncTrimMaterial(theme.lipColor);
@@ -2236,7 +2277,7 @@ export class Battlefield {
     this.fogTexData = fog.texData;
     this.mapRoot.add(fog.mesh);
     for (const node of this.sim.nodes) {
-      this.attachNode(node);
+      if (isRelicKind(node.kind)) this.attachNode(node);
     }
     for (const feat of this.sim.features) {
       this.attachFeature(feat);
@@ -2338,24 +2379,6 @@ export class Battlefield {
     const assetId = RESOURCE_ASSET_ID[node.kind];
     const asset = this.assets.get(assetId);
     const group = asset ? asset.structure(TEAM[0]) : new THREE.Group();
-    // Biome-seated carved socket ring grounding each resource vein into the shard's geology
-    const theme = BIOME_THEMES[this.sim.map.mapId];
-    const meso = getBiomeMesoMaps(theme.groundStyle);
-    const socketMat = new THREE.MeshStandardMaterial({
-      color: theme.underHullColor,
-      normalMap: meso.normal,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughnessMap: meso.roughness,
-      roughness: this.sim.map.mapId === 'frost-rift' ? 0.42 : 0.86,
-      metalness: 0.14,
-      flatShading: true,
-    });
-    attachMicroDetail(socketMat, theme.detailMode);
-    const socket = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.48, 0.16, 8), socketMat);
-    socket.name = 'node-socket';
-    socket.position.y = 0.04;
-    socket.raycast = () => {};
-    group.add(socket);
     if (isRelicKind(node.kind)) {
       const beacon = new THREE.Mesh(
         new THREE.CylinderGeometry(0.14, 0.3, 5.4, 10, 1, true),
@@ -2979,9 +3002,75 @@ export class Battlefield {
     this.applyLodNear(root, !this.vr);
   }
 
+  private getFarBuildingBatch(kind: string) {
+    let batch = this.farBuildingBatches.get(kind);
+    if (batch) return batch;
+    const asset = this.assets.get(kind);
+    if (!asset) return null;
+    const sample = asset.structure(new THREE.Color('#ffffff'));
+    sample.updateMatrixWorld(true);
+    const hullGeos: THREE.BufferGeometry[] = [];
+    const teamGeos: THREE.BufferGeometry[] = [];
+    sample.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      let isLod1 = false;
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (cur.name.endsWith('_lod1')) { isLod1 = true; break; }
+        if (cur === sample) break;
+        cur = cur.parent;
+      }
+      if (!isLod1) return;
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      if (!g.getAttribute('normal')) g.computeVertexNormals();
+      for (const k of Object.keys(g.attributes)) {
+        if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      }
+      g.applyMatrix4(m.matrixWorld);
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (mat?.name === 'team_color') teamGeos.push(g);
+      else hullGeos.push(g);
+    });
+    const mergeSafe = (geos: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+      if (geos.length === 0) return new THREE.BoxGeometry(0.01, 0.01, 0.01);
+      if (geos.length === 1) return geos[0];
+      const merged = mergeGeometries(geos, false);
+      if (merged) {
+        for (const g of geos) g.dispose();
+        return merged;
+      }
+      return geos[0];
+    };
+    const hull = this.makeInstances(
+      mergeSafe(hullGeos),
+      new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.56, metalness: 0.34 }),
+      64,
+    );
+    hull.name = `far-bld-hull-${kind}`;
+    hull.count = 0;
+    hull.raycast = () => {};
+    const team = this.makeInstances(
+      mergeSafe(teamGeos),
+      new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, metalness: 0.25 }),
+      64,
+    );
+    team.name = `far-bld-team-${kind}`;
+    team.count = 0;
+    team.raycast = () => {};
+    disposeObject(sample);
+    batch = { hull, team, hullCount: 0, teamCount: 0, prevHull: 0, prevTeam: 0 };
+    this.farBuildingBatches.set(kind, batch);
+    return batch;
+  }
+
   private syncBuildings(selected: ReadonlySet<number>, emitDamageSmoke = false): void {
     const wanted = this.wantedBuildings;
     wanted.clear();
+    for (const fb of this.farBuildingBatches.values()) {
+      fb.hullCount = 0;
+      fb.teamCount = 0;
+    }
     let ringDirty = false;
     let umbraRingDirty = false;
     const draw = (id: number, kind: string, owner: number, cx: number, cz: number, progress: number, ghost: boolean) => {
@@ -3040,6 +3129,33 @@ export class Battlefield {
       }
       const maxHp = stat?.hp ?? 1;
       const frac = !ghost && live ? live.hp / maxHp : 1;
+      const isLod1 = group.userData._lodNear === false;
+      const useFarInstanced =
+        !ghost &&
+        !underBuild &&
+        isLod1 &&
+        frac > 0.99 &&
+        !selected.has(id) &&
+        this.hoverEntityId !== id &&
+        (live?.boostLeft ?? 0) <= 0;
+      if (useFarInstanced) {
+        const fb = this.getFarBuildingBatch(kind);
+        if (fb && fb.hullCount < 64 && fb.teamCount < 64) {
+          group.visible = false;
+          _pos.set(cx + w / 2, y, cz + h / 2);
+          _quat.identity();
+          _scale.set(1, 1, 1);
+          _matrix.compose(_pos, _quat, _scale);
+          fb.hull.setMatrixAt(fb.hullCount, _matrix);
+          fb.hull.setColorAt(fb.hullCount, HULL[owner] ?? HULL[0]);
+          fb.hullCount++;
+          fb.team.setMatrixAt(fb.teamCount, _matrix);
+          fb.team.setColorAt(fb.teamCount, TEAM[owner] ?? TEAM[0]);
+          fb.teamCount++;
+          return;
+        }
+      }
+      group.visible = true;
       const woundStep = Math.round((1 - Math.min(1, Math.max(0, frac))) * 8);
       if (
         group.userData.lastOwner !== owner ||
@@ -3111,7 +3227,7 @@ export class Battlefield {
       const kilnFire = kind === 'armory' ? this.sim.kilnOf(owner as 0 | 1) : null;
       const forgeActive = !ghost && !!live && (live.queue.length > 0 || (kind === 'armory' && live.buildLeft <= 0 && kilnFire !== null));
       this.paintForge(group, forgeActive, kind, kilnFire);
-      const miniDrillActive = !ghost && !!live && live.buildLeft <= 0;
+      const miniDrillActive = !ghost && !!live && live.buildLeft <= 0 && !isLod1;
       const miniDrillBoosted = !!live && (live.boostLeft > 0 || live.queue.length > 0);
       this.paintMiniDrill(group, miniDrillActive, miniDrillBoosted, kind, live?.boostScene ?? '');
       if (stat?.repairRange) {
@@ -3194,25 +3310,70 @@ export class Battlefield {
       disposeObject(group);
       this.buildings.delete(id);
     }
+    for (const fb of this.farBuildingBatches.values()) {
+      fb.hull.count = fb.hullCount;
+      fb.team.count = fb.teamCount;
+      if (fb.hullCount > 0 || fb.prevHull > 0) {
+        fb.hull.instanceMatrix.needsUpdate = true;
+        if (fb.hull.instanceColor) fb.hull.instanceColor.needsUpdate = true;
+      }
+      if (fb.teamCount > 0 || fb.prevTeam > 0) {
+        fb.team.instanceMatrix.needsUpdate = true;
+        if (fb.team.instanceColor) fb.team.instanceColor.needsUpdate = true;
+      }
+      fb.prevHull = fb.hullCount;
+      fb.prevTeam = fb.teamCount;
+    }
   }
 
   private syncNodes(): void {
     const wanted = this.wantedNodes;
     wanted.clear();
+    let socketCursor = 0;
+    const cursors: Record<'shard' | 'flux' | 'cinder', number> = { shard: 0, flux: 0, cinder: 0 };
     for (const node of this.sim.nodes) {
+      const frac = node.initial > 0 ? Math.min(1, Math.max(0, node.amount / node.initial)) : 0;
+      const relic = isRelicKind(node.kind);
+      const visible = frac > 0.01 && (relic || this.sim.footprintExplored(0, node.cx, node.cz, 2, 2));
+      const s = 0.35 + 0.65 * frac;
+      const nx = node.cx + 1;
+      const nz = node.cz + 1;
+      const ny = this.sim.sampleHeight(nx, nz);
+
+      if (visible && socketCursor < 96) {
+        _pos.set(nx, ny + 0.04 * s, nz);
+        _quat.identity();
+        _scale.setScalar(s);
+        _matrix.compose(_pos, _quat, _scale);
+        this.nodeSockets.setMatrixAt(socketCursor++, _matrix);
+      }
+
+      if (!relic) {
+        if (!visible) continue;
+        const kind = node.kind as 'shard' | 'flux' | 'cinder';
+        const idx = cursors[kind];
+        if (idx >= 64) continue;
+        cursors[kind] = idx + 1;
+        const layers = this.coreNodeBatches[kind];
+        for (const layer of layers) {
+          const bobOffset = layer.bob ? Math.sin(this.time * 2.4 + node.id) * 0.055 * s : 0;
+          _pos.set(nx, ny + bobOffset, nz);
+          _quat.identity();
+          _scale.setScalar(s);
+          _matrix.compose(_pos, _quat, _scale);
+          layer.mesh.setMatrixAt(idx, _matrix);
+        }
+        continue;
+      }
+
       wanted.add(node.id);
       const mesh = this.nodeMeshes.get(node.id) ?? this.attachNode(node);
-      const frac = node.initial > 0 ? node.amount / node.initial : 0;
-      const relic = isRelicKind(node.kind);
-      mesh.visible = frac > 0.01 && (relic || this.sim.footprintExplored(0, node.cx, node.cz, 2, 2));
-      const s = 0.35 + 0.65 * frac;
+      mesh.visible = visible;
       mesh.scale.setScalar(s);
-      if (relic) {
-        mesh.rotation.y = this.time * 0.55;
-        const beacon = mesh.getObjectByName('beacon') as THREE.Mesh | undefined;
-        if (beacon && beacon.material instanceof THREE.MeshBasicMaterial) {
-          beacon.material.opacity = 0.24 + 0.16 * Math.sin(this.time * 3.4);
-        }
+      mesh.rotation.y = this.time * 0.55;
+      const beacon = mesh.getObjectByName('beacon') as THREE.Mesh | undefined;
+      if (beacon && beacon.material instanceof THREE.MeshBasicMaterial) {
+        beacon.material.opacity = 0.24 + 0.16 * Math.sin(this.time * 3.4);
       }
       mesh.traverse((child) => {
         if (typeof child.userData.spin === 'number') {
@@ -3222,6 +3383,16 @@ export class Battlefield {
           child.position.y = child.userData.baseY + Math.sin(this.time * 2.4 + node.id) * 0.055;
         }
       });
+    }
+    this.nodeSockets.count = socketCursor;
+    this.nodeSockets.instanceMatrix.needsUpdate = true;
+    for (const kind of ['shard', 'flux', 'cinder'] as const) {
+      const c = cursors[kind];
+      for (const layer of this.coreNodeBatches[kind]) {
+        layer.mesh.count = c;
+        if (c > 0 || layer.prevCount > 0) layer.mesh.instanceMatrix.needsUpdate = true;
+        layer.prevCount = c;
+      }
     }
     for (const [id, obj] of this.nodeMeshes) {
       if (wanted.has(id)) continue;
@@ -5321,13 +5492,18 @@ function buildFactionPaver(
     halo.position.y = 0.05;
     group.add(slab, halo);
   } else {
-    const base = new THREE.Mesh(new THREE.BoxGeometry(padW, 0.06, padH), hullMat);
-    base.position.y = 0.03;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(padW * 0.72, 0.02, 0.12), trimMat);
-    stripe.position.set(0, 0.055, 0);
-    const stripeB = stripe.clone();
-    stripeB.position.z = 0.22;
-    group.add(base, stripe, stripeB);
+    const base = new THREE.BoxGeometry(padW, 0.06, padH);
+    base.translate(0, 0.03, 0);
+    const sA = new THREE.BoxGeometry(padW * 0.72, 0.02, 0.12);
+    sA.translate(0, 0.055, 0);
+    const sB = new THREE.BoxGeometry(padW * 0.72, 0.02, 0.12);
+    sB.translate(0, 0.055, 0.22);
+    const mergedStripes = mergeGeometries([sA, sB], false);
+    sA.dispose();
+    sB.dispose();
+    const baseMesh = new THREE.Mesh(base, hullMat);
+    const stripeMesh = new THREE.Mesh(mergedStripes ?? new THREE.BoxGeometry(padW * 0.72, 0.02, 0.34), trimMat);
+    group.add(baseMesh, stripeMesh);
   }
   return group;
 }

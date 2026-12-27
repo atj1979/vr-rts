@@ -20,6 +20,7 @@ const SPECS = [
   'tests/large-map.spec.ts',
   'tests/stress-lab.spec.ts',
   'tests/vr-lod-polish.spec.ts',
+  'tests/perf-wasm-instancing.spec.ts',
 ];
 
 interface SpecResult {

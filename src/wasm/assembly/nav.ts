@@ -32,6 +32,24 @@ const uSx = new Float32Array(SCRATCH_CAP);
 const uSz = new Float32Array(SCRATCH_CAP);
 const uSpeed = new Float32Array(SCRATCH_CAP);
 const uOut = new Float32Array(SCRATCH_CAP * 4);
+const uOwner = new Int32Array(SCRATCH_CAP);
+const uSight = new Float32Array(SCRATCH_CAP);
+const uNearOut = new Int32Array(SCRATCH_CAP);
+
+// Spatial-hash scratch for O(N) nearest-enemy lookup (fixed <= 64x64 cell grid, zero per-tick alloc).
+const SH_DIM: i32 = 64;
+const SH_CELLS: i32 = SH_DIM * SH_DIM;
+const shHead = new Int32Array(2 * SH_CELLS);
+const shNext = new Int32Array(SCRATCH_CAP);
+
+// Windowed fine A* scratch buffers (<= 64x64 window over fineGrid, zero per-call alloc).
+const WIN_SIZE: i32 = 64 * 64;
+const wGScore = new Int32Array(WIN_SIZE);
+const wCame = new Int32Array(WIN_SIZE);
+const wClosed = new Uint8Array(WIN_SIZE);
+const wHeapI = new Int32Array(WIN_SIZE * 4);
+const wHeapF = new Int32Array(WIN_SIZE * 4);
+const wRev = new Int32Array(WIN_SIZE);
 
 export function getScratchPtr(slot: i32): usize {
   if (slot == 0) return uX.dataStart;
@@ -42,7 +60,10 @@ export function getScratchPtr(slot: i32): usize {
   if (slot == 5) return uSx.dataStart;
   if (slot == 6) return uSz.dataStart;
   if (slot == 7) return uSpeed.dataStart;
-  return uOut.dataStart;
+  if (slot == 8) return uOut.dataStart;
+  if (slot == 9) return uOwner.dataStart;
+  if (slot == 10) return uSight.dataStart;
+  return uNearOut.dataStart;
 }
 
 function dirX(d: i32): i32 {
@@ -494,4 +515,178 @@ function walkable(px: f32, pz: f32): bool {
   }
   if (!inb(cx, cz)) return false;
   return grid[cz * gridW + cx] == 0;
+}
+
+/**
+ * Windowed 8-way octile A* running directly on the already-uploaded `fineGrid`.
+ * Window dimensions must be <= 64x64. Returns packed [x0, z0, x1, z1, ...].
+ */
+export function findPathWindow(
+  sx: i32,
+  sz: i32,
+  gx: i32,
+  gz: i32,
+  winX: i32,
+  winZ: i32,
+  winW: i32,
+  winH: i32,
+): Int32Array {
+  if (fineW <= 0 || fineH <= 0 || winW <= 0 || winH <= 0 || winW * winH > WIN_SIZE) {
+    return new Int32Array(0);
+  }
+  const maxX = winX + winW - 1;
+  const maxZ = winZ + winH - 1;
+  if (sx < winX || sx > maxX || sz < winZ || sz > maxZ || gx < winX || gx > maxX || gz < winZ || gz > maxZ) {
+    return new Int32Array(0);
+  }
+  if (fineGrid[sz * fineW + sx] != 0 || fineGrid[gz * fineW + gx] != 0) {
+    return new Int32Array(0);
+  }
+  if (sx == gx && sz == gz) {
+    const self = new Int32Array(2);
+    self[0] = sx;
+    self[1] = sz;
+    return self;
+  }
+
+  const size = winW * winH;
+  for (let i = 0; i < size; i++) {
+    wGScore[i] = 0x7fffffff;
+    wCame[i] = -1;
+    wClosed[i] = 0;
+  }
+
+  const lsx = sx - winX;
+  const lsz = sz - winZ;
+  const lgx = gx - winX;
+  const lgz = gz - winZ;
+  const startI = lsz * winW + lsx;
+  const goalI = lgz * winW + lgx;
+  wGScore[startI] = 0;
+  wHeapI[0] = startI;
+  wHeapF[0] = heuristic(lsx, lsz, lgx, lgz);
+  let count: i32 = 1;
+  let expansions: i32 = 0;
+  const limit = size * 3;
+  const heapCap = wHeapI.length;
+
+  while (count > 0 && expansions < limit) {
+    const curI = pop(wHeapI, wHeapF, count);
+    count--;
+    if (wClosed[curI] != 0) continue;
+    wClosed[curI] = 1;
+    if (curI == goalI) break;
+    expansions++;
+    const curG = wGScore[curI];
+    const lx = curI % winW;
+    const lz = curI / winW;
+    const wx = lx + winX;
+    const wz = lz + winZ;
+    for (let d: i32 = 0; d < 8; d++) {
+      const dx = dirX(d);
+      const dz = dirZ(d);
+      const nlx = lx + dx;
+      const nlz = lz + dz;
+      if (nlx < 0 || nlz < 0 || nlx >= winW || nlz >= winH) continue;
+      const nwx = wx + dx;
+      const nwz = wz + dz;
+      if (fineGrid[nwz * fineW + nwx] != 0) continue;
+      if (dx != 0 && dz != 0) {
+        if (fineGrid[wz * fineW + nwx] != 0 || fineGrid[nwz * fineW + wx] != 0) continue;
+      }
+      const ni = nlz * winW + nlx;
+      const ng = curG + dirCost(d);
+      if (ng < wGScore[ni] && count < heapCap) {
+        wGScore[ni] = ng;
+        wCame[ni] = curI;
+        wHeapI[count] = ni;
+        wHeapF[count] = ng + heuristic(nlx, nlz, lgx, lgz);
+        count++;
+        siftUp(wHeapI, wHeapF, count, count - 1);
+      }
+    }
+  }
+
+  if (wGScore[goalI] == 0x7fffffff) return new Int32Array(0);
+  let n: i32 = 0;
+  let cursor: i32 = goalI;
+  let guard: i32 = 0;
+  while (cursor != -1 && guard < size + 2) {
+    guard++;
+    wRev[n++] = cursor;
+    if (cursor == startI) break;
+    cursor = wCame[cursor];
+  }
+  const out = new Int32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const cell = wRev[n - 1 - i];
+    out[i * 2] = (cell % winW) + winX;
+    out[i * 2 + 1] = cell / winW + winZ;
+  }
+  return out;
+}
+
+/**
+ * O(N) spatial-hash nearest opposite-owner unit query over scratch buffers.
+ * Reads uX, uZ, uOwner, uSight; writes closest enemy index (or -1) into uNearOut.
+ */
+export function nearestEnemyScratch(count: i32, mapW: f32, mapH: f32): i32 {
+  const n = count < SCRATCH_CAP ? count : SCRATCH_CAP;
+  if (n <= 0) return 0;
+  const maxSpan = mapW > mapH ? mapW : mapH;
+  const rawCell = maxSpan / f32(SH_DIM);
+  const cellSize: f32 = rawCell > 1.0 ? rawCell : 1.0;
+  const invCell: f32 = 1.0 / cellSize;
+
+  for (let i = 0; i < 2 * SH_CELLS; i++) shHead[i] = -1;
+
+  for (let i = 0; i < n; i++) {
+    let gx = i32(Math.floor(uX[i] * invCell));
+    let gz = i32(Math.floor(uZ[i] * invCell));
+    if (gx < 0) gx = 0;
+    else if (gx >= SH_DIM) gx = SH_DIM - 1;
+    if (gz < 0) gz = 0;
+    else if (gz >= SH_DIM) gz = SH_DIM - 1;
+    const owner = uOwner[i] != 0 ? 1 : 0;
+    const bucket = owner * SH_CELLS + gz * SH_DIM + gx;
+    shNext[i] = shHead[bucket];
+    shHead[bucket] = i;
+  }
+
+  for (let i = 0; i < n; i++) {
+    const x = uX[i];
+    const z = uZ[i];
+    const rad = uSight[i];
+    const enemyOwner = uOwner[i] != 0 ? 0 : 1;
+    const baseOff = enemyOwner * SH_CELLS;
+    let minX = i32(Math.floor((x - rad) * invCell));
+    let maxX = i32(Math.floor((x + rad) * invCell));
+    let minZ = i32(Math.floor((z - rad) * invCell));
+    let maxZ = i32(Math.floor((z + rad) * invCell));
+    if (minX < 0) minX = 0;
+    if (maxX >= SH_DIM) maxX = SH_DIM - 1;
+    if (minZ < 0) minZ = 0;
+    if (maxZ >= SH_DIM) maxZ = SH_DIM - 1;
+
+    let best: i32 = -1;
+    let bestD2: f32 = rad * rad;
+    for (let gz = minZ; gz <= maxZ; gz++) {
+      const row = baseOff + gz * SH_DIM;
+      for (let gx = minX; gx <= maxX; gx++) {
+        let j = shHead[row + gx];
+        while (j != -1) {
+          const dx = uX[j] - x;
+          const dz = uZ[j] - z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            best = j;
+          }
+          j = shNext[j];
+        }
+      }
+    }
+    uNearOut[i] = best;
+  }
+  return n;
 }
