@@ -1075,6 +1075,7 @@ export function buildRiggerB(options: RiggerBOptions = {}): RiggerBRig {
   const pistons: PistonLink[] = [];
   function createPiston(anchorA: THREE.Object3D, anchorB: THREE.Object3D, bR = 0.044, rR = 0.026): void {
     const group = new THREE.Group();
+    group.name = 'piston';
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(bR, bR, 1, 12), matDarkSteel);
     barrel.castShadow = true;
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(bR * 1.22, bR * 1.22, 0.04, 12), matSteel);
