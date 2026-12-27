@@ -37,6 +37,18 @@ test('iPhone touch command-slate menu: zero scroll in landscape, rotate gate in 
   await page.getByTestId('menu-campaign').tap();
   await assertNoScroll(page, 'Landscape Campaign');
   await frames(page, 4);
+
+  // First touch gesture auto-enters fullscreen with a persistent top-left Exit Fullscreen button
+  const fsBtn = page.getByTestId('mobile-fullscreen-btn');
+  await expect(fsBtn).toBeVisible();
+  await expect(fsBtn).toContainText('Exit Fullscreen');
+  const fsState = await page.evaluate(() => (window.__glassreach?.getState?.() as { fullscreen?: { active: boolean } })?.fullscreen);
+  expect(fsState?.active).toBe(true);
+  const fsBox = await fsBtn.boundingBox();
+  expect(fsBox).toBeTruthy();
+  expect(fsBox!.x).toBeLessThanOrEqual(24);
+  expect(fsBox!.y).toBeLessThanOrEqual(24);
+
   await page.getByTestId('menu-back').tap();
 
   await page.getByTestId('menu-maps').tap();
@@ -47,7 +59,40 @@ test('iPhone touch command-slate menu: zero scroll in landscape, rotate gate in 
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   await frames(page, 4);
 
-  // Portrait check: Rotate to Landscape gate blocks portrait play; rotating back dismisses it
+  // Ensure top-left Exit Fullscreen button does NOT overlap the match topbar
+  const matchFsBox = await fsBtn.boundingBox();
+  const topbarBox = await page.locator('.topbar').boundingBox();
+  expect(matchFsBox).toBeTruthy();
+  expect(topbarBox).toBeTruthy();
+  const overlapsTopbar =
+    matchFsBox!.x < topbarBox!.x + topbarBox!.width &&
+    matchFsBox!.x + matchFsBox!.width > topbarBox!.x &&
+    matchFsBox!.y < topbarBox!.y + topbarBox!.height &&
+    matchFsBox!.y + matchFsBox!.height > topbarBox!.y;
+  expect(overlapsTopbar, 'Exit Fullscreen button must not overlap .topbar').toBe(false);
+
+  // Explicit exit switches to Fullscreen and stays exited after another tap; tapping button re-enters
+  await fsBtn.tap();
+  await frames(page, 2);
+  await expect(fsBtn).toContainText('Fullscreen');
+  expect(await page.evaluate(() => (window.__glassreach?.getState?.() as { fullscreen?: { active: boolean; userExited: boolean } })?.fullscreen)).toMatchObject({
+    active: false,
+    userExited: true,
+  });
+  await page.getByTestId('open-controls').tap();
+  await assertNoScroll(page, 'Landscape Pause Deck');
+  expect(await page.evaluate(() => (window.__glassreach?.getState?.() as { fullscreen?: { active: boolean } })?.fullscreen?.active)).toBe(false);
+  await fsBtn.tap();
+  await frames(page, 2);
+  await expect(fsBtn).toContainText('Exit Fullscreen');
+  expect(await page.evaluate(() => (window.__glassreach?.getState?.() as { fullscreen?: { active: boolean } })?.fullscreen?.active)).toBe(true);
+  await page.getByTestId('menu-close').tap();
+  await frames(page, 2);
+
+  // Portrait check: exit fullscreen first (Chromium blocks resizing a fullscreen window),
+  // then verify Rotate to Landscape gate blocks portrait play; rotating back dismisses it
+  await fsBtn.tap();
+  await frames(page, 2);
   await page.setViewportSize({ width: 390, height: 844 });
   await frames(page, 3);
   await expect(rotateGate).toBeVisible();
