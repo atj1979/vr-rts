@@ -82,6 +82,10 @@ function makeBloomParts(p: TierProfile, lod: 0 | 1): StructurePart[] {
     add(cone(0.11, 0.44, 4, x, 0.3, z, Math.sin(a) * 0.52, -a, -Math.cos(a) * 0.52), true);
   }
   add(sph(0.12, lod === 0 ? 8 : 6, lod === 0 ? 6 : 4, 0, 0.3, 0, 1, 1.15, 1), true);
+  if (lod === 1 && p.tier >= 2) {
+    // Preserve full vertical silhouette at low triangle cost (4-sided central crown spire)
+    add(crystalSpire(0.085, 0.58, 4, 0, 0.30, 0), true);
+  }
 
   if (p.tier >= 2 && lod === 0) {
     // Pass 2: Braided root buttresses + rotated inner crown of 6 slender crystalline petals + central calyx spire
@@ -185,6 +189,11 @@ function addSingleBeetle(
     add(taperBox(0.25 * scale, 0.11 * scale, 0.34 * scale, 0.13 * scale, 0.17 * scale, tx, ty, tz, 0, yaw, 0), false);
   }
 
+  if (detail >= 3 && lod === 1) {
+    // Single 4-sided primary dorsal crystal spire keeps beetle LOD1 silhouette height aligned with LOD0
+    const [sx, sy, sz] = pt(0, 0.35, -0.04);
+    add(crystalSpire(0.065 * scale, 0.38 * scale, 4, sx, sy, sz, -0.16, yaw, 0), true);
+  }
   if (detail >= 3 && lod === 0) {
     // Bold faceted dorsal crystal spines sprouting from carapace
     for (const [lx, lz, h] of [[0, -0.04, 0.38], [-0.1, -0.1, 0.27], [0.1, -0.1, 0.27], [0, -0.18, 0.22]] as const) {
@@ -261,6 +270,11 @@ function makeDormantWardenParts(p: TierProfile, lod: 0 | 1): StructurePart[] {
   add(box(0.42, 0.12, 0.22, -0.02, 0.54, -0.02, 0.08, 0.1, 0.16), false);
   // Recessed glowing power core
   add(crystalSpire(0.09, 0.24, lod === 0 ? 6 : 4, -0.02, 0.34, 0.13, Math.PI / 2, 0, 0), true);
+  if (lod === 1 && p.tier >= 2) {
+    // Simplified head + crest silhouette so dormant-warden LOD1 height matches LOD0
+    add(box(0.18, 0.22, 0.18, -0.06, 0.67, 0, 0.12, 0.1, 0.22), false);
+    add(cone(0.08, 0.28, 4, -0.09, 0.86, 0.02, 0.1, 0, 0.24), true);
+  }
 
   if (p.tier >= 2 && lod === 0) {
     // Pass 2: Armored head crest, winged pauldrons, and powered-down twin emitter arms

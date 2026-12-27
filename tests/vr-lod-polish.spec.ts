@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import {
   BIOME_THEMES,
   MAX_BUILDINGS_PER_PLAYER,
   MAX_CREW_PER_PLAYER,
   MAX_UNITS_PER_PLAYER,
+  type MapFeatureKind,
   type MapId,
 } from '../src/sim/defs.ts';
+import { buildFeatureModel } from '../src/assets/flora/build.ts';
 import { buildBiomeLandmarkPair, resolveLodNear } from '../src/render/environment.ts';
 
 function luminance(hex: string): number {
@@ -64,6 +67,46 @@ for (const mapId of landmarkBiomes) {
   pair.lod1.computeBoundingBox();
   assert.ok(pair.lod0.boundingBox && pair.lod0.boundingBox.max.y > pair.lod0.boundingBox.min.y);
   assert.ok(pair.lod1.boundingBox && pair.lod1.boundingBox.max.y > pair.lod1.boundingBox.min.y);
+}
+
+// 5. Interactive flora/fauna feature LOD1 silhouette height matches LOD0 (<= 15% delta, < 35% tris)
+function subtreeStats(root: THREE.Object3D, suffix: '_lod0' | '_lod1'): { tris: number; height: number } {
+  let tris = 0;
+  const box = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    let match = false;
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (cur.name.endsWith(suffix)) { match = true; break; }
+      if (cur === root) break;
+      cur = cur.parent;
+    }
+    if (!match || !mesh.geometry) return;
+    const pos = mesh.geometry.getAttribute('position');
+    if (mesh.geometry.index) tris += Math.floor(mesh.geometry.index.count / 3);
+    else if (pos) tris += Math.floor(pos.count / 3);
+    mesh.geometry.computeBoundingBox();
+    if (mesh.geometry.boundingBox) {
+      tmp.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+      box.union(tmp);
+    }
+  });
+  return { tris, height: box.isEmpty() ? 0 : box.max.y - box.min.y };
+}
+
+for (const kind of ['bloom', 'beetle', 'warden'] as MapFeatureKind[]) {
+  const model = buildFeatureModel(kind, 'v3');
+  const s0 = subtreeStats(model.root, '_lod0');
+  const s1 = subtreeStats(model.root, '_lod1');
+  const dhPct = s0.height > 0 ? ((s1.height - s0.height) / s0.height) * 100 : 0;
+  const cutPct = s0.tris > 0 ? (1 - s1.tris / s0.tris) * 100 : 0;
+  console.log(`FEATURE_LOD ${kind}: lod0=${s0.tris}t/${s0.height.toFixed(3)}m lod1=${s1.tris}t/${s1.height.toFixed(3)}m cut=${cutPct.toFixed(1)}% dH=${dhPct.toFixed(1)}%`);
+  assert.ok(s1.tris < s0.tris * 0.35, `${kind} lod1 tris (${s1.tris}) must be < 35% of lod0 (${s0.tris})`);
+  assert.ok(Math.abs(dhPct) <= 15, `${kind} lod1 height delta (${dhPct.toFixed(1)}%) exceeds ±15%`);
 }
 
 console.log('vr-lod-polish.spec.ts passed');
