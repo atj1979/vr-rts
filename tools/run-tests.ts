@@ -22,6 +22,7 @@ const SPECS = [
   'tests/vr-lod-polish.spec.ts',
   'tests/perf-wasm-instancing.spec.ts',
   'tests/skyscape-skydrone.spec.ts',
+  'tests/fp-combat.spec.ts',
 ];
 
 interface SpecResult {

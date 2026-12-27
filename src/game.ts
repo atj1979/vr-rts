@@ -28,6 +28,7 @@ import { Sfx } from './audio/sfx.ts';
 import { Haptics, type HapticReason } from './audio/haptics.ts';
 import { DesktopControls } from './input/desktop.ts';
 import { pickMap, rayToMap, type PickHit } from './input/pick.ts';
+import { FpCombatController, type FpMode, type OrdnanceMode } from './combat/fp-combat.ts';
 import { LEAN_DRAFTING, LEAN_FLAT } from './input/lean.ts';
 import { XrRig } from './input/xr.ts';
 import {
@@ -1009,6 +1010,14 @@ export async function boot(root: HTMLElement): Promise<void> {
     project: (x: number, y: number, z: number) => session.screenPoint(x, y, z),
     projectWorld: (x: number, y: number, z: number) => session.projectWorld(x, y, z),
     advance: (seconds: number) => session.advance(seconds),
+    fp: {
+      state: () => session.fpState(),
+      enter: (m: FpMode) => session.enterFp(m),
+      exit: () => session.exitFp(),
+      fire: () => session.fpFire(),
+      secondary: () => session.fpSecondary(),
+      armOrdnance: (k: OrdnanceMode | null) => session.armOrdnance(k),
+    },
   };
 
   let prev = -1;
@@ -1136,6 +1145,10 @@ class Match {
   private readonly scaleIds = new Set<number>();
   private readonly router = new InputRouter();
   private readonly marquee: THREE.LineLoop;
+  private readonly fpCombat: FpCombatController;
+  private fpSaved: { yaw: number; pitch: number; dist: number; target: THREE.Vector3 } | null = null;
+  private readonly _fpEye = new THREE.Vector3();
+  private readonly _fpLook = new THREE.Vector3();
   private training: TrainingSession | null = null;
 
   constructor(
@@ -1154,6 +1167,20 @@ class Match {
     private readonly harness: HarnessOptions,
   ) {
     this.hud.onCancelQueue = (index) => this.cancelQueuedUnit(index);
+    let fpScene: THREE.Object3D = this.view.mapRoot;
+    while (fpScene.parent) fpScene = fpScene.parent;
+    this.fpCombat = new FpCombatController(
+      fpScene as THREE.Scene,
+      this.view.mapRoot,
+      this.camera,
+      document.body,
+      () => this.exitFp(),
+    );
+    this.fpCombat.bindButtons({
+      onFire: () => this.fpFire(),
+      onAlt: () => this.fpSecondary(),
+      onExit: () => this.exitFp(),
+    });
     const geo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(),
     ]);
@@ -1521,7 +1548,8 @@ class Match {
     }
     this.hud.setDrill(null);
     this.hud.setSceneChrome(null);
-    if (!presenting) this.desktop.updateCamera();
+    this.fpCombat.setPresenting(presenting);
+    if (!presenting && !this.fpCombat.active) this.desktop.updateCamera();
     this.placeEars();
     const menuOpen = this.menu.open;
     const commandHover = this.hasSelectedUnit() && !this.build;
@@ -1537,6 +1565,38 @@ class Match {
     this.tickTunnelHaptics(dt);
     this.collectArcStroke();
     this.updateTrench(dt);
+    if (this.fpCombat.active && !menuOpen && actionFrame) {
+      let mx = 0;
+      let mz = 0;
+      for (const h of actionFrame.holding) {
+        if (h.action === 'camera.pan.forward') mz -= 1;
+        else if (h.action === 'camera.pan.back') mz += 1;
+        else if (h.action === 'camera.pan.left') mx -= 1;
+        else if (h.action === 'camera.pan.right') mx += 1;
+      }
+      if (this.fpCombat.mode === 'orbital' && (mx !== 0 || mz !== 0)) {
+        const sp = 16 * dt;
+        this.fpCombat.camX = Math.max(2, Math.min(this.sim.map.w - 2, this.fpCombat.camX + mx * sp));
+        this.fpCombat.camZ = Math.max(2, Math.min(this.sim.map.h - 2, this.fpCombat.camZ + mz * sp));
+      } else if ((this.fpCombat.mode === 'bastion' || this.fpCombat.mode === 'skydrone') && this.fpCombat.targetId !== null && (mx !== 0 || mz !== 0)) {
+        const aimYaw = Math.atan2((this.hover?.x ?? this.fpCombat.aimX) - this.fpCombat.camX, (this.hover?.z ?? this.fpCombat.aimZ) - this.fpCombat.camZ);
+        this.sim.movePilotedUnit(this.fpCombat.targetId, mx, mz, aimYaw, dt);
+      }
+    }
+    this.fpCombat.update(dt, this.sim, this.hover?.x ?? this.sim.map.w * 0.5, this.hover?.z ?? this.sim.map.h * 0.5);
+    if (this.fpCombat.active && !presenting) {
+      if (this.hover) {
+        this.fpCombat.aimX = this.hover.x;
+        this.fpCombat.aimZ = this.hover.z;
+      }
+      const target = this.fpCombat.cameraTarget(this.sim);
+      if (target) {
+        this.view.worldPoint(target.eye.x, target.eye.y, target.eye.z, this._fpEye);
+        this.view.worldPoint(target.look.x, target.look.y, target.look.z, this._fpLook);
+        this.camera.position.copy(this._fpEye);
+        this.camera.lookAt(this._fpLook);
+      }
+    }
     if (this.sim.winner === null && !menuOpen && !this.userPaused) this.stepSim(dt);
     const hoverIntent: HoverIntent | null =
       menuOpen || inDrill || !this.hover
@@ -1773,6 +1833,7 @@ class Match {
       tetherArmed: this.tetherArmed,
       tetherFrom: this.tetherFrom ? { ...this.tetherFrom } : null,
       deckFocus: this.deckFocus,
+      fp: this.fpCombat.publicState(),
       tethers: this.sim.tethers.map((bridge) => {
         const ya = this.sim.sampleHeight(bridge.ax, bridge.az) + 0.6;
         const yb = this.sim.sampleHeight(bridge.bx, bridge.bz) + 0.6;
@@ -1897,6 +1958,14 @@ class Match {
     });
     play('select.modifier', () => { this.modifier = true; });
     play('command', (pulse) => {
+      if (this.fpCombat.active) {
+        this.fpSecondary();
+        return;
+      }
+      if (this.fpCombat.ordnance) {
+        this.fpCombat.armOrdnance(null);
+        return;
+      }
       if (this.arcArmed || this.arcDrawing) {
         this.finishArcDraw();
         return;
@@ -1904,6 +1973,23 @@ class Match {
       if (!this.grabbed(pulse)) this.issue(this.pick(pulse, true), pulse.hand);
     });
     play('pointer.use', (pulse) => {
+      if (this.fpCombat.active) {
+        const hit = this.pick(pulse, false);
+        if (hit) {
+          this.fpCombat.aimX = hit.x;
+          this.fpCombat.aimZ = hit.z;
+        }
+        this.fpFire();
+        return;
+      }
+      if (this.fpCombat.ordnance) {
+        const hit = this.pick(pulse, false);
+        if (hit) {
+          const res = this.fpCombat.launchOrdnance(this.sim, hit.x, hit.z);
+          if (!res.ok && res.reason) this.note(res.reason);
+        }
+        return;
+      }
       if (this.targetPower === 'drop') {
         const hit = this.pick(pulse, false);
         if (hit) this.castDropAt(hit.x, hit.z);
@@ -2026,6 +2112,11 @@ class Match {
     play('doctrine.power', () => this.triggerDoctrinePower());
     play('tether.bridge', () => this.toggleTetherBridge());
     play('level.focus', () => this.cycleDeckFocus());
+    play('fp.spire', () => this.enterFp('spire'));
+    play('fp.orbital', () => this.enterFp('orbital'));
+    play('fp.unit', () => this.enterFpUnit());
+    play('fp.laser', () => this.armOrdnance('laser'));
+    play('fp.mortar', () => this.armOrdnance('mortar'));
     play('queue.cancel', () => this.cancelQueuedUnit());
     onAction('table.tilt.near', () => this.tipTable(-1));
     onAction('table.tilt.far', () => this.tipTable(1));
@@ -2034,6 +2125,15 @@ class Match {
     onAction('table.grab', (pulse) => { if (pulse.index !== undefined) this.grabIds.add(pulse.index); });
     onAction('table.scale', (pulse) => { if (pulse.index !== undefined) this.scaleIds.add(pulse.index); });
     onAction('menu.toggle', () => {
+      if (this.fpCombat.active) {
+        this.exitFp();
+        return;
+      }
+      if (this.fpCombat.ordnance) {
+        this.fpCombat.armOrdnance(null);
+        this.note('Ordnance cancelled');
+        return;
+      }
       if (this.buildMenuOpen) {
         this.buildMenuOpen = false;
         this.sfx.select(); this.feel('select');
@@ -2103,6 +2203,23 @@ class Match {
 
   private selectAt(pulse: ActionPulse, additive: boolean): void {
     if (this.grabbed(pulse) || this.consumeUi(pulse)) return;
+    if (this.fpCombat.active) {
+      const hit = this.pick(pulse, false);
+      if (hit) {
+        this.fpCombat.aimX = hit.x;
+        this.fpCombat.aimZ = hit.z;
+      }
+      this.fpFire();
+      return;
+    }
+    if (this.fpCombat.ordnance) {
+      const hit = this.pick(pulse, false);
+      if (hit) {
+        const res = this.fpCombat.launchOrdnance(this.sim, hit.x, hit.z);
+        if (!res.ok && res.reason) this.note(res.reason);
+      }
+      return;
+    }
     this.buildMenuOpen = false;
     const hit = this.pick(pulse, false);
     if (hit && hit.kind === 'ground' && this.tryLeverAt(hit)) return;
@@ -3875,6 +3992,116 @@ class Match {
       return;
     }
     this.note(fire === 'lance' ? 'Breach Doctrine locked. Rifle Troopers and Railgun Marksmen for the match.' : 'Bulwark Doctrine locked. Bulwarks and Siege Mechs for the match.');
+  }
+
+  fpState() {
+    return this.fpCombat.publicState();
+  }
+
+  enterFp(mode: FpMode): boolean {
+    if (this.fpCombat.active) {
+      this.exitFp();
+      return true;
+    }
+    const actionMode = mode === 'spire' ? 'spire' : mode === 'orbital' ? 'orbital' : 'unit';
+    let targetId: number | null = null;
+    if (mode === 'spire') {
+      const sel = [...this.selected].map((id) => this.sim.buildingById(id)).find((b) => b?.alive && b.owner === 0 && b.kind === 'spire' && b.buildLeft <= 0);
+      const anySpire = sel ?? this.sim.buildings.find((b) => b.alive && b.owner === 0 && b.kind === 'spire' && b.buildLeft <= 0);
+      if (!anySpire) {
+        this.note('Build a finished Auto-Turret first.');
+        return false;
+      }
+      targetId = anySpire.id;
+    } else if (mode === 'prism' || mode === 'bastion' || mode === 'skydrone') {
+      const sel = [...this.selected].map((id) => this.sim.unitById(id)).find((u) => u?.alive && u.owner === 0 && u.kind === mode);
+      const anyUnit = sel ?? this.sim.units.find((u) => u.alive && u.owner === 0 && u.kind === mode);
+      if (!anyUnit) {
+        this.note(`Train a ${UNIT_STATS[mode].label} first.`);
+        return false;
+      }
+      targetId = anyUnit.id;
+    }
+    const started = this.sim.beginFpAction(0, actionMode);
+    if (!started.ok) {
+      this.note(started.reason ?? 'Unavailable');
+      return false;
+    }
+    this.fpSaved = {
+      yaw: this.desktop.yaw,
+      pitch: this.desktop.pitch,
+      dist: this.desktop.dist,
+      target: this.desktop.target.clone(),
+    };
+    this.build = null;
+    this.buildMenuOpen = false;
+    this.targetPower = null;
+    this.fpCombat.enter(mode, this.sim, targetId);
+    this.note(
+      mode === 'spire'
+        ? 'Turret cockpit live — Click fire · Right-click AP/Vent · Esc exit'
+        : mode === 'orbital'
+          ? 'Orbital battery live — WASD pan · Click cannon · Right-click heavy shell'
+          : `Piloting ${UNIT_STATS[mode].label} — Click fire · Esc exit`,
+    );
+    this.sfx.ready();
+    this.feel('ready');
+    return true;
+  }
+
+  enterFpUnit(): boolean {
+    const pilot = this.playerUnits()
+      .map((id) => this.sim.unitById(id))
+      .find((u) => u?.alive && (u.kind === 'prism' || u.kind === 'bastion' || u.kind === 'skydrone'));
+    if (!pilot) {
+      this.note('Select a Railgun, Siege Mech, or Sky Relay to pilot.');
+      return false;
+    }
+    return this.enterFp(pilot.kind as 'prism' | 'bastion' | 'skydrone');
+  }
+
+  exitFp(): void {
+    if (!this.fpCombat.active && !this.fpSaved) return;
+    if (this.fpCombat.active) this.fpCombat.exit();
+    if (this.fpSaved) {
+      this.desktop.yaw = this.fpSaved.yaw;
+      this.desktop.pitch = this.fpSaved.pitch;
+      this.desktop.dist = this.fpSaved.dist;
+      this.desktop.target.copy(this.fpSaved.target);
+      this.fpSaved = null;
+      this.desktop.updateCamera();
+    }
+    this.note('Returned to commander view');
+  }
+
+  fpFire(): void {
+    if (!this.fpCombat.active) return;
+    const x = this.hover?.x ?? this.fpCombat.aimX;
+    const z = this.hover?.z ?? this.fpCombat.aimZ;
+    this.fpCombat.firePrimary(this.sim, x, z);
+  }
+
+  fpSecondary(): void {
+    if (!this.fpCombat.active) return;
+    const x = this.hover?.x ?? this.fpCombat.aimX;
+    const z = this.hover?.z ?? this.fpCombat.aimZ;
+    this.fpCombat.fireSecondary(this.sim, x, z);
+  }
+
+  armOrdnance(kind: OrdnanceMode | null): void {
+    if (kind) {
+      const blocked = this.sim.fpBlock(0, kind);
+      if (blocked) {
+        this.note(blocked);
+        return;
+      }
+    }
+    this.build = null;
+    this.buildMenuOpen = false;
+    this.targetPower = null;
+    this.fpCombat.armOrdnance(kind);
+    if (this.fpCombat.ordnance === 'laser') this.note('Laser Designator armed — click target for orbital lance!');
+    else if (this.fpCombat.ordnance === 'mortar') this.note('EMP Mortar armed — click target to lob stun charge!');
   }
 
   private toggleTrench(): void {

@@ -213,6 +213,9 @@ export class Hud {
         <button type="button" id="doctrine-lever" data-testid="doctrine-lever" class="ops-secondary">Lever <kbd>K</kbd></button>
         <button type="button" id="tether-bridge" data-testid="tether-bridge" class="ops-secondary">Bridge <kbd>J</kbd></button>
         <button type="button" id="level-focus" data-testid="level-focus" class="ops-secondary">Deck <kbd>Tab</kbd></button>
+        <button type="button" id="fp-orbital" data-testid="fp-orbital" class="ops-secondary">Orbital</button>
+        <button type="button" id="fp-laser" data-testid="fp-laser" class="ops-secondary">Laser</button>
+        <button type="button" id="fp-mortar" data-testid="fp-mortar" class="ops-secondary">Mortar</button>
         <button type="button" id="doctrine-power" data-testid="doctrine-power" class="power-locked">Power <kbd>R</kbd></button>
       </div>
       <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — claim under fire <kbd>L</kbd></button>
@@ -337,6 +340,9 @@ export class Hud {
     phase2('#tether-bridge', 'tether.bridge', true);
     phase2('#level-focus', 'level.focus', true);
     phase2('#doctrine-power', 'doctrine.power');
+    phase2('#fp-orbital', 'fp.orbital');
+    phase2('#fp-laser', 'fp.laser');
+    phase2('#fp-mortar', 'fp.mortar');
     this.root.querySelector('#open-controls')?.addEventListener('click', (ev) => {
       ev.stopPropagation();
       (ev.currentTarget as HTMLButtonElement).blur();

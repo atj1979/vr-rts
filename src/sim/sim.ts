@@ -167,6 +167,8 @@ export interface Unit {
   airRofBonus?: number;
   airDmgBonus?: number;
   boostedByAir?: boolean;
+  /** Remaining EMP / seismic stun duration (s); disables movement & attacks. */
+  stunLeft?: number;
 }
 
 export interface Building {
@@ -194,6 +196,8 @@ export interface Building {
   boostCooldown: number;
   boostScene: string;
   attackT: number;
+  /** Remaining EMP stun duration (s); disables defensive turret fire. */
+  stunLeft?: number;
 }
 
 export interface ResourceNode {
@@ -237,6 +241,25 @@ export type Order =
   | { type: 'harvestFeature'; featureId: number }
   | { type: 'attackFeature'; featureId: number };
 
+export type FpActionMode = 'spire' | 'orbital' | 'unit' | 'laser' | 'mortar';
+export type FpWeaponKind = 'spire' | 'orbitalShell' | 'orbitalCannon' | 'prism' | 'bastion' | 'skydrone' | 'laser' | 'mortar';
+
+export const FP_COSTS: Record<FpActionMode, { shard?: number; flux?: number; cinder?: number }> = {
+  spire: {},
+  unit: {},
+  orbital: { cinder: 25, flux: 20 },
+  laser: { cinder: 30 },
+  mortar: { flux: 20, cinder: 15 },
+};
+
+export const FP_COOLDOWNS: Record<FpActionMode, number> = {
+  spire: 12,
+  unit: 15,
+  orbital: 45,
+  laser: 30,
+  mortar: 25,
+};
+
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number; x: number; z: number }
   | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +10%' | 'HIGH +15%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
@@ -264,7 +287,9 @@ export type SimEvent =
   | { type: 'tunnelWarning'; tunnelId: number; x: number; z: number; targetX: number; targetZ: number }
   | { type: 'tunnelBreach'; tunnelId: number; x: number; z: number; count: number }
   | { type: 'railBarrage'; owner: Owner; x: number; z: number; hits: number }
-  | { type: 'aegisDome'; owner: Owner; x: number; z: number; radius: number; duration: number };
+  | { type: 'aegisDome'; owner: Owner; x: number; z: number; radius: number; duration: number }
+  | { type: 'fpHit'; owner: Owner; weapon: FpWeaponKind; sx: number; sz: number; tx: number; tz: number; radius: number; dmg: number; kills: number; crit?: boolean; stun?: boolean }
+  | { type: 'fpPulse'; owner: Owner; x: number; z: number; radius: number; affected: number };
 
 export interface ObeliskState {
   x: number;
@@ -363,6 +388,10 @@ export class Simulation {
   dropCooldown: [number, number] = [0, 0];
   pendingDrops: { owner: Owner; x: number; z: number; left: number; fire: KilnFire }[] = [];
   doctrinePowerCooldown: [number, number] = [0, 0];
+  fpCooldown: [Record<FpActionMode, number>, Record<FpActionMode, number>] = [
+    { spire: 0, orbital: 0, unit: 0, laser: 0, mortar: 0 },
+    { spire: 0, orbital: 0, unit: 0, laser: 0, mortar: 0 },
+  ];
   aegisDomes: AegisDome[] = [];
   tethers: TetherBridge[] = [];
   tunnels: BroodTunnel[] = [];
@@ -561,6 +590,10 @@ export class Simulation {
       if (this.overchargeCooldown[owner] > 0) this.overchargeCooldown[owner] = Math.max(0, this.overchargeCooldown[owner] - dt);
       if (this.dropCooldown[owner] > 0) this.dropCooldown[owner] = Math.max(0, this.dropCooldown[owner] - dt);
       if (this.doctrinePowerCooldown[owner] > 0) this.doctrinePowerCooldown[owner] = Math.max(0, this.doctrinePowerCooldown[owner] - dt);
+      const fpc = this.fpCooldown[owner];
+      for (const k of ['spire', 'orbital', 'unit', 'laser', 'mortar'] as const) {
+        if (fpc[k] > 0) fpc[k] = Math.max(0, fpc[k] - dt);
+      }
     }
     for (let i = this.aegisDomes.length - 1; i >= 0; i--) {
       const dome = this.aegisDomes[i]!;
@@ -600,10 +633,217 @@ export class Simulation {
       }
     }
     for (const u of this.units) {
+      if (u.stunLeft && u.stunLeft > 0) u.stunLeft = Math.max(0, u.stunLeft - dt);
       if (u.overchargeLeft && u.overchargeLeft > 0) {
         u.overchargeLeft = Math.max(0, u.overchargeLeft - dt);
         if (u.attackT > 0) u.attackT = Math.max(0, u.attackT - dt * 0.3);
       }
+    }
+    for (const b of this.buildings) {
+      if (b.stunLeft && b.stunLeft > 0) b.stunLeft = Math.max(0, b.stunLeft - dt);
+    }
+  }
+
+  fpBlock(owner: Owner, mode: FpActionMode): string | null {
+    const cd = this.fpCooldown[owner][mode];
+    if (cd > 0) return `${mode} cooling (${Math.ceil(cd)}s).`;
+    const cost = FP_COSTS[mode];
+    const stock = this.players[owner];
+    if (cost.shard && stock.shard < cost.shard) return `Need ${cost.shard} ${RESOURCE_LABEL.shard}.`;
+    if (cost.flux && stock.flux < cost.flux) return `Need ${cost.flux} ${RESOURCE_LABEL.flux}.`;
+    if (cost.cinder && stock.cinder < cost.cinder) return `Need ${cost.cinder} ${RESOURCE_LABEL.cinder}.`;
+    return null;
+  }
+
+  beginFpAction(owner: Owner, mode: FpActionMode): { ok: boolean; reason?: string } {
+    const blocked = this.fpBlock(owner, mode);
+    if (blocked) return { ok: false, reason: blocked };
+    const cost = FP_COSTS[mode];
+    const stock = this.players[owner];
+    if (cost.shard) stock.shard -= cost.shard;
+    if (cost.flux) stock.flux -= cost.flux;
+    if (cost.cinder) stock.cinder -= cost.cinder;
+    this.fpCooldown[owner][mode] = FP_COOLDOWNS[mode];
+    return { ok: true };
+  }
+
+  fpStrikeHit(
+    owner: Owner,
+    opts: {
+      x: number;
+      z: number;
+      radius: number;
+      unitDmg: number;
+      buildingDmg: number;
+      weapon: FpWeaponKind;
+      sx?: number;
+      sz?: number;
+      crit?: boolean;
+      stunSec?: number;
+      chainRange?: number;
+      chainFrac?: number;
+    },
+  ): { hits: number; kills: number; totalDmg: number } {
+    const tx = Math.max(0.5, Math.min(this.map.w - 0.5, opts.x));
+    const tz = Math.max(0.5, Math.min(this.map.h - 0.5, opts.z));
+    const sx = opts.sx ?? tx;
+    const sz = opts.sz ?? tz;
+    let hits = 0;
+    let kills = 0;
+    let totalDmg = 0;
+    const hitUnits: Unit[] = [];
+
+    if (opts.radius <= 0) {
+      let bestU: Unit | null = null;
+      let bestD = 1.4;
+      for (const u of this.units) {
+        if (!u.alive || u.owner === owner) continue;
+        const d = Math.hypot(u.x - tx, u.z - tz);
+        if (d < bestD) {
+          bestD = d;
+          bestU = u;
+        }
+      }
+      if (bestU) {
+        const dmg = opts.unitDmg * (opts.weapon === 'orbitalCannon' && UNIT_STATS[bestU.kind].flying ? 1.5 : 1);
+        const before = bestU.alive;
+        this.damage(bestU, dmg, null, owner);
+        if (opts.stunSec && bestU.alive) bestU.stunLeft = Math.max(bestU.stunLeft ?? 0, opts.stunSec);
+        if (before && !bestU.alive) kills++;
+        hits++;
+        totalDmg += dmg;
+        hitUnits.push(bestU);
+      } else {
+        for (const b of this.buildings) {
+          if (!b.alive || b.owner === owner) continue;
+          const st = BUILDING_STATS[b.kind];
+          if (tx >= b.cx - 0.5 && tx <= b.cx + st.w + 0.5 && tz >= b.cz - 0.5 && tz <= b.cz + st.h + 0.5) {
+            const before = b.alive;
+            this.damage(b, opts.buildingDmg, null, owner);
+            if (opts.stunSec && b.alive) b.stunLeft = Math.max(b.stunLeft ?? 0, opts.stunSec);
+            if (before && !b.alive) kills++;
+            hits++;
+            totalDmg += opts.buildingDmg;
+            break;
+          }
+        }
+      }
+    } else {
+      const r2 = opts.radius * opts.radius;
+      for (const u of this.units) {
+        if (!u.alive || u.owner === owner) continue;
+        const dx = u.x - tx;
+        const dz = u.z - tz;
+        if (dx * dx + dz * dz > r2) continue;
+        const dmg = opts.unitDmg * (opts.weapon === 'orbitalCannon' && UNIT_STATS[u.kind].flying ? 1.5 : 1);
+        const before = u.alive;
+        this.damage(u, dmg, null, owner);
+        if (opts.stunSec && u.alive) u.stunLeft = Math.max(u.stunLeft ?? 0, opts.stunSec);
+        if (before && !u.alive) kills++;
+        hits++;
+        totalDmg += dmg;
+        hitUnits.push(u);
+      }
+      for (const b of this.buildings) {
+        if (!b.alive || b.owner === owner) continue;
+        const st = BUILDING_STATS[b.kind];
+        const bx = b.cx + st.w / 2;
+        const bz = b.cz + st.h / 2;
+        const pad = Math.max(st.w, st.h) * 0.5;
+        if (Math.hypot(bx - tx, bz - tz) <= opts.radius + pad) {
+          const before = b.alive;
+          this.damage(b, opts.buildingDmg, null, owner);
+          if (opts.stunSec && b.alive) b.stunLeft = Math.max(b.stunLeft ?? 0, opts.stunSec);
+          if (before && !b.alive) kills++;
+          hits++;
+          totalDmg += opts.buildingDmg;
+        }
+      }
+    }
+
+    if (opts.chainRange && hitUnits.length > 0) {
+      const src = hitUnits[0]!;
+      const arcDmg = opts.unitDmg * (opts.chainFrac ?? 0.55);
+      let bounced = 0;
+      for (const other of this.units) {
+        if (bounced >= 2) break;
+        if (!other.alive || other.owner === owner || hitUnits.includes(other)) continue;
+        if (Math.hypot(other.x - src.x, other.z - src.z) <= opts.chainRange) {
+          const before = other.alive;
+          this.damage(other, arcDmg, null, owner);
+          if (before && !other.alive) kills++;
+          hits++;
+          totalDmg += arcDmg;
+          bounced++;
+          this.events.push({
+            type: 'fpHit',
+            owner,
+            weapon: opts.weapon,
+            sx: src.x,
+            sz: src.z,
+            tx: other.x,
+            tz: other.z,
+            radius: 0,
+            dmg: arcDmg,
+            kills: before && !other.alive ? 1 : 0,
+          });
+        }
+      }
+    }
+
+    this.events.push({
+      type: 'fpHit',
+      owner,
+      weapon: opts.weapon,
+      sx,
+      sz,
+      tx,
+      tz,
+      radius: opts.radius,
+      dmg: totalDmg,
+      kills,
+      crit: opts.crit,
+      stun: !!(opts.stunSec && opts.stunSec > 0 && hits > 0),
+    });
+    return { hits, kills, totalDmg };
+  }
+
+  fpSkydronePulse(owner: Owner, unitId: number): { ok: boolean; affected: number } {
+    const src = this.unitById(unitId);
+    if (!src || !src.alive || src.owner !== owner) return { ok: false, affected: 0 };
+    const radius = 7.5;
+    const r2 = radius * radius;
+    let affected = 0;
+    for (const u of this.units) {
+      if (!u.alive || u.owner !== owner) continue;
+      const dx = u.x - src.x;
+      const dz = u.z - src.z;
+      if (dx * dx + dz * dz <= r2) {
+        u.hp = Math.min(u.hpMax, u.hp + 18);
+        u.overchargeLeft = Math.max(u.overchargeLeft ?? 0, 4.0);
+        affected++;
+      }
+    }
+    this.events.push({ type: 'fpPulse', owner, x: src.x, z: src.z, radius, affected });
+    return { ok: true, affected };
+  }
+
+  movePilotedUnit(unitId: number, dx: number, dz: number, yaw: number, dt: number): void {
+    const unit = this.unitById(unitId);
+    if (!unit || !unit.alive) return;
+    unit.yaw = yaw;
+    if (Math.abs(dx) < 1e-4 && Math.abs(dz) < 1e-4) return;
+    const speed = this.effectiveSpeed(unit) * 1.15;
+    const len = Math.hypot(dx, dz) || 1;
+    const nx = Math.max(1.2, Math.min(this.map.w - 1.2, unit.x + (dx / len) * speed * dt));
+    const nz = Math.max(1.2, Math.min(this.map.h - 1.2, unit.z + (dz / len) * speed * dt));
+    if (UNIT_STATS[unit.kind].flying || this.isWalkable(Math.floor(nx), Math.floor(nz))) {
+      unit.x = nx;
+      unit.z = nz;
+      unit.order = null;
+      unit.path = [];
+      unit.anim = 'walk';
+      this.fogDirty = true;
     }
   }
 
@@ -2039,7 +2279,7 @@ export class Simulation {
       }
       // Defensive Prism Spire auto-fire
       const bStat = BUILDING_STATS[building.kind];
-      if (bStat.attackDamage && bStat.attackRange && bStat.attackCooldown) {
+      if (bStat.attackDamage && bStat.attackRange && bStat.attackCooldown && !(building.stunLeft && building.stunLeft > 0)) {
         if (building.attackT > 0) building.attackT -= dt;
         if (building.attackT <= 0) {
           const sx = building.cx + bStat.w / 2;
@@ -2134,6 +2374,12 @@ export class Simulation {
     unit.flash = Math.max(0, unit.flash - dt);
     unit.animPhase += dt;
     unit.repathCd = Math.max(0, unit.repathCd - dt);
+    if (unit.stunLeft && unit.stunLeft > 0) {
+      unit.moving = false;
+      unit.path = [];
+      unit.anim = 'idle';
+      return;
+    }
     if (unit.kind === 'courier') unit.rescoreT = Math.max(0, unit.rescoreT - dt);
     unit.anim = 'idle';
 

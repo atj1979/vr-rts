@@ -199,6 +199,11 @@ const WRIST_HINTS: Partial<Record<HudAction, string>> = {
   'order.patrol': 'Patrol: Loop back & forth, attacking foes along the way',
   'match.pause': 'Pause / Resume: Freeze skirmish while inspecting the board',
   'table.recenter': 'Center: Snap mesa comfortably in front of your current gaze',
+  'fp.spire': 'Man Turret: First-person Auto-Turret cockpit with Active Vent & crits',
+  'fp.orbital': 'Orbital Battery: Overhead cruiser shells & anti-air autocannon',
+  'fp.unit': 'Pilot Unit: Direct control of Railgun, Siege Mech, or Sky Relay',
+  'fp.laser': 'Laser Designator: 1.2s lock-on orbital lance strike (30 Alloy)',
+  'fp.mortar': 'EMP Mortar: Parabolic splash charge + 3s stun on units & turrets',
 };
 
 export function wristActionHint(action: HudAction | null): string | null {

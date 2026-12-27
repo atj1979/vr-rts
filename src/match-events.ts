@@ -299,6 +299,41 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
       view.triggerOrbitalStreak(event.kind === 'skydrone' ? '#63f0e4' : '#ff8a5b');
       sfx.ready(ctx.cueAt(event.x, event.z));
       ctx.feel('ready');
+    } else if (event.type === 'fpHit') {
+      const isOrb = event.weapon === 'orbitalShell' || event.weapon === 'laser';
+      const isEmp = event.weapon === 'mortar';
+      const isRail = event.weapon === 'prism' || event.weapon === 'laser';
+      const color = isEmp ? '#7ef0e4' : isRail ? '#9ef5ff' : isOrb ? '#ff9f43' : event.weapon === 'bastion' ? '#ffb84d' : '#ffe066';
+      if (isOrb) {
+        view.triggerOrbitalStreak(color);
+        view.addWave(event.tx, event.tz, Math.max(2.2, event.radius), color, 0.55);
+        view.addBurst(event.tx, event.tz, 26, color, 4.6, 1.0);
+        view.addSmoke(event.tx, event.tz, 6, '#2a2226', 1.3);
+        view.addScar(event.tx, event.tz, Math.max(1.4, event.radius * 0.65), '#1d161a', 120);
+      } else if (isEmp) {
+        view.addWave(event.tx, event.tz, Math.max(2.4, event.radius), '#7ef0e4', 0.6);
+        view.addBurst(event.tx, event.tz, 18, '#7ef0e4', 3.4, 0.9);
+      } else if (event.weapon === 'bastion') {
+        view.addWave(event.tx, event.tz, Math.max(2.6, event.radius), '#ffb84d', 0.52);
+        view.addBurst(event.tx, event.tz, 22, '#ff8a5b', 3.8, 0.9);
+      } else {
+        view.addBeam(event.sx, event.sz, event.tx, event.tz, event.owner, !!event.crit, isRail ? 'aegis' : 'redline');
+        if (event.radius > 0) view.addWave(event.tx, event.tz, event.radius, color, 0.38);
+        view.addBurst(event.tx, event.tz, event.crit ? 14 : 8, color, 2.8, 0.7);
+      }
+      if (event.crit) view.addCallout(event.tx, event.tz, 'CRIT!', '#ffe066');
+      else if (event.stun) view.addCallout(event.tx, event.tz, 'EMP STUN!', '#7ef0e4');
+      else if (event.weapon === 'orbitalShell') view.addCallout(event.tx, event.tz, 'ORBITAL!', '#ff9f43');
+      else if (event.weapon === 'laser') view.addCallout(event.tx, event.tz, 'LANCE!', '#9ef5ff');
+      if (event.owner === 0) {
+        sfx.shot(ctx.cueAt(event.tx, event.tz), isOrb || event.weapon === 'bastion' ? 'siege' : isRail ? 'rail' : 'ballistic');
+        ctx.feel(event.crit || isOrb ? 'alarm' : 'select');
+      }
+    } else if (event.type === 'fpPulse') {
+      view.addWave(event.x, event.z, event.radius, '#63f0e4', 0.65);
+      view.addBurst(event.x, event.z, 16, '#63f0e4', 2.4, 0.8);
+      view.addCallout(event.x, event.z, 'OVERBOOST!', '#63f0e4');
+      if (event.owner === 0) sfx.ready(ctx.cueAt(event.x, event.z));
     } else if (event.type === 'win') {
       if (sim.boardTwist === 'endless-waves') {
         recordHoldoutWave(sim.holdoutWave);

@@ -1,3 +1,5 @@
+import type { FpMode, OrdnanceMode } from './combat/fp-combat.ts';
+
 export interface GlassreachHook {
   getState: () => unknown;
   project?: (x: number, y: number, z: number) => { x: number; y: number } | null;
@@ -5,6 +7,15 @@ export interface GlassreachHook {
   projectWorld?: (x: number, y: number, z: number) => { x: number; y: number } | null;
   /** Harness only. Moves the match clock forward without changing rules. */
   advance?: (seconds: number) => void;
+  /** Harness / debug hook for first-person direct fire combat & tabletop ordnance. */
+  fp?: {
+    state: () => unknown;
+    enter: (m: FpMode) => boolean;
+    exit: () => void;
+    fire: () => void;
+    secondary: () => void;
+    armOrdnance: (k: OrdnanceMode | null) => void;
+  };
 }
 
 export interface IwerController {
