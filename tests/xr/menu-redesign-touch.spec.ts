@@ -69,7 +69,7 @@ test('iPhone touch command-slate menu: zero scroll in landscape, rotate gate in 
     matchFsBox!.x + matchFsBox!.width > topbarBox!.x &&
     matchFsBox!.y < topbarBox!.y + topbarBox!.height &&
     matchFsBox!.y + matchFsBox!.height > topbarBox!.y;
-  expect(overlapsTopbar, 'Exit Fullscreen button must not overlap .topbar').toBe(false);
+  expect(overlapsTopbar, `Exit Fullscreen button ${JSON.stringify(matchFsBox)} must not overlap .topbar ${JSON.stringify(topbarBox)}`).toBe(false);
 
   // Explicit exit switches to Fullscreen and stays exited after another tap; tapping button re-enters
   await fsBtn.tap();

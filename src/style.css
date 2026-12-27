@@ -1780,8 +1780,7 @@ input[type="range"]:active {
     clip-path: none;
   }
   html.touch-ui .topbar {
-    left: calc(max(6px, env(safe-area-inset-left)) + 126px);
-    max-width: calc(100vw - 266px);
+    max-width: calc(100vw - 270px);
   }
   html.touch-ui .phase2-rail {
     top: calc(max(6px, env(safe-area-inset-top)) + 36px);
@@ -2324,6 +2323,10 @@ html.mobile-fullscreen #app {
   display: none;
 }
 
+html.touch-ui:not(.vr-presenting) .topbar {
+  left: calc(max(6px, env(safe-area-inset-left)) + 140px);
+}
+
 html.touch-ui .mobile-fs-btn {
   display: inline-flex;
   align-items: center;
@@ -2333,14 +2336,17 @@ html.touch-ui .mobile-fs-btn {
   left: max(6px, env(safe-area-inset-left));
   z-index: 250;
   height: 30px;
-  padding: 4px 9px;
+  max-width: 132px;
+  padding: 4px 8px;
   border-radius: 7px;
   border: 1px solid rgba(111, 230, 220, 0.55);
   background: rgba(14, 20, 30, 0.9);
   color: #edf4f7;
-  font: 700 11px/1 "Segoe UI", system-ui, sans-serif;
+  font: 700 10.5px/1 "Segoe UI", system-ui, sans-serif;
   letter-spacing: 0.02em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   pointer-events: auto;
   cursor: pointer;
   touch-action: manipulation;
