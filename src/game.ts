@@ -281,6 +281,10 @@ export async function boot(root: HTMLElement): Promise<void> {
   const session = new Match(renderer, camera, sim, ai, view, hud, sfx, desktop, xr, controls, backend, ensureTraining, harness);
   controls.onChange = () => session.refreshHints();
   let settings = loadSettings();
+  const applyFoveation = () => {
+    (renderer.xr as { setFoveation?: (level: number) => void }).setFoveation?.(settings.foveatedRendering ? 1 : 0);
+  };
+  applyFoveation();
   const syncLiveries = (s: GameSettings) => {
     const [lumen, umbra] = resolveMatchLiveries(s.playerLivery, s.aiTemperament);
     const pf: PlayerFactionId = s.playerFaction === 'aegis' ? 'aegis' : 'redline';
@@ -304,6 +308,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.setDraftingTilt(settings.draftingTilt);
     desktop.panSpeed = settings.cameraSpeed;
     view.setCurveSmoothness(settings.ringSmoothness ?? 1);
+    applyFoveation();
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
     session.setAiDifficulty(settings.aiDifficulty);
@@ -867,6 +872,7 @@ export async function boot(root: HTMLElement): Promise<void> {
       if (session.mapSpan > 40) session.focusStartBaseVr();
     }
     if (stressLab.active) stressLab.resetVrPosition();
+    applyFoveation();
     syncChrome();
     sfx.resume();
   });

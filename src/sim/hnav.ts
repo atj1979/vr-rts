@@ -7,6 +7,8 @@
  * are solved with a zero-allocation windowed fine A* (<= 64×64 window).
  */
 
+import { getNative } from '../wasm/native.ts';
+
 const ORTHO = 10;
 const DIAG = 14;
 const DX = [1, -1, 0, 0, 1, 1, -1, -1];
@@ -208,6 +210,10 @@ export class HierarchicalNav {
 
     const ww = maxX - minX + 1;
     const wh = maxZ - minZ + 1;
+    const native = getNative();
+    if (native.backend === 'wasm' && native.findPathWindow) {
+      return native.findPathWindow(sx, sz, gx, gz, minX, minZ, ww, wh);
+    }
     const size = ww * wh;
     const gScore = this.wGScore;
     const came = this.wCame;

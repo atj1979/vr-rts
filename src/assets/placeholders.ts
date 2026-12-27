@@ -487,6 +487,74 @@ function suncore(group: THREE.Group): void {
   orbitB.userData.spin = -0.9;
 }
 
+export interface MergedLayer {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  bob?: boolean;
+  baseY?: number;
+}
+
+const coreNodeLayerCache = new Map<'shard' | 'flux' | 'cinder', readonly MergedLayer[]>();
+
+function normalizeForMerge(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = src.index ? src.toNonIndexed() : src.clone();
+  if (!g.getAttribute('normal')) g.computeVertexNormals();
+  // Strip inconsistent optional attributes so mergeGeometries never rejects a pair.
+  for (const key of Object.keys(g.attributes)) {
+    if (key !== 'position' && key !== 'normal') g.deleteAttribute(key);
+  }
+  return g;
+}
+
+/**
+ * Returns material-merged InstancedMesh layers for core resource veins (`shard`, `flux`, `cinder`).
+ * Cached per kind so all 50+ veins across a 512×512 map render in ~13 draw calls total.
+ */
+export function getCoreNodeLayers(kind: 'shard' | 'flux' | 'cinder'): readonly MergedLayer[] {
+  const cached = coreNodeLayerCache.get(kind);
+  if (cached) return cached;
+  const temp = new THREE.Group();
+  if (kind === 'shard') shardglass(temp);
+  else if (kind === 'flux') fluxwell(temp);
+  else sunstone(temp);
+  temp.updateMatrixWorld(true);
+
+  const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const layers: MergedLayer[] = [];
+
+  temp.traverse((child) => {
+    const m = child as THREE.Mesh;
+    if (!m.isMesh || !m.geometry) return;
+    const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+    if (!mat) return;
+    const g = normalizeForMerge(m.geometry);
+    g.applyMatrix4(m.matrixWorld);
+    if (m.userData.bob) {
+      layers.push({ geometry: g, material: mat, bob: true, baseY: typeof m.userData.baseY === 'number' ? m.userData.baseY : 0.96 });
+      return;
+    }
+    const list = buckets.get(mat);
+    if (list) list.push(g);
+    else buckets.set(mat, [g]);
+  });
+
+  for (const [mat, geos] of buckets) {
+    if (geos.length === 1) {
+      layers.push({ geometry: geos[0], material: mat });
+    } else {
+      const merged = mergeGeometries(geos, false);
+      if (merged) {
+        layers.push({ geometry: merged, material: mat });
+        for (const g of geos) g.dispose();
+      } else {
+        for (const g of geos) layers.push({ geometry: g, material: mat });
+      }
+    }
+  }
+  coreNodeLayerCache.set(kind, layers);
+  return layers;
+}
+
 export function attachmentMap(id: string): AttachmentMap {
   return ATTACHMENTS[id] ?? ATTACHMENTS.courier;
 }

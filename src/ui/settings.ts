@@ -107,6 +107,8 @@ export interface GameSettings {
   musicTrack: MusicSelection;
   /** Selected skirmish map size in tiles (40, 64, 128, or 512). */
   mapSize: MapSize;
+  /** Quest VR fixed foveated rendering (default ON for sharper center + faster edges). */
+  foveatedRendering: boolean;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -131,6 +133,7 @@ export function defaultSettings(): GameSettings {
     ringSmoothness: 1,
     musicTrack: 'auto',
     mapSize: 40,
+    foveatedRendering: true,
   };
 }
 
@@ -190,6 +193,7 @@ export function loadSettings(): GameSettings {
         typeof parsed.mapSize === 'number' && MAP_SIZES.includes(parsed.mapSize as MapSize)
           ? (parsed.mapSize as MapSize)
           : fallback.mapSize,
+      foveatedRendering: typeof parsed.foveatedRendering === 'boolean' ? parsed.foveatedRendering : fallback.foveatedRendering,
     };
   } catch {
     return fallback;
