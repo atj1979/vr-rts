@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   BUILDING_STATS,
+  UNIT_STATS,
   type MapFeatureKind,
   type Owner,
   type ResourceKind,
@@ -45,7 +46,17 @@ export function pickMap(sim: Simulation, ray: THREE.Ray, options: PickOptions = 
     const visible = unit.owner === 0 || sim.cellVisible(0, unit.x, unit.z);
     if (unit.alive && !visible) continue;
     if (!unit.alive && !unit.deathVisible) continue;
-    const y = sim.sampleHeight(unit.x, unit.z) + 0.45;
+    const baseY = sim.sampleHeight(unit.x, unit.z);
+    const stat = UNIT_STATS[unit.kind];
+    if (stat.flying && unit.alive) {
+      const alt = stat.flyAltitude ?? 2.15;
+      const airT = raySphere(ray, unit.x, baseY + alt + 0.35, unit.z, 0.72);
+      if (airT !== null) consider({ kind: 'unit', id: unit.id, owner: unit.owner, t: airT, x: unit.x, z: unit.z });
+      const groundT = raySphere(ray, unit.x, baseY + 0.25, unit.z, 0.45);
+      if (groundT !== null) consider({ kind: 'unit', id: unit.id, owner: unit.owner, t: groundT, x: unit.x, z: unit.z });
+      continue;
+    }
+    const y = baseY + 0.45;
     const radius =
       unit.kind === 'bastion' ? 0.78 : unit.kind === 'rampart' || unit.kind === 'prism' || unit.kind === 'warden' ? 0.68 : 0.55;
     const t = raySphere(ray, unit.x, y, unit.z, radius);

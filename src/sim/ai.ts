@@ -365,6 +365,16 @@ export class Opponent {
     if (this.combatUnits(sim).length >= armyCap) return false;
     if (sim.unitUsed(1) >= MAX_UNITS_PER_PLAYER) return false;
     if (sim.crewUsed(1) >= sim.crewMax(1)) return false;
+    const drones = this.alive(sim, 'skydrone').length;
+    if (
+      drones < 2 &&
+      this.combatUnits(sim).length >= 2 &&
+      sim.hasStructure(1, 'waystation', false) &&
+      canAfford(stock, UNIT_STATS.skydrone) &&
+      sim.train(1, 'skydrone').ok
+    ) {
+      return true;
+    }
     const kiln = sim.kilnOf(1);
     if (kiln === 'plate') {
       if (stock.geode > 0 && canAfford(stock, UNIT_STATS.bastion) && sim.train(1, 'bastion').ok) return true;

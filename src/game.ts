@@ -1643,7 +1643,11 @@ class Match {
         hp: unit.hp,
         hpMax: unit.hpMax,
         order: publicOrder(unit.order),
-        screen: this.screenOf(unit.x, this.sim.sampleHeight(unit.x, unit.z) + 0.4, unit.z),
+        screen: this.screenOf(
+          unit.x,
+          this.sim.sampleHeight(unit.x, unit.z) + (UNIT_STATS[unit.kind].flying ? (UNIT_STATS[unit.kind].flyAltitude ?? 2.15) : 0) + 0.4,
+          unit.z,
+        ),
       })),
       buildings: this.sim.buildings.filter((building) => building.alive).map((building) => {
         const stat = BUILDING_STATS[building.kind];
@@ -1908,6 +1912,7 @@ class Match {
     play('train.rampart', () => this.train('rampart'));
     play('train.prism', () => this.train('prism'));
     play('train.bastion', () => this.train('bastion'));
+    play('train.skydrone', () => this.train('skydrone'));
     play('kiln.lance', () => this.chooseKiln('lance'));
     play('kiln.plate', () => this.chooseKiln('plate'));
     play(TRAIN_DRILL, () => this.startTraining('any'));
@@ -3010,7 +3015,8 @@ class Match {
     };
     for (const unit of this.sim.units) {
       if (!unit.alive || unit.owner !== 0) continue;
-      if (inside(unit.x, this.sim.sampleHeight(unit.x, unit.z), unit.z)) ids.push(unit.id);
+      const alt = UNIT_STATS[unit.kind].flying ? (UNIT_STATS[unit.kind].flyAltitude ?? 2.15) : 0;
+      if (inside(unit.x, this.sim.sampleHeight(unit.x, unit.z) + alt, unit.z)) ids.push(unit.id);
     }
     for (const building of this.sim.buildings) {
       if (!building.alive || building.owner !== 0) continue;
@@ -4002,6 +4008,7 @@ class Match {
       return;
     }
     this.note('Scan Flare — fog cleared for 12s!');
+    this.view.triggerOrbitalStreak('#7ef0e4');
     this.sfx.ready(this.cueAt(tx, tz));
     this.feel('ready');
   }
@@ -4051,6 +4058,7 @@ class Match {
       return;
     }
     this.note('Overcharge! Squad surged for 8s');
+    this.view.triggerOrbitalStreak('#ff9f43');
     this.sfx.ready(this.cueAt(cx, cz));
     this.feel('ready');
   }

@@ -34,7 +34,7 @@ interface LodDisplayEntry {
   tintSaved: Map<THREE.Material, { color: THREE.Color | null; emissive: THREE.Color | null; emissiveIntensity: number }>;
 }
 
-const UNIT_IDS: readonly UnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden'];
+const UNIT_IDS: readonly UnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden', 'skydrone'];
 const BUILDING_IDS: readonly BuildingKind[] = ['foundry', 'armory', 'waystation', 'spire'];
 const FEATURE_IDS: readonly MapFeatureKind[] = ['bloom', 'beetle', 'warden'];
 const LANDMARK_IDS: readonly MapId[] = ['shattered-mesa', 'twin-spires', 'sun-basin', 'frost-rift', 'mirror-atoll', 'stepped-quarry'];

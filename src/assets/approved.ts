@@ -5,12 +5,13 @@ export const APPROVED_RAMPART_VERSION = 'v5';
 export const APPROVED_PRISM_VERSION = 'v5';
 export const APPROVED_BASTION_VERSION = 'v5';
 export const APPROVED_WARDEN_VERSION = 'v5';
+export const APPROVED_SKYDRONE_VERSION = 'v1';
 export const APPROVED_FOUNDRY_VERSION = 'v8';
 export const APPROVED_ARMORY_VERSION = 'v8';
 export const APPROVED_WAYSTATION_VERSION = 'v8';
 export const APPROVED_SPIRE_VERSION = 'v8';
 
-export type RiggedUnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden';
+export type RiggedUnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden' | 'skydrone';
 export type StructureAssetKind = 'foundry' | 'armory' | 'waystation' | 'spire';
 
 export const APPROVED_UNIT_VERSION: Record<RiggedUnitKind, string> = {
@@ -20,6 +21,7 @@ export const APPROVED_UNIT_VERSION: Record<RiggedUnitKind, string> = {
   prism: APPROVED_PRISM_VERSION,
   bastion: APPROVED_BASTION_VERSION,
   warden: APPROVED_WARDEN_VERSION,
+  skydrone: APPROVED_SKYDRONE_VERSION,
 };
 
 export const APPROVED_STRUCTURE_VERSION: Record<StructureAssetKind, string> = {
