@@ -1779,6 +1779,13 @@ input[type="range"]:active {
     gap: 8px;
     clip-path: none;
   }
+  html.touch-ui .topbar {
+    max-width: calc(100vw - 270px);
+  }
+  html.touch-ui .phase2-rail {
+    top: calc(max(6px, env(safe-area-inset-top)) + 36px);
+    left: max(6px, env(safe-area-inset-left));
+  }
   .topbar .crest,
   .topbar .title,
   .topbar .subtitle,
@@ -2302,3 +2309,57 @@ input[type="range"]:active {
 }
 .fp-btn.primary { background: #e37b3b; border-color: #f0b17c; color: #0e141e; }
 .fp-btn.exit { border-color: rgba(255, 90, 60, 0.65); }
+
+/* Mobile Fullscreen & Persistent Top-Left Exit Button */
+html.mobile-fullscreen,
+html.mobile-fullscreen body,
+html.mobile-fullscreen #app {
+  height: 100dvh;
+  min-height: 100dvh;
+  overscroll-behavior: none;
+}
+
+.mobile-fs-btn {
+  display: none;
+}
+
+html.touch-ui:not(.vr-presenting) .topbar {
+  left: calc(max(6px, env(safe-area-inset-left)) + 140px);
+}
+
+html.touch-ui .mobile-fs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: fixed;
+  top: max(6px, env(safe-area-inset-top));
+  left: max(6px, env(safe-area-inset-left));
+  z-index: 250;
+  height: 30px;
+  max-width: 132px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(111, 230, 220, 0.55);
+  background: rgba(14, 20, 30, 0.9);
+  color: #edf4f7;
+  font: 700 10.5px/1 "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+html.touch-ui .mobile-fs-btn[data-state="fullscreen"] {
+  border-color: rgba(255, 118, 92, 0.72);
+  background: rgba(46, 18, 22, 0.9);
+  color: #ffe7e2;
+}
+
+html.touch-ui .mobile-fs-btn.hidden,
+html.vr-presenting .mobile-fs-btn {
+  display: none;
+}

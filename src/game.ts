@@ -71,6 +71,7 @@ import {
 } from './training/field-catalog.ts';
 import { SCENE_EXIT, SCENE_POKE, SCENE_START, SCENE_TOGGLE_EXAMPLE, TRAIN_DRILL } from './input/actions.ts';
 import { ControlsMenu } from './ui/controls-menu.ts';
+import { MobileFullscreenController } from './ui/mobile-fullscreen.ts';
 import type { DevToolsMenu, DevMatchOptions, DevSandboxOptions } from './ui/dev-menu.ts';
 import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
@@ -833,9 +834,8 @@ export async function boot(root: HTMLElement): Promise<void> {
     hud.setTouch(true);
     session.touchUi = true;
     session.refreshHints();
+    mobileFs.enable();
   };
-  if (window.matchMedia('(pointer: coarse)').matches) markTouchUi();
-  desktop.onTouchSeen = markTouchUi;
   const rotateGate = document.createElement('div');
   rotateGate.id = 'rotate-gate';
   rotateGate.dataset.testid = 'rotate-gate';
@@ -844,6 +844,9 @@ export async function boot(root: HTMLElement): Promise<void> {
   rotateGate.setAttribute('aria-live', 'polite');
   rotateGate.innerHTML = `<div class="rotate-gate-card"><div class="rotate-icon" aria-hidden="true">📱↻</div><h2>Rotate to Landscape</h2><p>Shattered Frontier plays in landscape for clear sightlines and comfortable touch controls.</p></div>`;
   root.appendChild(rotateGate);
+  const mobileFs = new MobileFullscreenController(root, touchDevice);
+  if (window.matchMedia('(pointer: coarse)').matches) markTouchUi();
+  desktop.onTouchSeen = markTouchUi;
   if (touchDevice) {
     window.addEventListener(
       'pointerdown',
@@ -870,6 +873,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     hud.setVr(true);
     view.setVr(true);
     controls.setPresenting(true);
+    mobileFs.setPresenting(true);
     if (arSession) {
       scene.background = null;
       scene.fog = null;
@@ -905,6 +909,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     hud.setVr(false);
     view.setVr(false);
     controls.setPresenting(false);
+    mobileFs.setPresenting(false);
     syncChrome();
   });
   window.addEventListener('pointerdown', () => sfx.resume());
@@ -995,6 +1000,7 @@ export async function boot(root: HTMLElement): Promise<void> {
           mapName: session.mapName,
           seed: session.seed,
           presenting: renderer.xr.isPresenting,
+          fullscreen: mobileFs.publicState(),
         };
       }
       return {
@@ -1002,6 +1008,7 @@ export async function boot(root: HTMLElement): Promise<void> {
         fps: fps.currentFps,
         perf: fps.summary,
         stress: stressLab.state(),
+        fullscreen: mobileFs.publicState(),
         mapName: session.mapName,
         seed: session.seed,
         ...(session.state() as Record<string, unknown>),

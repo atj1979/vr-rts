@@ -23,6 +23,7 @@ const SPECS = [
   'tests/perf-wasm-instancing.spec.ts',
   'tests/skyscape-skydrone.spec.ts',
   'tests/fp-combat.spec.ts',
+  'tests/mobile-fullscreen.spec.ts',
 ];
 
 interface SpecResult {
