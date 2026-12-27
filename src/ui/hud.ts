@@ -94,18 +94,55 @@ export class Hud {
 
   private deckFocusLabel = 'Deck';
   private doctrinePowerLabel = 'Power';
+  private groupKeys: [string, string, string] = ['Z', 'X', 'C'];
+  private slotKeys: [string, string, string, string, string] = ['1', '2', '3', '4', '5'];
+  private deckKey = 'Tab';
+  private powerKey = 'R';
 
   setDeckFocusLabel(label: string): void {
     this.deckFocusLabel = label;
     const btn = this.root.querySelector<HTMLButtonElement>('#level-focus');
-    if (btn) btn.innerHTML = `${label} <kbd>Tab</kbd>`;
+    if (btn) btn.innerHTML = `${label} <kbd>${this.deckKey}</kbd>`;
   }
 
   setDoctrinePowerLabel(label: string): void {
     if (this.doctrinePowerLabel === label) return;
     this.doctrinePowerLabel = label;
     const btn = this.root.querySelector<HTMLButtonElement>('#doctrine-power');
-    if (btn) btn.innerHTML = `${label} <kbd>R</kbd>`;
+    if (btn) btn.innerHTML = `${label} <kbd>${this.powerKey}</kbd>`;
+  }
+
+  /** Updates every ops button, group pill, lean button, and dock slot kbd badge to match the active profile. */
+  syncProfileKeys(keys: {
+    trench: string;
+    beacon: string;
+    arc: string;
+    lever: string;
+    bridge: string;
+    deck: string;
+    power: string;
+    lean: string;
+    groups: [string, string, string];
+    slots: [string, string, string, string, string];
+  }): void {
+    this.deckKey = keys.deck;
+    this.powerKey = keys.power;
+    this.groupKeys = keys.groups;
+    this.slotKeys = keys.slots;
+    const setKbd = (sel: string, val: string) => {
+      const kbd = this.root.querySelector<HTMLElement>(`${sel} kbd`);
+      if (kbd && kbd.textContent !== val) kbd.textContent = val;
+    };
+    setKbd('#trench-toggle', keys.trench);
+    setKbd('#beacon-arm', keys.beacon);
+    setKbd('#arc-draw', keys.arc);
+    setKbd('#doctrine-lever', keys.lever);
+    setKbd('#tether-bridge', keys.bridge);
+    setKbd('#level-focus', keys.deck);
+    setKbd('#doctrine-power', keys.power);
+    setKbd('#lean-step', keys.lean);
+    this.lastGroupsKey = '';
+    this.lastDockKey = '';
   }
 
   private lastMinimapDrawn = false;
@@ -846,7 +883,7 @@ export class Hud {
 
   private fillCommands(parent: HTMLElement, slots: ContextMenuState['slots'], prefix: string): void {
     if (prefix === 'dock') parent.replaceChildren();
-    for (const slot of slots) {
+    slots.forEach((slot, idx) => {
       const el = document.createElement('button');
       el.type = 'button';
       el.className = slot.warn ? 'cmd warn' : 'cmd';
@@ -854,7 +891,9 @@ export class Hud {
       el.dataset.action = slot.id;
       el.dataset.testid = `${prefix}-${slot.id}`;
       el.disabled = !slot.enabled;
-      const hint = this.hints[slot.id] ?? slot.key;
+      const numKey = Number(slot.key);
+      const liveSlotKey = numKey >= 1 && numKey <= 5 ? this.slotKeys[numKey - 1] : this.slotKeys[idx];
+      const hint = this.hints[slot.id] ?? liveSlotKey ?? slot.key;
       const why = slot.why ? `<small class="why">${slot.why}</small>` : '';
       const badge = slot.badge ? `<i class="cmd-badge ${slot.badge.kind}" aria-hidden="true"></i>` : '';
       el.innerHTML = `<span>${badge}${slot.label}</span><small>${slot.sub}</small>${why}<kbd>${hint}</kbd>`;
@@ -864,12 +903,12 @@ export class Hud {
         this.onAction(slot.id);
       });
       parent.appendChild(el);
-    }
+    });
   }
 
   private syncGroups(groups: [number, number, number], hasSelection: boolean, idleCount = 0, combatCount = 0): void {
-    const groupKeys = ['Z', 'X', 'C'];
-    const key = `${groups.join(',')}:${hasSelection}:${idleCount}:${combatCount}`;
+    const groupKeys = this.groupKeys;
+    const key = `${groups.join(',')}:${hasSelection}:${idleCount}:${combatCount}:${groupKeys.join(',')}`;
     if (key === this.lastGroupsKey) return;
     this.lastGroupsKey = key;
     this.groupsEl.replaceChildren();

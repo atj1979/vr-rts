@@ -161,6 +161,8 @@ export function emptySnapshot(): DeviceSnapshot {
 }
 
 export class InputRouter {
+  /** Swap physical left and right mouse buttons for opposite-handed play. */
+  swapMouseButtons = false;
   private readonly mouse: Record<'left' | 'right' | 'middle', MouseTrack> = {
     left: idleMouse(),
     right: idleMouse(),
@@ -238,10 +240,16 @@ export class InputRouter {
 
   private mouseLayer(snapshot: DeviceSnapshot, layer: Binding[], frame: ActionFrame): void {
     for (const button of ['left', 'right', 'middle'] as const) {
+      const physical =
+        this.swapMouseButtons && button === 'left'
+          ? 'right'
+          : this.swapMouseButtons && button === 'right'
+            ? 'left'
+            : button;
       const track = this.mouse[button];
-      const down = snapshot.mouse[`${button}Down`];
-      const up = snapshot.mouse[`${button}Up`];
-      const held = snapshot.mouse[button];
+      const down = snapshot.mouse[`${physical}Down`];
+      const up = snapshot.mouse[`${physical}Up`];
+      const held = snapshot.mouse[physical];
       if (down) {
         track.active = true;
         track.moved = false;
@@ -267,7 +275,9 @@ export class InputRouter {
         if (drag && track.active && track.moved && held && !this.instant(binding.action)) {
           this.hold(frame, binding.action, { dx: snapshot.mouse.dx, dy: snapshot.mouse.dy, pointer });
         }
-        if (button === 'left' && drag && track.active && track.moved) this.screenMarquee = pointer.rect ?? null;
+        if ((binding.action === 'select.box' || binding.action === 'select.box.add') && drag && track.active && track.moved) {
+          this.screenMarquee = pointer.rect ?? null;
+        }
         if (up && track.active && drag && dragged && this.instant(binding.action)) {
           this.press(frame, binding.action, { pointer });
         }

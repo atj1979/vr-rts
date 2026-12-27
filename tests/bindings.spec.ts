@@ -95,7 +95,44 @@ check(!builtinProfiles()[0].layers.menu.some((binding) => binding.action === 'sl
 
 const left = builtinProfiles().find((profile) => profile.id === 'left-handed');
 check(left?.wrist === 'right', 'left-handed profile wears the panel on the right wrist');
+check(left?.name === 'Right KB · Left Mouse', 'left-handed profile displays clear handed name');
 check(left?.layers.battlefield.some((binding) => binding.action === 'camera.pan.forward' && binding.input.kind === 'axis' && binding.input.hand === 'right'), 'left-handed pan sits on the right stick');
+check(left?.layers.battlefield.some((binding) => binding.action === 'camera.pan.forward' && binding.input.kind === 'key' && binding.input.code === 'KeyI'), 'right-kb pan forward uses I');
+check(left?.layers.battlefield.some((binding) => binding.action === 'camera.pan.back' && binding.input.kind === 'key' && binding.input.code === 'KeyK'), 'right-kb pan back uses K');
+check(left?.layers.battlefield.some((binding) => binding.action === 'camera.pan.left' && binding.input.kind === 'key' && binding.input.code === 'KeyJ'), 'right-kb pan left uses J');
+check(left?.layers.battlefield.some((binding) => binding.action === 'camera.pan.right' && binding.input.kind === 'key' && binding.input.code === 'KeyL'), 'right-kb pan right uses L');
+check(left?.layers.battlefield.some((binding) => binding.action === 'slot.1' && binding.input.kind === 'key' && binding.input.code === 'Digit7'), 'right-kb slot 1 uses 7');
+check(left?.layers.battlefield.some((binding) => binding.action === 'slot.5' && binding.input.kind === 'key' && binding.input.code === 'Minus'), 'right-kb slot 5 uses -');
+check(left?.layers.battlefield.some((binding) => binding.action === 'group.smart.1' && binding.input.kind === 'key' && binding.input.code === 'Comma'), 'right-kb group 1 uses ,');
+check(left?.layers.battlefield.some((binding) => binding.action === 'build.menu' && binding.input.kind === 'key' && binding.input.code === 'KeyN'), 'right-kb build menu uses N');
+check(left?.layers.battlefield.some((binding) => binding.action === 'alert.look' && binding.input.kind === 'key' && binding.input.code === 'Equal'), 'right-kb alert look uses =');
+check(left?.layers.menu.some((binding) => binding.action === 'menu.close' && binding.input.kind === 'key' && binding.input.code === 'Backspace'), 'right-kb menu closes with Backspace');
+// Ensure ZERO duplicate key bindings inside right-kb battlefield layer
+if (left) {
+  const seenKeys = new Map<string, string>();
+  for (const b of left.layers.battlefield) {
+    if (b.input.kind !== 'key') continue;
+    const k = inputKey(b.input);
+    check(!seenKeys.has(k), `right-kb key conflict on ${k}: ${seenKeys.get(k)} vs ${b.action}`);
+    seenKeys.set(k, b.action);
+  }
+}
+// Ensure default left-kb primary hints are left-hand ergonomic and conflict-free
+const def = builtinProfiles()[0];
+check(def.name === 'Left KB · Right Mouse', 'default profile displays Left KB · Right Mouse');
+check(primaryHint(def, 'battlefield', 'alert.look') === '`', 'default primary alert look is backquote');
+check(primaryHint(def, 'battlefield', 'drop.beacon') === '6', 'default primary drop beacon is 6');
+check(primaryHint(def, 'battlefield', 'order.arc') === 'N', 'default primary draw arc is N');
+check(primaryHint(def, 'battlefield', 'order.patrol') === 'H', 'default primary patrol is H');
+{
+  const seenKeys = new Map<string, string>();
+  for (const b of def.layers.battlefield) {
+    if (b.input.kind !== 'key') continue;
+    const k = inputKey(b.input);
+    check(!seenKeys.has(k), `left-kb key conflict on ${k}: ${seenKeys.get(k)} vs ${b.action}`);
+    seenKeys.set(k, b.action);
+  }
+}
 const hands = builtinProfiles().find((profile) => profile.id === 'hand-tracking');
 check(!hands?.layers.battlefield.some((binding) => binding.input.kind === 'controller'), 'hand-tracking profile has no controller buttons');
 check(!!hands?.layers.battlefield.some((binding) => binding.action === 'pointer.use' && binding.input.kind === 'gesture' && binding.input.gesture === 'pinch' && binding.input.hand === 'right'), 'hand-tracking pinch on the right hand points');
@@ -233,6 +270,30 @@ check(leanKey.pulses.some((pulse) => pulse.action === 'table.tilt.step'), 'G cyc
 const tip = withMouse(new InputRouter(), 'default', 'battlefield', {}, { down: ['BracketLeft'] });
 check(tip.holding.some((pulse) => pulse.action === 'table.tilt.near'), 'left bracket holds the near-edge tip');
 check(builtinProfiles()[0].layers.placement.some((binding) => binding.action === 'alert.look'), 'L still looks while placing');
+
+const backquoteLook = withMouse(new InputRouter(), 'default', 'battlefield', {}, { down: ['Backquote'], pressed: ['Backquote'] });
+check(backquoteLook.pulses.some((pulse) => pulse.action === 'alert.look'), 'backquote looks at a contact on default layout');
+
+// Verify swapMouseButtons flips physical left/right cleanly (including marquee box & placement)
+const swapRouter = new InputRouter();
+swapRouter.swapMouseButtons = true;
+withMouse(swapRouter, 'left-handed', 'battlefield', { x: 10, y: 10, right: true, rightDown: true });
+const swapSel = withMouse(swapRouter, 'left-handed', 'battlefield', { x: 11, y: 11, right: false, rightUp: true });
+check(swapSel.pulses.some((p) => p.action === 'select'), 'swapped physical right click selects');
+withMouse(swapRouter, 'left-handed', 'battlefield', { x: 0, y: 0, right: true, rightDown: true });
+const swapDrag = withMouse(swapRouter, 'left-handed', 'battlefield', { x: 42, y: 28, right: true });
+check(!!swapDrag.marquee && swapDrag.marquee.w > 10, 'swapped physical right drag previews marquee box');
+const swapBox = withMouse(swapRouter, 'left-handed', 'battlefield', { x: 48, y: 36, right: false, rightUp: true });
+check(swapBox.pulses.some((p) => p.action === 'select.box'), 'swapped physical right drag box-selects');
+withMouse(swapRouter, 'left-handed', 'battlefield', { x: 10, y: 10, left: true, leftDown: true });
+const swapCmd = withMouse(swapRouter, 'left-handed', 'battlefield', { x: 10, y: 10, left: false, leftUp: true });
+check(swapCmd.pulses.some((p) => p.action === 'command'), 'swapped physical left click commands');
+withMouse(swapRouter, 'left-handed', 'placement', { x: 10, y: 10, right: true, rightDown: true });
+const swapConfirm = withMouse(swapRouter, 'left-handed', 'placement', { x: 10, y: 10, right: false, rightUp: true });
+check(swapConfirm.pulses.some((p) => p.action === 'build.confirm'), 'swapped physical right click confirms placement');
+withMouse(swapRouter, 'left-handed', 'placement', { x: 10, y: 10, left: true, leftDown: true });
+const swapCancel = withMouse(swapRouter, 'left-handed', 'placement', { x: 10, y: 10, left: false, leftUp: true });
+check(swapCancel.pulses.some((p) => p.action === 'build.cancel'), 'swapped physical left click cancels placement');
 
 const conflict = findConflicts(builtinProfiles()[0].layers.battlefield, { kind: 'key', code: 'KeyB', gesture: 'press' }, 'order.stop');
 check(conflict.some((binding) => binding.action === 'build.menu'), 'rebinding B onto Stop reports the Build menu conflict');

@@ -147,6 +147,7 @@ export class ControlsMenu {
       else if (key === 'pause-train') this.patchSettings({ pauseTraining: input.checked });
       else if (key === 'shoulder-ray') this.patchSettings({ shoulderRay: input.checked });
       else if (key === 'drafting-tilt') this.patchSettings({ draftingTilt: input.checked });
+      else if (key === 'swap-mouse') this.patchSettings({ swapMouseButtons: input.checked });
     });
   }
 
@@ -392,6 +393,20 @@ export class ControlsMenu {
       this.patchSettings({ draftingTilt: !s.draftingTilt });
       return;
     }
+    if (id === 'set:hand:left-kb' || id === 'set:hand:right-kb') {
+      const hand = id === 'set:hand:right-kb' ? 'right-kb' : 'left-kb';
+      const targetProfile = hand === 'right-kb' ? 'left-handed' : 'default';
+      setActiveProfile(targetProfile);
+      this.message = hand === 'right-kb' ? 'Right-hand keyboard + left-hand mouse profile active.' : 'Left-hand keyboard + right-hand mouse profile active.';
+      this.patchSettings({ handLayout: hand });
+      this.onChange();
+      return;
+    }
+    if (id === 'set:swap-mouse') {
+      const s = this.getSettings();
+      this.patchSettings({ swapMouseButtons: !s.swapMouseButtons });
+      return;
+    }
     if (id === 'set:smooth') {
       const s = this.getSettings();
       const steps = [1, 2, 4, 6, 8, 10];
@@ -462,7 +477,11 @@ export class ControlsMenu {
       const ids = store.profiles.map((item) => item.id);
       const index = ids.indexOf(profile.id);
       const step = id === 'profile-next' ? 1 : ids.length - 1;
-      setActiveProfile(ids[(index + step) % ids.length]);
+      const nextId = ids[(index + step) % ids.length];
+      setActiveProfile(nextId);
+      if (nextId === 'default' || nextId === 'left-handed') {
+        this.patchSettings({ handLayout: nextId === 'left-handed' ? 'right-kb' : 'left-kb' });
+      }
       this.message = '';
       this.signature = '';
       this.onChange();
@@ -852,18 +871,32 @@ export class ControlsMenu {
     }
 
     if (this.screen === 'controls') {
+      const hand = settings.handLayout ?? 'left-kb';
       this.root.innerHTML = `
         <div class="slate-card">
           <div class="slate-head">
             <h2>Controls</h2>
             <button type="button" class="slate-btn" data-menu="nav:back" data-testid="controls-back">Back</button>
           </div>
-          <div class="slate-row">
-            <span class="slate-row-label">Profile</span>
-            <div class="slate-stepper">
-              <button type="button" class="slate-step-btn" data-menu="profile-prev" data-testid="profile-prev" aria-label="Previous profile">◄</button>
-              <div class="slate-stepper-val"><strong data-testid="profile-name">${profile.name}</strong></div>
-              <button type="button" class="slate-step-btn" data-menu="profile-next" data-testid="profile-next" aria-label="Next profile">►</button>
+          <div class="slate-rows">
+            <div class="slate-row">
+              <span class="slate-row-label">Hand Setup</span>
+              <div class="slate-inline">
+                <button type="button" class="slate-btn${hand === 'left-kb' ? ' active' : ''}" data-menu="set:hand:left-kb" data-testid="hand-layout-left-kb">Left KB · Right Mouse</button>
+                <button type="button" class="slate-btn${hand === 'right-kb' ? ' active' : ''}" data-menu="set:hand:right-kb" data-testid="hand-layout-right-kb">Right KB · Left Mouse</button>
+              </div>
+            </div>
+            <div class="slate-row">
+              <span class="slate-row-label">Mouse</span>
+              <label class="slate-toggle"><input type="checkbox" data-menu-toggle="swap-mouse" data-testid="settings-swap-mouse" ${settings.swapMouseButtons ? 'checked' : ''} /> Swap L/R mouse buttons</label>
+            </div>
+            <div class="slate-row">
+              <span class="slate-row-label">Profile</span>
+              <div class="slate-stepper">
+                <button type="button" class="slate-step-btn" data-menu="profile-prev" data-testid="profile-prev" aria-label="Previous profile">◄</button>
+                <div class="slate-stepper-val"><strong data-testid="profile-name">${profile.name}</strong></div>
+                <button type="button" class="slate-step-btn" data-menu="profile-next" data-testid="profile-next" aria-label="Next profile">►</button>
+              </div>
             </div>
           </div>
           <div class="slate-ctrl-strip">
@@ -962,17 +995,21 @@ function layout(profile: ControlProfile, settings: GameSettings, menu: ControlsM
     ];
   }
   if (menu.screen === 'controls') {
+    const hand = settings.handLayout ?? 'left-kb';
     const widgets: MenuWidget[] = [
       { id: 'nav:back', label: 'Back', x: 616, y: 24, w: 112, h: 48 },
-      { id: 'profile-prev', label: '◄ Prev', x: 40, y: 128, w: 140, h: 64 },
-      { id: 'profile-next', label: 'Next ►', x: 588, y: 128, w: 140, h: 64 },
-      { id: 'new-profile', label: 'New', x: 40, y: 224, w: 216, h: 64 },
-      { id: 'reset', label: 'Reset', x: 276, y: 224, w: 216, h: 64 },
-      { id: 'export', label: 'Export', x: 512, y: 224, w: 216, h: 64 },
-      { id: 'nav:remap', label: 'Remap Keys', sub: '4 rows per page', x: 140, y: 330, w: 488, h: 112, primary: true },
+      { id: 'set:hand:left-kb', label: hand === 'left-kb' ? '● Left KB · R Mouse' : 'Left KB · R Mouse', x: 40, y: 100, w: 334, h: 52, primary: hand === 'left-kb' },
+      { id: 'set:hand:right-kb', label: hand === 'right-kb' ? '● Right KB · L Mouse' : 'Right KB · L Mouse', x: 394, y: 100, w: 334, h: 52, primary: hand === 'right-kb' },
+      { id: 'set:swap-mouse', label: settings.swapMouseButtons ? 'Mouse: Swapped L/R' : 'Mouse: Normal L/R', x: 40, y: 164, w: 688, h: 44 },
+      { id: 'profile-prev', label: '◄ Prev', x: 40, y: 222, w: 140, h: 54 },
+      { id: 'profile-next', label: 'Next ►', x: 588, y: 222, w: 140, h: 54 },
+      { id: 'new-profile', label: 'New', x: 40, y: 290, w: 216, h: 54 },
+      { id: 'reset', label: 'Reset', x: 276, y: 290, w: 216, h: 54 },
+      { id: 'export', label: 'Export', x: 512, y: 290, w: 216, h: 54 },
+      { id: 'nav:remap', label: 'Remap Keys', sub: '4 rows per page', x: 140, y: 360, w: 488, h: 88, primary: true },
     ];
     if (!profile.builtin) {
-      widgets.push({ id: 'delete-profile', label: 'Delete Custom', x: 276, y: 458, w: 216, h: 52 });
+      widgets.push({ id: 'delete-profile', label: 'Delete Custom', x: 276, y: 462, w: 216, h: 50 });
     }
     return widgets;
   }

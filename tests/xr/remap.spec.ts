@@ -32,9 +32,9 @@ test('remap profiles, conflicts, reset, and import', async ({ page }) => {
   await pageToAction(page, 'bind-order.stop');
   await page.getByTestId('bind-order.stop').click();
   await expect(page.getByTestId('menu-message')).toContainText('Stop');
-  await page.keyboard.press('n');
+  await page.keyboard.press('i');
   await frames(page, 2);
-  await expect(page.getByTestId('menu-message')).toContainText(/N/);
+  await expect(page.getByTestId('menu-message')).toContainText(/I/);
   for (const expected of ['controls', 'settings', 'pause']) {
     await page.keyboard.press('Escape');
     await frames(page, 2);
@@ -43,7 +43,7 @@ test('remap profiles, conflicts, reset, and import', async ({ page }) => {
   await page.keyboard.press('Escape');
   await frames(page, 2);
   expect((await state(page)).menu.open).toBe(false);
-  await page.keyboard.press('n');
+  await page.keyboard.press('i');
   await frames(page, 2);
   expect(playerUnits(await state(page)).find((item) => item.id === unit.id)?.order).toBeNull();
 
