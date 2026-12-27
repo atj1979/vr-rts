@@ -86,6 +86,13 @@ function redline(kind: UnitKind): THREE.BufferGeometry {
       xform(new THREE.CylinderGeometry(0.04, 0.05, 0.28, 5), 0.18, 0.4, 0.16, 1, 1, 1, Math.PI / 2.4, 0, 0.4),
     ]);
   }
+  if (kind === 'skydrone') {
+    return put([
+      xform(new THREE.BoxGeometry(0.14, 0.03, 0.16), -0.42, 0.44, 0.02, 1, 1, 1, 0, -0.2, 0.16),
+      xform(new THREE.BoxGeometry(0.14, 0.03, 0.16), 0.42, 0.44, 0.02, 1, 1, 1, 0, 0.2, -0.16),
+      xform(new THREE.OctahedronGeometry(0.06, 0), 0, 0.58, -0.06),
+    ]);
+  }
   return aegis(kind);
 }
 

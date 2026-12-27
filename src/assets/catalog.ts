@@ -17,6 +17,7 @@ import { buildPrism, PRISM_VERSIONS } from './prism/build.ts';
 import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
 import { SPIRE_VERSIONS, buildSpire } from './spire/build.ts';
 import { buildWarden, WARDEN_VERSIONS } from './warden/build.ts';
+import { buildSkydrone, SKYDRONE_VERSIONS } from './skydrone/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
 import {
   BEETLE_VERSIONS,
@@ -38,6 +39,7 @@ export const UNIT_RIGS: Record<
   prism: { versions: PRISM_VERSIONS, build: buildPrism },
   bastion: { versions: BASTION_VERSIONS, build: buildBastion },
   warden: { versions: WARDEN_VERSIONS, build: buildWarden },
+  skydrone: { versions: SKYDRONE_VERSIONS, build: buildSkydrone },
 };
 
 export const STRUCTURE_RIGS: Record<

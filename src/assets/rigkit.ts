@@ -758,6 +758,7 @@ export const DEATH_EXPLODE_AT: Record<string, number> = {
   bastion: 0.44,
   prism: 0.36,
   warden: 0.40,
+  skydrone: 0.34,
 };
 
 /**

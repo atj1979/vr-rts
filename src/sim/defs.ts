@@ -13,7 +13,7 @@ export type Owner = 0 | 1;
 export type CoreResourceKind = 'shard' | 'flux' | 'cinder';
 export type RelicResourceKind = 'prism' | 'geode' | 'solar';
 export type ResourceKind = CoreResourceKind | RelicResourceKind;
-export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden';
+export type UnitKind = 'courier' | 'dart' | 'rampart' | 'prism' | 'bastion' | 'warden' | 'skydrone';
 /** One heat for a player's Armory, for the whole match. */
 export type KilnFire = 'lance' | 'plate';
 export type MapId =
@@ -640,6 +640,20 @@ export interface UnitStat extends CostFields {
   chainFraction?: number;
   /** Discovered on the mesa rather than trained at a production building. */
   foundOnly?: boolean;
+  /** True when the unit flies over terrain, cliffs, water, and structures. */
+  flying?: boolean;
+  /** Default hover altitude (m) above terrain height. */
+  flyAltitude?: number;
+  /** Radius (m) of friendly support boost aura projected from this unit. */
+  auraRadius?: number;
+  /** Non-stacking fractional movement speed bonus granted to allies in aura. */
+  auraSpeedBonus?: number;
+  /** Non-stacking fractional fire-rate bonus granted to allies in aura. */
+  auraRofBonus?: number;
+  /** Non-stacking fractional damage bonus granted to allies in aura. */
+  auraDmgBonus?: number;
+  /** Passive HP/s repair granted to damaged allies inside aura. */
+  auraRepairRate?: number;
   /** Trained from this building. */
   builtAt: BuildingKind;
 }
@@ -775,6 +789,30 @@ export const UNIT_STATS: Record<UnitKind, UnitStat> = {
     foundOnly: true,
     builtAt: 'armory',
   },
+  skydrone: {
+    label: 'Sky Relay',
+    blurb: 'Hovering command drone. Glides over terrain, boosts nearby allies (+20% speed & fire rate, +15% dmg, light mend), and fires a light pulse.',
+    hp: 95,
+    speed: 4.8,
+    damage: 6,
+    range: 4.8,
+    cooldown: 0.95,
+    sight: 11,
+    crew: 1,
+    shard: 65,
+    flux: 35,
+    cinder: 15,
+    train: 9,
+    radius: 0.36,
+    builtAt: 'waystation',
+    flying: true,
+    flyAltitude: 2.15,
+    auraRadius: 6.0,
+    auraSpeedBonus: 0.2,
+    auraRofBonus: 0.2,
+    auraDmgBonus: 0.15,
+    auraRepairRate: 4.5,
+  },
 };
 
 export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
@@ -810,7 +848,7 @@ export const BUILDING_STATS: Record<BuildingKind, BuildingStat> = {
   },
   waystation: {
     label: 'Forward Outpost',
-    blurb: 'Forward drop-off, lookout, and repair post. Gently mends nearby friendly units and structures.',
+    blurb: 'Forward drop-off, lookout, repair post, and Sky Relay launch pad.',
     hp: 540,
     sight: 10,
     w: 2,
@@ -896,7 +934,7 @@ export const FOG_EXPLORED = 1;
 export const FOG_UNKNOWN = 0;
 
 /** Asset ids match folders under public/assets. */
-export const UNIT_KINDS: readonly UnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden'];
+export const UNIT_KINDS: readonly UnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden', 'skydrone'];
 export const BUILDING_KINDS: readonly BuildingKind[] = ['foundry', 'armory', 'waystation', 'spire'];
 
 export interface AttachmentMap {
@@ -935,6 +973,11 @@ export const ATTACHMENTS: Record<string, AttachmentMap> = {
   warden: {
     muzzle: [0, 0.88, 0.52],
     carry: [0, 0.5, 0],
+    selection_ring: [0, 0.03, 0],
+  },
+  skydrone: {
+    muzzle: [0, 0.34, 0.48],
+    carry: [0, 0.22, 0],
     selection_ring: [0, 0.03, 0],
   },
   foundry: {

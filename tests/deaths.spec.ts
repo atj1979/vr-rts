@@ -11,10 +11,11 @@ import { buildRampart } from '../src/assets/rampart/build.ts';
 import { buildBastion } from '../src/assets/bastion/build.ts';
 import { buildPrism } from '../src/assets/prism/build.ts';
 import { buildWarden } from '../src/assets/warden/build.ts';
+import { buildSkydrone } from '../src/assets/skydrone/build.ts';
 import { DEATH_CLIP_NAMES, DEATH_EXPLODE_AT, poseModel, type BuiltModel } from '../src/assets/rigkit.ts';
 
 interface UnitDef {
-  kind: 'courier' | 'dart' | 'rampart' | 'bastion' | 'prism' | 'warden';
+  kind: 'courier' | 'dart' | 'rampart' | 'bastion' | 'prism' | 'warden' | 'skydrone';
   build: () => BuiltModel;
 }
 
@@ -25,6 +26,7 @@ const UNITS: UnitDef[] = [
   { kind: 'bastion', build: () => buildBastion(APPROVED_UNIT_VERSION.bastion) },
   { kind: 'prism', build: () => buildPrism(APPROVED_UNIT_VERSION.prism) },
   { kind: 'warden', build: () => buildWarden(APPROVED_UNIT_VERSION.warden) },
+  { kind: 'skydrone', build: () => buildSkydrone(APPROVED_UNIT_VERSION.skydrone) },
 ];
 
 const _v = new THREE.Vector3();

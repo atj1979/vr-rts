@@ -8,6 +8,7 @@ import {
   RESOURCE_ASSET_ID,
   RESOURCE_COLOR,
   UNIT_KINDS,
+  UNIT_STATS,
   type GuildLivery,
   type KilnFire,
   type UnitKind,
@@ -279,6 +280,9 @@ export class Battlefield {
   private dressedH = 0;
   private rings: THREE.InstancedMesh;
   private umbraRings: THREE.InstancedMesh;
+  private airAuraRings: THREE.InstancedMesh;
+  private airAuraCones: THREE.InstancedMesh;
+  private prevAirAuraCount = 0;
   private bars: THREE.InstancedMesh;
   private barBacks: THREE.InstancedMesh;
   private barCursor = 0;
@@ -375,6 +379,7 @@ export class Battlefield {
     prism: [],
     bastion: [],
     warden: [],
+    skydrone: [],
   };
   private readonly wantedNodes = new Set<number>();
   private readonly wantedSkinned = new Set<number>();
@@ -451,6 +456,23 @@ export class Battlefield {
     scene.add(this.chamberGroup);
     this.rings = this.makeInstances(new THREE.RingGeometry(0.42, 0.55, 20), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 160);
     this.umbraRings = this.makeInstances(new THREE.RingGeometry(0.44, 0.59, 6), new THREE.MeshBasicMaterial({ color: '#f4efe4', side: THREE.DoubleSide }), 128);
+    this.airAuraRings = this.makeInstances(
+      new THREE.RingGeometry(0.94, 1.0, 32),
+      new THREE.MeshBasicMaterial({ color: '#63f0e4', transparent: true, opacity: 0.44, side: THREE.DoubleSide, depthWrite: false }),
+      32,
+    );
+    this.airAuraRings.geometry.rotateX(-Math.PI / 2);
+    this.airAuraRings.name = 'air-aura-rings';
+    this.airAuraRings.count = 0;
+    this.airAuraRings.raycast = () => {};
+    this.airAuraCones = this.makeInstances(
+      new THREE.CylinderGeometry(0.14, 1.0, 1.0, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#63f0e4', transparent: true, opacity: 0.14, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
+      32,
+    );
+    this.airAuraCones.name = 'air-aura-cones';
+    this.airAuraCones.count = 0;
+    this.airAuraCones.raycast = () => {};
     this.bars = this.makeInstances(new THREE.PlaneGeometry(1, 0.12), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide, depthWrite: false }), 160);
     this.bars.renderOrder = 3;
     this.barBacks = this.makeInstances(
@@ -837,6 +859,18 @@ export class Battlefield {
 
   setBackdropVisible(on: boolean): void {
     this.env.setBackdropVisible(on);
+  }
+
+  triggerOrbitalStreak(colorHex: string): void {
+    this.env.triggerOrbitalStreak(colorHex);
+  }
+
+  private unitAltitude(unit: Unit): number {
+    const stat = UNIT_STATS[unit.kind];
+    if (!stat.flying) return 0;
+    const base = stat.flyAltitude ?? 2.15;
+    if (!unit.alive) return base * Math.max(0, 1 - Math.min(1, unit.deathT / 0.85));
+    return base + Math.sin(this.time * 2.6 + unit.id * 1.3) * 0.14;
   }
 
   setPassthrough(ar: boolean): void {
@@ -2575,6 +2609,7 @@ export class Battlefield {
     }
     let ring = 0;
     let umbraRing = 0;
+    let auraCount = 0;
     let carry = 0;
     let vet = 0;
     for (const kind of UNIT_KINDS) {
@@ -2631,12 +2666,29 @@ export class Battlefield {
         const renderYaw = pose ? pose.yaw : unit.yaw;
         const recoilPitch = pose ? -pose.recoil * 0.22 : 0;
         const y = this.sim.sampleHeight(unit.x, unit.z);
+        const alt = this.unitAltitude(unit);
         const sink = unit.alive ? 0 : Math.min(1, unit.deathT / 1.2);
         const fallRoll = unit.alive ? 0 : Math.min(Math.PI * 0.48, sink * 1.55) * (unit.id % 2 === 0 ? 1 : -1);
         if (unit.alive) {
           this.pushShadow(unit.x, y, unit.z, unitRingScaleFor(unit.kind) * 1.18);
         }
-        _pos.set(unit.x, y - sink * 0.45, unit.z);
+        if (unit.alive && UNIT_STATS[unit.kind].auraRadius && auraCount < 32) {
+          const ar = UNIT_STATS[unit.kind].auraRadius!;
+          const pulse = 1 + Math.sin(this.time * 3.0 + unit.id) * 0.03;
+          _pos.set(unit.x, y + 0.08, unit.z);
+          _quat.identity();
+          _scale.set(ar * pulse, 1, ar * pulse);
+          _matrix.compose(_pos, _quat, _scale);
+          this.airAuraRings.setMatrixAt(auraCount, _matrix);
+          this.airAuraRings.setColorAt(auraCount, unit.owner === 0 ? _color.set('#63f0e4') : _color.set('#7dff9a'));
+          _pos.set(unit.x, y + alt * 0.5, unit.z);
+          _scale.set(Math.min(1.6, ar * 0.28), Math.max(0.2, alt), Math.min(1.6, ar * 0.28));
+          _matrix.compose(_pos, _quat, _scale);
+          this.airAuraCones.setMatrixAt(auraCount, _matrix);
+          this.airAuraCones.setColorAt(auraCount, unit.owner === 0 ? _color.set('#63f0e4') : _color.set('#7dff9a'));
+          auraCount++;
+        }
+        _pos.set(unit.x, y + alt - sink * 0.45, unit.z);
         _euler.set(recoilPitch, renderYaw, fallRoll);
         _quat.setFromEuler(_euler);
         const s = (unit.alive ? 1 : Math.max(0.05, 1 - sink)) * unitScaleFor(unit.kind);
@@ -2682,10 +2734,10 @@ export class Battlefield {
         }
         if (unit.alive && (unit.hp < unit.hpMax * 0.88 || this.hoverEntityId === unit.id)) {
           const frac = Math.max(0.05, unit.hp / Math.max(1, unit.hpMax));
-          this.pushHealthBar(unit.x, y + 1.02, unit.z, 0.72, frac, _color.setRGB(1 - frac, frac, 0.25));
+          this.pushHealthBar(unit.x, y + alt + 1.02, unit.z, 0.72, frac, _color.setRGB(1 - frac, frac, 0.25));
         }
         if (unit.alive && unit.kills >= 3 && vet < 96) {
-          _pos.set(unit.x, y + 1.24 + Math.sin(this.time * 3.5 + unit.id) * 0.03, unit.z);
+          _pos.set(unit.x, y + alt + 1.24 + Math.sin(this.time * 3.5 + unit.id) * 0.03, unit.z);
           _quat.setFromAxisAngle(_up, this.time * 2.0 + unit.id);
           _scale.set(1.15, 0.55, 1.15);
           _matrix.compose(_pos, _quat, _scale);
@@ -2731,9 +2783,18 @@ export class Battlefield {
     }
     this.rings.count = ring;
     this.umbraRings.count = umbraRing;
+    this.airAuraRings.count = auraCount;
+    this.airAuraCones.count = auraCount;
     this.carries.count = carry;
     this.vetBadges.count = vet;
     if (vet > 0) this.vetBadges.instanceMatrix.needsUpdate = true;
+    if (auraCount > 0 || this.prevAirAuraCount > 0) {
+      this.airAuraRings.instanceMatrix.needsUpdate = true;
+      this.airAuraCones.instanceMatrix.needsUpdate = true;
+      if (this.airAuraRings.instanceColor) this.airAuraRings.instanceColor.needsUpdate = true;
+      if (this.airAuraCones.instanceColor) this.airAuraCones.instanceColor.needsUpdate = true;
+    }
+    this.prevAirAuraCount = auraCount;
     if (ring > 0 || this.prevRingCount > 0) {
       this.rings.instanceMatrix.needsUpdate = true;
       if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
@@ -2787,7 +2848,7 @@ export class Battlefield {
         if (!mesh) continue;
         const index = cursors.get(key) ?? 0;
         if (index >= MAX) continue;
-        const y = this.sim.sampleHeight(unit.x, unit.z);
+        const y = this.sim.sampleHeight(unit.x, unit.z) + this.unitAltitude(unit);
         const pose = this.unitPoses.get(unit.id);
         _pos.set(unit.x, y, unit.z);
         _euler.set(0, pose ? pose.yaw : unit.yaw, 0);
@@ -2864,14 +2925,16 @@ export class Battlefield {
       const renderYaw = pose ? pose.yaw : unit.yaw;
       const recoilPitch = pose ? -pose.recoil * 0.22 : 0;
       const y = this.sim.sampleHeight(unit.x, unit.z);
+      const alt = this.unitAltitude(unit);
       const fade = unit.alive ? 0 : Math.max(0, Math.min(1, (unit.deathT - 1.38) / 0.42));
       const size = (unit.alive ? 1 : Math.max(0.15, 1 - fade * 0.85)) * unitScaleFor(unit.kind);
-      const isHover = unit.kind === 'prism' || unit.kind === 'warden';
-      const hoverPitch = unit.alive && isHover && pose ? Math.min(0.18, pose.speedSmooth * 0.032) : 0;
-      const turnBank = unit.alive && isHover && pose ? Math.max(-0.22, Math.min(0.22, -pose.yawRate * 0.06)) : 0;
-      const slopePitch = pose ? pose.slopePitch : 0;
-      const slopeRoll = pose ? pose.slopeRoll : 0;
-      slot.root.position.set(unit.x, y - fade * 0.35, unit.z);
+      const isFlying = !!UNIT_STATS[unit.kind].flying;
+      const isHover = unit.kind === 'prism' || unit.kind === 'warden' || isFlying;
+      const hoverPitch = unit.alive && isHover && pose ? Math.min(0.22, pose.speedSmooth * (isFlying ? 0.045 : 0.032)) : 0;
+      const turnBank = unit.alive && isHover && pose ? Math.max(-0.28, Math.min(0.28, -pose.yawRate * (isFlying ? 0.09 : 0.06))) : 0;
+      const slopePitch = isFlying && unit.alive ? 0 : pose ? pose.slopePitch : 0;
+      const slopeRoll = isFlying && unit.alive ? 0 : pose ? pose.slopeRoll : 0;
+      slot.root.position.set(unit.x, y + alt - fade * 0.35, unit.z);
       slot.root.rotation.set(recoilPitch + slopePitch + hoverPitch, renderYaw, slopeRoll + turnBank, 'YXZ');
       slot.root.scale.setScalar(size);
       if (!unit.alive && unit.deathVariant === 4 && pose && !pose.exploded) {
@@ -5315,6 +5378,7 @@ function unitScaleFor(kind: UnitKind): number {
   if (kind === 'rampart') return 1.55;
   if (kind === 'prism') return 1.65;
   if (kind === 'bastion' || kind === 'warden') return 1.72;
+  if (kind === 'skydrone') return 1.08;
   return 1.7;
 }
 
@@ -5322,6 +5386,7 @@ function unitRingScaleFor(kind: UnitKind): number {
   if (kind === 'bastion') return 1.25;
   if (kind === 'rampart' || kind === 'warden') return 1.15;
   if (kind === 'prism') return 1.05;
+  if (kind === 'skydrone') return 0.68;
   return 0.85;
 }
 

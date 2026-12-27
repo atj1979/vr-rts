@@ -1,0 +1,43 @@
+{
+  "id": "skydrone",
+  "category": "units",
+  "footprint": [
+    1,
+    1
+  ],
+  "boundingRadius": 0.36,
+  "attachments": {
+    "muzzle": [
+      0,
+      0.34,
+      0.48
+    ],
+    "carry": [
+      0,
+      0.22,
+      0
+    ],
+    "selection_ring": [
+      0,
+      0.03,
+      0
+    ]
+  },
+  "lods": [
+    "skydrone_lod0",
+    "skydrone_lod1"
+  ],
+  "animations": [
+    "idle",
+    "walk",
+    "run",
+    "attack",
+    "death",
+    "build",
+    "gather",
+    "work"
+  ],
+  "facing": "+Z",
+  "up": "+Y",
+  "units": "meters"
+}

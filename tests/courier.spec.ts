@@ -9,6 +9,7 @@ import {
   APPROVED_RAMPART_VERSION,
   APPROVED_SPIRE_VERSION,
   APPROVED_WARDEN_VERSION,
+  APPROVED_SKYDRONE_VERSION,
   APPROVED_WAYSTATION_VERSION,
 } from '../src/assets/approved.ts';
 import { ARMORY_VERSIONS, buildArmory } from '../src/assets/armory/build.ts';
@@ -20,6 +21,7 @@ import { PRISM_VERSIONS, buildPrism } from '../src/assets/prism/build.ts';
 import { RAMPART_VERSIONS, buildRampart } from '../src/assets/rampart/build.ts';
 import { SPIRE_VERSIONS, buildSpire } from '../src/assets/spire/build.ts';
 import { WARDEN_VERSIONS, buildWarden } from '../src/assets/warden/build.ts';
+import { SKYDRONE_VERSIONS, buildSkydrone } from '../src/assets/skydrone/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from '../src/assets/waystation/build.ts';
 import {
   APPROVED_BEETLE_VERSION,
@@ -215,10 +217,33 @@ for (const [id, versions, approved, build] of [
   }
 }
 
+check(SKYDRONE_VERSIONS.includes(APPROVED_SKYDRONE_VERSION), `skydrone includes approved ${APPROVED_SKYDRONE_VERSION}`);
+for (const version of SKYDRONE_VERSIONS) {
+  const model = buildSkydrone(version);
+  const audit = auditModel(model);
+  check(audit.passed, `skydrone@${version} passes headless audit (${audit.issues.join(', ')})`);
+  for (const clipName of ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work']) {
+    check(model.clips.some((c) => c.name === clipName), `skydrone@${version} clip ${clipName}`);
+  }
+  const hull = model.root.getObjectByName('skydrone_lod0')?.children[0] as THREE.SkinnedMesh;
+  model.root.updateMatrixWorld(true);
+  const pos = hull.geometry.getAttribute('position');
+  const raw = new THREE.Vector3();
+  const skinned = new THREE.Vector3();
+  let drift = 0;
+  for (let i = 0; i < pos.count; i += 17) {
+    raw.fromBufferAttribute(pos, i);
+    hull.getVertexPosition(i, skinned);
+    drift = Math.max(drift, raw.distanceTo(skinned));
+  }
+  check(drift < 0.001, `skydrone@${version} rest pose is bound (${drift.toFixed(4)})`);
+  poseModel(model, 'attack', 0.25);
+}
+
 if (failed) {
   console.error(`${failed} unit checks failed`);
   process.exit(1);
 }
 console.log(
-  `unit & building checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length}, prism:${PRISM_VERSIONS.length}, bastion:${BASTION_VERSIONS.length}, warden:${WARDEN_VERSIONS.length}, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length}, spire:${SPIRE_VERSIONS.length})`,
+  `unit & building checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length}, prism:${PRISM_VERSIONS.length}, bastion:${BASTION_VERSIONS.length}, warden:${WARDEN_VERSIONS.length}, skydrone:${SKYDRONE_VERSIONS.length}, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length}, spire:${SPIRE_VERSIONS.length})`,
 );

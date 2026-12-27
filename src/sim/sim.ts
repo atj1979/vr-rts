@@ -162,6 +162,11 @@ export interface Unit {
   overchargeLeft?: number;
   /** Remaining drawn-arc waypoints after the current move order. */
   arcWaypoints?: { x: number; z: number }[];
+  /** Per-tick non-stacking flying-support aura bonuses from nearby Sky Relays. */
+  airSpeedBonus?: number;
+  airRofBonus?: number;
+  airDmgBonus?: number;
+  boostedByAir?: boolean;
 }
 
 export interface Building {
@@ -1162,6 +1167,7 @@ export class Simulation {
     this.time += step;
     this.rebuildFoeGrid();
     this.computeSeparation();
+    this.updateSupportAuras(step);
     this.updateRelics();
     this.updateFeatures(step);
     this.updateObelisk(step);
@@ -1749,7 +1755,7 @@ export class Simulation {
     const pf = this.map.sites.playerFoundry;
     const cx = focusX ?? pf.x + 12;
     const cz = focusZ ?? pf.z + 12;
-    const fighterKinds: UnitKind[] = ['dart', 'prism', 'rampart', 'bastion'];
+    const fighterKinds: UnitKind[] = ['dart', 'prism', 'rampart', 'bastion', 'skydrone'];
     let spawned = 0;
 
     const pickSpot = (baseX: number, baseZ: number, idx: number, spread: number): { x: number; z: number } => {
@@ -2419,6 +2425,15 @@ export class Simulation {
   }
 
   private seek(unit: Unit, x: number, z: number): void {
+    if (UNIT_STATS[unit.kind].flying) {
+      unit.pathGoalX = x;
+      unit.pathGoalZ = z;
+      unit.needsPath = false;
+      unit.path = [{ x, z }];
+      unit.pathI = 0;
+      this.follow(unit);
+      return;
+    }
     const changed =
       !Number.isFinite(unit.pathGoalX) ||
       !Number.isFinite(unit.pathGoalZ) ||
@@ -2580,36 +2595,107 @@ export class Simulation {
     }
   }
 
+  private updateSupportAuras(dt: number): void {
+    const boosters: Unit[] = [];
+    for (const unit of this.units) {
+      unit.airSpeedBonus = 0;
+      unit.airRofBonus = 0;
+      unit.airDmgBonus = 0;
+      unit.boostedByAir = false;
+      if (unit.alive && UNIT_STATS[unit.kind].auraRadius) boosters.push(unit);
+    }
+    if (!boosters.length) return;
+    for (const src of boosters) {
+      const stat = UNIT_STATS[src.kind];
+      const r = stat.auraRadius ?? 0;
+      if (r <= 0) continue;
+      const r2 = r * r;
+      const spd = stat.auraSpeedBonus ?? 0;
+      const rof = stat.auraRofBonus ?? 0;
+      const dmg = stat.auraDmgBonus ?? 0;
+      const heal = stat.auraRepairRate ?? 0;
+      for (const ally of this.units) {
+        if (!ally.alive || ally.owner !== src.owner) continue;
+        const dx = ally.x - src.x;
+        const dz = ally.z - src.z;
+        if (dx * dx + dz * dz > r2) continue;
+        if (ally.id !== src.id) {
+          if (spd > (ally.airSpeedBonus ?? 0)) ally.airSpeedBonus = spd;
+          if (rof > (ally.airRofBonus ?? 0)) ally.airRofBonus = rof;
+          if (dmg > (ally.airDmgBonus ?? 0)) ally.airDmgBonus = dmg;
+          ally.boostedByAir = true;
+          if (heal > 0 && ally.hp < ally.hpMax) {
+            ally.hp = Math.min(ally.hpMax, ally.hp + heal * dt);
+          }
+        }
+      }
+    }
+  }
+
   private computeSeparation(): void {
     const alive = this.sepAlive;
     alive.length = 0;
+    const ground: Unit[] = [];
+    const flyers: Unit[] = [];
     for (const unit of this.units) {
       unit.sepX = 0;
       unit.sepZ = 0;
-      if (unit.alive) alive.push(unit);
+      if (!unit.alive) continue;
+      alive.push(unit);
+      if (UNIT_STATS[unit.kind].flying) flyers.push(unit);
+      else ground.push(unit);
     }
     const n = alive.length;
     if (!n) return;
     this.ensureBuffers(n);
-    const xs = this.bufX.subarray(0, n);
-    const zs = this.bufZ.subarray(0, n);
-    const radii = this.bufRad.subarray(0, n);
-    for (let i = 0; i < n; i++) {
-      xs[i] = alive[i].x;
-      zs[i] = alive[i].z;
-      radii[i] = UNIT_STATS[alive[i].kind].radius + 0.06;
+    // Ground-only separation so hovering flyers never shove ground troops beneath them.
+    if (ground.length > 0) {
+      const gn = ground.length;
+      const gxs = this.bufX.subarray(0, gn);
+      const gzs = this.bufZ.subarray(0, gn);
+      const gradii = this.bufRad.subarray(0, gn);
+      for (let i = 0; i < gn; i++) {
+        gxs[i] = ground[i].x;
+        gzs[i] = ground[i].z;
+        gradii[i] = UNIT_STATS[ground[i].kind].radius + 0.06;
+      }
+      const out = getNative().separate(gxs, gzs, gradii);
+      for (let i = 0; i < gn; i++) {
+        ground[i].sepX = out[i * 2];
+        ground[i].sepZ = out[i * 2 + 1];
+      }
     }
-    const out = getNative().separate(xs, zs, radii);
-    for (let i = 0; i < n; i++) {
-      alive[i].sepX = out[i * 2];
-      alive[i].sepZ = out[i * 2 + 1];
+    // Lightweight air-vs-air separation for hovering drones.
+    for (let i = 0; i < flyers.length; i++) {
+      const a = flyers[i];
+      const ra = UNIT_STATS[a.kind].radius + 0.35;
+      for (let j = i + 1; j < flyers.length; j++) {
+        const b = flyers[j];
+        const minD = ra + UNIT_STATS[b.kind].radius + 0.35;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= minD * minD) continue;
+        const d = Math.sqrt(d2) || 0.01;
+        const push = (minD - d) * 1.4;
+        const nx = dx / d;
+        const nz = dz / d;
+        a.sepX -= nx * push;
+        a.sepZ -= nz * push;
+        b.sepX += nx * push;
+        b.sepZ += nz * push;
+      }
     }
     this.nearEnemyById.clear();
     const native = getNative();
     if (native.nearestEnemies && n <= 512) {
+      const xs = this.bufX.subarray(0, n);
+      const zs = this.bufZ.subarray(0, n);
       const owners = this.bufOwner.subarray(0, n);
       const sights = this.bufSight.subarray(0, n);
       for (let i = 0; i < n; i++) {
+        xs[i] = alive[i].x;
+        zs[i] = alive[i].z;
         owners[i] = alive[i].owner;
         sights[i] = UNIT_STATS[alive[i].kind].sight + 2.0;
       }
@@ -2627,7 +2713,43 @@ export class Simulation {
   private applyMotion(dt: number): void {
     const movers = this.movList;
     movers.length = 0;
-    for (const unit of this.units) if (unit.alive && unit.moving) movers.push(unit);
+    const flyers: Unit[] = [];
+    for (const unit of this.units) {
+      if (!unit.alive || !unit.moving) continue;
+      if (UNIT_STATS[unit.kind].flying) flyers.push(unit);
+      else movers.push(unit);
+    }
+    if (flyers.length > 0) {
+      const maxX = this.map.w - 1.2;
+      const maxZ = this.map.h - 1.2;
+      for (const unit of flyers) {
+        const dx = unit.moveX - unit.x;
+        const dz = unit.moveZ - unit.z;
+        const dist = Math.hypot(dx, dz);
+        const speed = this.effectiveSpeed(unit);
+        const stepLen = Math.min(dist, speed * dt);
+        let vx = dist > 1e-4 ? (dx / dist) * (stepLen / Math.max(dt, 1e-4)) : 0;
+        let vz = dist > 1e-4 ? (dz / dist) * (stepLen / Math.max(dt, 1e-4)) : 0;
+        vx += unit.sepX * 0.7;
+        vz += unit.sepZ * 0.7;
+        const vLen = Math.hypot(vx, vz);
+        if (vLen > speed * 1.15) {
+          const clamp = (speed * 1.15) / vLen;
+          vx *= clamp;
+          vz *= clamp;
+        }
+        const nx = Math.max(1.2, Math.min(maxX, unit.x + vx * dt));
+        const nz = Math.max(1.2, Math.min(maxZ, unit.z + vz * dt));
+        if (Math.hypot(nx - unit.x, nz - unit.z) > 1e-5) {
+          unit.yaw = Math.atan2(nx - unit.x, nz - unit.z);
+        }
+        unit.x = nx;
+        unit.z = nz;
+        unit.stuckT = 0;
+        unit.anim = 'walk';
+        unit.moving = false;
+      }
+    }
     if (!movers.length) return;
     const n = movers.length;
     this.ensureBuffers(n);
@@ -2699,23 +2821,26 @@ export class Simulation {
   }
 
   effectiveSpeed(unit: Unit): number {
-    const h = this.sampleHeight(unit.x, unit.z);
-    const surf = this.surfaceAt(unit.x, unit.z);
     let terrainMul = 1;
-    if (this.map.mapId === 'frost-rift' && h < 0.45) {
-      terrainMul = 1.15;
-    } else if (this.map.mapId === 'mirror-atoll') {
-      if (h >= 0.42) terrainMul = 1.12;
-      else if (h < 0.34 && (unit.kind === 'rampart' || unit.kind === 'bastion')) terrainMul = 0.88;
-    }
-    if (surf === SURFACE_CAUSEWAY) {
-      terrainMul = Math.max(terrainMul, 1.1);
-    } else if (surf === SURFACE_SCREE) {
-      terrainMul *= 0.85;
+    if (!UNIT_STATS[unit.kind].flying) {
+      const h = this.sampleHeight(unit.x, unit.z);
+      const surf = this.surfaceAt(unit.x, unit.z);
+      if (this.map.mapId === 'frost-rift' && h < 0.45) {
+        terrainMul = 1.15;
+      } else if (this.map.mapId === 'mirror-atoll') {
+        if (h >= 0.42) terrainMul = 1.12;
+        else if (h < 0.34 && (unit.kind === 'rampart' || unit.kind === 'bastion')) terrainMul = 0.88;
+      }
+      if (surf === SURFACE_CAUSEWAY) {
+        terrainMul = Math.max(terrainMul, 1.1);
+      } else if (surf === SURFACE_SCREE) {
+        terrainMul *= 0.85;
+      }
     }
     const surge = unit.overchargeLeft && unit.overchargeLeft > 0 ? 1.25 : 1;
+    const airMul = 1 + (unit.airSpeedBonus ?? 0);
     const factionMul = unit.owner === 1 && this.rival === 'varn' ? VARN_SPEED_BONUS : 1;
-    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * terrainMul * surge * factionMul;
+    return UNIT_STATS[unit.kind].speed * this.haulMultiplier(unit) * terrainMul * surge * airMul * factionMul;
   }
 
   private haulMultiplier(unit: Unit): number {
@@ -2740,7 +2865,8 @@ export class Simulation {
     const base = UNIT_STATS[unit.kind].damage;
     const temperMul = unit.temperLive && unit.temper > 0 ? 1 + unit.temper : 1;
     const obeliskMul = this.obelisk.owner === unit.owner ? 1.1 : 1;
-    return base * temperMul * obeliskMul;
+    const airMul = 1 + (unit.airDmgBonus ?? 0);
+    return base * temperMul * obeliskMul * airMul;
   }
 
   private expireTemper(buildingId: number): void {
@@ -3100,6 +3226,10 @@ export class Simulation {
       returnStallT: 0,
       lastGatherNodeId: 0,
       kills: 0,
+      airSpeedBonus: 0,
+      airRofBonus: 0,
+      airDmgBonus: 0,
+      boostedByAir: false,
     };
     this.units.push(unit);
     this.unitMap.set(unit.id, unit);
@@ -3300,7 +3430,7 @@ export class Simulation {
         : 0) + (lancePassive ? stats.range * KILN_LANCE_RANGE_BONUS : 0);
     const hgBonus = this.map.mapId === 'stepped-quarry' ? HIGH_GROUND_DMG_BONUS + 0.05 : HIGH_GROUND_DMG_BONUS;
     let dmgMul = highGround ? 1 + hgBonus : 1;
-    let cooldownMul = lancePassive ? 1 / (1 + KILN_LANCE_ROF_BONUS) : 1;
+    let cooldownMul = (lancePassive ? 1 / (1 + KILN_LANCE_ROF_BONUS) : 1) * (unit.airRofBonus ? 1 / (1 + unit.airRofBonus) : 1);
     let focused = false;
     let combinedArms = false;
 

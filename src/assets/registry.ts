@@ -18,6 +18,7 @@ import { buildPrism, PRISM_VERSIONS } from './prism/build.ts';
 import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
 import { SPIRE_VERSIONS, buildSpire } from './spire/build.ts';
 import { buildWarden, WARDEN_VERSIONS } from './warden/build.ts';
+import { buildSkydrone, SKYDRONE_VERSIONS } from './skydrone/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
 import type { BuiltModel } from './rigkit.ts';
 import { paintTeam } from '../render/materials.ts';
@@ -29,6 +30,7 @@ const RIGGED_BUILDERS: Record<RiggedUnitKind, { versions: readonly string[]; bui
   prism: { versions: PRISM_VERSIONS, build: buildPrism },
   bastion: { versions: BASTION_VERSIONS, build: buildBastion },
   warden: { versions: WARDEN_VERSIONS, build: buildWarden },
+  skydrone: { versions: SKYDRONE_VERSIONS, build: buildSkydrone },
 };
 
 const STRUCTURE_BUILDERS: Record<StructureAssetKind, { versions: readonly string[]; build: (v: string) => BuiltModel }> = {
@@ -98,7 +100,7 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
   if (!assets.has('spire')) {
     assets.set('spire', await resolveEntry(base, { id: 'spire', category: 'structures', glb: '', sidecar: '' }));
   }
-  for (const unitId of ['prism', 'bastion', 'warden'] as const) {
+  for (const unitId of ['prism', 'bastion', 'warden', 'skydrone'] as const) {
     if (!assets.has(unitId)) {
       assets.set(unitId, await resolveEntry(base, { id: unitId, category: 'units', glb: '', sidecar: '' }));
     }
@@ -108,7 +110,7 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
 
 /** Lazily registers all historical `@v*` unit and structure builds for the Asset Gallery. */
 export function registerHistoryAssets(assets: Map<string, GameAsset>): void {
-  for (const kind of ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden'] as const) {
+  for (const kind of ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden', 'skydrone'] as const) {
     for (const version of RIGGED_BUILDERS[kind].versions) {
       const id = `${kind}@${version}`;
       if (!assets.has(id)) assets.set(id, assetFromUnit(kind, version, id));

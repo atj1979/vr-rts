@@ -67,6 +67,13 @@ export function unitRoleCard(kind: UnitKind, kiln: KilnFire | null): RoleCard {
         perk: '0 crew · Heavy armor · Twin 5.4m lances',
         accent: '#f0c56a',
       };
+    case 'skydrone':
+      return {
+        title: UNIT_STATS.skydrone.label,
+        role: 'Flying Support Relay',
+        perk: 'Flies over terrain · +20% spd/RoF, +15% dmg & mend aura (6m)',
+        accent: '#63f0e4',
+      };
   }
 }
 
@@ -181,6 +188,7 @@ const WRIST_HINTS: Partial<Record<HudAction, string>> = {
   'train.rampart': 'Bulwark: Heavy frontline · Tanks turrets & snipers',
   'train.prism': 'Railgun Marksman: 7.5m chain shot · Outranges Auto-Turrets',
   'train.bastion': 'Siege Mech: Splash slam · 1.6x damage vs structures',
+  'train.skydrone': 'Sky Relay: Flying drone · +20% spd/RoF, +15% dmg & repair aura',
   'kiln.lance': 'Breach: Rifle Troopers +15% range/RoF + Railgun Marksman',
   'kiln.plate': 'Bulwark: Line +20% HP/armor + Siege Mech',
   'train.drill': '15–20s Corps workshop job · Boosts output & armor',

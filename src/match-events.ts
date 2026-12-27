@@ -178,6 +178,7 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
       sfx.relicSpawn(ctx.cueAt(event.x, event.z));
       view.addPing(event.x, event.z);
       view.addCallout(event.x, event.z, `${RESOURCE_LABEL[event.kind].toUpperCase()}!`, '#ffe066');
+      view.triggerOrbitalStreak('#ffe066');
     } else if (event.type === 'courierIdle' && event.owner === 0) ctx.note('Rigger idle — assign a resource node');
     else if (event.type === 'contact' && event.owner === 0) view.addContact(event.x, event.z);
     else if (event.type === 'underAttack') {
@@ -295,6 +296,7 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
       ctx.feel('ready');
     } else if (event.type === 'trainComplete' && event.owner === 0) {
       view.addCallout(event.x, event.z, `${UNIT_STATS[event.kind].label.toUpperCase()} READY`, '#ffe066');
+      view.triggerOrbitalStreak(event.kind === 'skydrone' ? '#63f0e4' : '#ff8a5b');
       sfx.ready(ctx.cueAt(event.x, event.z));
       ctx.feel('ready');
     } else if (event.type === 'win') {

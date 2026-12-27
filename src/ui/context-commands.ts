@@ -22,6 +22,7 @@ export type HudAction =
   | 'train.rampart'
   | 'train.prism'
   | 'train.bastion'
+  | 'train.skydrone'
   | 'train.drill'
   | 'kiln.lance'
   | 'kiln.plate'
@@ -317,11 +318,12 @@ export function buildContextCommands(
     return {
       kind: 'waystation',
       title: BUILDING_STATS.waystation.label,
-      help: '<b>Forward Outpost</b> · <b>1</b> Workshop boost · <b>2</b> Call idle riggers · <b>B</b> Build · WASD/QE view',
+      help: '<b>Forward Outpost</b> · <b>1</b> Workshop · <b>2</b> Sky Relay (flying support drone) · <b>3</b> Call idle riggers · <b>B</b> Build',
       slots: [
         { id: 'train.drill', label: 'Workshop', sub: cd > 0 ? `${cd}s rest` : 'boost haul', key: '1', enabled: cd <= 0 },
-        { id: 'order.callIdle', label: 'Call Idle', sub: idleCouriers > 0 ? `${idleCouriers} idle` : 'no idle', key: '2', enabled: idleCouriers > 0 },
-        { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '3', enabled: true },
+        trainOffer(sim, 'skydrone', '2'),
+        { id: 'order.callIdle', label: 'Call Idle', sub: idleCouriers > 0 ? `${idleCouriers} idle` : 'no idle', key: '3', enabled: idleCouriers > 0 },
+        { id: 'build.menu', label: 'Build…', sub: 'Armory / Way', key: '4', enabled: true },
       ],
     };
   }
