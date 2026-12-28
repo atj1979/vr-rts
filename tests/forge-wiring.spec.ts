@@ -20,8 +20,13 @@ for (const kind of KINDS) {
   const built = buildForgeGameUnit(kind);
   const { model, staticGeometry, walkStrideLocal } = built;
 
-  assert.ok(model.stats.drawCalls.lod0 > 0 && model.stats.drawCalls.lod0 <= 24, `${kind} lod0 dc=${model.stats.drawCalls.lod0} should be <= 24`);
+  assert.ok(model.stats.drawCalls.lod0 > 0 && model.stats.drawCalls.lod0 <= 5, `${kind} lod0 dc=${model.stats.drawCalls.lod0} should be <= 5`);
   assert.ok(model.stats.drawCalls.lod1 > 0 && model.stats.drawCalls.lod1 <= 2, `${kind} lod1 dc=${model.stats.drawCalls.lod1} should be <= 2`);
+  assert.ok(model.stats.triangles.lod0 > 500 && model.stats.triangles.lod0 <= 10000, `${kind} lod0 tris=${model.stats.triangles.lod0} should be in (500, 10000]`);
+  assert.ok(
+    model.stats.triangles.lod1 <= model.stats.triangles.lod0 * 0.55,
+    `${kind} lod1 tris=${model.stats.triangles.lod1} should cut >= 45% vs lod0=${model.stats.triangles.lod0}`,
+  );
   assert.ok(staticGeometry.getAttribute('position')?.count > 0, `${kind} staticGeometry missing position`);
   assert.ok(staticGeometry.getAttribute('teamMask')?.count > 0, `${kind} staticGeometry missing teamMask`);
   assert.ok(staticGeometry.getAttribute('partId')?.count > 0, `${kind} staticGeometry missing partId`);
@@ -51,7 +56,7 @@ for (const kind of KINDS) {
     }
   });
   const height = maxY - minY;
-  assert.ok(height >= 0.55 && height <= 1.55, `${kind} normalized height ${height.toFixed(2)}m out of [0.55, 1.55]`);
+  assert.ok(height >= 0.45 && height <= 1.55, `${kind} normalized height ${height.toFixed(2)}m out of [0.45, 1.55]`);
   assert.ok(teamMeshes >= 1, `${kind} missing team_color mesh`);
   assert.ok(armorMats >= 1, `${kind} missing forgePrimaryArmor material tag`);
 

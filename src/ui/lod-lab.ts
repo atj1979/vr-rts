@@ -167,7 +167,7 @@ export class LodLab {
       <div class="lod-row">
         <span class="lod-lbl">Category</span>
         <div class="lod-pills">
-          <button type="button" data-cat="units" data-testid="lod-cat-units" class="on">Units (6)</button>
+          <button type="button" data-cat="units" data-testid="lod-cat-units" class="on">Units (${UNIT_IDS.length})</button>
           <button type="button" data-cat="buildings" data-testid="lod-cat-buildings">Buildings (4)</button>
           <button type="button" data-cat="landmarks" data-testid="lod-cat-landmarks">Landmarks (6)</button>
           <button type="button" data-cat="features" data-testid="lod-cat-features">Features (3)</button>
