@@ -15,14 +15,14 @@ const SHARDS: { id: string; floor: 'ice' | 'magma' | 'water' | null }[] = [
   { id: 'mirror-atoll', floor: 'water' },
 ];
 
-test('desktop environment showcase: all 6 shards overview + human-scale Trench Zoom', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (err) => errors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+for (const shard of SHARDS) {
+  test(`desktop environment showcase: ${shard.id} overview + human-scale Trench Zoom`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
 
-  for (const shard of SHARDS) {
     await openGame(page, true, `match&harness=1&pauseAi=1&reveal=1&map=${shard.id}`);
     await frames(page, 5);
     const overview = await state(page);
@@ -43,6 +43,6 @@ test('desktop environment showcase: all 6 shards overview + human-scale Trench Z
     // Exit Trench Zoom back to overview cleanly
     await page.keyboard.press('y');
     await frames(page, 6);
-  }
-  expect(errors).toEqual([]);
-});
+    expect(errors).toEqual([]);
+  });
+}

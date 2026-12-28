@@ -366,15 +366,18 @@ function decimateSkinnedGeo(geo: THREE.BufferGeometry, cellSize: number): THREE.
 
   const vertCount = posAttr.count;
   const inv = 1 / cellSize;
-  const keys = new Array<string>(vertCount);
-  const cellSum = new Map<string, { x: number; y: number; z: number; nx: number; ny: number; nz: number; n: number }>();
+  const keys = new Float64Array(vertCount);
+  const cellSum = new Map<number, { x: number; y: number; z: number; nx: number; ny: number; nz: number; n: number }>();
 
   for (let i = 0; i < vertCount; i++) {
     const x = posAttr.getX(i);
     const y = posAttr.getY(i);
     const z = posAttr.getZ(i);
     const b = siAttr.getX(i);
-    const key = `${b}|${Math.round(x * inv)}|${Math.round(y * inv)}|${Math.round(z * inv)}`;
+    const qx = Math.max(0, Math.min(2047, Math.round(x * inv) + 1024));
+    const qy = Math.max(0, Math.min(2047, Math.round(y * inv) + 1024));
+    const qz = Math.max(0, Math.min(2047, Math.round(z * inv) + 1024));
+    const key = ((b * 2048 + qx) * 2048 + qy) * 2048 + qz;
     keys[i] = key;
     let acc = cellSum.get(key);
     if (!acc) {
