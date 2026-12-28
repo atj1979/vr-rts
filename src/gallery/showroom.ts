@@ -147,7 +147,7 @@ export class Gallery {
 
   getState(presenting: boolean): GalleryState {
     this.group.updateWorldMatrix(true, true);
-    const load = this.inspect.getObjectByName('load');
+    const load = this.inspect.getObjectByName('load') ?? this.inspect.getObjectByName('carry');
     const asset = this.assets.get(this.selectedId);
     return {
       mode: 'gallery',

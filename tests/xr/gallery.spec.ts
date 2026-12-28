@@ -72,11 +72,11 @@ test('gallery grab, version, gather, and approve', async ({ page }) => {
   expect(Math.abs(grabbed.inspect.x - before.inspect.x), JSON.stringify(grabbed.inspect)).toBeGreaterThan(0.05);
   expect(Math.abs(grabbed.inspect.yaw - before.inspect.yaw)).toBeGreaterThan(0.15);
 
-  await poke(page, 'version:v2');
+  await poke(page, 'version:forge-b');
   await page.waitForTimeout(1200);
   const versioned = await state(page);
-  expect(versioned.version).toBe('v2');
-  expect(versioned.lastPoke).toBe('version:v2');
+  expect(versioned.version).toBe('forge-b');
+  expect(versioned.lastPoke).toBe('version:forge-b');
 
   await poke(page, 'clip:gather');
   await expect
@@ -92,7 +92,7 @@ test('gallery grab, version, gather, and approve', async ({ page }) => {
   expect(approved.reviews.length).toBeGreaterThan(0);
   const last = approved.reviews[approved.reviews.length - 1];
   expect(last.verdict).toBe('approve');
-  expect(last.version).toBe('v2');
+  expect(last.version).toBe('forge-b');
   expect(last.assetId).toBe('courier');
 
   await poke(page, 'unit:dart');
@@ -109,6 +109,10 @@ test('gallery grab, version, gather, and approve', async ({ page }) => {
   await page.waitForTimeout(800);
   expect((await state(page)).version).toBe(APPROVED_FOUNDRY_VERSION);
   expect((await state(page)).selectedId).toContain('foundry');
+
+  await poke(page, 'version:v2');
+  await page.waitForTimeout(800);
+  expect((await state(page)).version).toBe('v2');
 
   await poke(page, 'unit:armory');
   await page.waitForTimeout(800);
