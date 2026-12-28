@@ -10,7 +10,7 @@ import {
 } from '../src/render/environment.ts';
 import { UNIT_STATS } from '../src/sim/defs.ts';
 import { Simulation } from '../src/sim/sim.ts';
-import { buildSkydrone, SKYDRONE_VERSIONS } from '../src/assets/skydrone/build.ts';
+import { UNIT_RIGS } from '../src/assets/catalog.ts';
 import { APPROVED_SKYDRONE_VERSION } from '../src/assets/approved.ts';
 import { auditModel } from '../tools/iterate-assets.ts';
 
@@ -29,8 +29,8 @@ for (const [name, geo] of [
 }
 
 // 2. Sky Relay asset contract
-assert.ok(SKYDRONE_VERSIONS.includes(APPROVED_SKYDRONE_VERSION));
-const droneModel = buildSkydrone(APPROVED_SKYDRONE_VERSION);
+assert.ok(UNIT_RIGS.skydrone.versions.includes(APPROVED_SKYDRONE_VERSION));
+const droneModel = UNIT_RIGS.skydrone.build(APPROVED_SKYDRONE_VERSION);
 const audit = auditModel(droneModel);
 assert.ok(audit.passed, `skydrone audit failed: ${audit.issues.join(', ')}`);
 for (const clipName of ['idle', 'walk', 'run', 'attack', 'death', 'death_2', 'death_3', 'death_4', 'death_explode', 'build', 'gather', 'work']) {

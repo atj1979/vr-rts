@@ -14,6 +14,7 @@ const SPECS = [
   'tests/rigger-b.spec.ts',
   'tests/unit-forge.spec.ts',
   'tests/forge-wiring.spec.ts',
+  'tests/cemetery.spec.ts',
   'tests/bindings.spec.ts',
   'tests/touch-tap.spec.ts',
   'tests/ear.spec.ts',
