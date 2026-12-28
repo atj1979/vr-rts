@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Shattered Frontier — Resource Forge 3D Review Theater</title>
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --bg: #22262e;
+        --panel: rgba(20, 22, 27, 0.88);
+        --panel-border: rgba(255, 240, 215, 0.14);
+        --text: #f5efe4;
+        --muted: #b0aa9f;
+        --accent: #e09a40;
+        --accent-ink: #1e1710;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: var(--text);
+        user-select: none;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: grab;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      .top-bar {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 12;
+        display: flex;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        align-items: center;
+        overflow-x: auto;
+        white-space: nowrap;
+        gap: 6px;
+        max-width: calc(100vw - 24px);
+        padding: 7px 10px;
+        border-radius: 12px;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
+      }
+      .group-sep {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        padding: 0 4px 0 6px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid rgba(255, 240, 215, 0.16);
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.12s, border-color 0.12s, color 0.12s;
+      }
+      button:hover {
+        background: rgba(255, 255, 255, 0.13);
+        border-color: rgba(255, 240, 215, 0.32);
+      }
+      button.active {
+        background: var(--accent);
+        border-color: #f3bc6c;
+        color: var(--accent-ink);
+      }
+      .hud {
+        position: fixed;
+        top: 68px;
+        left: 12px;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: min(312px, calc(100vw - 24px));
+        padding: 12px;
+        border-radius: 12px;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
+      }
+      .title-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .score-pill {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: rgba(126, 240, 228, 0.16);
+        color: #8bf6ec;
+        border: 1px solid rgba(126, 240, 228, 0.35);
+      }
+      .subtitle {
+        font-size: 11.5px;
+        color: var(--muted);
+        margin-top: -4px;
+      }
+      .row {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .row button {
+        flex: 1 1 auto;
+        font-size: 11.5px;
+      }
+      .slider-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .slider-row label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      input[type='range'] {
+        width: 100%;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5px;
+        padding-top: 4px;
+        border-top: 1px solid rgba(255, 240, 215, 0.1);
+        font-size: 11px;
+      }
+      .stat-box {
+        background: rgba(255, 255, 255, 0.04);
+        border-radius: 6px;
+        padding: 5px 7px;
+      }
+      .stat-label {
+        color: var(--muted);
+        font-size: 9.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .stat-val {
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .hint {
+        position: fixed;
+        bottom: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 11px;
+        color: var(--muted);
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        border-radius: 999px;
+        padding: 5px 12px;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top-bar" id="topBar">
+      <span class="group-sep">Veins</span>
+      <button data-id="shardglass_b" class="active">Crystal Vein</button>
+      <button data-id="fluxwell_b">Fuel Well</button>
+      <button data-id="sunstone_b">Alloy Outcrop</button>
+      <span class="group-sep">Relics</span>
+      <button data-id="prismheart_b">Rail Core</button>
+      <button data-id="voidgeode_b">Siege Core</button>
+      <button data-id="suncore_b">Ember Core</button>
+    </div>
+
+    <div class="hud">
+      <div class="title-row">
+        <h1 id="resTitle">Crystal Vein</h1>
+        <span class="score-pill" id="resScore">96% Match</span>
+      </div>
+      <div class="subtitle" id="resMeta">Core Vein · shardglass_b</div>
+
+      <div class="row">
+        <button id="btnStyleReal" class="active">Realistic PBR</button>
+        <button id="btnStyleIll">Illustrated</button>
+      </div>
+      <div class="row">
+        <button id="btnBgStudio" class="active">Studio Light</button>
+        <button id="btnBgDark">Studio Dark</button>
+        <button id="btnBgDesert">Desert</button>
+      </div>
+      <div class="row">
+        <button id="btnPlay" class="active">Pause</button>
+        <button id="btnTurn" class="active">Turntable</button>
+        <button id="btnResetCam">3/4 View</button>
+      </div>
+
+      <div class="slider-row">
+        <label for="depletionSlider">
+          <span>Depletion</span>
+          <span id="depletionLabel">100%</span>
+        </label>
+        <input id="depletionSlider" type="range" min="15" max="100" step="1" value="100" />
+      </div>
+
+      <div class="stats">
+        <div class="stat-box">
+          <div class="stat-label">Studio Tris</div>
+          <div class="stat-val" id="statStudioTris">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Studio Meshes</div>
+          <div class="stat-val" id="statStudioMeshes">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Tabletop Layers</div>
+          <div class="stat-val" id="statBatchLayers">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Tabletop Tris</div>
+          <div class="stat-val" id="statBatchTris">—</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hint">Drag to orbit · Scroll to zoom · R style · B backdrop · Space turntable</div>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { buildShardglassB } from '../src/assets/shardglass_b/build.ts';
+      import { buildFluxwellB } from '../src/assets/fluxwell_b/build.ts';
+      import { buildSunstoneB } from '../src/assets/sunstone_b/build.ts';
+      import { buildPrismheartB } from '../src/assets/prismheart_b/build.ts';
+      import { buildVoidgeodeB } from '../src/assets/voidgeode_b/build.ts';
+      import { buildSuncoreB } from '../src/assets/suncore_b/build.ts';
+      import { getForgedResourceStats } from '../src/assets/resource-forge-bridge.ts';
+
+      const RESOURCES = {
+        shardglass_b: { name: 'Crystal Vein', kind: 'Core Vein', batchKey: 'shard', score: '96%', build: buildShardglassB },
+        fluxwell_b: { name: 'Fuel Well', kind: 'Core Vein', batchKey: 'flux', score: '95%', build: buildFluxwellB },
+        sunstone_b: { name: 'Alloy Outcrop', kind: 'Core Vein', batchKey: 'cinder', score: '94%', build: buildSunstoneB },
+        prismheart_b: { name: 'Rail Core', kind: 'Relic Core', batchKey: 'prism', score: '95%', build: buildPrismheartB },
+        voidgeode_b: { name: 'Siege Core', kind: 'Relic Core', batchKey: 'geode', score: '93.5%', build: buildVoidgeodeB },
+        suncore_b: { name: 'Ember Core', kind: 'Relic Core', batchKey: 'solar', score: '94%', build: buildSuncoreB },
+      };
+
+      const batchStatsMap = new Map(getForgedResourceStats().map((s) => [s.kind, s]));
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      document.body.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+
+      // Procedural studio softbox HDRI
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color('#2c3038');
+      const addPanel = (x, y, z, w, h, color, intensity) => {
+        const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity) });
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+        m.position.set(x, y, z);
+        m.lookAt(0, 0, 0);
+        envScene.add(m);
+      };
+      addPanel(0, 8, 0, 12, 12, '#fff6ea', 2.4);
+      addPanel(6, 4, 6, 5, 7, '#ffe7c4', 3.0);
+      addPanel(-7, 3, 2, 6, 6, '#c2dcff', 1.8);
+      addPanel(0, 3, -7, 8, 5, '#e8f4ff', 2.0);
+      addPanel(0, -5, 0, 14, 14, '#8b7e6b', 0.9);
+      scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      pmrem.dispose();
+
+      const hemi = new THREE.HemisphereLight('#f4f7ff', '#9c8b72', 0.85);
+      scene.add(hemi);
+      const key = new THREE.DirectionalLight('#fff2dc', 2.3);
+      key.position.set(4.5, 6.2, 4.2);
+      key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024);
+      key.shadow.camera.near = 1;
+      key.shadow.camera.far = 16;
+      key.shadow.camera.left = -2;
+      key.shadow.camera.right = 2;
+      key.shadow.camera.top = 2;
+      key.shadow.camera.bottom = -2;
+      key.shadow.bias = -0.0005;
+      scene.add(key);
+
+      const rim = new THREE.DirectionalLight('#a8d8ff', 0.95);
+      rim.position.set(-4.2, 3.6, -4.0);
+      scene.add(rim);
+      const fill = new THREE.DirectionalLight('#ffe4c4', 0.55);
+      fill.position.set(-2.5, 1.8, 3.8);
+      scene.add(fill);
+
+      const floor = new THREE.Mesh(
+        new THREE.CircleGeometry(6.5, 48),
+        new THREE.ShadowMaterial({ opacity: 0.28 }),
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      scene.add(floor);
+
+      const grid = new THREE.GridHelper(6, 12, '#8b8378', '#b8b0a3');
+      grid.position.y = 0.001;
+      grid.material.opacity = 0.28;
+      grid.material.transparent = true;
+      scene.add(grid);
+
+      const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 40);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.minDistance = 1.6;
+      controls.maxDistance = 8.0;
+      controls.maxPolarAngle = Math.PI * 0.49;
+
+      let activeId = 'shardglass_b';
+      let activeStyle = 'realistic';
+      let activeBackdrop = 'studio';
+      let depletion = 1.0;
+      let playing = true;
+      let turntable = true;
+      let animTime = 0;
+      let activeRig = null;
+
+      function applyBackdrop(mode) {
+        activeBackdrop = mode;
+        if (mode === 'dark') {
+          scene.background = new THREE.Color('#1c2128');
+          floor.material.opacity = 0.48;
+          grid.material.color.set('#464e5a');
+          grid.material.opacity = 0.35;
+        } else if (mode === 'desert') {
+          scene.background = new THREE.Color('#b89f78');
+          floor.material.opacity = 0.3;
+          grid.material.color.set('#806c50');
+          grid.material.opacity = 0.25;
+        } else {
+          scene.background = new THREE.Color('#dcd8ce');
+          floor.material.opacity = 0.24;
+          grid.material.color.set('#a8a092');
+          grid.material.opacity = 0.25;
+        }
+        document.getElementById('btnBgStudio').classList.toggle('active', mode === 'studio');
+        document.getElementById('btnBgDark').classList.toggle('active', mode === 'dark');
+        document.getElementById('btnBgDesert').classList.toggle('active', mode === 'desert');
+      }
+
+      function setCamera34() {
+        camera.position.set(2.35, 1.85, 2.65);
+        controls.target.set(0, 0.56, 0);
+        controls.update();
+      }
+
+      function refreshStats() {
+        let tris = 0;
+        let meshes = 0;
+        activeRig?.root.traverse((o) => {
+          if (o.isMesh && o.geometry) {
+            meshes++;
+            const g = o.geometry;
+            tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+          }
+        });
+        const meta = RESOURCES[activeId];
+        const bs = batchStatsMap.get(meta.batchKey);
+        document.getElementById('resTitle').textContent = meta.name;
+        document.getElementById('resScore').textContent = `${meta.score} Match`;
+        document.getElementById('resMeta').textContent = `${meta.kind} · ${activeId}`;
+        document.getElementById('statStudioTris').textContent = Math.round(tris).toLocaleString();
+        document.getElementById('statStudioMeshes').textContent = String(meshes);
+        document.getElementById('statBatchLayers').textContent = bs ? `${bs.layers} dc` : '—';
+        document.getElementById('statBatchTris').textContent = bs ? bs.triangles.toLocaleString() : '—';
+      }
+
+      function load(id = activeId, style = activeStyle) {
+        if (activeRig) {
+          scene.remove(activeRig.root);
+          activeRig.dispose();
+        }
+        activeId = id in RESOURCES ? id : 'shardglass_b';
+        activeStyle = style === 'illustrated' ? 'illustrated' : 'realistic';
+        activeRig = RESOURCES[activeId].build({ style: activeStyle });
+        activeRig.setDepletion(depletion);
+        activeRig.update(animTime);
+        scene.add(activeRig.root);
+        document.querySelectorAll('#topBar button[data-id]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.id === activeId);
+        });
+        document.getElementById('btnStyleReal').classList.toggle('active', activeStyle === 'realistic');
+        document.getElementById('btnStyleIll').classList.toggle('active', activeStyle === 'illustrated');
+        refreshStats();
+      }
+
+      function renderOnce() {
+        renderer.render(scene, camera);
+      }
+
+      // Wire UI
+      document.querySelectorAll('#topBar button[data-id]').forEach((btn) => {
+        btn.addEventListener('click', () => load(btn.dataset.id, activeStyle));
+      });
+      document.getElementById('btnStyleReal').addEventListener('click', () => load(activeId, 'realistic'));
+      document.getElementById('btnStyleIll').addEventListener('click', () => load(activeId, 'illustrated'));
+      document.getElementById('btnBgStudio').addEventListener('click', () => applyBackdrop('studio'));
+      document.getElementById('btnBgDark').addEventListener('click', () => applyBackdrop('dark'));
+      document.getElementById('btnBgDesert').addEventListener('click', () => applyBackdrop('desert'));
+      document.getElementById('btnPlay').addEventListener('click', (e) => {
+        playing = !playing;
+        e.currentTarget.textContent = playing ? 'Pause' : 'Play';
+        e.currentTarget.classList.toggle('active', playing);
+      });
+      document.getElementById('btnTurn').addEventListener('click', (e) => {
+        turntable = !turntable;
+        e.currentTarget.classList.toggle('active', turntable);
+      });
+      document.getElementById('btnResetCam').addEventListener('click', setCamera34);
+      document.getElementById('depletionSlider').addEventListener('input', (e) => {
+        const val = Number(e.currentTarget.value);
+        depletion = val / 100;
+        document.getElementById('depletionLabel').textContent = `${val}%`;
+        activeRig?.setDepletion(depletion);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'KeyR') load(activeId, activeStyle === 'realistic' ? 'illustrated' : 'realistic');
+        else if (e.code === 'KeyB') applyBackdrop(activeBackdrop === 'studio' ? 'dark' : activeBackdrop === 'dark' ? 'desert' : 'studio');
+        else if (e.code === 'Space') {
+          e.preventDefault();
+          turntable = !turntable;
+          document.getElementById('btnTurn').classList.toggle('active', turntable);
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      const params = new URLSearchParams(location.search);
+      applyBackdrop(params.get('backdrop') || 'studio');
+      setCamera34();
+      load(params.get('id') || 'shardglass_b', params.get('style') || 'realistic');
+      renderOnce();
+
+      // Expose helper API for Playwright gallery captures & automated checks
+      window.__resourceForge = {
+        ready: true,
+        setResource: (id) => { load(id, activeStyle); renderOnce(); },
+        setStyle: (style) => { load(activeId, style); renderOnce(); },
+        setBackdrop: (mode) => { applyBackdrop(mode); renderOnce(); },
+        setDepletion: (frac) => {
+          depletion = Math.max(0.15, Math.min(1, frac));
+          document.getElementById('depletionSlider').value = String(Math.round(depletion * 100));
+          document.getElementById('depletionLabel').textContent = `${Math.round(depletion * 100)}%`;
+          activeRig?.setDepletion(depletion);
+          renderOnce();
+        },
+        setTurntable: (on) => {
+          turntable = Boolean(on);
+          document.getElementById('btnTurn').classList.toggle('active', turntable);
+        },
+        setPlaying: (on) => {
+          playing = Boolean(on);
+          const btn = document.getElementById('btnPlay');
+          btn.textContent = playing ? 'Pause' : 'Play';
+          btn.classList.toggle('active', playing);
+        },
+        setTime: (t) => {
+          animTime = Number(t) || 0;
+          activeRig?.update(animTime);
+          if (activeRig) activeRig.root.rotation.y = 0;
+          renderOnce();
+        },
+        setCamera34: () => { setCamera34(); renderOnce(); },
+        setHudVisible: (visible) => {
+          document.querySelector('.top-bar').style.display = visible ? '' : 'none';
+          document.querySelector('.hud').style.display = visible ? '' : 'none';
+          document.querySelector('.hint').style.display = visible ? '' : 'none';
+          renderOnce();
+        },
+        renderOnce,
+        getStats: () => getForgedResourceStats(),
+      };
+
+      let last = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        if (playing) {
+          animTime += dt;
+          activeRig?.update(animTime);
+        }
+        if (turntable && activeRig) {
+          activeRig.root.rotation.y += dt * 0.45;
+        }
+        controls.update();
+        renderer.render(scene, camera);
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>

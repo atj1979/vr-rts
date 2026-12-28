@@ -38,6 +38,7 @@ export type HoverTarget = {
   owner?: number;
 };
 import type { RoleCard } from '../ui/role-hints.ts';
+import type { HoverTipSize } from '../ui/settings.ts';
 import type { FieldDrillTarget } from '../training/field-catalog.ts';
 import type { FactionSkin, RivalId } from '../theme/frontier.ts';
 import { factionMarkGeometry, factionMarkMaterial } from '../theme/silhouettes.ts';
@@ -47,6 +48,7 @@ import { Phase3Fx } from './phase3fx.ts';
 import { Phase4Fx } from './phase4fx.ts';
 import { EnvironmentLayer, resolveLodNear } from './environment.ts';
 import { attachMicroDetail, getBiomeMesoMaps, setDetailTableScale } from './detail-maps.ts';
+import { getFoliageCanopyPBR, getWoodBarkPBR } from './pbr-surfaces.ts';
 import type { MapPoint } from '../sim/phase2.ts';
 
 const MAX = 256;
@@ -374,6 +376,10 @@ export class Battlefield {
   private hoverCardCanvas: HTMLCanvasElement | null = null;
   private hoverCardTex: THREE.CanvasTexture | null = null;
   private hoverCardSig = '';
+  private hoverTipSize: HoverTipSize = 'compact';
+  private hoverCardBaseW = 1.95;
+  private hoverCardBaseH = 0.28;
+  private readonly _hoverWorldPos = new THREE.Vector3();
   private rangeRing: THREE.Mesh;
   private bolts: Bolt[] = [];
   private beams: Beam[] = [];
@@ -1740,73 +1746,156 @@ export class Battlefield {
     mat.opacity = 0.24 + 0.08 * Math.sin(this.time * 3.5);
   }
 
-  /** Float a crisp 2-line diegetic role card above the hovered unit, building, node, or feature. */
-  setHoverCard(card: RoleCard | null, x = 0, z = 0, hpFrac?: number): void {
-    if (!card || typeof document === 'undefined') {
+  /** Configure floating 3D hover status tip size ('off' | 'compact' | 'standard' | 'large'). */
+  setHoverTipSize(size: HoverTipSize): void {
+    if (this.hoverTipSize === size) return;
+    this.hoverTipSize = size;
+    this.hoverCardSig = '';
+    if (size === 'off' && this.hoverCard) this.hoverCard.visible = false;
+  }
+
+  /** Float a crisp, camera-distance-scaled diegetic status tip above the hovered entity. */
+  setHoverCard(card: RoleCard | null, x = 0, z = 0, hpFrac?: number, heightHint = 1.0): void {
+    const size = this.hoverTipSize;
+    if (!card || size === 'off' || typeof document === 'undefined') {
       if (this.hoverCard) this.hoverCard.visible = false;
       return;
     }
+    const isVr = this.table.scale.x < 0.25;
+    const canvasH = size === 'compact' ? 88 : size === 'standard' ? 116 : 136;
+    const baseW =
+      size === 'compact'
+        ? isVr ? 2.85 : 6.2
+        : size === 'standard'
+          ? isVr ? 3.65 : 7.4
+          : isVr ? 4.6 : 9.2;
+    const baseH =
+      size === 'compact'
+        ? isVr ? 0.49 : 1.06
+        : size === 'standard'
+          ? isVr ? 0.83 : 1.68
+          : isVr ? 1.22 : 2.44;
+    const yPad = size === 'compact' ? 0.72 : size === 'standard' ? 1.05 : 1.4;
+    this.hoverCardBaseW = baseW;
+    this.hoverCardBaseH = baseH;
+
     if (!this.hoverCard) {
       const canvas = document.createElement('canvas');
       canvas.width = 512;
-      canvas.height = 128;
+      canvas.height = canvasH;
       this.hoverCardCanvas = canvas;
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
       this.hoverCardTex = tex;
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
       const sprite = new THREE.Sprite(mat);
-      sprite.scale.set(4.6, 1.15, 1);
+      sprite.scale.set(baseW, baseH, 1);
       sprite.renderOrder = 22;
       sprite.raycast = () => {};
       sprite.name = 'hover-role-card';
       this.mapRoot.add(sprite);
       this.hoverCard = sprite;
+    } else if (this.hoverCardCanvas && this.hoverCardCanvas.height !== canvasH) {
+      // Recreate CanvasTexture cleanly when canvas height changes so WebGL never hits a size mismatch.
+      this.hoverCardCanvas.height = canvasH;
+      const nextTex = new THREE.CanvasTexture(this.hoverCardCanvas);
+      nextTex.colorSpace = THREE.SRGBColorSpace;
+      const mat = this.hoverCard.material as THREE.SpriteMaterial;
+      this.hoverCardTex?.dispose();
+      mat.map = nextTex;
+      mat.needsUpdate = true;
+      this.hoverCardTex = nextTex;
+      this.hoverCardSig = '';
     }
+
     const hpStep = hpFrac !== undefined ? Math.round(Math.max(0, Math.min(1, hpFrac)) * 20) : -1;
-    const sig = `${card.title}|${card.role}|${card.perk}|${card.accent}|${hpStep}`;
+    const sig = `${size}|${card.title}|${card.role}|${card.perk}|${card.accent}|${hpStep}`;
     if (sig !== this.hoverCardSig && this.hoverCardCanvas && this.hoverCardTex) {
       this.hoverCardSig = sig;
       const ctx = this.hoverCardCanvas.getContext('2d');
       if (ctx) {
         const w = 512;
-        const h = 128;
+        const h = canvasH;
         ctx.clearRect(0, 0, w, h);
         ctx.fillStyle = 'rgba(14, 17, 23, 0.88)';
         ctx.beginPath();
-        ctx.roundRect(6, 6, w - 12, h - 12, 18);
+        ctx.roundRect(4, 4, w - 8, h - 8, size === 'compact' ? 14 : 18);
         ctx.fill();
         ctx.strokeStyle = card.accent;
-        ctx.lineWidth = 4;
+        ctx.lineWidth = size === 'compact' ? 3 : 4;
         ctx.stroke();
 
-        ctx.fillStyle = '#f4efe4';
-        ctx.font = '700 30px system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(card.title, 24, 46);
+        if (size === 'compact') {
+          ctx.fillStyle = '#f4efe4';
+          ctx.font = '700 36px system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(card.title, 22, 48);
 
-        ctx.fillStyle = card.accent;
-        ctx.font = '600 22px system-ui, sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(card.role, w - 24, 44);
+          ctx.fillStyle = card.accent;
+          ctx.font = '600 26px system-ui, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(card.role, w - 22, 46);
 
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#d5d0c6';
-        ctx.font = '500 21px system-ui, sans-serif';
-        ctx.fillText(card.perk.slice(0, 44), 24, 82);
+          if (hpStep >= 0) {
+            const frac = hpStep / 20;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+            ctx.fillRect(22, 64, w - 44, 10);
+            ctx.fillStyle = frac > 0.5 ? '#7ef0e4' : frac > 0.25 ? '#ffe066' : '#ff6b6b';
+            ctx.fillRect(22, 64, Math.round((w - 44) * frac), 10);
+          }
+        } else if (size === 'standard') {
+          ctx.fillStyle = '#f4efe4';
+          ctx.font = '700 30px system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(card.title, 22, 42);
 
-        if (hpStep >= 0) {
-          const frac = hpStep / 20;
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-          ctx.fillRect(24, 96, w - 48, 12);
-          ctx.fillStyle = frac > 0.5 ? '#7ef0e4' : frac > 0.25 ? '#ffe066' : '#ff6b6b';
-          ctx.fillRect(24, 96, Math.round((w - 48) * frac), 12);
+          ctx.fillStyle = card.accent;
+          ctx.font = '600 22px system-ui, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(card.role, w - 22, 40);
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#d5d0c6';
+          ctx.font = '500 20px system-ui, sans-serif';
+          ctx.fillText(card.perk.slice(0, 46), 22, 76);
+
+          if (hpStep >= 0) {
+            const frac = hpStep / 20;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.fillRect(22, 92, w - 44, 10);
+            ctx.fillStyle = frac > 0.5 ? '#7ef0e4' : frac > 0.25 ? '#ffe066' : '#ff6b6b';
+            ctx.fillRect(22, 92, Math.round((w - 44) * frac), 10);
+          }
+        } else {
+          ctx.fillStyle = '#f4efe4';
+          ctx.font = '700 34px system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(card.title, 24, 48);
+
+          ctx.fillStyle = card.accent;
+          ctx.font = '600 24px system-ui, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(card.role, w - 24, 46);
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#d5d0c6';
+          ctx.font = '500 22px system-ui, sans-serif';
+          ctx.fillText(card.perk.slice(0, 44), 24, 86);
+
+          if (hpStep >= 0) {
+            const frac = hpStep / 20;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.fillRect(24, 104, w - 48, 12);
+            ctx.fillStyle = frac > 0.5 ? '#7ef0e4' : frac > 0.25 ? '#ffe066' : '#ff6b6b';
+            ctx.fillRect(24, 104, Math.round((w - 48) * frac), 12);
+          }
         }
         this.hoverCardTex.needsUpdate = true;
       }
     }
     const y = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z)));
-    this.hoverCard.position.set(x, y + 2.65, z);
+    this.hoverCard.position.set(x, y + heightHint + yPad, z);
+    this.hoverCard.scale.set(baseW, baseH, 1);
     this.hoverCard.visible = true;
   }
 
@@ -2087,14 +2176,36 @@ export class Battlefield {
     this.syncFeatures(selected);
     this.finishBars();
     this.syncFieldMarkers();
-    // Ground biome landmarks with contact shadows (reuses existing shadows instanced mesh = 0 extra draw calls)
+    // Ground biome landmarks, trees & larger rocks with contact shadows (reuses existing shadows instanced mesh = 0 extra draw calls)
     for (const site of this.sim.map.sites.props) {
       const sy = this.sim.sampleHeight(site.x, site.z);
       this.pushShadow(site.x, sy, site.z, 1.38 * site.scale);
     }
+    for (let i = 0; i < this.sim.map.sites.decor.length && this.shadowCursor < 540; i++) {
+      const d = this.sim.map.sites.decor[i];
+      if (d.kind === 'tree') {
+        this.pushShadow(d.x, this.sim.sampleHeight(d.x, d.z), d.z, 1.15 * d.scale);
+      } else if (d.kind === 'rock' && d.scale >= 0.85) {
+        this.pushShadow(d.x, this.sim.sampleHeight(d.x, d.z), d.z, 0.72 * d.scale);
+      } else if (d.kind === 'bush' && d.scale >= 0.9) {
+        this.pushShadow(d.x, this.sim.sampleHeight(d.x, d.z), d.z, 0.65 * d.scale);
+      }
+    }
     this.finishShadows();
     this.syncObelisk();
     this.syncHoverOverlay();
+    if (this.hoverCard?.visible && camera) {
+      const isVr = this.table.scale.x < 0.25;
+      if (isVr) {
+        this.hoverCard.scale.set(this.hoverCardBaseW, this.hoverCardBaseH, 1);
+      } else {
+        this.hoverCard.getWorldPosition(this._hoverWorldPos);
+        const dist = this._hoverWorldPos.distanceTo(this._camWorldPos);
+        // Scale proportionally to distance so desktop tips keep constant readable screen size across zoom.
+        const zoomMul = Math.max(0.16, Math.min(1.4, dist / 36));
+        this.hoverCard.scale.set(this.hoverCardBaseW * zoomMul, this.hoverCardBaseH * zoomMul, 1);
+      }
+    }
     this.env.update(dt, this.sim, this._focusPoint, focusDist);
     this.lodTimer += dt;
     if (this.lodTimer >= 0.1) {
@@ -4928,7 +5039,7 @@ export class Battlefield {
 function makeTerrainMaterial(sim: Simulation): THREE.MeshStandardMaterial {
   const theme = BIOME_THEMES[sim.map.mapId];
   const meso = getBiomeMesoMaps(theme.groundStyle);
-  const nScale = theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' || theme.groundStyle === 'magma' ? 0.88 : 0.72;
+  const nScale = theme.groundStyle === 'flagstone' || theme.groundStyle === 'quarry' || theme.groundStyle === 'magma' ? 1.22 : 1.02;
   const terrainMat = new THREE.MeshStandardMaterial({
     map: meso.albedo,
     normalMap: meso.normal,
@@ -5038,7 +5149,7 @@ function paintTerrainGeometry(geo: THREE.PlaneGeometry, sim: Simulation, x0: num
     const hD = sim.sampleHeight(x, z + 0.5);
     const curv = h - (hL + hR + hU + hD) * 0.25;
     const slope = Math.hypot(hR - hL, hD - hU);
-    const ao = Math.max(0.76, Math.min(1.07, 1.0 + curv * 0.9 - slope * 0.22));
+    const ao = Math.max(0.68, Math.min(1.06, 1.0 + curv * 1.15 - slope * 0.28));
     _color.multiplyScalar(ao);
 
     colors[i * 3] = _color.r;
@@ -5187,11 +5298,11 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
       color: theme.propColor,
       map: meso.albedo,
       normalMap: meso.normal,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(1.12, 1.12),
       roughnessMap: meso.roughness,
       displacementMap: meso.height,
-      displacementScale: 0.08,
-      displacementBias: -0.04,
+      displacementScale: 0.1,
+      displacementBias: -0.05,
       roughness: theme.groundStyle === 'glacier' ? 0.45 : 0.88,
       metalness: 0.1,
     });
@@ -5316,16 +5427,17 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
   // Lush biome-matched shrubs & bushes (1 instanced draw call)
   if (bushes.length) {
     const foliagePalette: Record<string, { main: string; trunk: string; canopy: string }> = {
-      'shattered-mesa': { main: '#3e7d47', trunk: '#5c4330', canopy: '#468a4d' },
-      'sandbox-mesa': { main: '#3e7d47', trunk: '#5c4330', canopy: '#468a4d' },
-      'grand-frontier': { main: '#3e7a4c', trunk: '#5a4532', canopy: '#438552' },
-      'mirror-atoll': { main: '#2d8a68', trunk: '#634c38', canopy: '#329e74' },
-      'stepped-quarry': { main: '#4b7a44', trunk: '#594230', canopy: '#538a49' },
-      'twin-spires': { main: '#2c7b6f', trunk: '#463d48', canopy: '#349183' },
-      'sun-basin': { main: '#8c4b2b', trunk: '#3a2b28', canopy: '#b0562c' },
-      'frost-rift': { main: '#3a6d6e', trunk: '#4e443d', canopy: '#3f7c78' },
+      'shattered-mesa': { main: '#4a6b3d', trunk: '#4a3626', canopy: '#547843' },
+      'sandbox-mesa': { main: '#4a6b3d', trunk: '#4a3626', canopy: '#547843' },
+      'grand-frontier': { main: '#4a6b3d', trunk: '#4a3626', canopy: '#547843' },
+      'mirror-atoll': { main: '#2e7256', trunk: '#4f3c2c', canopy: '#368262' },
+      'stepped-quarry': { main: '#556e3e', trunk: '#4c3828', canopy: '#5d7a44' },
+      'twin-spires': { main: '#2f655c', trunk: '#3b333d', canopy: '#36756a' },
+      'sun-basin': { main: '#7d4124', trunk: '#322422', canopy: '#994c26' },
+      'frost-rift': { main: '#355c5e', trunk: '#423932', canopy: '#3b6a68' },
     };
     const pal = foliagePalette[sim.map.mapId] ?? foliagePalette['shattered-mesa'];
+    const leafPbr = getFoliageCanopyPBR();
     const parts: THREE.BufferGeometry[] = [];
     const clumps: [number, number, number, number][] = [
       [0, 0.16, 0, 0.22],
@@ -5353,7 +5465,8 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
       bushGeo,
       new THREE.MeshStandardMaterial({
         color: pal.main,
-        roughness: 0.78,
+        ...(leafPbr ? { map: leafPbr.map, normalMap: leafPbr.normalMap, normalScale: new THREE.Vector2(1.05, 1.05), roughnessMap: leafPbr.roughnessMap } : {}),
+        roughness: leafPbr ? 0.92 : 0.78,
         metalness: 0.04,
       }),
       bushes.length,
@@ -5376,16 +5489,18 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
   // Sculpted biome trees (2 instanced draw calls: trunks + canopies)
   if (trees.length) {
     const foliagePalette: Record<string, { trunk: string; canopy: string }> = {
-      'shattered-mesa': { trunk: '#5c4330', canopy: '#468a4d' },
-      'sandbox-mesa': { trunk: '#5c4330', canopy: '#468a4d' },
-      'grand-frontier': { trunk: '#5a4532', canopy: '#438552' },
-      'mirror-atoll': { trunk: '#634c38', canopy: '#329e74' },
-      'stepped-quarry': { trunk: '#594230', canopy: '#538a49' },
-      'twin-spires': { trunk: '#463d48', canopy: '#349183' },
-      'sun-basin': { trunk: '#3a2b28', canopy: '#b0562c' },
-      'frost-rift': { trunk: '#4e443d', canopy: '#3f7c78' },
+      'shattered-mesa': { trunk: '#4a3626', canopy: '#547843' },
+      'sandbox-mesa': { trunk: '#4a3626', canopy: '#547843' },
+      'grand-frontier': { trunk: '#4a3626', canopy: '#547843' },
+      'mirror-atoll': { trunk: '#4f3c2c', canopy: '#368262' },
+      'stepped-quarry': { trunk: '#4c3828', canopy: '#5d7a44' },
+      'twin-spires': { trunk: '#3b333d', canopy: '#36756a' },
+      'sun-basin': { trunk: '#322422', canopy: '#994c26' },
+      'frost-rift': { trunk: '#423932', canopy: '#3b6a68' },
     };
     const pal = foliagePalette[sim.map.mapId] ?? foliagePalette['shattered-mesa'];
+    const barkPbr = getWoodBarkPBR('bark');
+    const leafPbr = getFoliageCanopyPBR();
     const trunkParts: THREE.BufferGeometry[] = [];
     const stem = new THREE.CylinderGeometry(0.055, 0.11, 0.85, 6);
     stem.translate(0, 0.425, 0);
@@ -5400,7 +5515,12 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
     }
     const trunkMesh = new THREE.InstancedMesh(
       mergeDecorParts(trunkParts),
-      new THREE.MeshStandardMaterial({ color: pal.trunk, roughness: 0.9, metalness: 0.04 }),
+      new THREE.MeshStandardMaterial({
+        color: pal.trunk,
+        ...(barkPbr ? { map: barkPbr.map, normalMap: barkPbr.normalMap, normalScale: new THREE.Vector2(0.95, 0.95), roughnessMap: barkPbr.roughnessMap } : {}),
+        roughness: barkPbr ? 0.96 : 0.9,
+        metalness: 0.04,
+      }),
       trees.length,
     );
     trunkMesh.name = 'biome-veg-trunks';
@@ -5441,7 +5561,12 @@ function buildBiomeDecor(sim: Simulation): THREE.InstancedMesh[] {
     }
     const canopyMesh = new THREE.InstancedMesh(
       mergeDecorParts(canopyParts),
-      new THREE.MeshStandardMaterial({ color: pal.canopy, roughness: 0.74, metalness: 0.04 }),
+      new THREE.MeshStandardMaterial({
+        color: pal.canopy,
+        ...(leafPbr ? { map: leafPbr.map, normalMap: leafPbr.normalMap, normalScale: new THREE.Vector2(1.05, 1.05), roughnessMap: leafPbr.roughnessMap } : {}),
+        roughness: leafPbr ? 0.92 : 0.74,
+        metalness: 0.04,
+      }),
       trees.length,
     );
     canopyMesh.name = 'biome-veg-canopies';

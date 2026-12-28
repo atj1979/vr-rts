@@ -53,9 +53,9 @@ export const MAP_PRESETS: readonly MapPreset[] = [
   },
   {
     id: 'sandbox-mesa',
-    name: 'Proving Shard',
+    name: 'Sandbox (No Enemy)',
     seed: 1001,
-    description: 'No enemies · Extra crystal veins, relics, and features to practice builds, patrols, and workshop jobs.',
+    description: 'No enemies · Open map with extra veins, relics & features to build, test & inspect freely.',
     sandbox: true,
   },
   {
@@ -74,6 +74,8 @@ export function pickRandomMap(rng: () => number = Math.random): MapPreset {
 }
 
 export type HandLayout = 'left-kb' | 'right-kb';
+export type HoverTipSize = 'off' | 'compact' | 'standard' | 'large';
+export const HOVER_TIP_SIZES: readonly HoverTipSize[] = ['off', 'compact', 'standard', 'large'];
 
 export interface GameSettings {
   /** Master SFX & ambient audio level, 0..1. */
@@ -115,6 +117,8 @@ export interface GameSettings {
   handLayout: HandLayout;
   /** Swap physical left and right mouse buttons (for left-hand mouse play). */
   swapMouseButtons: boolean;
+  /** Floating 3D hover status tip size ('off' | 'compact' | 'standard' | 'large'). */
+  hoverTipSize: HoverTipSize;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -142,6 +146,7 @@ export function defaultSettings(): GameSettings {
     foveatedRendering: true,
     handLayout: 'left-kb',
     swapMouseButtons: false,
+    hoverTipSize: 'compact',
   };
 }
 
@@ -204,6 +209,10 @@ export function loadSettings(): GameSettings {
       foveatedRendering: typeof parsed.foveatedRendering === 'boolean' ? parsed.foveatedRendering : fallback.foveatedRendering,
       handLayout: parsed.handLayout === 'right-kb' ? 'right-kb' : 'left-kb',
       swapMouseButtons: typeof parsed.swapMouseButtons === 'boolean' ? parsed.swapMouseButtons : fallback.swapMouseButtons,
+      hoverTipSize:
+        typeof parsed.hoverTipSize === 'string' && HOVER_TIP_SIZES.includes(parsed.hoverTipSize as HoverTipSize)
+          ? (parsed.hoverTipSize as HoverTipSize)
+          : fallback.hoverTipSize,
     };
   } catch {
     return fallback;

@@ -93,7 +93,7 @@ export function makeRawCanvas(size: number): { canvas: HTMLCanvasElement; ctx: C
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   return { canvas, ctx };
 }
@@ -136,7 +136,7 @@ export function heightCanvasToNormalTex(
   repeatY = 1,
 ): THREE.CanvasTexture | null {
   const s = heightCanvas.width;
-  const hCtx = heightCanvas.getContext('2d');
+  const hCtx = heightCanvas.getContext('2d', { willReadFrequently: true });
   const out = makeRawCanvas(s);
   if (!hCtx || !out) return null;
   const src = hCtx.getImageData(0, 0, s, s).data;

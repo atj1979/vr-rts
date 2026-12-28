@@ -679,18 +679,20 @@ export class TrainingSession {
       if (this.startButton && this.phase === 'intro') this.startButton.visible = true;
       return;
     }
-    if (this.anchor === 'desktop') return;
-    this.root.position.set(0, 0, 0);
-    this.root.rotation.set(0, 0, 0);
-    this.root.updateMatrixWorld(true);
+    if (this.anchor !== 'desktop') {
+      this.root.position.set(0, 0, 0);
+      this.root.rotation.set(0, 0, 0);
+      this.root.updateMatrixWorld(true);
+      // Hide duplicate 3D signage on desktop (crisp DOM HUD handles desktop cleanly)
+      if (this.panelMesh) this.panelMesh.visible = false;
+      if (this.toggleButton) this.toggleButton.visible = false;
+      if (this.exitButton) this.exitButton.visible = false;
+      if (this.startButton) this.startButton.visible = false;
+      this.anchor = 'desktop';
+    }
     this.camera.position.set(0, 1.62, 0.28);
     this.camera.lookAt(0, 1.40, -0.58);
-    // Hide duplicate 3D signage on desktop (crisp DOM HUD handles desktop cleanly)
-    if (this.panelMesh) this.panelMesh.visible = false;
-    if (this.toggleButton) this.toggleButton.visible = false;
-    if (this.exitButton) this.exitButton.visible = false;
-    if (this.startButton) this.startButton.visible = false;
-    this.anchor = 'desktop';
+    this.camera.updateMatrixWorld();
   }
 
   private sampleHands(frame: ActionFrame, snapshot: DeviceSnapshot): HandSample[] {

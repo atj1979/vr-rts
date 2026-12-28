@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { CAMPAIGN_TRIALS, evaluateTrial, nextTrial } from '../src/sim/campaign.ts';
 import {
   biomeFeatureStyle,
@@ -161,8 +161,14 @@ for (const kind of ['foundry', 'armory', 'waystation', 'spire'] as const) {
   check(scenesForBuilding(kind).length === 2, `${kind} has exactly two training scenes`);
 }
 check(SCENE_CATALOG.length === 8, 'total training catalog has 8 bespoke drills (2 per building)');
-const manifest = JSON.parse(readFileSync('public/assets/manifest.json', 'utf8')) as { assets: { id: string; category: string }[] };
+const manifest = JSON.parse(readFileSync('public/assets/manifest.json', 'utf8')) as {
+  assets: { id: string; category: string; glb?: string; sidecar?: string }[];
+};
 const manifestIds = new Set(manifest.assets.map((asset) => asset.id));
+for (const entry of manifest.assets) {
+  if (entry.glb) check(existsSync(`public/${entry.glb}`), `manifest glb exists: public/${entry.glb}`);
+  if (entry.sidecar) check(existsSync(`public/${entry.sidecar}`), `manifest sidecar exists: public/${entry.sidecar}`);
+}
 for (const id of catalogPropIds()) {
   check(manifestIds.has(id), `${id} is in the asset manifest`);
   const sidecar = JSON.parse(readFileSync(`public/assets/props/${id}/${id}.json`, 'utf8')) as { id: string; attachments: { carry: number[] } };

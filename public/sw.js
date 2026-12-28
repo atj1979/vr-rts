@@ -1,4 +1,4 @@
-const CACHE = 'glassreach-v1';
+const CACHE = 'glassreach-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -30,6 +30,21 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(() => caches.match(req).then((hit) => hit || caches.match('./'))),
+    );
+    return;
+  }
+
+  if (url.pathname.endsWith('/assets/manifest.json')) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            void caches.open(CACHE).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req)),
     );
     return;
   }

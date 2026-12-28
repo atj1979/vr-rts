@@ -122,7 +122,7 @@ export function buildFieldArena(mapId: MapId, drillId: FieldDrillId): WorkshopRo
   const slabMat = new THREE.MeshStandardMaterial({
     color: slabTex ? '#ffffff' : theme.mid,
     ...(slabTex ? { map: slabTex } : {}),
-    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.75, 0.75), roughnessMap: meso.roughness } : {}),
+    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.95, 0.95), roughnessMap: meso.roughness } : {}),
     roughness: mapId === 'frost-rift' ? 0.36 : 0.84,
     metalness: mapId === 'frost-rift' ? 0.22 : 0.08,
     flatShading: true,
@@ -155,7 +155,7 @@ export function buildFieldArena(mapId: MapId, drillId: FieldDrillId): WorkshopRo
   // Layered framing biome crags pushed outward so foreground props breathe
   const rockMat = new THREE.MeshStandardMaterial({
     color: theme.propColor,
-    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: meso.roughness } : {}),
+    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.85, 0.85), roughnessMap: meso.roughness } : {}),
     roughness: mapId === 'frost-rift' ? 0.35 : 0.88,
     metalness: mapId === 'frost-rift' ? 0.22 : 0.1,
     flatShading: true,
@@ -343,7 +343,7 @@ function asSceneMeta(meta: FieldDrillMeta) {
       ? 'assemble'
       : meta.mechanic === 'valve'
         ? 'pump'
-        : meta.mechanic === 'stakes'
+        : meta.mechanic === 'stakes' || meta.mechanic === 'dig'
           ? 'strike'
           : meta.mechanic === 'dish' || meta.mechanic === 'cipher'
             ? 'align'
@@ -385,7 +385,10 @@ export class FieldScene implements TrainingScene {
   private valveSteamMat: THREE.MeshBasicMaterial | null = null;
   private plungerHandle: THREE.Object3D | null = null;
   private plungerPressT = 0;
+  private chargeSnapLock = new Set<string>();
+  private chargeDetonateT = 0;
   private toolHalo: THREE.Mesh | null = null;
+  private digHalos: THREE.Mesh[] = [];
   private cipherBeam: THREE.Mesh | null = null;
   private cipherBracketMat: THREE.MeshBasicMaterial | null = null;
   private cipherRingHolder: string | null = null;
@@ -497,7 +500,7 @@ export class FieldScene implements TrainingScene {
         new THREE.CylinderGeometry(0.29, 0.36, 0.075, 10),
         new THREE.MeshStandardMaterial({
           color: '#3f3224',
-          ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: meso.roughness } : {}),
+          ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.85, 0.85), roughnessMap: meso.roughness } : {}),
           roughness: 0.92,
           metalness: 0.06,
         }),
@@ -698,8 +701,23 @@ export class FieldScene implements TrainingScene {
       return;
     }
 
-    // 3. DIG: Excavator scoop + 3 layered biome mounds hiding crystal pods
+    // 3. DIG: Excavation tray, sweep arrows, scoop + 3 layered biome mounds with peeking glowing crystal pods
     if (mech === 'dig') {
+      const tray = new THREE.Mesh(
+        new THREE.BoxGeometry(0.72, 0.03, 0.28),
+        makeMat('#28323e', '#000000', 0, 0.78, 0.35),
+      );
+      tray.position.set(0, 1.195, -0.54);
+      this.root.add(tray);
+      // Subtle glowing chevron arrows along the front lip indicating left <-> right sweeping motion
+      const chevMat = new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.72, depthWrite: false });
+      for (const cx of [-0.11, 0, 0.11]) {
+        const chev = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.045, 3), chevMat);
+        chev.rotation.z = -Math.PI / 2;
+        chev.position.set(cx, 1.22, -0.39);
+        this.root.add(chev);
+      }
+
       const scoop = new THREE.Group();
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.22, 6), makeMat('#c89c52', '#000000', 0, 0.45, 0.6));
       const grip = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.008, 6, 10), makeMat('#262e3a'));
@@ -711,18 +729,30 @@ export class FieldScene implements TrainingScene {
       scoop.position.set(-0.38, 1.32, -0.42);
       this.addItem({ id: 'scoop', role: 'grabbable', obj: scoop, home: scoop.position.clone(), holder: null, done: false, progress: 0, primary: true });
 
+      this.digHalos = [];
       const xs = [-0.22, 0, 0.22];
       xs.forEach((x, i) => {
-        const pod = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), makeMat('#7ef0e4', '#38e8dc', 0.9));
-        pod.position.set(x, 1.24, -0.56);
+        // Taller glowing crystal pod so its cyan apex visibly peeks above the dirt mound!
+        const pod = new THREE.Mesh(new THREE.OctahedronGeometry(0.082, 0), makeMat('#7ef0e4', '#38e8dc', 1.05));
+        pod.scale.set(0.95, 1.38, 0.95);
+        pod.position.set(x, 1.255, -0.56);
         this.root.add(pod);
         this.coreGlows.push(pod);
 
+        const halo = new THREE.Mesh(
+          new THREE.TorusGeometry(0.11, 0.012, 6, 18),
+          new THREE.MeshBasicMaterial({ color: '#7ef0e4', transparent: true, opacity: 0.7, depthWrite: false }),
+        );
+        halo.rotation.x = Math.PI / 2;
+        halo.position.set(x, 1.215, -0.54);
+        this.root.add(halo);
+        this.digHalos.push(halo);
+
         const mound = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.125, 0),
+          new THREE.DodecahedronGeometry(0.12, 0),
           makeMat(theme.propColor, '#000000', 0, 0.92, 0.05),
         );
-        mound.scale.set(1.15, 0.7, 1.0);
+        mound.scale.set(1.12, 0.66, 0.98);
         mound.position.set(x, 1.24, -0.54);
         this.addItem({ id: `mound-${i}`, role: 'socket', obj: mound, home: mound.position.clone(), holder: null, done: false, progress: 0, primary: i === 0 });
       });
@@ -1304,7 +1334,7 @@ export class FieldScene implements TrainingScene {
 
   private ensureToolHalo(): void {
     const mech = this.fieldMeta.mechanic;
-    if (mech !== 'slice' && mech !== 'dig' && mech !== 'rivets' && mech !== 'weld' && mech !== 'stakes') return;
+    if (mech !== 'slice' && mech !== 'dig' && mech !== 'rivets' && mech !== 'weld' && mech !== 'stakes' && mech !== 'charge') return;
     if (this.toolHalo) return;
     const halo = new THREE.Mesh(
       new THREE.TorusGeometry(0.11, 0.012, 6, 20),
@@ -1442,6 +1472,9 @@ export class FieldScene implements TrainingScene {
         it.obj.position.copy(it.home);
       }
     }
+    if (this.fieldMeta.mechanic === 'dig') {
+      for (const h of this.digHalos) h.visible = true;
+    }
     if (this.fieldMeta.mechanic === 'slice') {
       const kinds: readonly ('shard' | 'flux' | 'cinder')[] = ['shard', 'flux', 'cinder'];
       this.hiddenResourceKind = kinds[(this.waveCount + Math.floor(Math.random() * 2 + 1)) % kinds.length] ?? 'shard';
@@ -1460,9 +1493,13 @@ export class FieldScene implements TrainingScene {
       });
       this.paintCipherRings();
     }
-    if (this.fieldMeta.mechanic === 'charge' && this.plungerHandle) {
-      this.plungerHandle.position.y = 0.125;
-      this.plungerPressT = 0;
+    if (this.fieldMeta.mechanic === 'charge') {
+      this.chargeSnapLock.clear();
+      this.chargeDetonateT = 0;
+      if (this.plungerHandle) {
+        this.plungerHandle.position.y = 0.125;
+        this.plungerPressT = 0;
+      }
     }
     if (this.fieldMeta.mechanic === 'dish') {
       this.dishLockT = 0;
@@ -1530,6 +1567,10 @@ export class FieldScene implements TrainingScene {
       this.boulderPulse = Math.max(0, this.boulderPulse - dt * 2.5);
       this.boulderMesh.scale.setScalar(1 + this.boulderPulse * 0.18);
     }
+    if (this.chargeDetonateT > 0) {
+      this.chargeDetonateT -= dt;
+      if (this.chargeDetonateT <= 0) this.resetWave();
+    }
     if (this.plungerHandle && this.plungerPressT > 0) {
       this.plungerPressT = Math.max(0, this.plungerPressT - dt);
       this.plungerHandle.position.y = this.plungerPressT > 0 ? 0.095 : 0.125;
@@ -1595,21 +1636,30 @@ export class FieldScene implements TrainingScene {
 
     // Handle grabbing and moving grabbables (except permanently tripod-mounted `dish`)
     for (const { sample: h, pos: hPos } of localHands) {
+      if (!h.grabHeld) this.chargeSnapLock.delete(h.id);
       if (mech === 'dish') continue;
       const holding = this.items.find((it) => it.holder === h.id);
       if (holding) {
         if (h.releaseDown || !h.grabHeld) {
           // Generous snap on release for charge seams / splice terminals / valve seat
           if (mech === 'charge' && holding.group === 'charge' && !holding.done) {
-            const sock = this.items.find(
-              (it) => it.group === 'seam' && !it.done && it.obj.position.distanceTo(holding.obj.position) < HIT_RADIUS * 1.2,
-            );
+            let sock: FieldItem | null = null;
+            let bestSockDist = HIT_RADIUS * 1.05;
+            for (const it of this.items) {
+              if (it.group !== 'seam' || it.done) continue;
+              const d = it.obj.position.distanceTo(holding.obj.position);
+              if (d < bestSockDist) {
+                bestSockDist = d;
+                sock = it;
+              }
+            }
             if (sock) {
               sock.done = true;
               holding.done = true;
               holding.obj.position.copy(sock.obj.position);
+              this.chargeSnapLock.add(h.id);
               this.pop(sock.obj.position, '#ffb14a');
-              this.award(20, 'charge');
+              this.award(5, 'charge');
             }
           } else if (mech === 'splice' && holding.group && !holding.done) {
             const sock = this.items.find(
@@ -1648,9 +1698,14 @@ export class FieldScene implements TrainingScene {
         }
         continue;
       }
-      if (h.grabDown || h.grabHeld) {
+      // For Plant Charges, guard against auto-chaining onto the next charge right after a snap
+      if (mech === 'charge' && this.chargeDetonateT > 0) continue;
+      const wantsGrab = mech === 'charge'
+        ? h.grabDown || (h.grabHeld && !this.chargeSnapLock.has(h.id))
+        : (h.grabDown || h.grabHeld);
+      if (wantsGrab) {
         let best: FieldItem | null = null;
-        let bestDist = GRAB_RADIUS;
+        let bestDist = mech === 'charge' ? 0.20 : GRAB_RADIUS;
         for (const it of this.items) {
           if (it.role !== 'grabbable' || it.done || !it.obj.visible || it.holder) continue;
           const d = it.obj.position.distanceTo(hPos);
@@ -1680,14 +1735,44 @@ export class FieldScene implements TrainingScene {
     // Pulsing golden pickup halo around unheld primary tools so tool-first affordance is obvious
     this.ensureToolHalo();
     if (this.toolHalo) {
-      const bugsPending = mech === 'slice' && this.items.some((it) => it.group === 'bug' && !it.done);
-      const primaryTool = this.items.find((it) => it.role === 'grabbable' && it.primary && !it.done && it.obj.visible);
-      if (primaryTool && !primaryTool.holder && !bugsPending) {
-        this.toolHalo.visible = true;
-        this.toolHalo.position.set(primaryTool.obj.position.x, primaryTool.obj.position.y - 0.04, primaryTool.obj.position.z);
-        this.toolHalo.scale.setScalar(0.92 + Math.sin(this.time * 5.2) * 0.14);
+      if (mech === 'charge') {
+        if (this.chargeDetonateT > 0) {
+          this.toolHalo.visible = false;
+        } else {
+          const seamsLeft = this.items.filter((it) => it.group === 'seam' && !it.done).length;
+          const holdingCharge = this.items.some((it) => it.group === 'charge' && it.holder !== null);
+          if (seamsLeft > 0) {
+            this.instruction = `Stick breaching charges onto glowing seams (${seamsLeft} left).`;
+            const nextCharge = this.items.find((it) => it.group === 'charge' && !it.done && !it.holder);
+            if (nextCharge && !holdingCharge) {
+              this.toolHalo.visible = true;
+              this.toolHalo.position.set(nextCharge.obj.position.x, nextCharge.obj.position.y - 0.03, nextCharge.obj.position.z);
+              this.toolHalo.scale.setScalar(0.84 + Math.sin(this.time * 5.2) * 0.14);
+            } else {
+              this.toolHalo.visible = false;
+            }
+          } else {
+            this.instruction = 'Charges armed! Press the red ignition plunger on the right!';
+            const det = this.items.find((it) => it.id === 'detonator');
+            if (det && !det.done) {
+              this.toolHalo.visible = true;
+              this.toolHalo.position.set(det.obj.position.x, det.obj.position.y - 0.04, det.obj.position.z);
+              this.toolHalo.scale.setScalar(1.0 + Math.sin(this.time * 6.4) * 0.16);
+            } else {
+              this.toolHalo.visible = false;
+            }
+          }
+        }
       } else {
-        this.toolHalo.visible = false;
+        const bugsPending = mech === 'slice' && this.items.some((it) => it.group === 'bug' && !it.done);
+        const primaryTool = this.items.find((it) => it.role === 'grabbable' && it.primary && !it.done && it.obj.visible);
+        if (primaryTool && !primaryTool.holder && !bugsPending) {
+          this.toolHalo.visible = true;
+          this.toolHalo.position.set(primaryTool.obj.position.x, primaryTool.obj.position.y - 0.04, primaryTool.obj.position.z);
+          this.toolHalo.scale.setScalar(0.92 + Math.sin(this.time * 5.2) * 0.14);
+        } else {
+          this.toolHalo.visible = false;
+        }
       }
     }
 
@@ -1772,47 +1857,72 @@ export class FieldScene implements TrainingScene {
         }
       }
     } else if (mech === 'charge') {
-      for (const ch of this.items.filter((it) => it.group === 'charge' && !it.done)) {
-        const sock = this.items.find(
-          (it) => it.group === 'seam' && !it.done && it.obj.position.distanceTo(ch.obj.position) < HIT_RADIUS * 1.15,
-        );
-        if (sock) {
-          sock.done = true;
-          ch.done = true;
-          ch.holder = null;
-          ch.obj.position.copy(sock.obj.position);
-          this.pop(sock.obj.position, '#ffb14a');
-          this.award(20, 'charge');
-          break;
+      if (this.chargeDetonateT <= 0) {
+        // Only snap a charge that the player is actively HOLDING (never unheld charges!).
+        for (const ch of this.items.filter((it) => it.group === 'charge' && !it.done && it.holder !== null)) {
+          let sock: FieldItem | null = null;
+          let bestSockDist = HIT_RADIUS * 1.05;
+          for (const it of this.items) {
+            if (it.group !== 'seam' || it.done) continue;
+            const d = it.obj.position.distanceTo(ch.obj.position);
+            if (d < bestSockDist) {
+              bestSockDist = d;
+              sock = it;
+            }
+          }
+          if (sock) {
+            sock.done = true;
+            ch.done = true;
+            if (ch.holder) this.chargeSnapLock.add(ch.holder);
+            ch.holder = null;
+            ch.obj.position.copy(sock.obj.position);
+            this.pop(sock.obj.position, '#ffb14a');
+            this.award(5, 'charge');
+            break;
+          }
+        }
+        const seamsLeft = this.items.some((it) => it.group === 'seam' && !it.done);
+        const det = this.items.find((it) => it.id === 'detonator');
+        // Require an intentional fresh press (`grabDown`) on the ignition box or red plunger handle (or poke()).
+        let detTriggered = false;
+        if (det && !det.done) {
+          _tmpA.copy(det.obj.position);
+          _tmpA.y += 0.125;
+          detTriggered = localHands.some(
+            ({ sample: h, pos }) =>
+              h.grabDown && Math.min(pos.distanceTo(det.obj.position), pos.distanceTo(_tmpA)) < HIT_RADIUS * 1.45,
+          );
+        }
+        if (this.cooldown <= 0 && !seamsLeft && det && detTriggered) {
+          det.done = true;
+          this.plungerPressT = 0.45;
+          this.boulderPulse = 1.0;
+          this.chargeDetonateT = 0.45;
+          this.instruction = 'BOOM! Seam breached! (+85)';
+          this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 12, 1.55);
+          for (const s of this.items) {
+            if (s.group === 'seam') this.pop(s.obj.position, '#ffe066', 7, 1.25);
+          }
+          this.award(85, 'detonate');
+          this.cooldown = 0.3;
         }
       }
-      const seamsLeft = this.items.some((it) => it.group === 'seam' && !it.done);
-      const det = this.items.find((it) => it.id === 'detonator');
-      const detTriggered =
-        !!det &&
-        !det.done &&
-        (activePoints.some((pt) => pt.distanceTo(det.obj.position) < HIT_RADIUS * 1.25) ||
-          localHands.some(({ sample: h, pos }) => h.releaseDown && pos.distanceTo(det.obj.position) < HIT_RADIUS * 1.25));
-      if (this.cooldown <= 0 && !seamsLeft && det && detTriggered) {
-        det.done = true;
-        this.plungerPressT = 0.45;
-        this.boulderPulse = 1.0;
-        this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 10, 1.45);
-        this.award(40, 'detonate');
-        this.cooldown = 0.3;
-        this.resetWave();
-      }
     } else if (mech === 'dig' && this.cooldown <= 0) {
+      let moundIdx = 0;
       for (const mound of this.items) {
-        if (mound.role !== 'socket' || mound.done) continue;
+        if (mound.role !== 'socket') continue;
+        const halo = this.digHalos[moundIdx];
+        moundIdx++;
+        if (mound.done) continue;
         if (toolPoints.some((pt) => pt.distanceTo(mound.obj.position) < HIT_RADIUS)) {
           mound.progress += 0.52;
-          mound.obj.scale.multiplyScalar(0.72);
+          mound.obj.scale.set(0.86, 0.4, 0.78);
           this.pop(mound.obj.position, BIOME_THEMES[this.mapId].mid);
           this.cooldown = 0.18;
           if (mound.progress >= 1) {
             mound.done = true;
             mound.obj.visible = false;
+            if (halo) halo.visible = false;
             this.award(25);
           }
           break;
@@ -1820,7 +1930,7 @@ export class FieldScene implements TrainingScene {
       }
       if (!this.nextOpen('socket')) {
         for (const it of this.items) {
-          if (it.role === 'socket') it.obj.scale.set(1.15, 0.72, 1.0);
+          if (it.role === 'socket') it.obj.scale.set(1.12, 0.66, 0.98);
         }
         this.resetWave();
       }
@@ -2173,14 +2283,23 @@ export class FieldScene implements TrainingScene {
     if (mech === 'charge') {
       const seamsLeft = this.items.some((it) => it.group === 'seam' && !it.done);
       const det = this.items.find((it) => it.id === 'detonator');
-      if (!seamsLeft && det && !det.done && this.localPos.distanceTo(det.obj.position) < HIT_RADIUS * 1.6) {
-        det.done = true;
-        this.plungerPressT = 0.45;
-        this.boulderPulse = 1.0;
-        this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 10, 1.45);
-        this.award(40, 'detonate');
-        this.cooldown = 0.3;
-        this.resetWave();
+      if (this.chargeDetonateT <= 0 && !seamsLeft && det && !det.done) {
+        _tmpA.copy(det.obj.position);
+        _tmpA.y += 0.125;
+        const detDist = Math.min(this.localPos.distanceTo(det.obj.position), this.localPos.distanceTo(_tmpA));
+        if (detDist < HIT_RADIUS * 1.6) {
+          det.done = true;
+          this.plungerPressT = 0.45;
+          this.boulderPulse = 1.0;
+          this.chargeDetonateT = 0.45;
+          this.instruction = 'BOOM! Seam breached! (+85)';
+          this.pop(new THREE.Vector3(0, 1.38, -0.56), '#ff8a2a', 12, 1.55);
+          for (const s of this.items) {
+            if (s.group === 'seam') this.pop(s.obj.position, '#ffe066', 7, 1.25);
+          }
+          this.award(85, 'detonate');
+          this.cooldown = 0.3;
+        }
       }
     } else if (mech === 'cipher-timing' && this.cipherCelebrateT <= 0) {
       const rings = this.items.filter((it) => it.id.startsWith('ring-'));
@@ -2206,6 +2325,9 @@ export class FieldScene implements TrainingScene {
   }
 
   demoAnchors(): DemoAnchors {
+    if (this.fieldMeta.mechanic === 'dig') {
+      for (const h of this.digHalos) h.visible = true;
+    }
     if (this.fieldMeta.mechanic === 'slice') {
       const nextBug = this.items.find((it) => it.group === 'bug' && !it.done);
       if (nextBug) {
@@ -2233,6 +2355,22 @@ export class FieldScene implements TrainingScene {
         from: new THREE.Vector3(-0.16, 1.29, -0.56),
         to: new THREE.Vector3(0.16, 1.29, -0.56),
       };
+    }
+    if (this.fieldMeta.mechanic === 'dig') {
+      const scoop = this.items.find((it) => it.id === 'scoop');
+      return {
+        from: (scoop?.obj.position ?? new THREE.Vector3(-0.38, 1.32, -0.42)).clone(),
+        to: new THREE.Vector3(-0.26, 1.29, -0.54),
+        toAlt: new THREE.Vector3(0.26, 1.29, -0.54),
+      };
+    }
+    if (this.fieldMeta.mechanic === 'charge') {
+      const seamsLeft = this.items.some((it) => it.group === 'seam' && !it.done);
+      if (!seamsLeft) {
+        const det = this.items.find((it) => it.id === 'detonator');
+        const dp = (det?.obj.position ?? new THREE.Vector3(0.36, 1.225, -0.42)).clone();
+        return { from: dp.clone().add(new THREE.Vector3(0, 0.22, 0.06)), to: dp };
+      }
     }
     if (this.fieldMeta.mechanic === 'dish') {
       return {

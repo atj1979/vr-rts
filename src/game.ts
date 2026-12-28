@@ -78,6 +78,7 @@ import { FrontMenu } from './ui/menu.ts';
 import { Coach } from './ui/coach.ts';
 import { FpsIndicator } from './ui/fps.ts';
 import { StressLabOverlay } from './ui/stress-lab.ts';
+import { dismissBootSplash, setBootProgress, yieldBootFrame } from './ui/boot-splash.ts';
 import {
   evaluateTrial,
   nextTrial,
@@ -114,6 +115,8 @@ const _vrPivot = new THREE.Vector3();
 const _vrRight = new THREE.Vector3();
 
 export async function boot(root: HTMLElement): Promise<void> {
+  setBootProgress(38, 'Initializing WebGL & Lighting…');
+  await yieldBootFrame();
   const canvas = document.createElement('canvas');
   canvas.className = 'view';
   root.appendChild(canvas);
@@ -188,12 +191,26 @@ export async function boot(root: HTMLElement): Promise<void> {
   floor.name = 'room-floor';
   scene.add(floor);
 
-  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.04, 160);
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.015, 160);
   const hud = new Hud(root);
 
-  const [backend, assets] = await Promise.all([loadNative(), loadRegistry()]);
+  setBootProgress(50, 'Compiling Wasm & Forging Units…');
+  await yieldBootFrame();
+  const [backend, assets] = await Promise.all([
+    loadNative().then((res) => {
+      setBootProgress(62, 'Wasm Navigation Ready — Forging Assets…');
+      return res;
+    }),
+    loadRegistry().then((res) => {
+      setBootProgress(62, 'Forged Units Ready — Loading Wasm…');
+      return res;
+    }),
+  ]);
+  setBootProgress(74, 'Assets & Wasm Ready…');
   let sim = new Simulation(1979);
   let ai = new Opponent();
+  setBootProgress(78, 'Constructing Orbital Mesa…');
+  await yieldBootFrame();
   const view = new Battlefield(scene, sim, assets);
   view.setGrandGlasswright(circuitProgress().mastered);
   const sfx = new Sfx();
@@ -322,6 +339,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     session.setDraftingTilt(settings.draftingTilt);
     desktop.panSpeed = settings.cameraSpeed;
     view.setCurveSmoothness(settings.ringSmoothness ?? 1);
+    view.setHoverTipSize(settings.hoverTipSize ?? 'compact');
     applyFoveation();
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
@@ -361,6 +379,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
   desktop.panSpeed = settings.cameraSpeed;
   view.setCurveSmoothness(settings.ringSmoothness ?? 1);
+  view.setHoverTipSize(settings.hoverTipSize ?? 'compact');
   session.pauseMatch = settings.pauseTraining;
   session.setAiTemperament(settings.aiTemperament);
   session.setAiDifficulty(settings.aiDifficulty);
@@ -625,8 +644,8 @@ export async function boot(root: HTMLElement): Promise<void> {
       mapId: map.id,
       mapSize: map.size,
       instantBuild: false,
-      revealMap: false,
-      pauseAi: false,
+      revealMap: map.sandbox === true,
+      pauseAi: map.sandbox === true,
     }, map.name);
     applyMode('match');
   };
@@ -989,6 +1008,8 @@ export async function boot(root: HTMLElement): Promise<void> {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier === 0 ? 1.25 : 2));
     }
   };
+  setBootProgress(90, 'Pre-warming PBR Shaders…');
+  await yieldBootFrame();
   view.warmShaders(renderer, camera);
 
   window.__glassreach = {
@@ -1133,6 +1154,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
     renderer.render(scene, camera);
   });
+  dismissBootSplash(harness.enabled);
 }
 
 class Match {
@@ -1579,7 +1601,13 @@ class Match {
       this.hud.marquee(this.context() === 'menu' || inDrill ? null : actionFrame.marquee);
       this.previewBox(actionFrame);
     }
-    if (inDrill && actionFrame && this.training) {
+    const inDrillNow = !!this.training?.active;
+    if (inDrillNow && actionFrame && this.training) {
+      this.view.table.visible = false;
+      this.xr.grabEnabled = false;
+      this.xr.panelEnabled = false;
+      this.hud.marquee(null);
+      this.marquee.visible = false;
       this.training.update(dt, actionFrame, snapshot);
       if (!this.pauseMatch && this.sim.winner === null) this.stepSim(dt);
       const drill = this.training.view();
@@ -3140,12 +3168,12 @@ class Match {
         this.sim.command(0, units, { type: 'assist', buildingId: building.id, x: hit.x, z: hit.z });
       } else if (building && BUILDING_STATS[building.kind].dropoff && couriers.some((id) => !!this.sim.unitById(id)?.carry)) {
         if (couriers.length) this.sim.command(0, couriers, { type: 'return', buildingId: building.id });
-        if (combat.length) this.sim.command(0, combat, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+        if (combat.length) this.sim.command(0, combat, { type: 'move', x: hit.x, z: hit.z, attackMove: false });
       } else if (building && building.hp < BUILDING_STATS[building.kind].hp && couriers.length) {
         this.sim.command(0, couriers, { type: 'repair', targetId: building.id, x: hit.x, z: hit.z });
-        if (combat.length) this.sim.command(0, combat, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+        if (combat.length) this.sim.command(0, combat, { type: 'move', x: hit.x, z: hit.z, attackMove: false });
       } else {
-        this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+        this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: false });
       }
     } else if (hit.kind === 'unit' && this.owns(hit)) {
       const targetUnit = this.sim.unitById(hit.id);
@@ -3153,12 +3181,12 @@ class Match {
       const others = units.filter((id) => !couriers.includes(id));
       if (targetUnit && targetUnit.hp < targetUnit.hpMax && couriers.length) {
         this.sim.command(0, couriers, { type: 'repair', targetId: targetUnit.id, x: hit.x, z: hit.z });
-        if (others.length) this.sim.command(0, others, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+        if (others.length) this.sim.command(0, others, { type: 'move', x: hit.x, z: hit.z, attackMove: false });
       } else {
-        this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+        this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: false });
       }
     } else {
-      this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: true });
+      this.sim.command(0, units, { type: 'move', x: hit.x, z: hit.z, attackMove: false });
     }
     this.sfx.command(); this.feel('command', hand);
     this.view.addPing(hit.x, hit.z);
@@ -3252,7 +3280,7 @@ class Match {
       const u = this.sim.unitById(h.id);
       if (u?.alive) {
         const card = unitRoleCard(u.kind, this.sim.kilnOf(u.owner));
-        this.view.setHoverCard(card, u.x, u.z, u.hp / Math.max(1, u.hpMax));
+        this.view.setHoverCard(card, u.x, u.z, u.hp / Math.max(1, u.hpMax), u.kind === 'skydrone' ? 2.1 : 1.0);
         const range = UNIT_STATS[u.kind].range;
         if (range > 2) this.view.showRangeRing(u.x, u.z, range, card.accent);
         else this.view.showRangeRing(0, 0, 0);
@@ -3265,7 +3293,7 @@ class Match {
         const cx = b.cx + stat.w / 2;
         const cz = b.cz + stat.h / 2;
         const card = buildingRoleCard(b.kind);
-        this.view.setHoverCard(card, cx, cz, b.hp / Math.max(1, stat.hp));
+        this.view.setHoverCard(card, cx, cz, b.hp / Math.max(1, stat.hp), 2.1);
         if (stat.attackRange) this.view.showRangeRing(cx, cz, stat.attackRange, card.accent);
         else if (b.kind === 'waystation') this.view.showRangeRing(cx, cz, 4.8, '#7dff9b');
         else this.view.showRangeRing(0, 0, 0);
@@ -3274,20 +3302,20 @@ class Match {
     } else if (h.kind === 'node') {
       const n = this.sim.nodeById(h.id);
       if (n && n.amount > 0) {
-        this.view.setHoverCard(nodeRoleCard(n.kind, n.amount), n.cx + 1, n.cz + 1);
+        this.view.setHoverCard(nodeRoleCard(n.kind, n.amount), n.cx + 1, n.cz + 1, undefined, 1.1);
         this.view.showRangeRing(0, 0, 0);
         return;
       }
     } else if (h.kind === 'feature') {
       const f = this.sim.featureById(h.id);
       if (f?.active) {
-        this.view.setHoverCard(featureRoleCard(f.kind, this.sim.map.mapId), h.x, h.z);
+        this.view.setHoverCard(featureRoleCard(f.kind, this.sim.map.mapId), h.x, h.z, undefined, 1.2);
         this.view.showRangeRing(0, 0, 0);
         return;
       }
     } else if (h.kind === 'obelisk') {
       const card = obeliskRoleCard(this.sim.obelisk, this.sim.rival);
-      this.view.setHoverCard(card, this.sim.obelisk.x, this.sim.obelisk.z, Math.abs(this.sim.obelisk.charge) / 100);
+      this.view.setHoverCard(card, this.sim.obelisk.x, this.sim.obelisk.z, Math.abs(this.sim.obelisk.charge) / 100, 2.5);
       this.view.showRangeRing(this.sim.obelisk.x, this.sim.obelisk.z, 4.5, card.accent);
       return;
     }

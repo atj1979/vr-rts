@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { FactionSkin } from '../theme/frontier.ts';
 import { attachMicroDetail } from './detail-maps.ts';
+import { getIndustrialHullPBR } from './pbr-surfaces.ts';
 
 interface CompiledShader {
   mat: WeakRef<THREE.Material>;
@@ -140,11 +141,13 @@ export function setUnitTime(time: number): void {
 }
 
 export function hullMaterial(): THREE.MeshStandardMaterial {
+  const hullPbr = getIndustrialHullPBR('#727b86', '#9a7e52');
   const mat = new THREE.MeshStandardMaterial({
     name: 'hull',
-    color: new THREE.Color('#8e98a3'),
-    roughness: 0.52,
-    metalness: 0.62,
+    color: hullPbr ? new THREE.Color('#ffffff') : new THREE.Color('#8e98a3'),
+    ...(hullPbr ? { map: hullPbr.map, normalMap: hullPbr.normalMap, normalScale: new THREE.Vector2(0.85, 0.85), roughnessMap: hullPbr.roughnessMap, metalnessMap: hullPbr.metalnessMap } : {}),
+    roughness: hullPbr ? 0.92 : 0.52,
+    metalness: hullPbr ? 0.84 : 0.62,
   });
   return attachMicroDetail(mat, 'metal');
 }
@@ -289,15 +292,15 @@ export function paintHullFinish(
   skin: FactionSkin = owner === 0 ? 'redline' : 'varn',
 ): void {
   const tint = hullColor.clone();
-  if (skin === 'redline') tint.lerp(new THREE.Color('#7a828c'), 0.58);
-  else if (skin === 'aegis') tint.lerp(new THREE.Color('#3c342c'), 0.48);
-  else tint.lerp(new THREE.Color('#241816'), 0.66);
+  if (skin === 'redline') tint.lerp(new THREE.Color('#66707c'), 0.55);
+  else if (skin === 'aegis') tint.lerp(new THREE.Color('#564836'), 0.48);
+  else tint.lerp(new THREE.Color('#3d2c28'), 0.58);
   if (ghost) tint.lerp(new THREE.Color('#4a5266'), 0.65);
   const finish = skin === 'redline'
-    ? { roughness: 0.38, metalness: 0.84, detail: 'metal' as const }
+    ? { roughness: 0.38, metalness: 0.84, mapRough: 0.92, mapMetal: 0.88, detail: 'metal' as const }
     : skin === 'aegis'
-      ? { roughness: 0.22, metalness: 0.72, detail: 'ceramic' as const }
-      : { roughness: 0.78, metalness: 0.1, detail: 'chitin' as const };
+      ? { roughness: 0.22, metalness: 0.72, mapRough: 0.72, mapMetal: 0.82, detail: 'ceramic' as const }
+      : { roughness: 0.78, metalness: 0.1, mapRough: 0.96, mapMetal: 0.24, detail: 'chitin' as const };
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -305,9 +308,12 @@ export function paintHullFinish(
     for (const mat of mats) {
       const std = mat as THREE.MeshStandardMaterial;
       if (std.name !== 'hull' || !std.color || std.userData.shared) continue;
-      std.color.copy(tint);
-      std.roughness = finish.roughness;
-      std.metalness = finish.metalness;
+      const hasPbrMaps = Boolean(std.roughnessMap || std.metalnessMap);
+      // Preserve painted PBR contrast on upgraded buildings instead of flattening to pale untextured tint.
+      if (hasPbrMaps && std.map) std.color.set('#ffffff').lerp(tint, skin === 'redline' ? 0.35 : 0.65);
+      else std.color.copy(tint);
+      std.roughness = hasPbrMaps ? finish.mapRough : finish.roughness;
+      std.metalness = hasPbrMaps ? finish.mapMetal : finish.metalness;
       attachMicroDetail(std, finish.detail);
       if (skin === 'varn' && std.emissive && !ghost) {
         std.emissive.set('#16331c');

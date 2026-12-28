@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { XrPointer } from '../input/xr.ts';
 import {
+  HOVER_TIP_SIZES,
   loadDrillRecords,
   MAP_PRESETS,
   medalColor,
   serviceRecordSummary,
   type DailyMesaPreset,
   type GameSettings,
+  type HoverTipSize,
   type MapPreset,
 } from './settings.ts';
 import {
@@ -381,8 +383,15 @@ export class FrontMenu {
     this.onSelectMap({ ...map, seed: this.seedOverride ?? map.seed, size: this.settings.mapSize ?? map.size ?? 40 });
   }
 
+  private launchSandbox(): void {
+    const preset = MAP_PRESETS.find((m) => m.id === 'sandbox-mesa');
+    if (!preset) return;
+    this.onSelectMap({ ...preset, seed: preset.seed, size: 40 });
+  }
+
   private activate(action: string, value?: string): void {
     if (action === 'quickstart') this.onQuickStart();
+    else if (action === 'sandbox') this.launchSandbox();
     else if (action === 'campaign') this.setView('campaign');
     else if (action === 'records') this.setView('records');
     else if (action === 'cemetery') this.onOpenCemetery();
@@ -436,12 +445,17 @@ export class FrontMenu {
     } else if (action === 'snap-turn' && value) {
       const num = Number(value);
       if (num === 0 || num === 30 || num === 45) this.updateSettings({ snapTurnDeg: num });
+    } else if (action === 'hover-tip-size' && value) {
+      if (HOVER_TIP_SIZES.includes(value as HoverTipSize)) {
+        this.updateSettings({ hoverTipSize: value as HoverTipSize });
+      }
     } else if (action === 'controls') this.onOpenControls();
     else if (action === 'dev') this.onOpenDev();
   }
 
   private activateXr(id: string): void {
     if (id === 'home:quickstart') this.onQuickStart();
+    else if (id === 'home:sandbox') this.launchSandbox();
     else if (id === 'home:campaign') this.setView('campaign');
     else if (id === 'nav:records') this.setView('records');
     else if (id === 'nav:drills') {
@@ -502,6 +516,9 @@ export class FrontMenu {
       const steps = [1, 2, 4, 6, 8, 10];
       const cur = steps.findIndex((v) => v >= (this.settings.ringSmoothness ?? 1));
       this.updateSettings({ ringSmoothness: steps[wrapIndex(Math.max(0, cur), 1, steps.length)] });
+    } else if (id === 'set:tips') {
+      const cur = HOVER_TIP_SIZES.indexOf(this.settings.hoverTipSize ?? 'compact');
+      this.updateSettings({ hoverTipSize: HOVER_TIP_SIZES[wrapIndex(Math.max(0, cur), 1, HOVER_TIP_SIZES.length)] });
     }
   }
 
@@ -539,6 +556,10 @@ export class FrontMenu {
             <button type="button" class="slate-tile" data-action="settings" data-testid="menu-settings">
               <strong>Settings</strong>
               <small>Audio, controls &amp; VR</small>
+            </button>
+            <button type="button" class="slate-tile" data-action="sandbox" data-testid="menu-sandbox" style="grid-column: 1 / -1;">
+              <strong>Sandbox (No Enemy)</strong>
+              <small>Open map · Extra veins &amp; relics · Build, test &amp; zoom freely</small>
             </button>
           </div>
         </div>`;
@@ -806,6 +827,12 @@ export class FrontMenu {
       const lbl = deg === 0 ? 'Smooth' : `${deg}°`;
       return `<button type="button" class="slate-btn${active ? ' active' : ''}" data-action="snap-turn" data-value="${deg}" data-testid="snap-turn-${deg}">${lbl}</button>`;
     }).join('');
+    const tipSize = this.settings.hoverTipSize ?? 'compact';
+    const tipBtns = HOVER_TIP_SIZES.map((sz) => {
+      const active = tipSize === sz;
+      const lbl = sz[0].toUpperCase() + sz.slice(1);
+      return `<button type="button" class="slate-btn${active ? ' active' : ''}" data-action="hover-tip-size" data-value="${sz}" data-testid="hover-tip-${sz}">${lbl}</button>`;
+    }).join('');
     this.root.innerHTML = `
       <div class="slate-card">
         <div class="slate-head">
@@ -839,6 +866,10 @@ export class FrontMenu {
               <b class="slate-vol-readout" data-testid="ring-smoothness-readout">${this.settings.ringSmoothness ?? 1}×</b>
             </div>
           </div>
+          <div class="slate-row">
+            <span class="slate-row-label">Hover Tips</span>
+            <div class="slate-inline">${tipBtns}</div>
+          </div>
         </div>
         <div class="slate-footer">
           <button type="button" class="slate-btn primary" data-action="back-settings" data-testid="vrcam-done">Done</button>
@@ -863,6 +894,7 @@ export class FrontMenu {
       this.makeButton('home:campaign', 'Campaign', `${done}/${CAMPAIGN_TRIALS.length} cleared`, 0.27, 1.44, -1.25, false, 0.48, 0.22);
       this.makeButton('home:maps', 'Skirmish', 'Shard & rival', -0.27, 1.18, -1.25, false, 0.48, 0.22);
       this.makeButton('home:settings', 'Settings', 'Audio, controls, VR', 0.27, 1.18, -1.25, false, 0.48, 0.22);
+      this.makeButton('home:sandbox', 'Sandbox (No Enemy)', 'Open map · Build, test & zoom freely', 0, 0.94, -1.25, false, 1.02, 0.16);
       return;
     }
 
@@ -961,13 +993,16 @@ export class FrontMenu {
     const camOpt = CAM_SPEEDS.find((s) => Math.abs(s.value - this.settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
     const turnLbl = (this.settings.snapTurnDeg ?? 0) === 0 ? 'Smooth' : `${this.settings.snapTurnDeg}°`;
     const smooth = this.settings.ringSmoothness ?? 1;
+    const tipSz = this.settings.hoverTipSize ?? 'compact';
+    const tipLbl = tipSz[0].toUpperCase() + tipSz.slice(1);
     this.makeButton('set:cam', `Cam: ${camOpt.label}`, 'Tap to cycle', -0.25, 1.54, -1.25, false, 0.46, 0.15);
     this.makeButton('set:aim', this.settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', 'VR ray anchor', 0.25, 1.54, -1.25, false, 0.46, 0.15);
     this.makeButton('set:turn', `Turn: ${turnLbl}`, 'VR snap-turn', -0.25, 1.37, -1.25, false, 0.46, 0.15);
     this.makeButton('set:tilt', this.settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', 'Table comfort', 0.25, 1.37, -1.25, false, 0.46, 0.15);
     this.makeButton('set:smooth', `Rings: ${smooth}×`, 'Curve detail', -0.25, 1.2, -1.25, false, 0.46, 0.15);
     this.makeButton('set:foveation', this.settings.foveatedRendering ? 'Foveation: On' : 'Foveation: Off', 'Quest perf', 0.25, 1.2, -1.25, false, 0.46, 0.15);
-    this.makeButton('nav:settings', 'Done', '', 0, 1.03, -1.25, true, 0.56, 0.15);
+    this.makeButton('set:tips', `Tips: ${tipLbl}`, 'Hover size', -0.25, 1.03, -1.25, false, 0.46, 0.15);
+    this.makeButton('nav:settings', 'Done', '', 0.25, 1.03, -1.25, true, 0.46, 0.15);
   }
 
   private hit(ray: THREE.Ray): string | null {
