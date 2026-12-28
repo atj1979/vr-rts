@@ -97,6 +97,7 @@ import {
 } from './ui/settings.ts';
 import type { Gallery } from './gallery/showroom.ts';
 import type { LodLab } from './ui/lod-lab.ts';
+import type { CemeteryScene } from './gallery/cemetery.ts';
 import './globals.ts';
 
 const _worldRay = new THREE.Ray();
@@ -347,6 +348,8 @@ export async function boot(root: HTMLElement): Promise<void> {
   let galleryPromise: Promise<Gallery> | null = null;
   let lodLab: LodLab | null = null;
   let lodLabPromise: Promise<LodLab> | null = null;
+  let cemetery: CemeteryScene | null = null;
+  let cemeteryPromise: Promise<CemeteryScene> | null = null;
   const front = new FrontMenu(root, settings);
   scene.add(front.group);
   sfx.setOutput(settings.sfxVolume, settings.muted);
@@ -393,7 +396,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   sandboxChrome.innerHTML = `<button type="button" id="sandbox-dev" data-testid="sandbox-dev">Dev tools</button><button type="button" id="sandbox-menu" data-testid="sandbox-menu">Main menu</button><span class="gallery-hint">Esc · end drill · Enter · start / return</span>`;
   root.appendChild(sandboxChrome);
 
-  type AppMode = 'menu' | 'match' | 'dev' | 'gallery' | 'sandbox' | 'lod';
+  type AppMode = 'menu' | 'match' | 'dev' | 'gallery' | 'sandbox' | 'lod' | 'cemetery';
   const params = new URLSearchParams(location.search);
   const trainParam = params.get('train');
   const devRoute = params.has('dev') || location.hash === '#/dev' || /\/dev(?:\/index\.html)?\/?$/.test(location.pathname);
@@ -508,6 +511,20 @@ export async function boot(root: HTMLElement): Promise<void> {
     return lodLabPromise;
   };
 
+  const ensureCemetery = async (): Promise<CemeteryScene> => {
+    if (cemetery) return cemetery;
+    if (!cemeteryPromise) {
+      cemeteryPromise = import('./gallery/cemetery.ts').then(({ CemeteryScene: CemeteryClass }) => {
+        const instance = new CemeteryClass(scene, canvas, camera, root);
+        instance.onBack = () => applyMode('menu');
+        instance.setVisible(mode === 'cemetery');
+        cemetery = instance;
+        return instance;
+      });
+    }
+    return cemeteryPromise;
+  };
+
   let arSession = false;
 
   const applyMode = (next: AppMode) => {
@@ -520,15 +537,17 @@ export async function boot(root: HTMLElement): Promise<void> {
     controls.inMatch = next === 'match';
     const inMatchDrill = next === 'match' && session.drilling;
     view.table.visible = next === 'match' && !session.drilling;
-    floor.visible = next !== 'gallery' && next !== 'lod' && (next !== 'match' || (renderer.xr.isPresenting && session.mapSpan <= 40));
+    floor.visible = next !== 'gallery' && next !== 'lod' && next !== 'cemetery' && (next !== 'match' || (renderer.xr.isPresenting && session.mapSpan <= 40));
     hud.root.style.display = next === 'match' || next === 'sandbox' ? '' : 'none';
     hud.setSandbox(next === 'sandbox');
     front.setVisible(next === 'menu');
     if (next === 'gallery' && !gallery) void ensureGallery();
     if (next === 'dev' && !devMenu) void ensureDevMenu();
     if (next === 'lod' && !lodLab) void ensureLodLab();
+    if (next === 'cemetery' && !cemetery) void ensureCemetery();
     gallery?.setVisible(next === 'gallery');
     lodLab?.setVisible(next === 'lod', renderer.xr.isPresenting);
+    cemetery?.setVisible(next === 'cemetery');
     desktop.enabled = next === 'match' || next === 'sandbox';
     xr.grabEnabled = next === 'match' && !inMatchDrill;
     xr.panelEnabled = next === 'match' && !inMatchDrill;
@@ -551,6 +570,11 @@ export async function boot(root: HTMLElement): Promise<void> {
         scene.background = new THREE.Color('#4b6788');
         scene.fog = new THREE.Fog('#4b6788', 22, 60);
       }
+    } else if (next === 'cemetery') {
+      view.setPassthrough(false);
+      renderer.setClearAlpha(1);
+      scene.background = new THREE.Color('#131824');
+      scene.fog = new THREE.Fog('#131824', 9, 26);
     } else {
       view.setPassthrough(false);
       renderer.setClearAlpha(1);
@@ -658,6 +682,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     front.setVisible(false);
   };
   front.onOpenDev = () => applyMode('dev');
+  front.onOpenCemetery = () => applyMode('cemetery');
   front.onSettingsChange = (next) => applySettings(next);
   controls.onMainMenu = () => {
     front.setView('home');
@@ -693,7 +718,7 @@ export async function boot(root: HTMLElement): Promise<void> {
       ev.preventDefault();
       return;
     }
-    if ((mode === 'gallery' || mode === 'dev' || mode === 'lod') && ev.code === 'Escape') {
+    if ((mode === 'gallery' || mode === 'dev' || mode === 'lod' || mode === 'cemetery') && ev.code === 'Escape') {
       ev.preventDefault();
       if (mode === 'lod') applyMode('dev');
       else {
@@ -904,7 +929,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     arSession = false;
     renderer.setClearAlpha(1);
     view.setPassthrough(false);
-    floor.visible = mode !== 'gallery' && mode !== 'lod' && mode !== 'match';
+    floor.visible = mode !== 'gallery' && mode !== 'lod' && mode !== 'cemetery' && mode !== 'match';
     if (mode === 'match') applyBiomeAtmosphere(session.mapId, session.mapSpan);
     else if (mode === 'gallery' || mode === 'lod') {
       applyBiomeAtmosphere(null);
@@ -1074,6 +1099,8 @@ export async function boot(root: HTMLElement): Promise<void> {
         devMenu?.poke(xr.pointers);
       } else if (mode === 'lod') {
         lodLab?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
+      } else if (mode === 'cemetery') {
+        cemetery?.frame(Math.min(0.5, dt), renderer.xr.isPresenting);
       } else gallery?.frame(Math.min(0.5, dt), xr, renderer.xr.isPresenting);
     }
     view.setChamberVisible(mode === 'match' && renderer.xr.isPresenting && !training?.active && !arSession && !session.inTrench && session.mapSpan <= 40);

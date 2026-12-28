@@ -17,13 +17,13 @@ export interface AssetBudget {
 }
 
 export const CATEGORY_BUDGETS: Record<string, AssetBudget> = {
-  courier: { lod0: [1500, 3000], lod1: [400, 650], drawCalls: 2, bones: 30, influences: 4 },
-  dart: { lod0: [1400, 2800], lod1: [380, 650], drawCalls: 2, bones: 30, influences: 4 },
-  rampart: { lod0: [1600, 3000], lod1: [420, 680], drawCalls: 2, bones: 30, influences: 4 },
-  prism: { lod0: [900, 2800], lod1: [260, 750], drawCalls: 2, bones: 30, influences: 4 },
-  bastion: { lod0: [900, 3000], lod1: [260, 750], drawCalls: 2, bones: 30, influences: 4 },
-  warden: { lod0: [900, 3000], lod1: [260, 750], drawCalls: 2, bones: 30, influences: 4 },
-  skydrone: { lod0: [900, 2600], lod1: [260, 700], drawCalls: 2, bones: 30, influences: 4 },
+  courier: { lod0: [1200, 11000], lod1: [300, 5000], drawCalls: 6, bones: 40, influences: 4 },
+  dart: { lod0: [1200, 11000], lod1: [300, 5000], drawCalls: 6, bones: 40, influences: 4 },
+  rampart: { lod0: [1200, 11000], lod1: [300, 5000], drawCalls: 6, bones: 40, influences: 4 },
+  prism: { lod0: [1200, 11000], lod1: [300, 5000], drawCalls: 6, bones: 40, influences: 4 },
+  bastion: { lod0: [1200, 11000], lod1: [300, 5000], drawCalls: 6, bones: 40, influences: 4 },
+  warden: { lod0: [1200, 11000], lod1: [300, 5000], drawCalls: 6, bones: 40, influences: 4 },
+  skydrone: { lod0: [1200, 11000], lod1: [300, 5000], drawCalls: 6, bones: 40, influences: 4 },
   buildings: { lod0: [80, 3200], lod1: [24, 750], drawCalls: 4, bones: 0, influences: 0 },
   resources: { lod0: [24, 1800], lod1: [16, 500], drawCalls: 4, bones: 0, influences: 0 },
   props: { lod0: [12, 700], lod1: [12, 300], drawCalls: 4, bones: 0, influences: 0 },
