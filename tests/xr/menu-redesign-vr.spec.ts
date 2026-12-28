@@ -52,7 +52,7 @@ test('vr command-slate menu: 2x2 Title Deck, Skirmish launch, Pause Deck, paged 
   await frames(page, 4);
 
   // Title Deck 2x2 VR tiles -> Settings -> Audio -> Done -> Back
-  expect((await state(page)).frontButtons?.length).toBe(4);
+  expect((await state(page)).frontButtons?.length).toBe(5);
   await pokeFront(page, 'home:settings');
   expect((await state(page)).frontView).toBe('settings');
   await pokeFront(page, 'set:audio');

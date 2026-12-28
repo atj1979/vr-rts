@@ -23,6 +23,7 @@ test('command-slate menu, skirmish setup, quick drop, settings, and dedicated de
   await expect(page.getByTestId('menu-campaign')).toBeVisible();
   await expect(page.getByTestId('menu-maps')).toBeVisible();
   await expect(page.getByTestId('menu-settings')).toBeVisible();
+  await expect(page.getByTestId('menu-sandbox')).toBeVisible();
 
   // Level 2 Skirmish Setup uses steppers for Shard, Difficulty, AI Style, Rival + seed + Launch Drop
   await page.getByTestId('menu-maps').click();
@@ -31,7 +32,7 @@ test('command-slate menu, skirmish setup, quick drop, settings, and dedicated de
   await expect(page.getByTestId('skirmish-ai-value')).toBeVisible();
   await expect(page.getByTestId('skirmish-rival-value')).toBeVisible();
   await expect(page.getByTestId('maps-new-seed')).toBeVisible();
-  await stepToShard(page, 'Proving Shard');
+  await stepToShard(page, 'Sandbox (No Enemy)');
   await page.getByTestId('skirmish-launch').click();
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   let snap = await state(page);

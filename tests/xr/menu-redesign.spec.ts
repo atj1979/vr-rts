@@ -68,9 +68,9 @@ test('desktop command-slate menu redesign: 4-level tree, zero scroll, paged rema
   await page.goto('/vr-rts/', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'menu');
 
-  // L1 Title Deck (2x2 tiles, single focal primary)
+  // L1 Title Deck (2x2 tiles + full-width Sandbox tile, single focal primary)
   await assertNoScroll(page, 'Title Deck');
-  await expect(page.locator(ACTIVE_CARD).locator('.slate-grid .slate-tile')).toHaveCount(4);
+  await expect(page.locator(ACTIVE_CARD).locator('.slate-grid .slate-tile')).toHaveCount(5);
   await expect(page.locator(ACTIVE_CARD).locator('.primary')).toHaveCount(1);
   await frames(page, 4);
 
