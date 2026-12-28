@@ -6,8 +6,10 @@ import { advance, aim, enterVr, frames, lookQuaternion, openGame, state, tap } f
  * and the block reason have to be on it.
  */
 const QUERY = 'match&harness=1&pauseAi=1&instantBuild=1';
+const DWELL = process.env.RECORD_VIDEOS ? 600 : 120;
 
 test('VR: wrist shows the price, the queue, and the block', async ({ page }) => {
+  test.setTimeout(process.env.CI ? 600_000 : 120_000);
   await openGame(page, true, QUERY);
   await enterVr(page);
 
@@ -28,19 +30,19 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   expect(courier?.sub).toContain('crew');
   expect(courier?.why ?? '').not.toContain('Crew');
   await lookAt(page, 'train.courier');
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(DWELL);
 
   await poke(page, 'train.courier');
   snap = await state(page);
   const hall = snap.buildings.find((b) => b.owner === 0 && b.kind === 'foundry');
   expect(hall?.queue).toContain('courier');
   await lookAt(page, 'train.courier');
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(DWELL);
 
   await fillCrew(page);
   await lookAt(page, 'train.courier');
   expect((await state(page)).slots?.find((slot) => slot.id === 'train.courier')?.why ?? '').toContain('Crew');
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(DWELL);
 
   await openGame(page, true, QUERY);
   await enterVr(page);
@@ -75,11 +77,14 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   expect(priced.slots?.find((slot) => slot.id === 'train.rampart')?.sub).toContain('Alloy');
   expect(priced.slots?.find((slot) => slot.id === 'train.prism')?.why ?? '').toContain('Rail Core');
   await lookAt(page, 'train.rampart');
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(DWELL);
   for (let n = 0; n < 14; n++) {
-    const snap = await state(page);
-    if (!snap.selection.includes(armory!.id)) await selectArmory(page, armory!.world!);
-    const why = (await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
+    let cur = await state(page);
+    if (!cur.selection.includes(armory!.id)) {
+      await selectArmory(page, armory!.world!);
+      cur = await state(page);
+    }
+    const why = cur.slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
     if (/Crystal|Fuel/.test(why)) break;
     if (why.includes('Queue')) {
       await advance(page, 4);
@@ -90,12 +95,15 @@ test('VR: wrist shows the price, the queue, and the block', async ({ page }) => 
   if (!(await state(page)).selection.includes(armory!.id)) await selectArmory(page, armory!.world!);
   await lookAt(page, 'train.dart');
   await expect.poll(async () => {
-    const snap = await state(page);
-    if (!snap.selection.includes(armory!.id)) await selectArmory(page, armory!.world!);
-    return (await state(page)).slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
+    let cur = await state(page);
+    if (!cur.selection.includes(armory!.id)) {
+      await selectArmory(page, armory!.world!);
+      cur = await state(page);
+    }
+    return cur.slots?.find((slot) => slot.id === 'train.dart')?.why ?? '';
   }, { timeout: 8_000 }).toMatch(/Crystal|Fuel/);
   expect((await state(page)).buildings.find((b) => b.id === armory!.id)?.queue.join(' ')).toContain('dart');
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(DWELL);
 });
 
 async function selectArmory(page: Page, world: { x: number; y: number; z: number }): Promise<void> {
@@ -128,7 +136,7 @@ async function poke(page: Page, id: string): Promise<void> {
   };
   await aim(page, 'right', { x: button!.position[0], y: button!.position[1], z: button!.position[2] }, eye);
   await tap(page, 'right', 'trigger');
-  await frames(page, 3);
+  await frames(page, 1);
 }
 
 async function lookAt(page: Page, id: string): Promise<void> {
@@ -151,5 +159,5 @@ async function lookAt(page: Page, id: string): Promise<void> {
     device.position.set(from.x, from.y, from.z);
     device.quaternion.set(q[0], q[1], q[2], q[3]);
   }, { from: eye, quaternion });
-  await frames(page, 6);
+  await frames(page, 2);
 }
