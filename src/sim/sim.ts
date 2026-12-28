@@ -262,7 +262,21 @@ export const FP_COOLDOWNS: Record<FpActionMode, number> = {
 
 export type SimEvent =
   | { type: 'deliver'; owner: Owner; kind: ResourceKind; amount: number; x: number; z: number }
-  | { type: 'attack'; owner: Owner; kind: UnitKind; x: number; z: number; tx: number; tz: number; ranged: boolean; secondary?: boolean; focused?: boolean; tag?: 'HIGH +10%' | 'HIGH +15%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!' }
+  | {
+      type: 'attack';
+      owner: Owner;
+      kind: UnitKind;
+      unitId?: number;
+      targetId?: number;
+      x: number;
+      z: number;
+      tx: number;
+      tz: number;
+      ranged: boolean;
+      secondary?: boolean;
+      focused?: boolean;
+      tag?: 'HIGH +10%' | 'HIGH +15%' | 'COMBO!' | 'SIEGE!' | 'CHAIN!';
+    }
   | { type: 'death'; owner: Owner; kind: string; x: number; z: number; variant?: number }
   | { type: 'buildComplete'; owner: Owner; kind: BuildingKind; x: number; z: number }
   | { type: 'trainComplete'; owner: Owner; kind: UnitKind; buildingId: number; x: number; z: number }
@@ -2488,6 +2502,8 @@ export class Simulation {
               type: 'attack',
               owner: unit.owner,
               kind: unit.kind,
+              unitId: unit.id,
+              targetId: target.id,
               x: unit.x,
               z: unit.z,
               tx: point.x,
@@ -3608,6 +3624,8 @@ export class Simulation {
       type: 'attack',
       owner: attacker.owner,
       kind: attacker.kind,
+      unitId: attacker.id,
+      targetId: secondary.id,
       x,
       z,
       tx: secondary.x,
@@ -3896,6 +3914,7 @@ export class Simulation {
       type: 'attack',
       owner: unit.owner,
       kind: unit.kind,
+      unitId: unit.id,
       x: unit.x,
       z: unit.z,
       tx,

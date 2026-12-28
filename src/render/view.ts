@@ -105,6 +105,9 @@ interface SkinnedSlot {
   lastLivery: number;
   lastKiln: KilnFire | null;
   kilnCrest: THREE.Object3D | null;
+  muzzleObj: THREE.Object3D | null;
+  muzzleLObj: THREE.Object3D | null;
+  muzzleRObj: THREE.Object3D | null;
 }
 
 interface UnitBatch {
@@ -114,6 +117,8 @@ interface UnitBatch {
   team: THREE.InstancedBufferAttribute;
   hull: THREE.InstancedBufferAttribute;
   hullMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] | null;
+  forgeRivalMats: Map<THREE.Material, THREE.Material> | null;
+  forgeOrigMats: Map<THREE.Material, THREE.Material> | null;
   skinnedById: Map<number, SkinnedSlot>;
   skinnedPool: SkinnedSlot[];
   asset: GameAsset;
@@ -124,11 +129,16 @@ interface Bolt {
   z: number;
   tx: number;
   tz: number;
+  sy?: number;
+  ty?: number;
   life: number;
+  maxLife: number;
   color: number;
   focused: boolean;
   kiln: KilnFire | null;
   skin: FactionSkin;
+  colorOverride?: string;
+  thickScale?: number;
 }
 
 interface Beam {
@@ -136,11 +146,15 @@ interface Beam {
   z: number;
   tx: number;
   tz: number;
+  sy?: number;
+  ty?: number;
   life: number;
   maxLife: number;
   owner: number;
   secondary: boolean;
   skin: FactionSkin;
+  colorOverride?: string;
+  thickScale?: number;
 }
 
 interface Wave {
@@ -1066,9 +1080,15 @@ export class Battlefield {
     HULL[1].set(umbra.umbraHull).lerp(new THREE.Color(this.rivalSkin === 'aegis' ? '#3c342c' : '#241816'), this.rivalSkin === 'aegis' ? 0.45 : 0.62);
     this.liverySerial++;
     for (const batch of this.batches.values()) {
-      if (!batch.hullMats) continue;
-      styleSharedHull(batch.hullMats[0], HULL[0], 'redline');
-      styleSharedHull(batch.hullMats[1], HULL[1], this.rivalSkin);
+      if (batch.hullMats) {
+        styleSharedHull(batch.hullMats[0], HULL[0], 'redline');
+        styleSharedHull(batch.hullMats[1], HULL[1], this.rivalSkin);
+      }
+      if (batch.forgeRivalMats) {
+        for (const [origMat, rivalMat] of batch.forgeRivalMats) {
+          tintForgeRivalMaterial(origMat, rivalMat, HULL[1], TEAM[1]);
+        }
+      }
     }
     const lampHex = [lumen.color, umbra.color, '#7ecfc4', lumen.color];
     this.cornerLamps.forEach((lamp, i) => {
@@ -1112,16 +1132,42 @@ export class Battlefield {
     focused = false,
     kiln: KilnFire | null = null,
     skin: FactionSkin = skinForOwner(owner, this.rivalSkin === 'aegis' ? 'aegis' : 'varn'),
+    opts?: { sy?: number; ty?: number; colorOverride?: string; thickScale?: number; maxLife?: number },
   ): void {
-    this.bolts.push({ x, z, tx, tz, life: 0.22, color: owner, focused, kiln, skin });
+    const dur = opts?.maxLife ?? 0.22;
+    this.bolts.push({
+      x,
+      z,
+      tx,
+      tz,
+      sy: opts?.sy,
+      ty: opts?.ty,
+      life: dur,
+      maxLife: dur,
+      color: owner,
+      focused,
+      kiln,
+      skin,
+      colorOverride: opts?.colorOverride,
+      thickScale: opts?.thickScale,
+    });
     if (this.bolts.length > 48) this.bolts.shift();
   }
 
-  /** Bright 3D point flash at a muzzle plus a tight ground bounce ring. */
-  addMuzzle(x: number, z: number, color: string): void {
-    this.addWave(x, z, 0.22, color, 0.09);
-    const y = this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z))) + 0.54;
-    this.muzzleFx.push({ x, y, z, life: 0.11, maxLife: 0.11, color, scale: 1.0 });
+  /** Bright 3D point flash at a muzzle plus an optional tight ground bounce ring. */
+  addMuzzle(
+    x: number,
+    z: number,
+    color: string,
+    opts?: { yOverride?: number; scale?: number; groundRing?: boolean },
+  ): void {
+    if (opts?.groundRing !== false) {
+      this.addWave(x, z, 0.22, color, 0.09);
+    }
+    const y =
+      opts?.yOverride ??
+      this.sim.sampleHeight(Math.max(0, Math.min(this.sim.map.w, x)), Math.max(0, Math.min(this.sim.map.h, z))) + 0.54;
+    this.muzzleFx.push({ x, y, z, life: 0.11, maxLife: 0.11, color, scale: opts?.scale ?? 1.0 });
     if (this.muzzleFx.length > 32) this.muzzleFx.shift();
   }
 
@@ -1156,10 +1202,87 @@ export class Battlefield {
     owner: number,
     secondary = false,
     skin: FactionSkin = skinForOwner(owner, this.rivalSkin === 'aegis' ? 'aegis' : 'varn'),
+    opts?: { sy?: number; ty?: number; colorOverride?: string; thickScale?: number; maxLife?: number },
   ): void {
-    const dur = secondary ? 0.22 : 0.28;
-    this.beams.push({ x, z, tx, tz, life: dur, maxLife: dur, owner, secondary, skin });
+    const dur = opts?.maxLife ?? (secondary ? 0.22 : 0.28);
+    this.beams.push({
+      x,
+      z,
+      tx,
+      tz,
+      sy: opts?.sy,
+      ty: opts?.ty,
+      life: dur,
+      maxLife: dur,
+      owner,
+      secondary,
+      skin,
+      colorOverride: opts?.colorOverride,
+      thickScale: opts?.thickScale,
+    });
     if (this.beams.length > 40) this.beams.shift();
+  }
+
+  /** Resolve live 3D animated muzzle(s) and target point in `mapRoot` coordinates. */
+  getAttackPoints(
+    attackerId: number | undefined,
+    targetId: number | undefined,
+    kind: UnitKind,
+    sx: number,
+    sz: number,
+    tx: number,
+    tz: number,
+  ): {
+    primary: [number, number, number];
+    left?: [number, number, number];
+    right?: [number, number, number];
+    target: [number, number, number];
+  } {
+    const clampedTx = Math.max(0, Math.min(this.sim.map.w, tx));
+    const clampedTz = Math.max(0, Math.min(this.sim.map.h, tz));
+    let ty = this.sim.sampleHeight(clampedTx, clampedTz) + 0.45;
+    if (targetId !== undefined) {
+      const targetUnit = this.sim.unitById(targetId);
+      if (targetUnit) {
+        ty = this.sim.sampleHeight(targetUnit.x, targetUnit.z) + this.unitAltitude(targetUnit) + 0.45;
+      }
+    }
+
+    const batch = this.batches.get(kind);
+    const slot = attackerId !== undefined ? batch?.skinnedById.get(attackerId) : undefined;
+    if (slot) {
+      this.mapRoot.updateMatrixWorld(true);
+      this._invMapRoot.copy(this.mapRoot.matrixWorld).invert();
+      const toMap = (obj: THREE.Object3D): [number, number, number] => {
+        obj.getWorldPosition(_pos).applyMatrix4(this._invMapRoot);
+        return [_pos.x, _pos.y, _pos.z];
+      };
+      const primary = slot.muzzleObj ? toMap(slot.muzzleObj) : toMap(slot.root);
+      const left = slot.muzzleLObj ? toMap(slot.muzzleLObj) : undefined;
+      const right = slot.muzzleRObj ? toMap(slot.muzzleRObj) : undefined;
+      return { primary, left, right, target: [tx, ty, tz] };
+    }
+
+    const clampedSx = Math.max(0, Math.min(this.sim.map.w, sx));
+    const clampedSz = Math.max(0, Math.min(this.sim.map.h, sz));
+    const attacker = attackerId !== undefined ? this.sim.unitById(attackerId) : undefined;
+    const alt = attacker ? this.unitAltitude(attacker) : 0;
+    const yaw = attacker ? attacker.yaw : Math.atan2(tx - sx, tz - sz);
+    const att = batch?.asset.sidecar.attachments.muzzle ?? [0, 0.5, 0.4];
+    const unitScale = unitScaleFor(kind);
+    _pos.set(att[0] * unitScale, att[1] * unitScale, att[2] * unitScale).applyQuaternion(_quat.setFromAxisAngle(_up, yaw));
+    const baseY = this.sim.sampleHeight(clampedSx, clampedSz) + alt;
+    const primary: [number, number, number] = [sx + _pos.x, baseY + _pos.y, sz + _pos.z];
+    let left: [number, number, number] | undefined;
+    let right: [number, number, number] | undefined;
+    if (kind === 'warden' || kind === 'bastion' || kind === 'skydrone') {
+      const side = (kind === 'skydrone' ? 0.08 : kind === 'bastion' ? 0.22 : 0.46) * unitScale;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      left = [primary[0] + cosY * side, primary[1], primary[2] - sinY * side];
+      right = [primary[0] - cosY * side, primary[1], primary[2] + sinY * side];
+    }
+    return { primary, left, right, target: [tx, ty, tz] };
   }
 
   addWave(x: number, z: number, radius: number, color: string, dur = 0.36): void {
@@ -2916,6 +3039,9 @@ export class Battlefield {
             lastLivery: -1,
             lastKiln: null,
             kilnCrest: null,
+            muzzleObj: root.getObjectByName('muzzle') ?? null,
+            muzzleLObj: root.getObjectByName('muzzleL') ?? null,
+            muzzleRObj: root.getObjectByName('muzzleR') ?? null,
           };
         }
         batch.skinnedById.set(unit.id, slot);
@@ -2955,6 +3081,22 @@ export class Battlefield {
       const woundStep = Math.round((1 - Math.min(1, frac)) * 8);
       const kiln = this.sim.kilnOf(unit.owner);
       const ownerChanged = slot.lastOwner !== unit.owner;
+      if ((ownerChanged || slot.lastLivery !== this.liverySerial) && batch.forgeRivalMats && batch.forgeOrigMats) {
+        const useRival = unit.owner === 1;
+        slot.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const mapFn = (m: THREE.Material) =>
+            useRival
+              ? (batch.forgeRivalMats!.get(m) ?? m)
+              : (batch.forgeOrigMats!.get(m) ?? m);
+          if (Array.isArray(mesh.material)) {
+            mesh.material = mesh.material.map(mapFn);
+          } else {
+            mesh.material = mapFn(mesh.material);
+          }
+        });
+      }
       if (ownerChanged && batch.hullMats) {
         const hullMat = batch.hullMats[unit.owner];
         slot.root.traverse((obj) => {
@@ -2992,9 +3134,15 @@ export class Battlefield {
           slot.kilnCrest.rotation.y = unit.kind === 'dart' ? this.time * 2.4 : 0;
         }
       }
-      setSelectionHighlight(slot.root, selected.has(unit.id), 0.5 + 0.5 * Math.sin(this.time * 6));
-      const clipName = unit.anim === 'death' ? DEATH_CLIP_NAMES[unit.deathVariant ?? 0] : unit.anim;
-      const strideLocal = WALK_STRIDE_CYCLE_LOCAL[unit.kind];
+      const isHovered = !this.vr && this.hoverTarget?.kind === 'unit' && this.hoverTarget.id === unit.id;
+      setSelectionHighlight(slot.root, selected.has(unit.id) || isHovered, 0.5 + 0.5 * Math.sin(this.time * 6));
+      const clipName =
+        unit.anim === 'death'
+          ? DEATH_CLIP_NAMES[unit.deathVariant ?? 0]
+          : unit.kind === 'courier' && unit.anim === 'walk' && unit.carry
+            ? 'haul'
+            : unit.anim;
+      const strideLocal = batch.asset.walkStrideLocal ?? WALK_STRIDE_CYCLE_LOCAL[unit.kind];
       const clip =
         THREE.AnimationClip.findByName(batch.asset.clips, clipName) ||
         THREE.AnimationClip.findByName(batch.asset.clips, unit.anim) ||
@@ -3022,7 +3170,7 @@ export class Battlefield {
         }
         slot.action = clipName;
       }
-      if (unit.alive && clipName === 'walk' && strideLocal && pose) {
+      if (unit.alive && (clipName === 'walk' || clipName === 'haul') && strideLocal && pose) {
         const strideWorld = strideLocal * unitScaleFor(unit.kind);
         const deltaCycle = pose.frameDist / strideWorld;
         const walkDt = clip && deltaCycle > 1e-5 ? Math.min(dt * 2.5, deltaCycle * clip.duration) : 0;
@@ -3576,21 +3724,28 @@ export class Battlefield {
         this.bolts.splice(i, 1);
         continue;
       }
-      const u = 1 - bolt.life / 0.22;
+      const u = 1 - bolt.life / Math.max(0.01, bolt.maxLife);
       const x = bolt.x + (bolt.tx - bolt.x) * u;
       const z = bolt.z + (bolt.tz - bolt.z) * u;
-      const y = this.sim.sampleHeight(x, z) + 0.45;
+      const sy = bolt.sy ?? this.sim.sampleHeight(bolt.x, bolt.z) + 0.45;
+      const ty = bolt.ty ?? this.sim.sampleHeight(bolt.tx, bolt.tz) + 0.45;
+      const y = sy + (ty - sy) * u;
       _pos.set(x, y, z);
-      _dir.set(bolt.tx - bolt.x, 0.15, bolt.tz - bolt.z);
+      _dir.set(bolt.tx - bolt.x, ty - sy, bolt.tz - bolt.z);
       if (_dir.lengthSq() < 1e-6) _quat.identity();
       else _quat.setFromUnitVectors(_up, _dir.normalize());
-      const blob = bolt.skin === 'varn';
+      const blob = bolt.skin === 'varn' && !bolt.colorOverride;
       const reach = bolt.skin === 'aegis' || bolt.kiln === 'lance' ? 1.7 : 1.15;
-      const thickness = blob ? 1.35 : 0.38;
-      _scale.set(thickness, (blob ? 0.7 : Math.max(0.55, Math.hypot(bolt.tx - bolt.x, bolt.tz - bolt.z) * 0.28)) * reach * (bolt.focused ? 1.2 : 1), thickness);
+      const thickness = (blob ? 1.35 : 0.42) * (bolt.thickScale ?? 1);
+      _scale.set(
+        thickness,
+        (blob ? 0.7 : Math.max(0.55, Math.hypot(bolt.tx - bolt.x, ty - sy, bolt.tz - bolt.z) * 0.28)) * reach * (bolt.focused ? 1.2 : 1),
+        thickness,
+      );
       _matrix.compose(_pos, _quat, _scale);
       this.boltsMesh.setMatrixAt(boltCount, _matrix);
-      if (bolt.skin === 'varn') _color.set(bolt.focused ? '#eaff9a' : '#7dff9a');
+      if (bolt.colorOverride) _color.set(bolt.colorOverride);
+      else if (bolt.skin === 'varn') _color.set(bolt.focused ? '#eaff9a' : '#7dff9a');
       else if (bolt.skin === 'aegis') _color.set(bolt.focused ? '#fff1c2' : '#f0c56a');
       else _color.set(bolt.focused ? '#ffe066' : bolt.kiln === 'lance' ? '#9ef5ff' : '#ff5a3c');
       this.boltsMesh.setColorAt(boltCount, _color);
@@ -3608,8 +3763,8 @@ export class Battlefield {
         this.beams.splice(i, 1);
         continue;
       }
-      const sy = this.sim.sampleHeight(beam.x, beam.z) + (beam.secondary ? 0.45 : 0.72);
-      const ty = this.sim.sampleHeight(beam.tx, beam.tz) + 0.45;
+      const sy = beam.sy ?? this.sim.sampleHeight(beam.x, beam.z) + (beam.secondary ? 0.45 : 0.72);
+      const ty = beam.ty ?? this.sim.sampleHeight(beam.tx, beam.tz) + 0.45;
       _start.set(beam.x, sy, beam.z);
       _end.set(beam.tx, ty, beam.tz);
       _dir.subVectors(_end, _start);
@@ -3617,16 +3772,18 @@ export class Battlefield {
       if (len < 1e-4) continue;
       _pos.addVectors(_start, _end).multiplyScalar(0.5);
       _quat.setFromUnitVectors(_up, _dir.multiplyScalar(1 / len));
-      const fade = beam.life / beam.maxLife;
-      const thick = (beam.secondary ? 0.65 : 1.1) * fade;
+      const fade = beam.life / Math.max(0.01, beam.maxLife);
+      const thick = (beam.secondary ? 0.65 : 1.1) * (beam.thickScale ?? 1) * fade;
       _scale.set(thick, len, thick);
       _matrix.compose(_pos, _quat, _scale);
       this.beamsMesh.setMatrixAt(beamCount, _matrix);
-      const hex = beam.skin === 'varn'
-        ? (beam.secondary ? '#c6ff4a' : '#7dff9a')
-        : beam.skin === 'aegis'
-          ? (beam.secondary ? '#ffe2a8' : '#f0c56a')
-          : (beam.secondary ? '#d7fbff' : '#9ef5ff');
+      const hex = beam.colorOverride
+        ? beam.colorOverride
+        : beam.skin === 'varn'
+          ? (beam.secondary ? '#c6ff4a' : '#7dff9a')
+          : beam.skin === 'aegis'
+            ? (beam.secondary ? '#ffe2a8' : '#f0c56a')
+            : (beam.secondary ? '#d7fbff' : '#9ef5ff');
       this.beamsMesh.setColorAt(beamCount, _color.set(hex));
       beamCount++;
     }
@@ -4516,7 +4673,25 @@ export class Battlefield {
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mapRoot.add(mesh);
     let hullMats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] | null = null;
-    if (asset?.skinnedTemplate) {
+    let forgeRivalMats: Map<THREE.Material, THREE.Material> | null = null;
+    let forgeOrigMats: Map<THREE.Material, THREE.Material> | null = null;
+    if (asset?.isForgeUnit && asset.skinnedTemplate) {
+      forgeRivalMats = new Map();
+      forgeOrigMats = new Map();
+      asset.skinnedTemplate.traverse((obj) => {
+        const m = obj as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (!mat.userData?.forgePrimaryArmor || forgeRivalMats!.has(mat)) continue;
+          const rivalClone = mat.clone();
+          rivalClone.userData = { ...mat.userData, shared: true };
+          tintForgeRivalMaterial(mat, rivalClone, HULL[1], TEAM[1]);
+          forgeRivalMats!.set(mat, rivalClone);
+          forgeOrigMats!.set(rivalClone, mat);
+        }
+      });
+    } else if (asset?.skinnedTemplate) {
       let baseHull: THREE.MeshStandardMaterial | null = null;
       asset.skinnedTemplate.traverse((obj) => {
         if (baseHull) return;
@@ -4549,6 +4724,8 @@ export class Battlefield {
       team,
       hull,
       hullMats,
+      forgeRivalMats,
+      forgeOrigMats,
       skinnedById: new Map(),
       skinnedPool: [],
       asset: asset ?? {
@@ -5573,6 +5750,25 @@ function buildFactionPaver(
   return group;
 }
 
+function tintForgeRivalMaterial(
+  origMat: THREE.Material,
+  rivalMat: THREE.Material,
+  hullColor: THREE.Color,
+  teamColor: THREE.Color,
+): void {
+  const src = origMat as THREE.MeshStandardMaterial;
+  const dst = rivalMat as THREE.MeshStandardMaterial;
+  if (!(src instanceof THREE.MeshStandardMaterial) || !(dst instanceof THREE.MeshStandardMaterial)) return;
+  dst.color.copy(src.color);
+  if (src.map) {
+    dst.color.lerp(hullColor, 0.50).lerp(teamColor, 0.18);
+  } else {
+    dst.color.lerp(hullColor, 0.55).lerp(teamColor, 0.22);
+  }
+  dst.roughness = Math.min(0.95, Math.max(0.18, src.roughness * 1.05));
+  dst.metalness = Math.min(0.92, Math.max(0.15, src.metalness * 1.08));
+}
+
 function styleSharedHull(mat: THREE.MeshStandardMaterial, color: THREE.Color, skin: FactionSkin): void {
   mat.color.copy(color);
   if (skin === 'redline') {
@@ -5602,7 +5798,7 @@ function buildUnitKilnCrest(fire: KilnFire, owner: number): THREE.Object3D {
     const mat = new THREE.MeshBasicMaterial({ color: owner === 0 ? '#9ef5ff' : '#d6b4ff' });
     const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), mat);
     tip.scale.set(0.65, 1.75, 0.65);
-    tip.position.set(0, 0.66, 0.04);
+    tip.position.set(0, 0.86, 0.04);
     group.add(tip);
   } else {
     // Forged brass/ember shoulder rim crown for Plate-tempered Ramparts
@@ -5616,7 +5812,7 @@ function buildUnitKilnCrest(fire: KilnFire, owner: number): THREE.Object3D {
     });
     const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.042, 6, 12, Math.PI), mat);
     collar.rotation.x = Math.PI / 2;
-    collar.position.set(0, 0.56, 0.06);
+    collar.position.set(0, 0.96, 0.06);
     group.add(collar);
   }
   return group;
