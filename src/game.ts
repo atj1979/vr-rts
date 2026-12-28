@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   BIOME_THEMES,
   BOARD_TWIST_IDS,
@@ -129,6 +130,15 @@ export async function boot(root: HTMLElement): Promise<void> {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#2b405c');
   scene.fog = new THREE.Fog('#2b405c', 14, 42);
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.38;
+  } catch {
+    /* ignore headless mock failures */
+  }
   const hemi = new THREE.HemisphereLight('#eef5ff', '#8f7e68', 1.48);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff5e0', 1.85);

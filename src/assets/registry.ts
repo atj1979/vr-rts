@@ -20,6 +20,7 @@ import { SPIRE_VERSIONS, buildSpire } from './spire/build.ts';
 import { buildWarden, WARDEN_VERSIONS } from './warden/build.ts';
 import { buildSkydrone, SKYDRONE_VERSIONS } from './skydrone/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
+import { buildForgeGameUnit } from './forge-bridge.ts';
 import type { BuiltModel } from './rigkit.ts';
 import { paintTeam } from '../render/materials.ts';
 
@@ -64,6 +65,10 @@ export interface GameAsset {
   geometry: THREE.BufferGeometry | null;
   skinnedTemplate: THREE.Object3D | null;
   clips: THREE.AnimationClip[];
+  /** Optional world-scaled stride distance per `'walk'` clip cycle (overrides legacy lookup). */
+  walkStrideLocal?: number;
+  /** True for `threejs-asset-forge` Realistic PBR units (uses pure PBR for player + rival armor tint map). */
+  isForgeUnit?: boolean;
   structure: (team: THREE.Color) => THREE.Group;
 }
 
@@ -215,6 +220,29 @@ function fallbackSidecar(id: string): Sidecar {
 }
 
 function assetFromUnit(kind: RiggedUnitKind, version: string, id: string): GameAsset {
+  if (id === kind) {
+    const forged = buildForgeGameUnit(kind);
+    const built = forged.model;
+    built.root.name = id;
+    return {
+      id,
+      source: 'procedural',
+      sidecar: {
+        id,
+        footprint: built.footprint,
+        boundingRadius: built.stats.boundingRadius,
+        attachments: built.attachments,
+        lods: [`${kind}_lod0`, `${kind}_lod1`],
+        animations: built.clips.map((clip) => clip.name),
+      },
+      geometry: forged.staticGeometry,
+      skinnedTemplate: built.root,
+      clips: built.clips,
+      walkStrideLocal: forged.walkStrideLocal,
+      isForgeUnit: true,
+      structure: () => new THREE.Group(),
+    };
+  }
   const built: BuiltModel = RIGGED_BUILDERS[kind].build(version);
   built.root.name = id;
   return {

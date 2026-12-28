@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Shattered Frontier — Unit Forge 3D Review Theater</title>
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --bg: #22262e;
+        --panel: rgba(20, 22, 27, 0.88);
+        --panel-border: rgba(255, 240, 215, 0.14);
+        --text: #f5efe4;
+        --muted: #b0aa9f;
+        --accent: #e09a40;
+        --accent-ink: #1e1710;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: var(--text);
+        user-select: none;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: grab;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      .unit-bar {
+        position: fixed;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 12;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 5px;
+        max-width: calc(100vw - 24px);
+        padding: 7px 9px;
+        border-radius: 12px;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
+      }
+      .unit-bar button {
+        font-size: 12px;
+        padding: 5px 10px;
+      }
+      .hud {
+        position: fixed;
+        top: 66px;
+        left: 12px;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        width: min(328px, calc(100vw - 24px));
+        max-height: calc(100vh - 140px);
+        overflow-y: auto;
+        padding: 11px 12px;
+        border-radius: 12px;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
+      }
+      .title-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 13.5px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .score-pill {
+        font-size: 10.5px;
+        font-weight: 700;
+        padding: 2px 6px;
+        border-radius: 999px;
+        background: rgba(224, 154, 64, 0.18);
+        color: #f3c478;
+        border: 1px solid rgba(224, 154, 64, 0.35);
+      }
+      .unit-role {
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.3;
+      }
+      .group-label {
+        font-size: 9.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid rgba(255, 240, 215, 0.16);
+        background: rgba(255, 248, 236, 0.08);
+        color: var(--text);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 4px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+      }
+      button:hover {
+        background: rgba(255, 248, 236, 0.16);
+        border-color: rgba(255, 240, 215, 0.34);
+      }
+      button.active {
+        background: var(--accent);
+        border-color: #f0b96a;
+        color: var(--accent-ink);
+      }
+      button.death-btn.active {
+        background: #df6348;
+        border-color: #f5927c;
+        color: #1c0f0c;
+      }
+      .shortcuts {
+        font-size: 9.5px;
+        color: var(--muted);
+        line-height: 1.3;
+      }
+      .timeline {
+        position: fixed;
+        left: 50%;
+        bottom: 14px;
+        transform: translateX(-50%);
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: min(680px, calc(100vw - 24px));
+        padding: 8px 12px;
+        border-radius: 12px;
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+      }
+      .timeline .scrubber {
+        flex: 1;
+        min-width: 80px;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      .time-readout {
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+        color: var(--muted);
+        min-width: 72px;
+        text-align: right;
+      }
+      .speed-group {
+        display: flex;
+        gap: 3px;
+      }
+      .speed-group button {
+        font-size: 10.5px;
+        padding: 3px 6px;
+      }
+      @media (max-width: 760px) {
+        .unit-bar {
+          top: 6px;
+          padding: 5px;
+          gap: 3px;
+        }
+        .unit-bar button {
+          font-size: 10.5px;
+          padding: 3.5px 6px;
+        }
+        .hud {
+          top: 80px;
+          left: 8px;
+          width: min(260px, calc(100vw - 16px));
+          padding: 8px;
+        }
+        .speed-group {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="unit-bar" id="unit-bar"></div>
+
+    <div class="hud" id="hud">
+      <div class="title-row">
+        <h1 id="unit-title">Rigger B</h1>
+        <span class="score-pill" id="unit-score">84.4% avg</span>
+      </div>
+      <div class="unit-role" id="unit-role">Industrial hauler · Saw cutter & grapple claw</div>
+
+      <div class="group-label">Style & Backdrop</div>
+      <div class="row">
+        <button data-style="realistic" class="active">Realistic PBR</button>
+        <button data-style="illustrated">Illustrated</button>
+        <button data-backdrop="dark" class="active">Dark</button>
+        <button data-backdrop="light">Desert</button>
+      </div>
+
+      <div class="group-label">Locomotion</div>
+      <div class="row" id="clips-loco"></div>
+
+      <div class="group-label">Tasks</div>
+      <div class="row" id="clips-task"></div>
+
+      <div class="group-label">Deaths (5 Variants) & Ref</div>
+      <div class="row" id="clips-death"></div>
+
+      <div class="group-label">Camera</div>
+      <div class="row" id="views">
+        <button data-view="3/4" class="active">3/4</button>
+        <button data-view="front">Front</button>
+        <button data-view="right">Right</button>
+        <button data-view="back">Back</button>
+        <button data-view="left">Left</button>
+        <button data-view="top">Top</button>
+      </div>
+
+      <div class="group-label">Display</div>
+      <div class="row">
+        <button id="btn-ink">Ink: Off</button>
+        <button id="btn-spin">Turntable: Off</button>
+      </div>
+
+      <div class="shortcuts">Keys: [ / ] prev/next unit · P play · R style · I ink · Space turntable</div>
+    </div>
+
+    <div class="timeline" id="timeline">
+      <button id="btn-play" class="active" style="min-width:60px;">Pause</button>
+      <input id="scrubber" class="scrubber" type="range" min="0" max="1" step="0.001" value="0" />
+      <span id="time-readout" class="time-readout">0.00 / 0.96s</span>
+      <div class="speed-group" id="speeds">
+        <button data-speed="0.25">0.25×</button>
+        <button data-speed="0.5">0.5×</button>
+        <button data-speed="1" class="active">1×</button>
+        <button data-speed="1.5">1.5×</button>
+      </div>
+    </div>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+      import { buildRiggerB } from '/src/assets/rigger_b/build.ts';
+      import { RIGGER_B_CLIPS, evaluateRiggerBClip } from '/src/assets/rigger_b/animate.ts';
+
+      import { buildDartB } from '/src/assets/dart_b/build.ts';
+      import { DART_B_CLIPS, evaluateDartBClip } from '/src/assets/dart_b/animate.ts';
+
+      import { buildRampartB } from '/src/assets/rampart_b/build.ts';
+      import { RAMPART_B_CLIPS, evaluateRampartBClip } from '/src/assets/rampart_b/animate.ts';
+
+      import { buildPrismB } from '/src/assets/prism_b/build.ts';
+      import { PRISM_B_CLIPS, evaluatePrismBClip } from '/src/assets/prism_b/animate.ts';
+
+      import { buildBastionB } from '/src/assets/bastion_b/build.ts';
+      import { BASTION_B_CLIPS, evaluateBastionBClip } from '/src/assets/bastion_b/animate.ts';
+
+      import { buildWardenB } from '/src/assets/warden_b/build.ts';
+      import { WARDEN_B_CLIPS, evaluateWardenBClip } from '/src/assets/warden_b/animate.ts';
+
+      import { buildSkydroneB } from '/src/assets/skydrone_b/build.ts';
+      import { SKYDRONE_B_CLIPS, evaluateSkydroneBClip } from '/src/assets/skydrone_b/animate.ts';
+
+      const UNIT_DEFS = [
+        {
+          id: 'rigger_b',
+          label: 'Rigger B',
+          score: '84.4% avg',
+          role: 'Industrial hauler · Saw cutter, grapple claw & crystal rack',
+          camDist: 6.4,
+          targetY: 1.0,
+          clips: RIGGER_B_CLIPS,
+          build: buildRiggerB,
+          evaluate: evaluateRiggerBClip,
+          sawSpin: true,
+        },
+        {
+          id: 'dart_b',
+          label: 'Rifle Trooper B',
+          score: '75.1% avg',
+          role: 'Breach Doctrine scout · Pulse rifle, jump-pack & drum reload',
+          camDist: 6.6,
+          targetY: 1.05,
+          clips: DART_B_CLIPS,
+          build: buildDartB,
+          evaluate: evaluateDartBClip,
+        },
+        {
+          id: 'rampart_b',
+          label: 'Bulwark B',
+          score: '82.3% avg',
+          role: 'Heavy line trooper · Blast shield (L) & pile-bunker ram (R)',
+          camDist: 7.2,
+          targetY: 1.05,
+          clips: RAMPART_B_CLIPS,
+          build: buildRampartB,
+          evaluate: evaluateRampartBClip,
+        },
+        {
+          id: 'prism_b',
+          label: 'Railgun B',
+          score: '76.2% avg',
+          role: 'Long-range sniper · Twin-rail cannon (R) & Rail Core pack',
+          camDist: 7.6,
+          targetY: 1.15,
+          clips: PRISM_B_CLIPS,
+          build: buildPrismB,
+          evaluate: evaluatePrismBClip,
+        },
+        {
+          id: 'bastion_b',
+          label: 'Siege Mech B',
+          score: '82.6% avg',
+          role: 'Quadruped siege walker · Amber Geode Core & seismic rams',
+          camDist: 8.4,
+          targetY: 0.95,
+          clips: BASTION_B_CLIPS,
+          build: buildBastionB,
+          evaluate: evaluateBastionBClip,
+        },
+        {
+          id: 'warden_b',
+          label: 'Aegis Warden B',
+          score: '58.7% avg',
+          role: 'Ancient sentinel · Floating halo & twin crystalline lances',
+          camDist: 7.6,
+          targetY: 1.25,
+          clips: WARDEN_B_CLIPS,
+          build: buildWardenB,
+          evaluate: evaluateWardenBClip,
+        },
+        {
+          id: 'skydrone_b',
+          label: 'Sky Relay B',
+          score: '66.3% avg',
+          role: 'Airborne VTOL relay · Ducted nacelles, radar dish & aura pulse',
+          camDist: 7.0,
+          targetY: 1.05,
+          flying: true,
+          clips: SKYDRONE_B_CLIPS,
+          build: buildSkydroneB,
+          evaluate: evaluateSkydroneBClip,
+        },
+      ];
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      document.body.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#22262e');
+
+      function buildRealisticStudioEnv(r) {
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color('#1c2028');
+        const addPanel = (w, h, color, intensity, pos, look = [0, 0, 0]) => {
+          const m = new THREE.Mesh(
+            new THREE.PlaneGeometry(w, h),
+            new THREE.MeshBasicMaterial({
+              color: new THREE.Color(color).multiplyScalar(intensity),
+              side: THREE.DoubleSide,
+            }),
+          );
+          m.position.set(pos[0], pos[1], pos[2]);
+          m.lookAt(look[0], look[1], look[2]);
+          envScene.add(m);
+        };
+        addPanel(14, 10, '#fff7e8', 5.2, [0, 10, 1]);
+        addPanel(9, 7, '#ffdfb5', 4.6, [9, 4.5, 6]);
+        addPanel(8, 8, '#b8d4ff', 3.4, [-9, 4.0, 5]);
+        addPanel(10, 5, '#ffe8cc', 3.8, [-2, 4.5, -10]);
+        addPanel(20, 20, '#3a342e', 0.85, [0, -6, 0]);
+        const pmremLocal = new THREE.PMREMGenerator(r);
+        const tex = pmremLocal.fromScene(envScene, 0.035).texture;
+        pmremLocal.dispose();
+        return tex;
+      }
+
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envIllustrated = pmrem.fromScene(new RoomEnvironment(), 0.06).texture;
+      pmrem.dispose();
+      const envRealistic = buildRealisticStudioEnv(renderer);
+      scene.environment = envRealistic;
+      scene.environmentIntensity = 1.15;
+
+      const hemi = new THREE.HemisphereLight('#c8d6eb', '#3d3732', 0.58);
+      scene.add(hemi);
+
+      const key = new THREE.DirectionalLight('#fff2dc', 2.55);
+      key.position.set(3.2, 8.8, 4.4);
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.camera.near = 2;
+      key.shadow.camera.far = 20;
+      const sc = 3.8;
+      key.shadow.camera.left = -sc;
+      key.shadow.camera.right = sc;
+      key.shadow.camera.top = sc;
+      key.shadow.camera.bottom = -sc;
+      key.shadow.bias = -0.0008;
+      key.shadow.normalBias = 0.035;
+      key.shadow.radius = 4;
+      scene.add(key);
+
+      const fill = new THREE.DirectionalLight('#9ec2f2', 0.85);
+      fill.position.set(-5.0, 3.8, 3.5);
+      scene.add(fill);
+
+      const rim = new THREE.DirectionalLight('#ffe4bf', 1.55);
+      rim.position.set(-2.2, 4.8, -5.2);
+      scene.add(rim);
+
+      const plasmaLight = new THREE.PointLight('#ff9224', 1.6, 3.5, 2);
+      const visorLight = new THREE.PointLight('#38ecff', 0.85, 2.2, 2);
+      const explodeLight = new THREE.PointLight('#ff7722', 0, 8.5, 1.6);
+      explodeLight.position.set(0, 1.15, 0.25);
+      scene.add(plasmaLight, visorLight, explodeLight);
+
+      function makeContactTex(alpha = 0.42, rgb = '28,22,16') {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d');
+        const g = ctx.createRadialGradient(128, 128, 12, 128, 128, 118);
+        g.addColorStop(0, `rgba(${rgb},${alpha})`);
+        g.addColorStop(0.55, `rgba(${rgb},${alpha * 0.42})`);
+        g.addColorStop(1, `rgba(${rgb},0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 256, 256);
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return t;
+      }
+
+      function makeTreadmillTex(lineRgba = 'rgba(220,210,192,0.22)') {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, 256, 256);
+        ctx.strokeStyle = lineRgba;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(256, 0);
+        ctx.moveTo(0, 0); ctx.lineTo(0, 256);
+        ctx.stroke();
+        ctx.strokeStyle = lineRgba.replace(/0\.22/, '0.09');
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 128); ctx.lineTo(256, 128);
+        ctx.moveTo(128, 0); ctx.lineTo(128, 256);
+        ctx.stroke();
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping;
+        t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(12, 12);
+        t.anisotropy = 4;
+        return t;
+      }
+
+      const treadmillTex = makeTreadmillTex();
+      const treadmillMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(10.0, 10.0),
+        new THREE.MeshBasicMaterial({
+          map: treadmillTex,
+          transparent: true,
+          depthWrite: false,
+          alphaMap: makeContactTex(1.0, '255,255,255'),
+        }),
+      );
+      treadmillMesh.rotation.x = -Math.PI / 2;
+      treadmillMesh.position.y = 0.001;
+      scene.add(treadmillMesh);
+
+      const studioFloor = new THREE.Mesh(
+        new THREE.CircleGeometry(7.8, 64),
+        new THREE.MeshBasicMaterial({ map: makeContactTex(0.55, '96,104,118'), transparent: true, depthWrite: false }),
+      );
+      studioFloor.rotation.x = -Math.PI / 2;
+      studioFloor.position.y = -0.002;
+      scene.add(studioFloor);
+
+      const contactDisc = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 2.8),
+        new THREE.MeshBasicMaterial({ map: makeContactTex(0.42, '10,12,16'), transparent: true, depthWrite: false }),
+      );
+      contactDisc.rotation.x = -Math.PI / 2;
+      contactDisc.position.set(0, 0.002, 0.04);
+      scene.add(contactDisc);
+
+      const shadowCatcher = new THREE.Mesh(
+        new THREE.CircleGeometry(6.5, 64),
+        new THREE.ShadowMaterial({ opacity: 0.28, depthWrite: false }),
+      );
+      shadowCatcher.rotation.x = -Math.PI / 2;
+      shadowCatcher.position.y = 0;
+      shadowCatcher.receiveShadow = true;
+      scene.add(shadowCatcher);
+
+      const shadowPlanes = [treadmillMesh, studioFloor, contactDisc, shadowCatcher];
+
+      const camera = new THREE.PerspectiveCamera(28, window.innerWidth / window.innerHeight, 0.1, 60);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.minDistance = 2.2;
+      controls.maxDistance = 18;
+      controls.autoRotateSpeed = 1.4;
+
+      const rigCache = new Map();
+      function getRig(def, style) {
+        const keyStr = `${def.id}:${style}`;
+        if (!rigCache.has(keyStr)) {
+          rigCache.set(keyStr, def.build({ style }));
+        }
+        return rigCache.get(keyStr);
+      }
+
+      let currentUnitIdx = 0;
+      let currentDef = UNIT_DEFS[0];
+      let currentStyle = 'realistic';
+      let currentBackdrop = 'dark';
+      let currentView = '3/4';
+      let currentClipName = 'idle';
+      let currentClip = currentDef.clips[1];
+      let clipTime = 0;
+      let playing = true;
+      let speed = 1;
+      let sawAngle = 0;
+      let treadmillOffset = 0;
+      let inkEnabled = false;
+      let rig = getRig(currentDef, currentStyle);
+      scene.add(rig.root);
+
+      // Populate top unit selector
+      const unitBar = document.getElementById('unit-bar');
+      UNIT_DEFS.forEach((def, idx) => {
+        const btn = document.createElement('button');
+        btn.dataset.unit = def.id;
+        btn.textContent = def.label;
+        if (idx === 0) btn.classList.add('active');
+        btn.addEventListener('click', () => selectUnit(idx));
+        unitBar.appendChild(btn);
+      });
+
+      const unitTitle = document.getElementById('unit-title');
+      const unitScore = document.getElementById('unit-score');
+      const unitRole = document.getElementById('unit-role');
+      const locoRow = document.getElementById('clips-loco');
+      const taskRow = document.getElementById('clips-task');
+      const deathRow = document.getElementById('clips-death');
+      const scrubber = document.getElementById('scrubber');
+      const timeReadout = document.getElementById('time-readout');
+      const btnPlay = document.getElementById('btn-play');
+      const btnInk = document.getElementById('btn-ink');
+      const btnSpin = document.getElementById('btn-spin');
+
+      function applyView(name) {
+        currentView = name;
+        const d = currentDef.camDist;
+        const ty = currentDef.targetY;
+        if (name === 'front') camera.position.set(0, ty + 0.25, d);
+        else if (name === 'right') camera.position.set(-d, ty + 0.25, 0);
+        else if (name === 'back') camera.position.set(0, ty + 0.25, -d);
+        else if (name === 'left') camera.position.set(d, ty + 0.25, 0);
+        else if (name === 'top') camera.position.set(0, d * 1.05, d * 0.34);
+        else camera.position.set(d * 0.65, ty + 0.85, d * 0.72);
+        controls.target.set(0, ty, 0);
+        controls.update();
+        document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+      }
+
+      function rebuildClipButtons() {
+        locoRow.innerHTML = '';
+        taskRow.innerHTML = '';
+        deathRow.innerHTML = '';
+        for (const meta of currentDef.clips) {
+          const btn = document.createElement('button');
+          btn.dataset.clip = meta.name;
+          btn.textContent = meta.label;
+          if (meta.category === 'death') btn.classList.add('death-btn');
+          if (meta.name === currentClipName) btn.classList.add('active');
+          btn.addEventListener('click', () => selectClip(meta.name));
+          if (meta.category === 'locomotion') locoRow.appendChild(btn);
+          else if (meta.category === 'task') taskRow.appendChild(btn);
+          else deathRow.appendChild(btn);
+        }
+      }
+
+      function setPlaying(on) {
+        playing = on;
+        btnPlay.textContent = on ? 'Pause' : 'Play';
+        btnPlay.classList.toggle('active', on);
+      }
+
+      function selectClip(name) {
+        currentClipName = name;
+        currentClip = currentDef.clips.find((c) => c.name === name) || currentDef.clips[0];
+        clipTime = 0;
+        setPlaying(true);
+        document.querySelectorAll('[data-clip]').forEach((b) => b.classList.toggle('active', b.dataset.clip === name));
+        stepEvaluation(0);
+      }
+
+      function selectUnit(idx) {
+        scene.remove(rig.root);
+        currentUnitIdx = (idx + UNIT_DEFS.length) % UNIT_DEFS.length;
+        currentDef = UNIT_DEFS[currentUnitIdx];
+        rig = getRig(currentDef, currentStyle);
+        scene.add(rig.root);
+        unitTitle.textContent = currentDef.label;
+        unitScore.textContent = currentDef.score;
+        unitRole.textContent = currentDef.role;
+        document.querySelectorAll('#unit-bar button').forEach((b) => b.classList.toggle('active', b.dataset.unit === currentDef.id));
+
+        const defaultClip = currentDef.clips.find((c) => c.name === 'walk') || currentDef.clips.find((c) => c.name === 'idle') || currentDef.clips[0];
+        currentClipName = defaultClip.name;
+        currentClip = defaultClip;
+        clipTime = 0;
+        rebuildClipButtons();
+        applyView(currentView);
+        setPlaying(true);
+        stepEvaluation(0);
+      }
+
+      const _lightPos = new THREE.Vector3();
+      const _turnBox = new THREE.Box3();
+
+      function stepEvaluation(dt) {
+        const fx = currentDef.evaluate(rig, currentClipName, clipTime);
+        const toolRate = fx.sawRpm ?? fx.toolRpm ?? 0;
+        if (currentDef.sawSpin && rig.joints?.sawWheel) {
+          sawAngle -= dt * 3.8 * toolRate;
+          rig.joints.sawWheel.rotation.z = sawAngle;
+        }
+        if (currentClip.groundSpeed > 0 && playing) {
+          treadmillOffset += currentClip.groundSpeed * dt;
+        }
+        treadmillTex.offset.y = (treadmillOffset / 10.0) * 12;
+
+        let floorY = 0;
+        if (currentClipName === 'turnaround' && !currentDef.flying) {
+          rig.root.updateMatrixWorld(true);
+          _turnBox.setFromObject(rig.root);
+          if (Math.abs(_turnBox.min.y) > 0.02) floorY = _turnBox.min.y;
+        }
+        studioFloor.position.y = floorY - 0.002;
+        shadowCatcher.position.y = floorY;
+        treadmillMesh.position.y = floorY + 0.001;
+        contactDisc.position.set(0, floorY + 0.002, 0.04);
+        contactDisc.visible = currentClip.category !== 'death';
+
+        if (currentStyle === 'realistic') {
+          plasmaLight.visible = (fx.muzzleGlow ?? 0) > 0.05;
+          visorLight.visible = (fx.visorGlow ?? 0) > 0.08;
+          explodeLight.visible = (fx.explodeFlash ?? 0) > 0.05;
+          rig.root.updateMatrixWorld(true);
+          rig.attachments.muzzle.getWorldPosition(_lightPos);
+          plasmaLight.position.copy(_lightPos);
+          plasmaLight.intensity = (fx.muzzleGlow ?? 0) * 1.9;
+          const headObj = rig.joints?.head || rig.joints?.hull || rig.root;
+          headObj.getWorldPosition(_lightPos);
+          visorLight.position.copy(_lightPos).add(new THREE.Vector3(0, 0.04, 0.35));
+          visorLight.intensity = (fx.visorGlow ?? 0) * 0.85;
+          explodeLight.intensity = (fx.explodeFlash ?? 0) * 6.5;
+        } else {
+          plasmaLight.visible = false;
+          visorLight.visible = false;
+          explodeLight.visible = false;
+        }
+
+        const dur = currentClip.duration || 1;
+        scrubber.value = String(Math.max(0, Math.min(1, clipTime / dur)));
+        timeReadout.textContent = `${clipTime.toFixed(2)} / ${dur.toFixed(2)}s`;
+      }
+
+      function applyEnvironment() {
+        if (currentStyle === 'realistic') {
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = currentBackdrop === 'dark' ? 1.12 : 1.02;
+          scene.environment = envRealistic;
+          scene.environmentIntensity = currentBackdrop === 'dark' ? 1.15 : 0.95;
+          const bgHex = currentBackdrop === 'dark' ? '#22262e' : '#ddd4c3';
+          scene.background = new THREE.Color(bgHex);
+          document.body.style.background = bgHex;
+          studioFloor.visible = currentBackdrop === 'dark';
+          shadowCatcher.material.opacity = currentBackdrop === 'dark' ? 0.28 : 0.14;
+          hemi.color.set(currentBackdrop === 'dark' ? '#c8d6eb' : '#fff5e4');
+          hemi.groundColor.set(currentBackdrop === 'dark' ? '#3d3732' : '#9c8a72');
+          hemi.intensity = currentBackdrop === 'dark' ? 0.58 : 0.85;
+          key.color.set('#fff2dc');
+          key.position.set(3.2, 8.8, 4.4);
+          key.intensity = currentBackdrop === 'dark' ? 2.55 : 2.25;
+          fill.color.set('#9ec2f2');
+          fill.intensity = currentBackdrop === 'dark' ? 0.85 : 0.72;
+          rim.color.set('#ffe4bf');
+          rim.intensity = currentBackdrop === 'dark' ? 1.55 : 0.95;
+        } else {
+          renderer.toneMapping = THREE.NeutralToneMapping;
+          renderer.toneMappingExposure = 1.06;
+          scene.environment = envIllustrated;
+          scene.environmentIntensity = 0.85;
+          scene.background = new THREE.Color('#dedad0');
+          document.body.style.background = '#dedad0';
+          studioFloor.visible = false;
+          shadowCatcher.material.opacity = 0.06;
+          hemi.color.set('#faf5ea');
+          hemi.groundColor.set('#a89e8e');
+          hemi.intensity = 1.28;
+          key.color.set('#fff6e6');
+          key.position.set(1.0, 9.2, 2.0);
+          key.intensity = 1.22;
+          fill.color.set('#dde6f2');
+          fill.intensity = 0.9;
+          rim.color.set('#f8ead4');
+          rim.intensity = 0.78;
+        }
+      }
+
+      // Live Sobel depth + normal ink post-process
+      const size = new THREE.Vector2();
+      renderer.getDrawingBufferSize(size);
+      const rtW = Math.max(1, size.x);
+      const rtH = Math.max(1, size.y);
+      const colorRT = new THREE.WebGLRenderTarget(rtW, rtH, { type: THREE.UnsignedByteType, samples: 0 });
+      const normalRT = new THREE.WebGLRenderTarget(rtW, rtH, { type: THREE.UnsignedByteType });
+      normalRT.depthTexture = new THREE.DepthTexture(rtW, rtH);
+      normalRT.depthTexture.type = THREE.UnsignedIntType;
+      const normalMat = new THREE.MeshNormalMaterial();
+      const flatCrystalNormalMat = new THREE.MeshBasicMaterial({ color: '#8080ff' });
+      const savedMats = new Map();
+      const savedVis = new Map();
+
+      const postScene = new THREE.Scene();
+      const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const postMat = new THREE.ShaderMaterial({
+        uniforms: {
+          tColor: { value: colorRT.texture },
+          tNormal: { value: normalRT.texture },
+          tDepth: { value: normalRT.depthTexture },
+          res: { value: new THREE.Vector2(rtW, rtH) },
+          near: { value: camera.near },
+          far: { value: camera.far },
+          inkColor: { value: new THREE.Color('#2a221c') },
+        },
+        vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+        fragmentShader: `
+          #include <packing>
+          uniform sampler2D tColor; uniform sampler2D tNormal; uniform sampler2D tDepth;
+          uniform vec2 res; uniform float near; uniform float far; uniform vec3 inkColor;
+          varying vec2 vUv;
+          float linDepth(vec2 uv) {
+            return viewZToOrthographicDepth(perspectiveDepthToViewZ(texture2D(tDepth, uv).x, near, far), near, far);
+          }
+          void main() {
+            float scale = clamp(min(res.x, res.y) / 960.0, 0.85, 1.6);
+            vec2 px = (1.15 * scale) / res;
+            vec3 base = texture2D(tColor, vUv).rgb;
+            float dC = linDepth(vUv);
+            float dL = linDepth(vUv - vec2(px.x, 0.0));
+            float dR = linDepth(vUv + vec2(px.x, 0.0));
+            float dU = linDepth(vUv + vec2(0.0, px.y));
+            float dD = linDepth(vUv - vec2(0.0, px.y));
+            float sil = smoothstep(0.0085, 0.022, abs(dL - dR) + abs(dU - dD));
+            vec3 nL = texture2D(tNormal, vUv - vec2(px.x * 0.8, 0.0)).rgb;
+            vec3 nR = texture2D(tNormal, vUv + vec2(px.x * 0.8, 0.0)).rgb;
+            vec3 nU = texture2D(tNormal, vUv + vec2(0.0, px.y * 0.8)).rgb;
+            vec3 nD = texture2D(tNormal, vUv - vec2(0.0, px.y * 0.8)).rgb;
+            float crease = smoothstep(0.42, 0.95, length(nL - nR) + length(nU - nD)) * 0.56;
+            float fg = step(dC, 0.88);
+            gl_FragColor = vec4(mix(base, inkColor, clamp(max(sil, crease) * fg, 0.0, 0.88)), 1.0);
+          }
+        `,
+      });
+      postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+
+      window.addEventListener('resize', () => {
+        const w = Math.max(1, window.innerWidth);
+        const h = Math.max(1, window.innerHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h);
+        renderer.getDrawingBufferSize(size);
+        colorRT.setSize(Math.max(1, size.x), Math.max(1, size.y));
+        normalRT.setSize(Math.max(1, size.x), Math.max(1, size.y));
+        postMat.uniforms.res.value.set(Math.max(1, size.x), Math.max(1, size.y));
+      });
+
+      function setInk(on) {
+        inkEnabled = on;
+        btnInk.textContent = `Ink: ${on ? 'On' : 'Off'}`;
+        btnInk.classList.toggle('active', on);
+      }
+      function setTurntable(on) {
+        controls.autoRotate = on;
+        btnSpin.textContent = `Turntable: ${on ? 'On' : 'Off'}`;
+        btnSpin.classList.toggle('active', on);
+      }
+      function applyStyle(style) {
+        scene.remove(rig.root);
+        currentStyle = style;
+        rig = getRig(currentDef, style);
+        scene.add(rig.root);
+        document.querySelectorAll('[data-style]').forEach((b) => b.classList.toggle('active', b.dataset.style === style));
+        applyEnvironment();
+        setInk(style === 'illustrated');
+        stepEvaluation(0);
+      }
+      function applyBackdrop(bd) {
+        currentBackdrop = bd;
+        document.querySelectorAll('[data-backdrop]').forEach((b) => b.classList.toggle('active', b.dataset.backdrop === bd));
+        if (currentStyle === 'realistic') applyEnvironment();
+      }
+
+      btnPlay.addEventListener('click', () => {
+        if (!currentClip.loop && clipTime >= currentClip.duration - 0.001) clipTime = 0;
+        setPlaying(!playing);
+      });
+      scrubber.addEventListener('input', () => {
+        setPlaying(false);
+        clipTime = Number(scrubber.value) * (currentClip.duration || 1);
+        stepEvaluation(0);
+      });
+      document.querySelectorAll('#speeds button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          speed = Number(btn.dataset.speed);
+          document.querySelectorAll('#speeds button').forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+      btnInk.addEventListener('click', () => setInk(!inkEnabled));
+      btnSpin.addEventListener('click', () => setTurntable(!controls.autoRotate));
+      document.querySelectorAll('[data-style]').forEach((b) => b.addEventListener('click', () => applyStyle(b.dataset.style)));
+      document.querySelectorAll('[data-backdrop]').forEach((b) => b.addEventListener('click', () => applyBackdrop(b.dataset.backdrop)));
+      document.querySelectorAll('#views button').forEach((b) => b.addEventListener('click', () => applyView(b.dataset.view)));
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        if (e.key === '[') selectUnit(currentUnitIdx - 1);
+        else if (e.key === ']') selectUnit(currentUnitIdx + 1);
+        else if (e.key === 'p' || e.key === 'P') btnPlay.click();
+        else if (e.key === ' ') { e.preventDefault(); setTurntable(!controls.autoRotate); }
+        else if (e.key === 'i' || e.key === 'I') setInk(!inkEnabled);
+        else if (e.key === 'r' || e.key === 'R') applyStyle(currentStyle === 'realistic' ? 'illustrated' : 'realistic');
+      });
+
+      function renderFrame() {
+        treadmillMesh.visible = currentClip.groundSpeed > 0;
+        if (!inkEnabled) {
+          renderer.setRenderTarget(null);
+          renderer.render(scene, camera);
+          return;
+        }
+        renderer.setRenderTarget(colorRT);
+        renderer.render(scene, camera);
+
+        const prevPlanes = shadowPlanes.map((p) => p.visible);
+        for (const p of shadowPlanes) p.visible = false;
+        const prevBg = scene.background;
+        scene.background = new THREE.Color('#8080ff');
+        savedMats.clear();
+        savedVis.clear();
+        rig.root.traverse((obj) => {
+          if (obj.isMesh) {
+            if (obj.userData.noInk) {
+              savedVis.set(obj, obj.visible);
+              obj.visible = false;
+            } else {
+              savedMats.set(obj, obj.material);
+              obj.material = obj.userData.isCrystal ? flatCrystalNormalMat : normalMat;
+            }
+          }
+        });
+        renderer.setRenderTarget(normalRT);
+        renderer.render(scene, camera);
+        for (const [obj, mat] of savedMats) obj.material = mat;
+        for (const [obj, vis] of savedVis) obj.visible = vis;
+        scene.background = prevBg;
+        shadowPlanes.forEach((p, idx) => { p.visible = prevPlanes[idx]; });
+        treadmillMesh.visible = currentClip.groundSpeed > 0;
+
+        renderer.setRenderTarget(null);
+        renderer.render(postScene, postCam);
+      }
+
+      applyEnvironment();
+      selectUnit(0);
+
+      let last = performance.now();
+      function tick(now) {
+        const rawDt = Math.min((now - last) / 1000, 0.08);
+        last = now;
+        const dt = playing ? rawDt * speed : 0;
+        if (playing) {
+          clipTime += dt;
+          if (currentClip.loop) clipTime %= currentClip.duration || 1;
+          else if (clipTime >= currentClip.duration) { clipTime = currentClip.duration; setPlaying(false); }
+        }
+        stepEvaluation(dt);
+        controls.update();
+        renderFrame();
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>

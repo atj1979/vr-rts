@@ -117,6 +117,6 @@ export function weaponVoice(kind: string, skin: FactionSkin): WeaponVoice {
   if (skin === 'aegis') return kind === 'bastion' ? 'siege' : 'crystal';
   if (kind === 'prism') return 'rail';
   if (kind === 'bastion') return 'siege';
-  if (kind === 'rampart') return 'melee';
+  if (kind === 'rampart' || kind === 'courier') return 'melee';
   return 'ballistic';
 }

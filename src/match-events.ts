@@ -75,45 +75,192 @@ export function drainMatchEvents(ctx: MatchEventContext): number {
         const skin = event.kind === 'warden' ? 'aegis' : skinForOwner(event.owner, sim.rival, sim.playerFaction);
         const voice = weaponVoice(event.kind, skin);
         const tracer = tracerColor(skin, voice);
-        if (event.kind === 'prism') {
-          view.addBeam(event.x, event.z, event.tx, event.tz, event.owner, !!event.secondary, skin);
-          view.addWave(event.tx, event.tz, event.secondary ? 0.45 : 0.72, tracer, 0.26);
-          view.addBurst(event.tx, event.tz, event.secondary ? 4 : 8, tracer, 2.2, 0.55);
+        const pts = view.getAttackPoints(
+          event.unitId,
+          event.targetId,
+          event.kind,
+          event.x,
+          event.z,
+          event.tx,
+          event.tz,
+        );
+        const [px, py, pz] = pts.primary;
+        const [tx, ty, tz] = pts.target;
+
+        if (event.kind === 'courier') {
+          // Rigger B — rotary plasma saw-cutter: short fiery plasma cutting arc + metal spark shower
+          const sawColor = event.focused ? '#ffe066' : '#ff9c38';
+          view.addMuzzle(px, pz, '#ffae3b', { yOverride: py, scale: 0.95, groundRing: false });
+          view.addBeam(px, pz, tx, tz, event.owner, false, skin, {
+            sy: py,
+            ty,
+            colorOverride: sawColor,
+            thickScale: 0.55,
+            maxLife: 0.13,
+          });
+          view.addWave(tx, tz, 0.38, sawColor, 0.18);
+          view.addBurst(tx, tz, 7, '#ffc254', 2.4, 0.42);
+          view.addBurst(tx, tz, 4, '#fff2c4', 2.0, 0.28);
+          sfx.shot(ctx.cueAt(tx, tz), 'melee');
+          if (event.owner === 0) ctx.feel('hit');
+        } else if (event.kind === 'dart') {
+          // Rifle Trooper B — pulse rifle: crisp 3-round staggered tracer volley from barrel tip
+          const kiln = sim.kilnOf(event.owner);
+          const ox = tz - pz;
+          const oz = -(tx - px);
+          const oLen = Math.hypot(ox, oz) || 1;
+          const rx = (ox / oLen) * 0.08;
+          const rz = (oz / oLen) * 0.08;
+          view.addMuzzle(px, pz, tracer, { yOverride: py, scale: 0.9, groundRing: false });
+          view.addBolt(px, pz, tx, tz, event.owner, !!event.focused, kiln, skin, {
+            sy: py,
+            ty,
+            maxLife: 0.18,
+          });
+          view.addBolt(px + rx, pz + rz, tx + rx * 0.6, tz + rz * 0.6, event.owner, !!event.focused, kiln, skin, {
+            sy: py + 0.03,
+            ty,
+            thickScale: 0.72,
+            maxLife: 0.23,
+          });
+          view.addBurst(tx, tz, 6, tracer, 2.4, 0.38);
+          if (event.focused) view.addWave(tx, tz, 0.44, '#ffe066', 0.18);
+          sfx.shot(ctx.cueAt(tx, tz), voice);
+          if (event.owner === 0) ctx.feel('hit');
+        } else if (event.kind === 'rampart') {
+          // Bulwark B — right-arm pneumatic pile-bunker ram: fiery blast + short kinetic streak + shockwaves
+          const ramColor = event.focused ? '#ffe066' : '#ff9838';
+          view.addMuzzle(px, pz, ramColor, { yOverride: py, scale: 1.25, groundRing: false });
+          view.addBeam(px, pz, tx, tz, event.owner, false, skin, {
+            sy: py,
+            ty,
+            colorOverride: '#ffbe5c',
+            thickScale: 0.9,
+            maxLife: 0.12,
+          });
+          view.addWave(tx, tz, 0.95, ramColor, 0.26);
+          view.addWave(tx, tz, 0.45, '#fff4dc', 0.16);
+          view.addBurst(tx, tz, 9, ramColor, 2.6, 0.55);
+          sfx.shot(ctx.cueAt(tx, tz), 'melee');
+          if (event.owner === 0) ctx.feel('hit');
+        } else if (event.kind === 'prism') {
+          // Railgun B — twin-rail violet plasma lance (defensive spire turret keeps its own tracer color)
+          const isRailgunUnit = event.unitId !== undefined;
+          const beamColor =
+            isRailgunUnit && skin !== 'varn'
+              ? event.secondary
+                ? '#f0dcff'
+                : '#c98cff'
+              : tracer;
+          const muzzleColor = isRailgunUnit && skin !== 'varn' ? '#e2b8ff' : tracer;
+          view.addBeam(
+            event.secondary ? event.x : px,
+            event.secondary ? event.z : pz,
+            tx,
+            tz,
+            event.owner,
+            !!event.secondary,
+            skin,
+            {
+              sy: event.secondary ? undefined : py,
+              ty,
+              colorOverride: beamColor,
+              thickScale: event.secondary ? 0.85 : 1.15,
+            },
+          );
+          view.addWave(tx, tz, event.secondary ? 0.48 : 0.78, beamColor, 0.26);
+          view.addBurst(tx, tz, event.secondary ? 5 : 10, beamColor, 2.4, 0.58);
           if (!event.secondary) {
-            view.addMuzzle(event.x, event.z, tracer);
-            sfx.shot(ctx.cueAt(event.tx, event.tz), voice);
+            view.addMuzzle(px, pz, muzzleColor, { yOverride: py, scale: 1.15, groundRing: false });
+            sfx.shot(ctx.cueAt(tx, tz), 'rail');
           }
         } else if (event.kind === 'warden') {
-          view.addBeam(event.x - 0.14, event.z, event.tx, event.tz, event.owner, false, 'aegis');
-          view.addBeam(event.x + 0.14, event.z, event.tx, event.tz, event.owner, true, 'aegis');
-          view.addWave(event.tx, event.tz, 0.78, tracer, 0.28);
-          view.addBurst(event.tx, event.tz, 8, '#f0c56a', 2.4, 0.6);
-          view.addMuzzle(event.x, event.z, tracer);
-          sfx.shot(ctx.cueAt(event.tx, event.tz), 'crystal');
+          // Aegis Warden B — twin emerald-jade crystalline forearm lances
+          const left = pts.left ?? [px - 0.14, py, pz];
+          const right = pts.right ?? [px + 0.14, py, pz];
+          const jadePrimary = event.focused ? '#ffe89c' : '#52f5a6';
+          const jadeAlt = '#b8ffe0';
+          view.addMuzzle(left[0], left[2], jadePrimary, { yOverride: left[1], scale: 0.9, groundRing: false });
+          view.addMuzzle(right[0], right[2], jadeAlt, { yOverride: right[1], scale: 0.9, groundRing: false });
+          view.addBeam(left[0], left[2], tx, tz, event.owner, false, 'aegis', {
+            sy: left[1],
+            ty,
+            colorOverride: jadePrimary,
+            thickScale: 0.95,
+          });
+          view.addBeam(right[0], right[2], tx, tz, event.owner, true, 'aegis', {
+            sy: right[1],
+            ty,
+            colorOverride: jadeAlt,
+            thickScale: 0.8,
+          });
+          view.addWave(tx, tz, 0.8, jadePrimary, 0.28);
+          view.addBurst(tx, tz, 9, '#6effb8', 2.5, 0.62);
+          sfx.shot(ctx.cueAt(tx, tz), 'crystal');
           if (event.owner === 0) ctx.feel('hit');
         } else if (event.kind === 'bastion') {
-          const slamColor = event.focused ? '#ffe066' : tracer;
-          view.addWave(event.tx, event.tz, 1.95, slamColor, 0.4);
-          view.addWave(event.tx, event.tz, 0.78, '#ffffff', 0.22);
-          view.addScar(event.tx, event.tz, 1.5, '#241a18', 130);
-          view.addBurst(event.tx, event.tz, 14, slamColor, 3.1, 0.95);
-          sfx.shot(ctx.cueAt(event.tx, event.tz), voice);
-        } else if (event.kind === 'rampart') {
-          view.addWave(event.tx, event.tz, 0.86, event.focused ? '#ffe066' : tracer, 0.24);
-          view.addBurst(event.tx, event.tz, 6, tracer, 2.1, 0.45);
-          sfx.shot(ctx.cueAt(event.tx, event.tz), voice);
+          // Siege Mech B — dual underslung demolition rams/cannons + amber geode core shockwave
+          const left = pts.left ?? [px - 0.16, py, pz];
+          const right = pts.right ?? [px + 0.16, py, pz];
+          const slamColor = event.focused ? '#ffe066' : '#ffb84d';
+          view.addMuzzle(left[0], left[2], slamColor, { yOverride: left[1], scale: 1.2, groundRing: false });
+          view.addMuzzle(right[0], right[2], slamColor, { yOverride: right[1], scale: 1.2, groundRing: false });
+          view.addBolt(left[0], left[2], tx, tz, event.owner, !!event.focused, null, skin, {
+            sy: left[1],
+            ty,
+            colorOverride: '#ffb84d',
+            thickScale: 1.45,
+            maxLife: 0.19,
+          });
+          view.addBolt(right[0], right[2], tx, tz, event.owner, !!event.focused, null, skin, {
+            sy: right[1],
+            ty,
+            colorOverride: '#ffe08a',
+            thickScale: 1.45,
+            maxLife: 0.22,
+          });
+          view.addWave(tx, tz, 2.05, slamColor, 0.42);
+          view.addWave(tx, tz, 0.85, '#fff6dc', 0.24);
+          view.addScar(tx, tz, 1.5, '#241a18', 130);
+          view.addBurst(tx, tz, 16, slamColor, 3.2, 0.95);
+          view.addSmoke(tx, tz, 3, '#2b2422', 0.85);
+          sfx.shot(ctx.cueAt(tx, tz), 'siege');
+        } else if (event.kind === 'skydrone') {
+          // Sky Relay B — airborne twin-barrel belly pulse turret diving 3D cyan bolts
+          const left = pts.left ?? [px - 0.06, py, pz];
+          const right = pts.right ?? [px + 0.06, py, pz];
+          const pulseColor = event.focused ? '#ffe066' : '#63f0e4';
+          view.addMuzzle(left[0], left[2], pulseColor, { yOverride: left[1], scale: 0.72, groundRing: false });
+          view.addMuzzle(right[0], right[2], '#c8fff8', { yOverride: right[1], scale: 0.72, groundRing: false });
+          view.addBolt(left[0], left[2], tx, tz, event.owner, !!event.focused, null, skin, {
+            sy: left[1],
+            ty,
+            colorOverride: pulseColor,
+            thickScale: 0.85,
+            maxLife: 0.18,
+          });
+          view.addBolt(right[0], right[2], tx, tz, event.owner, !!event.focused, null, skin, {
+            sy: right[1],
+            ty,
+            colorOverride: '#c8fff8',
+            thickScale: 0.78,
+            maxLife: 0.23,
+          });
+          view.addBurst(tx, tz, 6, pulseColor, 2.2, 0.42);
+          if (event.focused) view.addWave(tx, tz, 0.44, '#ffe066', 0.18);
+          sfx.shot(ctx.cueAt(tx, tz), 'ballistic');
           if (event.owner === 0) ctx.feel('hit');
         } else {
           const kiln = sim.kilnOf(event.owner);
           if (event.ranged) {
-            view.addBolt(event.x, event.z, event.tx, event.tz, event.owner, !!event.focused, kiln, skin);
-            view.addMuzzle(event.x, event.z, tracer);
-            view.addBurst(event.tx, event.tz, 5, tracer, 2.4, 0.4);
+            view.addBolt(px, pz, tx, tz, event.owner, !!event.focused, kiln, skin, { sy: py, ty });
+            view.addMuzzle(px, pz, tracer, { yOverride: py, groundRing: false });
+            view.addBurst(tx, tz, 5, tracer, 2.4, 0.4);
           } else {
-            view.addBurst(event.tx, event.tz, 4, tracer, 1.6, 0.35);
+            view.addBurst(tx, tz, 4, tracer, 1.6, 0.35);
           }
-          if (event.focused) view.addWave(event.tx, event.tz, 0.44, '#ffe066', 0.18);
-          sfx.shot(ctx.cueAt(event.tx, event.tz), voice);
+          if (event.focused) view.addWave(tx, tz, 0.44, '#ffe066', 0.18);
+          sfx.shot(ctx.cueAt(tx, tz), voice);
           if (event.owner === 0) ctx.feel('hit');
         }
       }
