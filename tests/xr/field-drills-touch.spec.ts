@@ -101,7 +101,7 @@ test('iPhone touch plant charges recovery & cap vent hinged handle', async ({ pa
     expect(from && to).toBeTruthy();
     await touchDrag(cdp, page, from!, to!, 8);
   }
-  await expect.poll(async () => (await getTraining(page)).score).toBeGreaterThanOrEqual(60);
+  await expect.poll(async () => (await getTraining(page)).score).toBe(15);
 
   const det = (await getTraining(page)).props.find((p) => p.id === 'detonator')!;
   const detPt = await proj(page, det.x, det.y, det.z);

@@ -193,9 +193,11 @@ test('iPhone: no WebXR, touch select, command, pan, pinch, twist, box select', a
     originY += (midY - originY) * 0.35;
   }
   await expectOnCanvas(page, [originX, originY]);
-  // Hold first, then move.
+  // Hold first (wait both wall time and >= 4 frames so armLong fires on slow CI runners), then move.
   await finger.down([originX, originY]);
   await pause(600);
+  await frames(page, 4);
+  await pause(120);
   for (let i = 1; i <= 8; i++) { await finger.move([originX + ((maxX - originX) * i) / 8, originY + ((maxY - originY) * i) / 8]); await pause(30); }
   await frames(page, 2);
   await expect(page.locator('#marquee')).toBeVisible();
