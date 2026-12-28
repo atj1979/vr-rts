@@ -9,16 +9,10 @@ import {
   type StructureAssetKind,
 } from './approved.ts';
 import { ARMORY_VERSIONS, buildArmory } from './armory/build.ts';
-import { BASTION_VERSIONS, buildBastion } from './bastion/build.ts';
-import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
-import { buildDart, DART_VERSIONS } from './dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from './foundry/build.ts';
-import { buildPrism, PRISM_VERSIONS } from './prism/build.ts';
-import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
 import { SPIRE_VERSIONS, buildSpire } from './spire/build.ts';
-import { buildWarden, WARDEN_VERSIONS } from './warden/build.ts';
-import { buildSkydrone, SKYDRONE_VERSIONS } from './skydrone/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
+import { buildForgeGameUnit } from './forge-bridge.ts';
 import {
   BEETLE_VERSIONS,
   BLOOM_VERSIONS,
@@ -29,17 +23,19 @@ import {
 } from './flora/build.ts';
 import type { AssetStats, BuiltModel } from './rigkit.ts';
 
+const FORGE_VERSIONS: readonly string[] = ['forge-b'];
+
 export const UNIT_RIGS: Record<
   RiggedUnitKind,
   { versions: readonly string[]; build: (version: string) => BuiltModel }
 > = {
-  courier: { versions: COURIER_VERSIONS, build: buildCourier },
-  dart: { versions: DART_VERSIONS, build: buildDart },
-  rampart: { versions: RAMPART_VERSIONS, build: buildRampart },
-  prism: { versions: PRISM_VERSIONS, build: buildPrism },
-  bastion: { versions: BASTION_VERSIONS, build: buildBastion },
-  warden: { versions: WARDEN_VERSIONS, build: buildWarden },
-  skydrone: { versions: SKYDRONE_VERSIONS, build: buildSkydrone },
+  courier: { versions: FORGE_VERSIONS, build: () => buildForgeGameUnit('courier').model },
+  dart: { versions: FORGE_VERSIONS, build: () => buildForgeGameUnit('dart').model },
+  rampart: { versions: FORGE_VERSIONS, build: () => buildForgeGameUnit('rampart').model },
+  prism: { versions: FORGE_VERSIONS, build: () => buildForgeGameUnit('prism').model },
+  bastion: { versions: FORGE_VERSIONS, build: () => buildForgeGameUnit('bastion').model },
+  warden: { versions: FORGE_VERSIONS, build: () => buildForgeGameUnit('warden').model },
+  skydrone: { versions: FORGE_VERSIONS, build: () => buildForgeGameUnit('skydrone').model },
 };
 
 export const STRUCTURE_RIGS: Record<

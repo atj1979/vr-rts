@@ -87,6 +87,7 @@ export class FrontMenu {
   onLaunchDrill: (sceneId: string) => void = () => {};
   onOpenControls: () => void = () => {};
   onOpenDev: () => void = () => {};
+  onOpenCemetery: () => void = () => {};
   onSettingsChange: (settings: GameSettings) => void = () => {};
 
   private settings: GameSettings;
@@ -384,6 +385,7 @@ export class FrontMenu {
     if (action === 'quickstart') this.onQuickStart();
     else if (action === 'campaign') this.setView('campaign');
     else if (action === 'records') this.setView('records');
+    else if (action === 'cemetery') this.onOpenCemetery();
     else if (action === 'drills') {
       this.drillPage = 0;
       this.setView('drills');
@@ -480,6 +482,7 @@ export class FrontMenu {
     else if (id === 'set:vrcam') this.setView('settings-vrcam');
     else if (id === 'set:controls') this.onOpenControls();
     else if (id === 'set:dev') this.onOpenDev();
+    else if (id === 'open-cemetery') this.onOpenCemetery();
     else if (id === 'set:mute') this.updateSettings({ muted: !this.settings.muted });
     else if (id === 'set:haptics') this.updateSettings({ haptics: !this.settings.haptics });
     else if (id === 'set:pause') this.updateSettings({ pauseTraining: !this.settings.pauseTraining });
@@ -561,6 +564,7 @@ export class FrontMenu {
             <div class="slate-inline">
               <button type="button" class="slate-btn" data-action="drills" data-testid="menu-drills">Drills</button>
               <button type="button" class="slate-btn" data-action="records" data-testid="menu-records">Records</button>
+              <button type="button" class="slate-btn" data-action="cemetery" data-testid="menu-cemetery-campaign">Cemetery</button>
               <button type="button" class="slate-btn" data-action="back" data-testid="menu-back">Back</button>
             </div>
           </div>
@@ -575,7 +579,10 @@ export class FrontMenu {
         <div class="slate-card">
           <div class="slate-head">
             <h2>Service Record</h2>
-            <button type="button" class="slate-btn" data-action="campaign" data-testid="records-back">Back</button>
+            <div class="slate-inline">
+              <button type="button" class="slate-btn" data-action="cemetery" data-testid="menu-cemetery">Fallen Units Cemetery</button>
+              <button type="button" class="slate-btn" data-action="campaign" data-testid="records-back">Back</button>
+            </div>
           </div>
           <div class="slate-grid">
             <div class="slate-tile">

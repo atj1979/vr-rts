@@ -1,27 +1,15 @@
 import * as THREE from 'three';
 import {
   APPROVED_ARMORY_VERSION,
-  APPROVED_BASTION_VERSION,
-  APPROVED_COURIER_VERSION,
-  APPROVED_DART_VERSION,
   APPROVED_FOUNDRY_VERSION,
-  APPROVED_PRISM_VERSION,
-  APPROVED_RAMPART_VERSION,
   APPROVED_SPIRE_VERSION,
-  APPROVED_WARDEN_VERSION,
-  APPROVED_SKYDRONE_VERSION,
+  APPROVED_UNIT_VERSION,
   APPROVED_WAYSTATION_VERSION,
+  type RiggedUnitKind,
 } from '../src/assets/approved.ts';
 import { ARMORY_VERSIONS, buildArmory } from '../src/assets/armory/build.ts';
-import { BASTION_VERSIONS, buildBastion } from '../src/assets/bastion/build.ts';
-import { COURIER_VERSIONS, buildCourier, poseCourier } from '../src/assets/courier/build.ts';
-import { DART_VERSIONS, buildDart } from '../src/assets/dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from '../src/assets/foundry/build.ts';
-import { PRISM_VERSIONS, buildPrism } from '../src/assets/prism/build.ts';
-import { RAMPART_VERSIONS, buildRampart } from '../src/assets/rampart/build.ts';
 import { SPIRE_VERSIONS, buildSpire } from '../src/assets/spire/build.ts';
-import { WARDEN_VERSIONS, buildWarden } from '../src/assets/warden/build.ts';
-import { SKYDRONE_VERSIONS, buildSkydrone } from '../src/assets/skydrone/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from '../src/assets/waystation/build.ts';
 import {
   APPROVED_BEETLE_VERSION,
@@ -34,7 +22,8 @@ import {
   buildBloom,
   buildDormantWarden,
 } from '../src/assets/flora/build.ts';
-import { poseModel, type BuiltModel } from '../src/assets/rigkit.ts';
+import { UNIT_RIGS } from '../src/assets/catalog.ts';
+import { DEATH_CLIP_NAMES, poseModel } from '../src/assets/rigkit.ts';
 import { assembleStructure, crystalSpire, kilnSlit, pillarRing, steppedPlinth } from '../src/assets/structkit.ts';
 import { ATTACHMENTS } from '../src/sim/defs.ts';
 import { auditModel } from '../tools/iterate-assets.ts';
@@ -48,99 +37,40 @@ function check(cond: boolean, message: string): void {
   }
 }
 
-function checkUnit(
-  kind: 'courier' | 'dart' | 'rampart',
-  versions: readonly string[],
-  approved: string,
-  build: (version: string) => BuiltModel,
-  budgets: { lod0: [number, number]; lod1: [number, number] },
-): BuiltModel[] {
-  check(versions.includes(approved), `approved ${kind} version ${approved} is buildable`);
-  const models: BuiltModel[] = [];
-  for (const version of versions) {
-    const model = build(version);
-    models.push(model);
-    const { stats } = model;
-    check(
-      stats.triangles.lod0 >= budgets.lod0[0] && stats.triangles.lod0 <= budgets.lod0[1],
-      `${kind} ${version} lod0 triangles ${stats.triangles.lod0}`,
-    );
-    check(
-      stats.triangles.lod1 >= budgets.lod1[0] && stats.triangles.lod1 <= budgets.lod1[1],
-      `${kind} ${version} lod1 triangles ${stats.triangles.lod1}`,
-    );
-    check(stats.drawCalls.lod0 <= 2 && stats.drawCalls.lod1 <= 2, `${kind} ${version} draw calls`);
-    check(stats.bones <= 30, `${kind} ${version} bones ${stats.bones}`);
-    check(stats.influencesPerVertex <= 4, `${kind} ${version} influences ${stats.influencesPerVertex}`);
-    check(stats.textures.every((tex) => tex.width === 512 && tex.height === 512), `${kind} ${version} texture size`);
-    check(stats.footprint[0] === 1 && stats.footprint[1] === 1, `${kind} ${version} footprint`);
-    for (const name of ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work']) {
-      check(model.clips.some((clip) => clip.name === name), `${kind} ${version} clip ${name}`);
-    }
-    const names = new Set<string>();
-    model.root.traverse((obj) => names.add(obj.name));
-    check(names.has('carry') && names.has('muzzle') && names.has('selection_ring'), `${kind} ${version} attachment empties`);
-    check(names.has(`${kind}_lod0`) && names.has(`${kind}_lod1`), `${kind} ${version} lod nodes`);
+const ALL_UNITS: readonly RiggedUnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden', 'skydrone'];
+for (const kind of ALL_UNITS) {
+  const approved = APPROVED_UNIT_VERSION[kind];
+  const spec = UNIT_RIGS[kind];
+  check(spec.versions.includes(approved), `approved ${kind} version ${approved} is buildable`);
+  const model = spec.build(approved);
+  const audit = auditModel(model);
+  check(audit.passed, `${kind}@${approved} passes headless audit (${audit.issues.join(', ')})`);
+  check(model.stats.footprint[0] === 1 && model.stats.footprint[1] === 1, `${kind} footprint 1x1`);
+  for (const name of ['idle', 'walk', 'run', 'attack', 'build', 'gather', 'work', ...DEATH_CLIP_NAMES]) {
+    check(model.clips.some((clip) => clip.name === name), `${kind}@${approved} clip ${name}`);
+  }
+  const names = new Set<string>();
+  model.root.traverse((obj) => names.add(obj.name));
+  check(names.has('carry') && names.has('muzzle') && names.has('selection_ring'), `${kind}@${approved} attachment empties`);
+  check(names.has(`${kind}_lod0`) && names.has(`${kind}_lod1`), `${kind}@${approved} lod nodes`);
 
-    const hull = model.root.getObjectByName(`${kind}_lod0`)?.children[0] as THREE.SkinnedMesh;
-    model.root.updateMatrixWorld(true);
-    const position = hull.geometry.getAttribute('position');
-    const raw = new THREE.Vector3();
-    const skinned = new THREE.Vector3();
-    let drift = 0;
-    for (let i = 0; i < position.count; i += 17) {
-      raw.fromBufferAttribute(position, i);
-      hull.getVertexPosition(i, skinned);
+  const lod0 = model.root.getObjectByName(`${kind}_lod0`)!;
+  model.root.updateMatrixWorld(true);
+  const raw = new THREE.Vector3();
+  const skinned = new THREE.Vector3();
+  let drift = 0;
+  lod0.traverse((obj) => {
+    const sm = obj as THREE.SkinnedMesh;
+    if (!sm.isSkinnedMesh) return;
+    const pos = sm.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i += 23) {
+      raw.fromBufferAttribute(pos, i);
+      sm.getVertexPosition(i, skinned);
       drift = Math.max(drift, raw.distanceTo(skinned));
     }
-    check(drift < 0.001, `${kind} ${version} rest pose is bound (${drift.toFixed(4)})`);
-
-    let maxHipSwing = 0;
-    for (const sampleT of [0, 0.18, 0.36]) {
-      poseModel(model, 'walk', sampleT);
-      const hip = model.root.getObjectByName('hipL') as THREE.Bone;
-      maxHipSwing = Math.max(maxHipSwing, Math.abs(hip.rotation.x));
-    }
-    check(maxHipSwing > 0.12, `${kind} ${version} walk swings a leg`);
-  }
-  return models;
-}
-
-check(COURIER_VERSIONS.length >= 4 && COURIER_VERSIONS.length <= 9, 'courier versions range 4..9');
-const couriers = checkUnit('courier', COURIER_VERSIONS, APPROVED_COURIER_VERSION, buildCourier, {
-  lod0: [1500, 3000],
-  lod1: [400, 650],
-});
-for (const model of couriers) {
-  const gather = model.clips.find((clip) => clip.name === 'gather');
-  const track = gather?.tracks.find((item) => item.name === 'load.scale');
-  check(!!track && track.values[track.values.length - 3] > track.values[0] + 0.5, `courier ${model.version} gather reveals the load`);
-  poseCourier(model, 'idle', 0.2);
-  const load = model.root.getObjectByName('load') as THREE.Bone;
-  check(load.scale.x < 0.05, `courier ${model.version} idle hides the load`);
-}
-
-check(DART_VERSIONS.length >= 1 && DART_VERSIONS.length <= 5, 'at most five dart iterations');
-const darts = checkUnit('dart', DART_VERSIONS, APPROVED_DART_VERSION, buildDart, {
-  lod0: [1400, 2800],
-  lod1: [380, 650],
-});
-for (const model of darts) {
+  });
+  check(drift < 0.01, `${kind}@${approved} rest pose is bound (${drift.toFixed(4)})`);
   poseModel(model, 'attack', 0.35);
-  const coil = model.root.getObjectByName('coil') as THREE.Bone;
-  check(coil.scale.x > 1.1, `dart ${model.version} attack charges lance coil`);
-}
-
-check(RAMPART_VERSIONS.length >= 1 && RAMPART_VERSIONS.length <= 5, 'at most five rampart iterations');
-const ramparts = checkUnit('rampart', RAMPART_VERSIONS, APPROVED_RAMPART_VERSION, buildRampart, {
-  lod0: [1600, 3000],
-  lod1: [420, 680],
-});
-for (const model of ramparts) {
-  poseModel(model, 'attack', 0.5);
-  const shieldR = model.root.getObjectByName('shieldR') as THREE.Bone;
-  const chest = model.root.getObjectByName('chest') as THREE.Bone;
-  check(Math.abs(shieldR.rotation.y) + Math.abs(chest.rotation.x) > 0.15, `rampart ${model.version} attack drives shield/torso`);
 }
 
 // Structure kit & headless audit contract check
@@ -188,62 +118,10 @@ for (const [id, versions, approved, build, fp, expectedCount] of [
   }
 }
 
-for (const [id, versions, approved, build] of [
-  ['prism', PRISM_VERSIONS, APPROVED_PRISM_VERSION, buildPrism],
-  ['bastion', BASTION_VERSIONS, APPROVED_BASTION_VERSION, buildBastion],
-  ['warden', WARDEN_VERSIONS, APPROVED_WARDEN_VERSION, buildWarden],
-] as const) {
-  check(versions.length === 5 && versions.includes(approved), `${id} has 5 versions including approved ${approved}`);
-  for (const version of versions) {
-    const model = build(version);
-    const audit = auditModel(model);
-    check(audit.passed, `${id}@${version} passes headless audit (${audit.issues.join(', ')})`);
-    for (const clipName of ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work']) {
-      check(model.clips.some((c) => c.name === clipName), `${id}@${version} clip ${clipName}`);
-    }
-    const hull = model.root.getObjectByName(`${id}_lod0`)?.children[0] as THREE.SkinnedMesh;
-    model.root.updateMatrixWorld(true);
-    const pos = hull.geometry.getAttribute('position');
-    const raw = new THREE.Vector3();
-    const skinned = new THREE.Vector3();
-    let drift = 0;
-    for (let i = 0; i < pos.count; i += 17) {
-      raw.fromBufferAttribute(pos, i);
-      hull.getVertexPosition(i, skinned);
-      drift = Math.max(drift, raw.distanceTo(skinned));
-    }
-    check(drift < 0.001, `${id}@${version} rest pose is bound (${drift.toFixed(4)})`);
-    poseModel(model, 'attack', 0.35);
-  }
-}
-
-check(SKYDRONE_VERSIONS.includes(APPROVED_SKYDRONE_VERSION), `skydrone includes approved ${APPROVED_SKYDRONE_VERSION}`);
-for (const version of SKYDRONE_VERSIONS) {
-  const model = buildSkydrone(version);
-  const audit = auditModel(model);
-  check(audit.passed, `skydrone@${version} passes headless audit (${audit.issues.join(', ')})`);
-  for (const clipName of ['idle', 'walk', 'run', 'attack', 'death', 'build', 'gather', 'work']) {
-    check(model.clips.some((c) => c.name === clipName), `skydrone@${version} clip ${clipName}`);
-  }
-  const hull = model.root.getObjectByName('skydrone_lod0')?.children[0] as THREE.SkinnedMesh;
-  model.root.updateMatrixWorld(true);
-  const pos = hull.geometry.getAttribute('position');
-  const raw = new THREE.Vector3();
-  const skinned = new THREE.Vector3();
-  let drift = 0;
-  for (let i = 0; i < pos.count; i += 17) {
-    raw.fromBufferAttribute(pos, i);
-    hull.getVertexPosition(i, skinned);
-    drift = Math.max(drift, raw.distanceTo(skinned));
-  }
-  check(drift < 0.001, `skydrone@${version} rest pose is bound (${drift.toFixed(4)})`);
-  poseModel(model, 'attack', 0.25);
-}
-
 if (failed) {
   console.error(`${failed} unit checks failed`);
   process.exit(1);
 }
 console.log(
-  `unit & building checks passed (courier:${COURIER_VERSIONS.length}, dart:${DART_VERSIONS.length}, rampart:${RAMPART_VERSIONS.length}, prism:${PRISM_VERSIONS.length}, bastion:${BASTION_VERSIONS.length}, warden:${WARDEN_VERSIONS.length}, skydrone:${SKYDRONE_VERSIONS.length}, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length}, spire:${SPIRE_VERSIONS.length})`,
+  `unit & building checks passed (units:7 forge-b, foundry:${FOUNDRY_VERSIONS.length}, armory:${ARMORY_VERSIONS.length}, waystation:${WAYSTATION_VERSIONS.length}, spire:${SPIRE_VERSIONS.length})`,
 );

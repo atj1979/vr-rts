@@ -1,11 +1,11 @@
-/** Active match iterations. Bump each after its passes score >= 4 against its brief. */
-export const APPROVED_COURIER_VERSION = 'v9';
-export const APPROVED_DART_VERSION = 'v5';
-export const APPROVED_RAMPART_VERSION = 'v5';
-export const APPROVED_PRISM_VERSION = 'v5';
-export const APPROVED_BASTION_VERSION = 'v5';
-export const APPROVED_WARDEN_VERSION = 'v5';
-export const APPROVED_SKYDRONE_VERSION = 'v1';
+/** Active match iterations. All 7 units now run the forged B-type Realistic PBR rigs. */
+export const APPROVED_COURIER_VERSION = 'forge-b';
+export const APPROVED_DART_VERSION = 'forge-b';
+export const APPROVED_RAMPART_VERSION = 'forge-b';
+export const APPROVED_PRISM_VERSION = 'forge-b';
+export const APPROVED_BASTION_VERSION = 'forge-b';
+export const APPROVED_WARDEN_VERSION = 'forge-b';
+export const APPROVED_SKYDRONE_VERSION = 'forge-b';
 export const APPROVED_FOUNDRY_VERSION = 'v8';
 export const APPROVED_ARMORY_VERSION = 'v8';
 export const APPROVED_WAYSTATION_VERSION = 'v8';

@@ -10,10 +10,7 @@ import {
 } from '../assets/approved.ts';
 import { STRUCTURE_RIGS, UNIT_RIGS } from '../assets/catalog.ts';
 import { ARMORY_VERSIONS } from '../assets/armory/build.ts';
-import { COURIER_VERSIONS } from '../assets/courier/build.ts';
-import { DART_VERSIONS } from '../assets/dart/build.ts';
 import { FOUNDRY_VERSIONS } from '../assets/foundry/build.ts';
-import { RAMPART_VERSIONS } from '../assets/rampart/build.ts';
 import { WAYSTATION_VERSIONS } from '../assets/waystation/build.ts';
 import type { AssetStats } from '../assets/rigkit.ts';
 import { paintTeam } from '../render/materials.ts';
@@ -199,9 +196,9 @@ export class Gallery {
 
   private buildExhibits(): void {
     const rows: { kind: RiggedUnitKind; versions: readonly string[]; z: number; pedestal: number }[] = [
-      { kind: 'courier', versions: COURIER_VERSIONS, z: -2.05, pedestal: 0.62 },
-      { kind: 'dart', versions: DART_VERSIONS, z: -3.2, pedestal: 0.52 },
-      { kind: 'rampart', versions: RAMPART_VERSIONS, z: -4.4, pedestal: 0.45 },
+      { kind: 'courier', versions: UNIT_RIGS.courier.versions, z: -2.05, pedestal: 0.62 },
+      { kind: 'dart', versions: UNIT_RIGS.dart.versions, z: -3.2, pedestal: 0.52 },
+      { kind: 'rampart', versions: UNIT_RIGS.rampart.versions, z: -4.4, pedestal: 0.45 },
     ];
     for (const row of rows) {
       row.versions.forEach((version, index) => {
@@ -270,24 +267,27 @@ export class Gallery {
       0.072,
     );
     const maxVersions = Math.max(
-      COURIER_VERSIONS.length,
-      DART_VERSIONS.length,
-      RAMPART_VERSIONS.length,
+      UNIT_RIGS.courier.versions.length,
+      UNIT_RIGS.dart.versions.length,
+      UNIT_RIGS.rampart.versions.length,
       FOUNDRY_VERSIONS.length,
       ARMORY_VERSIONS.length,
       WAYSTATION_VERSIONS.length,
     );
     column(
-      Array.from({ length: maxVersions }, (_, i) => {
-        const version = `v${i + 1}`;
-        return {
-          id: `version:${version}`,
-          label: version === APPROVED_UNIT_VERSION.courier ? `${version} match` : version,
-        };
-      }),
+      [
+        { id: 'version:forge-b', label: 'forge-b' },
+        ...Array.from({ length: maxVersions }, (_, i) => {
+          const version = `v${i + 1}`;
+          return {
+            id: `version:${version}`,
+            label: version,
+          };
+        }),
+      ],
       -1.12,
       1.56,
-      0.068,
+      0.062,
     );
     column(
       ['idle', 'walk', 'run', 'gather', 'build', 'work', 'death', 'attack'].map((clip) => ({ id: `clip:${clip}`, label: clip })),

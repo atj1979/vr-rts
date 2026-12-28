@@ -10,29 +10,15 @@ import {
   type StructureAssetKind,
 } from './approved.ts';
 import { ARMORY_VERSIONS, buildArmory } from './armory/build.ts';
-import { BASTION_VERSIONS, buildBastion } from './bastion/build.ts';
-import { buildCourier, COURIER_VERSIONS } from './courier/build.ts';
-import { buildDart, DART_VERSIONS } from './dart/build.ts';
 import { FOUNDRY_VERSIONS, buildFoundry } from './foundry/build.ts';
-import { buildPrism, PRISM_VERSIONS } from './prism/build.ts';
-import { buildRampart, RAMPART_VERSIONS } from './rampart/build.ts';
 import { SPIRE_VERSIONS, buildSpire } from './spire/build.ts';
-import { buildWarden, WARDEN_VERSIONS } from './warden/build.ts';
-import { buildSkydrone, SKYDRONE_VERSIONS } from './skydrone/build.ts';
 import { WAYSTATION_VERSIONS, buildWaystation } from './waystation/build.ts';
 import { buildForgeGameUnit } from './forge-bridge.ts';
 import type { BuiltModel } from './rigkit.ts';
 import { paintTeam } from '../render/materials.ts';
 
-const RIGGED_BUILDERS: Record<RiggedUnitKind, { versions: readonly string[]; build: (v: string) => BuiltModel }> = {
-  courier: { versions: COURIER_VERSIONS, build: buildCourier },
-  dart: { versions: DART_VERSIONS, build: buildDart },
-  rampart: { versions: RAMPART_VERSIONS, build: buildRampart },
-  prism: { versions: PRISM_VERSIONS, build: buildPrism },
-  bastion: { versions: BASTION_VERSIONS, build: buildBastion },
-  warden: { versions: WARDEN_VERSIONS, build: buildWarden },
-  skydrone: { versions: SKYDRONE_VERSIONS, build: buildSkydrone },
-};
+const RIGGED_UNIT_KINDS: readonly RiggedUnitKind[] = ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden', 'skydrone'];
+const RIGGED_UNIT_SET = new Set<string>(RIGGED_UNIT_KINDS);
 
 const STRUCTURE_BUILDERS: Record<StructureAssetKind, { versions: readonly string[]; build: (v: string) => BuiltModel }> = {
   foundry: { versions: FOUNDRY_VERSIONS, build: buildFoundry },
@@ -113,13 +99,12 @@ export async function loadRegistry(): Promise<Map<string, GameAsset>> {
   return assets;
 }
 
-/** Lazily registers all historical `@v*` unit and structure builds for the Asset Gallery. */
+/** Lazily registers unit & historical `@v*` structure builds for the Asset Gallery. */
 export function registerHistoryAssets(assets: Map<string, GameAsset>): void {
-  for (const kind of ['courier', 'dart', 'rampart', 'prism', 'bastion', 'warden', 'skydrone'] as const) {
-    for (const version of RIGGED_BUILDERS[kind].versions) {
-      const id = `${kind}@${version}`;
-      if (!assets.has(id)) assets.set(id, assetFromUnit(kind, version, id));
-    }
+  for (const kind of RIGGED_UNIT_KINDS) {
+    const version = APPROVED_UNIT_VERSION[kind];
+    const id = `${kind}@${version}`;
+    if (!assets.has(id)) assets.set(id, assetFromUnit(kind, version, id));
   }
   for (const kind of ['foundry', 'armory', 'waystation', 'spire'] as const) {
     for (const version of STRUCTURE_BUILDERS[kind].versions) {
@@ -130,7 +115,7 @@ export function registerHistoryAssets(assets: Map<string, GameAsset>): void {
 }
 
 async function resolveEntry(base: string, entry: ManifestEntry): Promise<GameAsset> {
-  if (entry.id in RIGGED_BUILDERS) {
+  if (RIGGED_UNIT_SET.has(entry.id)) {
     const kind = entry.id as RiggedUnitKind;
     return assetFromUnit(kind, APPROVED_UNIT_VERSION[kind], kind);
   }
@@ -219,31 +204,9 @@ function fallbackSidecar(id: string): Sidecar {
   };
 }
 
-function assetFromUnit(kind: RiggedUnitKind, version: string, id: string): GameAsset {
-  if (id === kind) {
-    const forged = buildForgeGameUnit(kind);
-    const built = forged.model;
-    built.root.name = id;
-    return {
-      id,
-      source: 'procedural',
-      sidecar: {
-        id,
-        footprint: built.footprint,
-        boundingRadius: built.stats.boundingRadius,
-        attachments: built.attachments,
-        lods: [`${kind}_lod0`, `${kind}_lod1`],
-        animations: built.clips.map((clip) => clip.name),
-      },
-      geometry: forged.staticGeometry,
-      skinnedTemplate: built.root,
-      clips: built.clips,
-      walkStrideLocal: forged.walkStrideLocal,
-      isForgeUnit: true,
-      structure: () => new THREE.Group(),
-    };
-  }
-  const built: BuiltModel = RIGGED_BUILDERS[kind].build(version);
+function assetFromUnit(kind: RiggedUnitKind, _version: string, id: string): GameAsset {
+  const forged = buildForgeGameUnit(kind);
+  const built = forged.model;
   built.root.name = id;
   return {
     id,
@@ -256,9 +219,11 @@ function assetFromUnit(kind: RiggedUnitKind, version: string, id: string): GameA
       lods: [`${kind}_lod0`, `${kind}_lod1`],
       animations: built.clips.map((clip) => clip.name),
     },
-    geometry: unitGeometry(kind),
+    geometry: forged.staticGeometry,
     skinnedTemplate: built.root,
     clips: built.clips,
+    walkStrideLocal: forged.walkStrideLocal,
+    isForgeUnit: true,
     structure: () => new THREE.Group(),
   };
 }
