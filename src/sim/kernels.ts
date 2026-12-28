@@ -282,23 +282,41 @@ export function integrateOne(
 ): Float32Array {
   let dx = tx - x;
   let dz = tz - z;
-  let dist = Math.hypot(dx, dz);
-  if (dist < 0.0001) dist = 1;
-  dx /= dist;
-  dz /= dist;
-  let vx = dx + sepX * 1.7;
-  let vz = dz + sepZ * 1.7;
-  const vl = Math.hypot(vx, vz) || 1;
-  vx = (vx / vl) * speed;
-  vz = (vz / vl) * speed;
-  let nx = x + vx * dt;
-  let nz = z + vz * dt;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.0001) {
+    dx = 0;
+    dz = 0;
+  } else {
+    dx /= dist;
+    dz /= dist;
+  }
   const walk = (px: number, pz: number) => {
     const cx = Math.floor(px);
     const cz = Math.floor(pz);
     if (cx < 0 || cz < 0 || cx >= w || cz >= h) return false;
     return blocked[cz * w + cx] === 0;
   };
+  // Mirror Wasm nav.ts: escape directly out of a blocked cell toward the walkable target.
+  if (!walk(x, z)) {
+    if (dist < 0.0001) return Float32Array.of(x, z, 0, 1);
+    return Float32Array.of(x + dx * speed * dt, z + dz * speed * dt, Math.atan2(dx, dz), 0);
+  }
+  let sX = sepX;
+  let sZ = sepZ;
+  const sLen = Math.hypot(sX, sZ);
+  if (sLen > 1.25) {
+    const sc = 1.25 / sLen;
+    sX *= sc;
+    sZ *= sc;
+  }
+  const taper = dist < 0.75 ? dist / 0.75 : 1;
+  let vx = dx + sX * (1.1 * taper);
+  let vz = dz + sZ * (1.1 * taper);
+  const vl = Math.hypot(vx, vz) || 1;
+  vx = (vx / vl) * speed;
+  vz = (vz / vl) * speed;
+  let nx = x + vx * dt;
+  let nz = z + vz * dt;
   if (!walk(nx, nz)) {
     if (walk(nx, z)) nz = z;
     else if (walk(x, nz)) nx = x;
@@ -328,20 +346,35 @@ export function smoothPath(cells: PathCell[], blocked: (x: number, z: number) =>
 }
 
 function lineClear(a: PathCell, b: PathCell, blocked: (x: number, z: number) => boolean): boolean {
-  const dist = Math.hypot(b.x - a.x, b.z - a.z);
-  const steps = Math.max(1, Math.ceil(dist * 2));
-  let px = a.x;
-  let pz = a.z;
+  const ax = a.x + 0.5;
+  const az = a.z + 0.5;
+  const bx = b.x + 0.5;
+  const bz = b.z + 0.5;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-4) return !blocked(a.x, a.z);
+  const nx = -dz / dist;
+  const nz = dx / dist;
+  const margin = 0.22;
+  const steps = Math.max(2, Math.ceil(dist * 4));
+  let pcx = a.x;
+  let pcz = a.z;
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
-    const x = Math.round(a.x + (b.x - a.x) * t);
-    const z = Math.round(a.z + (b.z - a.z) * t);
-    if (blocked(x, z)) return false;
-    if (x !== px && z !== pz) {
-      if (blocked(x, pz) || blocked(px, z)) return false;
+    const px = ax + dx * t;
+    const pz = az + dz * t;
+    const cx = Math.floor(px);
+    const cz = Math.floor(pz);
+    if (blocked(cx, cz)) return false;
+    if (cx !== pcx && cz !== pcz) {
+      if (blocked(cx, pcz) || blocked(pcx, cz)) return false;
     }
-    px = x;
-    pz = z;
+    // Check ±0.22 perpendicular clearance so smoothed diagonals never graze wall corners.
+    if (blocked(Math.floor(px + nx * margin), Math.floor(pz + nz * margin))) return false;
+    if (blocked(Math.floor(px - nx * margin), Math.floor(pz - nz * margin))) return false;
+    pcx = cx;
+    pcz = cz;
   }
   return true;
 }

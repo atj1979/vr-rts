@@ -17,6 +17,7 @@ export default defineConfig({
         dev: path.resolve(root, 'dev/index.html'),
         riggerB: path.resolve(root, 'dev/rigger-b.html'),
         unitForge: path.resolve(root, 'dev/unit-forge.html'),
+        resourceForge: path.resolve(root, 'dev/resource-forge.html'),
       },
       output: {
         manualChunks(id: string) {

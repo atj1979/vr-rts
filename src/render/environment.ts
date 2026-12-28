@@ -9,6 +9,7 @@
  * Original procedural geometry & textures only.
  */
 import * as THREE from 'three';
+import { getIndustrialHullPBR } from './pbr-surfaces.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BIOME_THEMES,
@@ -962,13 +963,24 @@ export class EnvironmentLayer {
     if (sites.length > 0) {
       const geo = buildBiomeLandmarkPair(this.currentBiome);
       const meso = getBiomeMesoMaps(theme.groundStyle);
+      const isGirderBiome =
+        this.currentBiome === 'shattered-mesa' ||
+        this.currentBiome === 'sandbox-mesa' ||
+        this.currentBiome === 'grand-frontier';
+      const girderPbr = isGirderBiome ? getIndustrialHullPBR(theme.propColor, theme.propAccent) : null;
       const propMat = new THREE.MeshStandardMaterial({
-        color: theme.propColor,
-        normalMap: meso.normal,
-        normalScale: new THREE.Vector2(0.55, 0.55),
-        roughnessMap: meso.roughness,
-        roughness: theme.groundStyle === 'glacier' ? 0.42 : 0.78,
-        metalness: this.currentBiome === 'shattered-mesa' || this.currentBiome === 'stepped-quarry' ? 0.34 : 0.18,
+        color: girderPbr ? '#ffffff' : theme.propColor,
+        map: girderPbr ? girderPbr.map : meso.albedo,
+        normalMap: girderPbr ? girderPbr.normalMap : meso.normal,
+        normalScale: new THREE.Vector2(girderPbr ? 0.95 : 0.92, girderPbr ? 0.95 : 0.92),
+        roughnessMap: girderPbr ? girderPbr.roughnessMap : meso.roughness,
+        ...(girderPbr?.metalnessMap ? { metalnessMap: girderPbr.metalnessMap } : {}),
+        roughness: girderPbr ? 0.9 : theme.groundStyle === 'glacier' ? 0.42 : 0.82,
+        metalness: girderPbr
+          ? 0.72
+          : this.currentBiome === 'stepped-quarry'
+            ? 0.24
+            : 0.14,
       });
       attachMicroDetail(propMat, theme.detailMode);
 

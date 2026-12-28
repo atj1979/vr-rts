@@ -381,7 +381,7 @@ function makeSeamlessHazard(
   const canvas = document.createElement('canvas');
   canvas.width = s;
   canvas.height = s;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.fillStyle = yellowHex;
   ctx.fillRect(0, 0, s, s);

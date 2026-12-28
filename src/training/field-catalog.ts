@@ -98,7 +98,7 @@ export const FIELD_DRILL_CATALOG: readonly FieldDrillMeta[] = [
     mechanic: 'dig',
     duration: 15,
     dragPlane: 'bench',
-    instruction: 'Sweep the scoop across buried mounds to free the cache.',
+    instruction: 'Grab the scoop and sweep back & forth across the 3 dirt mounds to uncover the crystals.',
     escalation: 'Cache shining — clear every ridge for +25!',
     rewardHint: '+55 Crystal / +25 Fuel + 60s gather boost',
   },

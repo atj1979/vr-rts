@@ -477,11 +477,46 @@ function stepUnitInto(out: Float32Array, off: i32, x: f32, z: f32, tx: f32, tz: 
   let dx = tx - x;
   let dz = tz - z;
   let dist = Mathf.sqrt(dx * dx + dz * dz);
-  if (dist < 0.0001) dist = 1;
-  dx /= dist;
-  dz /= dist;
-  let vx = dx + sepX * 1.7;
-  let vz = dz + sepZ * 1.7;
+  if (dist < 0.0001) {
+    dx = 0;
+    dz = 0;
+  } else {
+    dx /= dist;
+    dz /= dist;
+  }
+  // If already trapped inside a blocked tile (e.g. retracted tether bridge or crowding),
+  // step directly toward the walkable target instead of freezing forever.
+  if (!walkable(x, z)) {
+    let ex = dx;
+    let ez = dz;
+    if (dist < 0.0001) {
+      out[off] = x;
+      out[off + 1] = z;
+      out[off + 2] = 0;
+      out[off + 3] = 1;
+      return;
+    }
+    const nx = x + ex * speed * dt;
+    const nz = z + ez * speed * dt;
+    out[off] = nx;
+    out[off + 1] = nz;
+    out[off + 2] = f32(Math.atan2(ex, ez));
+    out[off + 3] = 0;
+    return;
+  }
+  // Cap separation force and taper near the waypoint so crowded squads never shove
+  // units backward into walls or bounce infinitely around a waypoint.
+  let sX = sepX;
+  let sZ = sepZ;
+  const sLen = Mathf.sqrt(sX * sX + sZ * sZ);
+  if (sLen > 1.25) {
+    const sc: f32 = 1.25 / sLen;
+    sX *= sc;
+    sZ *= sc;
+  }
+  const taper: f32 = dist < 0.75 ? dist / 0.75 : 1.0;
+  let vx = dx + sX * (1.1 * taper);
+  let vz = dz + sZ * (1.1 * taper);
   let vl = Mathf.sqrt(vx * vx + vz * vz);
   if (vl < 0.0001) vl = 1;
   vx = (vx / vl) * speed;

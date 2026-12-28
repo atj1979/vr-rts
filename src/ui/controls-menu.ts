@@ -21,7 +21,7 @@ import {
 import { surfacePoint, type SurfacePoint } from '../input/xr.ts';
 import { GUILD_LIVERIES, LIVERY_IDS } from '../sim/defs.ts';
 import { SOUNDTRACK_TRACKS, TRACK_IDS, trackById, type MusicSelection } from '../audio/soundtrack.ts';
-import { defaultSettings, type GameSettings } from './settings.ts';
+import { defaultSettings, HOVER_TIP_SIZES, type GameSettings, type HoverTipSize } from './settings.ts';
 
 export type ControlsScreen = 'pause' | 'tech' | 'settings' | 'audio' | 'vrcam' | 'controls' | 'remap';
 
@@ -412,6 +412,17 @@ export class ControlsMenu {
       const steps = [1, 2, 4, 6, 8, 10];
       const cur = Math.max(0, steps.findIndex((v) => v >= (s.ringSmoothness ?? 1)));
       this.patchSettings({ ringSmoothness: steps[(cur + 1) % steps.length] });
+      return;
+    }
+    if (id.startsWith('set:tips:')) {
+      const sz = id.slice(9);
+      if (HOVER_TIP_SIZES.includes(sz as HoverTipSize)) this.patchSettings({ hoverTipSize: sz as HoverTipSize });
+      return;
+    }
+    if (id === 'set:tips-cycle') {
+      const s = this.getSettings();
+      const cur = Math.max(0, HOVER_TIP_SIZES.indexOf(s.hoverTipSize ?? 'compact'));
+      this.patchSettings({ hoverTipSize: HOVER_TIP_SIZES[(cur + 1) % HOVER_TIP_SIZES.length] });
       return;
     }
     if (id === 'set:turn-cycle') {
@@ -862,6 +873,10 @@ export class ControlsMenu {
                 <b class="slate-vol-readout" data-testid="ring-smoothness-readout">${settings.ringSmoothness ?? 1}×</b>
               </div>
             </div>
+            <div class="slate-row">
+              <span class="slate-row-label">Hover Tips</span>
+              <div class="slate-inline">${HOVER_TIP_SIZES.map((sz) => `<button type="button" class="slate-btn${(settings.hoverTipSize ?? 'compact') === sz ? ' active' : ''}" data-menu="set:tips:${sz}" data-testid="hover-tip-${sz}">${sz[0].toUpperCase() + sz.slice(1)}</button>`).join('')}</div>
+            </div>
           </div>
           <div class="slate-footer">
             <button type="button" class="slate-btn primary" data-menu="nav:settings" data-testid="vrcam-done">Done</button>
@@ -984,14 +999,17 @@ function layout(profile: ControlProfile, settings: GameSettings, menu: ControlsM
   if (menu.screen === 'vrcam') {
     const cam = CAM_SPEEDS.find((c) => Math.abs(c.value - settings.cameraSpeed) < 0.08) ?? CAM_SPEEDS[1];
     const turnLbl = (settings.snapTurnDeg ?? 0) === 0 ? 'Smooth' : `${settings.snapTurnDeg}°`;
+    const tipSz = settings.hoverTipSize ?? 'compact';
+    const tipLbl = tipSz[0].toUpperCase() + tipSz.slice(1);
     return [
       { id: 'nav:settings', label: 'Back', x: 616, y: 24, w: 112, h: 48 },
-      { id: 'set:cam-cycle', label: `Pan: ${cam.label}`, x: 40, y: 128, w: 330, h: 86 },
-      { id: 'set:shoulder-ray', label: settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', x: 398, y: 128, w: 330, h: 86 },
-      { id: 'set:turn-cycle', label: `Turn: ${turnLbl}`, x: 40, y: 230, w: 330, h: 86 },
-      { id: 'set:drafting-tilt', label: settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', x: 398, y: 230, w: 330, h: 86 },
-      { id: 'set:smooth', label: `Rings: ${settings.ringSmoothness ?? 1}×`, x: 40, y: 332, w: 330, h: 86 },
-      { id: 'nav:settings', label: 'Done', x: 398, y: 332, w: 330, h: 86, primary: true },
+      { id: 'set:cam-cycle', label: `Pan: ${cam.label}`, x: 40, y: 128, w: 330, h: 80 },
+      { id: 'set:shoulder-ray', label: settings.shoulderRay ? 'Aim: Shoulder' : 'Aim: Wrist', x: 398, y: 128, w: 330, h: 80 },
+      { id: 'set:turn-cycle', label: `Turn: ${turnLbl}`, x: 40, y: 222, w: 330, h: 80 },
+      { id: 'set:drafting-tilt', label: settings.draftingTilt ? 'Tilt: 12°' : 'Tilt: Flat', x: 398, y: 222, w: 330, h: 80 },
+      { id: 'set:smooth', label: `Rings: ${settings.ringSmoothness ?? 1}×`, x: 40, y: 316, w: 330, h: 80 },
+      { id: 'set:tips-cycle', label: `Tips: ${tipLbl}`, x: 398, y: 316, w: 330, h: 80 },
+      { id: 'nav:settings', label: 'Done', x: 200, y: 410, w: 368, h: 66, primary: true },
     ];
   }
   if (menu.screen === 'controls') {

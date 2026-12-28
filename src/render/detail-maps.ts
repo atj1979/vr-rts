@@ -185,11 +185,11 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
         h = strata * 0.34 + windRipple * 0.22 + ridge * 0.16 + n * 0.18 + fine * 0.1;
         const pebble = fine > 0.86 ? 0.08 : 0;
         h = Math.min(1, h + pebble);
-        const shade = 208 + Math.round(h * 44);
+        const shade = 176 + Math.round(h * 62);
         ar = Math.min(255, shade);
         ag = Math.min(255, shade - 5);
         ab = Math.min(255, shade - 14);
-        rough = 0.8 + (1 - h) * 0.16;
+        rough = 0.78 + (1 - h) * 0.18;
       } else if (style === 'flagstone') {
         const rows = 4;
         const row = Math.floor(v * rows);
@@ -203,7 +203,7 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
         const tileVar = hash2(Math.floor(uu * cols), row, seed);
         const microCrack = ridge > 0.84 ? -0.14 : 0;
         h = Math.max(0, Math.min(1, grout * (0.58 + Math.max(0, bevel) * 0.08 + n * 0.16 + tileVar * 0.14 + fine * 0.06 + microCrack)));
-        const shade = Math.round(190 + tileVar * 34 + n * 20) * (0.64 + 0.36 * grout);
+        const shade = Math.round(168 + tileVar * 38 + n * 24) * (0.58 + 0.42 * grout);
         ar = Math.min(255, shade - 4);
         ag = Math.min(255, shade);
         ab = Math.min(255, shade + 10);
@@ -233,7 +233,7 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
         const crack = Math.min(frac1, frac2);
         const seam = Math.min(1, crack / 0.1);
         h = Math.max(0, Math.min(1, 0.26 + seam * 0.44 + ridge * 0.18 + fine * 0.12));
-        const shade = 212 + Math.round(seam * 28 + ridge * 12 + fine * 10);
+        const shade = 188 + Math.round(seam * 34 + ridge * 14 + fine * 10);
         ar = Math.min(255, shade - 8);
         ag = Math.min(255, shade);
         ab = Math.min(255, shade + 8);
@@ -242,7 +242,7 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
         const ripple = Math.sin((u * 7 + Math.sin(v * Math.PI * 2) * 0.5 + n * 0.9) * Math.PI * 2) * 0.5 + 0.5;
         const shell = fine > 0.9 ? 0.1 : 0;
         h = Math.max(0, Math.min(1, ripple * 0.46 + n * 0.26 + ridge * 0.12 + fine * 0.12 + shell));
-        const shade = 208 + Math.round(h * 42);
+        const shade = 176 + Math.round(h * 60);
         ar = Math.min(255, shade - 5);
         ag = Math.min(255, shade + 4);
         ab = Math.min(255, shade + 6);
@@ -260,7 +260,7 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
         const chisel = Math.sin((u * 28 + v * 14 + fine * 0.4) * Math.PI * 2) * 0.075;
         const blockVar = hash2(Math.floor(uu * cols), row, seed);
         h = Math.max(0, Math.min(1, bevel * (0.54 + blockVar * 0.22 + ridge * 0.1 + n * 0.12 + chisel)));
-        const shade = Math.round(198 + blockVar * 28 + fine * 14) * (0.66 + 0.34 * bevel);
+        const shade = Math.round(176 + blockVar * 32 + fine * 16) * (0.6 + 0.4 * bevel);
         ar = Math.min(255, shade + 5);
         ag = Math.min(255, shade - 1);
         ab = Math.min(255, shade - 8);
@@ -327,7 +327,7 @@ export function getBiomeMesoMaps(style: GroundStyle): BiomeMesoMaps {
   }
 
   // Periodic Scharr normal derivation (sharper, more isotropic than Sobel)
-  const strength = style === 'magma' ? 3.6 : style === 'flagstone' || style === 'quarry' ? 3.2 : 2.6;
+  const strength = style === 'magma' ? 4.6 : style === 'flagstone' || style === 'quarry' ? 4.1 : 3.4;
   bakeScharrNormals(height, size, strength, nImg.data);
 
   aCtx.putImageData(aImg, 0, 0);

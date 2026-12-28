@@ -167,7 +167,7 @@ for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar
   assert(lostHomeVec.distanceTo(new THREE.Vector3(afterLost.x, afterLost.y, afterLost.z)) < 0.02, 'charge-0 returns home after lost VR hand');
   sLost.dispose();
 
-  // 5c. Full 3-charge + detonator cycle scores 100 and resets wave cleanly
+  // 5c. Full 3-charge + detonator cycle: charges alone score 15 (< 20 pass threshold), plunger required to reach 100
   const sFull = createFieldScene('field-plant-charges', 'shattered-mesa');
   for (let i = 0; i < 3; i++) {
     const ch = sFull.snapshot().find((p) => p.id === `charge-${i}`)!;
@@ -177,12 +177,23 @@ for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar
     for (let k = 0; k < 5; k++) {
       sFull.update(0.05, [{ id: 'p', hand: 'right', position: seamPos.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 1.1 + i + k * 0.05, 15);
     }
+    // Holding grabHeld over the next charge must NOT auto-grab it
+    if (i < 2) {
+      const nextCh = sFull.snapshot().find((p) => p.id === `charge-${i + 1}`)!;
+      sFull.update(0.05, [{ id: 'p', hand: 'right', position: new THREE.Vector3(nextCh.x, nextCh.y, nextCh.z), grabDown: false, grabHeld: true, releaseDown: false }], 1.45 + i, 15);
+      assert(!sFull.snapshot().find((p) => p.id === `charge-${i + 1}`)!.held, `charge-${i + 1} must not auto-grab while button stays held`);
+    }
     sFull.update(0.05, [{ id: 'p', hand: 'right', position: seamPos.clone(), grabDown: false, grabHeld: false, releaseDown: true }], 1.5 + i, 15);
   }
-  assert(sFull.score === 60, `3 charges planted score=60 (got ${sFull.score})`);
+  assert(sFull.score === 15, `3 charges planted without plunger score=15 (<20) (got ${sFull.score})`);
   const det = sFull.snapshot().find((p) => p.id === 'detonator')!;
+  // Hovering with grabHeld must NOT trigger detonator
+  sFull.update(0.05, [{ id: 'p', hand: 'right', position: new THREE.Vector3(det.x, det.y, det.z), grabDown: false, grabHeld: true, releaseDown: false }], 4.8, 15);
+  assert(sFull.score === 15, `detonator must not trigger from leftover grabHeld (got ${sFull.score})`);
+  // Fresh press triggers detonator -> 100
   sFull.update(0.05, [{ id: 'p', hand: 'right', position: new THREE.Vector3(det.x, det.y, det.z), grabDown: true, grabHeld: true, releaseDown: false }], 5, 15);
   assert(sFull.score === 100, `detonator completes cycle score=100 (got ${sFull.score})`);
+  for (let k = 0; k < 12; k++) sFull.update(0.05, [], 5.05 + k * 0.05, 15);
   const resetCharges = sFull.snapshot().filter((p) => p.id.startsWith('charge-'));
   assert(resetCharges.length === 3 && resetCharges.every((c) => !c.filled), 'all 3 charges reset cleanly for wave 2');
   sFull.dispose();
@@ -199,7 +210,7 @@ for (const tool of ['field-cutter', 'field-charge', 'field-scoop', 'field-collar
   for (let k = 0; k < 5; k++) {
     sVr.update(0.05, [{ id: 'vr:1', hand: 'right', position: seamWorld.clone(), grabDown: false, grabHeld: true, releaseDown: false }], 1.1 + k * 0.05, 15);
   }
-  assert(sVr.score >= 20, `world-space offset plants charge (score=${sVr.score})`);
+  assert(sVr.score >= 5 && sVr.snapshot().find((p) => p.id === 'charge-0')!.filled, `world-space offset plants charge (score=${sVr.score})`);
   sVr.dispose();
 }
 

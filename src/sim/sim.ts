@@ -129,6 +129,10 @@ export interface Unit {
   /** Human could see this unit on the frame it died, so the sink plays. */
   deathVisible: boolean;
   stuckT: number;
+  stallT: number;
+  stallX: number;
+  stallZ: number;
+  rawPathOnce?: boolean;
   hold: boolean;
   flash: number;
   needsPath: boolean;
@@ -553,9 +557,9 @@ export class Simulation {
     if (!this.sandbox && !endless) {
       this.addBuilding(1, 'foundry', this.map.sites.aiFoundry.x, this.map.sites.aiFoundry.z, 0);
     } else if (this.sandbox) {
-      this.players[0].shard = 320;
-      this.players[0].flux = 140;
-      this.players[0].cinder = 140;
+      this.players[0].shard = 500;
+      this.players[0].flux = 250;
+      this.players[0].cinder = 250;
     }
     if (rich) {
       this.players[0].shard += 150;
@@ -1446,7 +1450,7 @@ export class Simulation {
       this.nextSampleAt = this.time + 15;
       this.sampleTimeline();
     }
-    if (this.boardTwist === 'endless-waves' && this.winner === null && this.time >= this.nextHoldoutAt) {
+    if (!this.sandbox && this.boardTwist === 'endless-waves' && this.winner === null && this.time >= this.nextHoldoutAt) {
       this.spawnHoldoutWave();
     }
     this.checkWin();
@@ -1865,8 +1869,21 @@ export class Simulation {
         let gx = Math.max(1, Math.min(this.map.w - 2, tx + fx * forwardOff + rx * side));
         let gz = Math.max(1, Math.min(this.map.h - 2, tz + fz * forwardOff + rz * side));
         if (this.blocked[Math.floor(gz) * this.map.w + Math.floor(gx)]) {
-          gx = Math.max(1, Math.min(this.map.w - 2, tx));
-          gz = Math.max(1, Math.min(this.map.h - 2, tz));
+          const txClamped = Math.max(1, Math.min(this.map.w - 2, tx));
+          const tzClamped = Math.max(1, Math.min(this.map.h - 2, tz));
+          if (!this.blocked[Math.floor(tzClamped) * this.map.w + Math.floor(txClamped)]) {
+            gx = txClamped;
+            gz = tzClamped;
+          } else {
+            const nw = this.nearestWalkable(Math.floor(gx), Math.floor(gz));
+            if (nw) {
+              gx = nw.x + 0.5;
+              gz = nw.z + 0.5;
+            } else {
+              gx = txClamped;
+              gz = tzClamped;
+            }
+          }
         }
         out.set(u.id, { x: gx, z: gz });
       });
@@ -2450,7 +2467,8 @@ export class Simulation {
           }
         }
         this.seek(unit, order.x, order.z);
-        if (Math.hypot(order.x - unit.x, order.z - unit.z) < 0.3) {
+        const goalDist = Math.hypot(order.x - unit.x, order.z - unit.z);
+        if (goalDist < 0.35) {
           const next = unit.arcWaypoints?.shift();
           if (next) {
             unit.order = { type: 'move', x: next.x, z: next.z, attackMove: order.attackMove };
@@ -2460,7 +2478,23 @@ export class Simulation {
           unit.arcWaypoints = undefined;
           unit.order = null;
           unit.path = [];
+          unit.stallT = 0;
           unit.anim = 'idle';
+        } else if (!unit.moving && (goalDist <= 1.8 || (goalDist <= 2.4 && !this.isWalkable(Math.floor(order.x), Math.floor(order.z))))) {
+          if (Math.hypot(unit.x - unit.stallX, unit.z - unit.stallZ) >= 0.45) {
+            unit.stallT = 0;
+            unit.stallX = unit.x;
+            unit.stallZ = unit.z;
+          } else {
+            unit.stallT += dt;
+            if (unit.stallT > 0.75) {
+              unit.arcWaypoints = undefined;
+              unit.order = null;
+              unit.path = [];
+              unit.stallT = 0;
+              unit.anim = 'idle';
+            }
+          }
         }
         return;
       }
@@ -2566,8 +2600,8 @@ export class Simulation {
         continue;
       }
       const stat = BUILDING_STATS[building.kind];
-      const stand = this.approachPoint(building.cx, building.cz, stat.w, stat.h, unit.x, unit.z);
-      if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.8) {
+      const stand = this.approachPoint(building.cx, building.cz, stat.w, stat.h, unit.x, unit.z, unit.id);
+      if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 1.05 && distToRect(unit.x, unit.z, building.cx, building.cz, stat.w, stat.h) > 1.15) {
         this.seek(unit, stand.x, stand.z);
       } else {
         unit.path = [];
@@ -2612,8 +2646,8 @@ export class Simulation {
     }
 
     unit.lastGatherNodeId = node.id;
-    const stand = this.approachPoint(node.cx, node.cz, 2, 2, unit.x, unit.z);
-    if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.65) {
+    const stand = this.approachPoint(node.cx, node.cz, 2, 2, unit.x, unit.z, unit.id);
+    if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.85 && this.nodeDist(unit.x, unit.z, node) > 0.95) {
       unit.gatherT = GATHER_TIME;
       this.seek(unit, stand.x, stand.z);
       return;
@@ -2648,7 +2682,7 @@ export class Simulation {
       return;
     }
     const stat = BUILDING_STATS[drop.kind];
-    const stand = this.approachPoint(drop.cx, drop.cz, stat.w, stat.h, unit.x, unit.z);
+    const stand = this.approachPoint(drop.cx, drop.cz, stat.w, stat.h, unit.x, unit.z, unit.id);
     const reach = dropReachFor(drop.kind, drop.boostLeft > 0 ? drop.boostMag : 0);
     const dist = Math.hypot(stand.x - unit.x, stand.z - unit.z);
     if (dist > reach) {
@@ -2714,10 +2748,22 @@ export class Simulation {
 
   private follow(unit: Unit): void {
     let guard = 0;
-    while (unit.pathI < unit.path.length && guard++ < 4) {
+    while (unit.pathI < unit.path.length && guard++ < 6) {
       const wp = unit.path[unit.pathI];
-      if (Math.hypot(wp.x - unit.x, wp.z - unit.z) < 0.18) unit.pathI++;
-      else break;
+      const isLast = unit.pathI >= unit.path.length - 1;
+      const d = Math.hypot(wp.x - unit.x, wp.z - unit.z);
+      if (d < (isLast ? 0.24 : 0.42)) {
+        unit.pathI++;
+        continue;
+      }
+      if (!isLast && d < 0.85) {
+        const nextWp = unit.path[unit.pathI + 1];
+        if (Math.hypot(nextWp.x - unit.x, nextWp.z - unit.z) < d) {
+          unit.pathI++;
+          continue;
+        }
+      }
+      break;
     }
     if (unit.pathI >= unit.path.length) {
       unit.path = [];
@@ -2788,6 +2834,7 @@ export class Simulation {
             : getNative().findPath(start.x, start.z, gx, gz);
         this.applyPackedPath(unit, packed, gx, gz);
         if (unit.path.length) this.follow(unit);
+        else unit.repathCd = Math.max(unit.repathCd, 0.5);
       }
     }
   }
@@ -2808,7 +2855,9 @@ export class Simulation {
     }
     const raw: PathCell[] = [];
     for (let i = 0; i < count; i++) raw.push({ x: packed[i * 2], z: packed[i * 2 + 1] });
-    const cells = smoothPath(raw, (x, z) => !this.isWalkable(x, z));
+    const skipSmooth = !!unit.rawPathOnce;
+    unit.rawPathOnce = false;
+    const cells = skipSmooth ? raw : smoothPath(raw, (x, z) => !this.isWalkable(x, z));
     unit.path = cells.map((cell, index) => {
       const last = index === cells.length - 1;
       if (last && cell.x === Math.floor(unit.pathGoalX) && cell.z === Math.floor(unit.pathGoalZ)) {
@@ -3042,28 +3091,61 @@ export class Simulation {
       const unmoved = Math.abs(nx - unit.x) < 1e-4 && Math.abs(nz - unit.z) < 1e-4;
       if (stuck && unmoved) {
         unit.stuckT += dt;
+        const ux = Math.floor(unit.x);
+        const uz = Math.floor(unit.z);
+        if (!this.isWalkable(ux, uz)) {
+          const esc = this.nearestWalkable(ux, uz);
+          if (esc) {
+            const ex = esc.x + 0.5 - unit.x;
+            const ez = esc.z + 0.5 - unit.z;
+            const el = Math.hypot(ex, ez) || 1;
+            const step = Math.min(el, speeds[i] * dt);
+            unit.x += (ex / el) * step;
+            unit.z += (ez / el) * step;
+            unit.yaw = Math.atan2(ex, ez);
+          }
+        }
         if (unit.stuckT > 0.45 && unit.repathCd <= 0) {
           unit.needsPath = true;
           unit.repathCd = 0.45;
           unit.stuckT = 0;
         }
-        unit.moving = false;
-        continue;
+      } else {
+        if (stuck) {
+          unit.stuckT += dt;
+          if (unit.stuckT > 0.55 && unit.repathCd <= 0) {
+            unit.needsPath = true;
+            unit.path = [];
+            unit.repathCd = 0.5;
+            unit.stuckT = 0;
+          }
+        } else unit.stuckT = 0;
+        const movedDist = Math.hypot(nx - unit.x, nz - unit.z);
+        unit.x = nx;
+        unit.z = nz;
+        if (movedDist > 1e-5) unit.yaw = yaw;
+        unit.anim = 'walk';
       }
-      if (stuck) {
-        unit.stuckT += dt;
-        if (unit.stuckT > 0.55 && unit.repathCd <= 0) {
-          unit.needsPath = true;
+      // Progress-based stall detection & unstick recovery
+      if (Math.hypot(unit.x - unit.stallX, unit.z - unit.stallZ) >= 0.45) {
+        unit.stallT = 0;
+        unit.stallX = unit.x;
+        unit.stallZ = unit.z;
+      } else {
+        unit.stallT += dt;
+        const goalDist = unit.order?.type === 'move' ? Math.hypot(unit.order.x - unit.x, unit.order.z - unit.z) : Infinity;
+        if (unit.order?.type === 'move' && unit.stallT > 0.95 && goalDist <= 1.8) {
+          unit.order = null;
           unit.path = [];
-          unit.repathCd = 0.5;
-          unit.stuckT = 0;
+          unit.stallT = 0;
+          unit.anim = 'idle';
+        } else if (unit.stallT > 1.0 && goalDist > 1.8) {
+          unit.rawPathOnce = true;
+          unit.needsPath = true;
+          unit.repathCd = 0;
+          unit.stallT = 0;
         }
-      } else unit.stuckT = 0;
-      const movedDist = Math.hypot(nx - unit.x, nz - unit.z);
-      unit.x = nx;
-      unit.z = nz;
-      if (movedDist > 1e-5) unit.yaw = yaw;
-      unit.anim = 'walk';
+      }
       unit.moving = false;
     }
   }
@@ -3261,7 +3343,7 @@ export class Simulation {
     this.lastFog = this.time;
     this.fogDirty = false;
     this.fogSerial++;
-    if (this.boardTwist === 'open-table') {
+    if (this.boardTwist === 'open-table' || this.sandbox) {
       this.fog[0].fill(2);
       this.fog[1].fill(2);
       this.fogFullReset = true;
@@ -3469,6 +3551,9 @@ export class Simulation {
       deathVariant: 0,
       deathVisible: true,
       stuckT: 0,
+      stallT: 0,
+      stallX: x,
+      stallZ: z,
       hold: false,
       flash: 0,
       needsPath: false,
@@ -3739,8 +3824,8 @@ export class Simulation {
         this.clearPath(unit);
         return;
       }
-      const stand = this.approachPoint(targetBuilding.cx, targetBuilding.cz, bStat.w, bStat.h, unit.x, unit.z);
-      if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.9) {
+      const stand = this.approachPoint(targetBuilding.cx, targetBuilding.cz, bStat.w, bStat.h, unit.x, unit.z, unit.id);
+      if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 1.05 && distToRect(unit.x, unit.z, targetBuilding.cx, targetBuilding.cz, bStat.w, bStat.h) > 1.15) {
         this.seek(unit, stand.x, stand.z);
       } else {
         unit.path = [];
@@ -3870,8 +3955,8 @@ export class Simulation {
       this.clearPath(unit);
       return;
     }
-    const stand = this.approachPoint(feat.cx, feat.cz, 1, 1, unit.x, unit.z);
-    if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.72) {
+    const stand = this.approachPoint(feat.cx, feat.cz, 1, 1, unit.x, unit.z, unit.id);
+    if (Math.hypot(stand.x - unit.x, stand.z - unit.z) > 0.82 && distToRect(unit.x, unit.z, feat.cx, feat.cz, 1, 1) > 0.95) {
       this.seek(unit, stand.x, stand.z);
       return;
     }
@@ -4101,18 +4186,28 @@ export class Simulation {
     return this.centerOf(target.cx, target.cz, stat.w, stat.h);
   }
 
-  private approachPoint(cx: number, cz: number, w: number, h: number, fromX: number, fromZ: number): { x: number; z: number } {
+  private approachPoint(cx: number, cz: number, w: number, h: number, fromX: number, fromZ: number, unitId?: number): { x: number; z: number } {
     let best: { x: number; z: number } | null = null;
-    let bestD = Infinity;
+    let bestScore = Infinity;
     for (let z = cz - 1; z <= cz + h; z++) {
       for (let x = cx - 1; x <= cx + w; x++) {
         const inside = x >= cx && x < cx + w && z >= cz && z < cz + h;
         if (inside || !this.isWalkable(x, z)) continue;
         const wx = x + 0.5;
         const wz = z + 0.5;
-        const d = (wx - fromX) * (wx - fromX) + (wz - fromZ) * (wz - fromZ);
-        if (d < bestD) {
-          bestD = d;
+        const d2 = (wx - fromX) * (wx - fromX) + (wz - fromZ) * (wz - fromZ);
+        let occupants = 0;
+        if (unitId !== undefined) {
+          for (const other of this.units) {
+            if (!other.alive || other.id === unitId || UNIT_STATS[other.kind].flying) continue;
+            const ox = other.x - wx;
+            const oz = other.z - wz;
+            if (ox * ox + oz * oz < 0.58 * 0.58) occupants++;
+          }
+        }
+        const score = d2 + occupants * 2.4;
+        if (score < bestScore) {
+          bestScore = score;
           best = { x: wx, z: wz };
         }
       }
@@ -4198,6 +4293,21 @@ export class Simulation {
         }
       }
     }
+    // Gently eject any alive ground unit trapped on a newly blocked tile (e.g. retracted tether bridge).
+    for (const unit of this.units) {
+      if (!unit.alive || UNIT_STATS[unit.kind].flying) continue;
+      const ux = Math.floor(unit.x);
+      const uz = Math.floor(unit.z);
+      if (this.isWalkable(ux, uz)) continue;
+      const open = this.nearestWalkable(ux, uz);
+      if (open) {
+        unit.x = open.x + 0.5;
+        unit.z = open.z + 0.5;
+        unit.stallX = unit.x;
+        unit.stallZ = unit.z;
+        unit.stallT = 0;
+      }
+    }
     this.gridSerial++;
   }
 
@@ -4209,6 +4319,10 @@ export class Simulation {
     unit.pathGoalZ = Number.NaN;
     unit.repathCd = 0;
     unit.stuckT = 0;
+    unit.stallT = 0;
+    unit.stallX = unit.x;
+    unit.stallZ = unit.z;
+    unit.rawPathOnce = false;
   }
 
   private nodeDist(x: number, z: number, node: ResourceNode): number {

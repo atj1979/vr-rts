@@ -234,12 +234,13 @@ export class DesktopControls {
 
   orbit(dyaw: number, dpitch: number): void {
     this.yaw += dyaw;
-    const minPitch = this.underView ? -0.22 : this.trench ? 0.18 : 0.35;
+    const closeT = THREE.MathUtils.clamp((0.7 - this.dist) / 0.52, 0, 1);
+    const minPitch = this.underView ? -0.22 : this.trench ? 0.14 : THREE.MathUtils.lerp(0.35, 0.16, closeT);
     this.pitch = THREE.MathUtils.clamp(this.pitch + dpitch, minPitch, 1.25);
   }
 
   zoom(factor: number): void {
-    const min = this.trench ? 0.34 : 0.7;
+    const min = this.trench ? 0.12 : 0.18;
     this.dist = THREE.MathUtils.clamp(this.dist * factor, min, this.maxDist);
   }
 

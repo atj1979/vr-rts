@@ -6,6 +6,9 @@ import * as THREE from 'three';
  * Origin is the grab / seat point. Y-up, facing +Z, meters.
  */
 
+import { getBrushedMetalPBR, getCrystalFacetPBR, getWoodBarkPBR } from '../render/pbr-surfaces.ts';
+import { getBiomeMesoMaps } from '../render/detail-maps.ts';
+
 const _mats = new Map<string, THREE.MeshStandardMaterial>();
 
 function glass(
@@ -17,11 +20,13 @@ function glass(
   const key = `g|${color}|${emissive}|${opacity}|${emissiveIntensity}`;
   const cached = _mats.get(key);
   if (cached) return cached;
+  const crystal = getCrystalFacetPBR();
   const mat = new THREE.MeshStandardMaterial({
     color,
     emissive,
     emissiveIntensity,
-    roughness: 0.14,
+    ...(crystal ? { normalMap: crystal.normalMap, normalScale: new THREE.Vector2(0.35, 0.35), roughnessMap: crystal.roughnessMap } : {}),
+    roughness: crystal ? 0.42 : 0.14,
     metalness: 0.12,
     transparent: opacity < 1,
     opacity,
@@ -35,9 +40,14 @@ function metal(color: string, roughness = 0.36, metalness = 0.78): THREE.MeshSta
   const key = `m|${color}|${roughness}|${metalness}`;
   const cached = _mats.get(key);
   if (cached) return cached;
+  const lc = color.toLowerCase();
+  const kind: 'brass' | 'iron' | 'steel' =
+    lc.includes('c8') || lc.includes('d4') || lc.includes('b8') ? 'brass' : roughness > 0.4 ? 'iron' : 'steel';
+  const pbr = getBrushedMetalPBR(kind);
   const mat = new THREE.MeshStandardMaterial({
     color,
-    roughness,
+    ...(pbr ? { map: pbr.map, normalMap: pbr.normalMap, normalScale: new THREE.Vector2(0.65, 0.65), roughnessMap: pbr.roughnessMap } : {}),
+    roughness: pbr ? Math.min(0.95, roughness + 0.32) : roughness,
     metalness,
     emissive: '#140e08',
     emissiveIntensity: 0.18,
@@ -51,9 +61,11 @@ function wood(color = '#634129'): THREE.MeshStandardMaterial {
   const key = `w|${color}`;
   const cached = _mats.get(key);
   if (cached) return cached;
+  const pbr = getWoodBarkPBR('grip');
   const mat = new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.78,
+    ...(pbr ? { map: pbr.map, normalMap: pbr.normalMap, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: pbr.roughnessMap } : {}),
+    roughness: pbr ? 0.92 : 0.78,
     metalness: 0.05,
   });
   mat.userData.shared = true;
@@ -65,9 +77,11 @@ function stone(color = '#3b3c42'): THREE.MeshStandardMaterial {
   const key = `s|${color}`;
   const cached = _mats.get(key);
   if (cached) return cached;
+  const meso = typeof document !== 'undefined' ? getBiomeMesoMaps('quarry') : null;
   const mat = new THREE.MeshStandardMaterial({
     color,
-    roughness: 0.88,
+    ...(meso ? { normalMap: meso.normal, normalScale: new THREE.Vector2(0.85, 0.85), roughnessMap: meso.roughness } : {}),
+    roughness: meso ? 0.96 : 0.88,
     metalness: 0.08,
   });
   mat.userData.shared = true;

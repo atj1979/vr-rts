@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AttachmentMap } from '../sim/defs.ts';
+import { getArchitecturalGlassPBR, getIndustrialHullPBR } from '../render/pbr-surfaces.ts';
 
 export interface TextureStat {
   name: string;
@@ -153,23 +154,29 @@ export function makeUnitMaterials(opts: MaterialOptions): {
   team: THREE.MeshStandardMaterial;
   textures: TextureStat[];
 } {
-  const hullMap = paintHull(opts.hullHex ?? Boolean(opts.hullDark), opts.hullAccent);
-  const teamMap = paintGlass(opts.glassPattern ?? 'kiln');
+  const hullHex = typeof opts.hullHex === 'string' ? opts.hullHex : opts.hullDark ? '#58606a' : '#858e99';
+  const hullAccent = opts.hullAccent ?? '#9e7d47';
+  const hullPbr = getIndustrialHullPBR(hullHex, hullAccent);
+  const glassPbr = getArchitecturalGlassPBR(opts.glassPattern ?? 'kiln');
+  const hullMap = hullPbr?.map ?? paintHull(opts.hullHex ?? Boolean(opts.hullDark), opts.hullAccent);
+  const teamMap = glassPbr?.map ?? paintGlass(opts.glassPattern ?? 'kiln');
   const hull = new THREE.MeshStandardMaterial({
     name: 'hull',
     color: hullMap ? new THREE.Color('#ffffff') : new THREE.Color('#c5ccd4'),
     map: hullMap,
-    roughness: opts.roughness ?? 0.4,
-    metalness: opts.metalness ?? 0.74,
+    ...(hullPbr ? { normalMap: hullPbr.normalMap, normalScale: new THREE.Vector2(0.85, 0.85), roughnessMap: hullPbr.roughnessMap, metalnessMap: hullPbr.metalnessMap } : {}),
+    roughness: hullPbr ? 0.92 : (opts.roughness ?? 0.48),
+    metalness: hullPbr ? 0.86 : (opts.metalness ?? 0.68),
   });
   const team = new THREE.MeshStandardMaterial({
     name: 'team_color',
     color: new THREE.Color('#e39b3a'),
     map: teamMap,
+    ...(glassPbr ? { normalMap: glassPbr.normalMap, normalScale: new THREE.Vector2(0.65, 0.65), roughnessMap: glassPbr.roughnessMap } : {}),
     emissive: new THREE.Color('#e39b3a'),
-    emissiveIntensity: opts.glow ?? 1.25,
-    roughness: opts.glassRough ?? 0.08,
-    metalness: 0.08,
+    emissiveIntensity: Math.min(0.62, (opts.glow ?? 1.0) * 0.45),
+    roughness: glassPbr ? 0.85 : (opts.glassRough ?? 0.14),
+    metalness: 0.14,
   });
   return {
     hull,

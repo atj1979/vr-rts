@@ -96,7 +96,7 @@ function makeCanvasTex(size: number, draw: (ctx: CanvasRenderingContext2D, s: nu
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   draw(ctx, size);
   const tex = new THREE.CanvasTexture(c);
@@ -374,7 +374,7 @@ function makeRawCanvas(size: number): { canvas: HTMLCanvasElement; ctx: CanvasRe
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   return { canvas, ctx };
 }
@@ -394,7 +394,7 @@ function wrapCanvasTex(canvas: HTMLCanvasElement, isSRGB: boolean, repeatX = 1, 
 /** Convert a grayscale height canvas into a tangent-space normal map via Sobel gradients. */
 function heightCanvasToNormalTex(heightCanvas: HTMLCanvasElement, strength = 2.6, repeatX = 1, repeatY = 1): THREE.CanvasTexture | null {
   const s = heightCanvas.width;
-  const hCtx = heightCanvas.getContext('2d');
+  const hCtx = heightCanvas.getContext('2d', { willReadFrequently: true });
   const out = makeRawCanvas(s);
   if (!hCtx || !out) return null;
   const src = hCtx.getImageData(0, 0, s, s).data;

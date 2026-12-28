@@ -29,7 +29,7 @@ export class ExampleDemo {
   private hasMid = false;
   private hasAlt = false;
   private mode: DrillMode = 'sequence';
-  private hint: 'none' | 'cipher-dial' | 'cipher-timing' | 'dish-aim' = 'none';
+  private hint: 'none' | 'cipher-dial' | 'cipher-timing' | 'dish-aim' | 'dig-sweep' = 'none';
   private readonly tmpPos = new THREE.Vector3();
   private clock = 0;
   private readonly period: number;
@@ -46,12 +46,14 @@ export class ExampleDemo {
     if (propId === 'field-cipher-dial') this.hint = 'cipher-dial';
     else if (propId === 'field-cipher-timing') this.hint = 'cipher-timing';
     else if (propId === 'field-dish-aim') this.hint = 'dish-aim';
-    this.period = mode === 'assemble' ? 5.2 : mode === 'sort' ? 4.8 : mode === 'kiln' || mode === 'quench' ? 4.2 : 3.2;
+    else if (propId === 'field-scoop') this.hint = 'dig-sweep';
+    this.period = this.hint === 'dig-sweep' ? 3.8 : mode === 'assemble' ? 5.2 : mode === 'sort' ? 4.8 : mode === 'kiln' || mode === 'quench' ? 4.2 : 3.2;
     this.root.name = 'example-demo';
     this.hand = ghostHand();
-    const spawnId = this.hint === 'none' ? propId : 'prism-lens';
-    this.piece = ghostPiece(spawnId, this.hint === 'none' ? baked : null, mode === 'sort' ? '#7ef0e4' : '#f4efe4');
-    if (this.hint !== 'none') this.piece.visible = false;
+    const useOwnPiece = this.hint === 'none' || this.hint === 'dig-sweep';
+    const spawnId = useOwnPiece ? propId : 'prism-lens';
+    this.piece = ghostPiece(spawnId, useOwnPiece ? baked : null, mode === 'sort' ? '#7ef0e4' : '#f4efe4');
+    if (!useOwnPiece) this.piece.visible = false;
     this.root.add(this.hand, this.piece);
 
     if (mode === 'sort' && extraPropId) {
@@ -138,6 +140,27 @@ export class ExampleDemo {
       closed = tapPulse > 0.4 && tapPulse < 0.65 ? 1 : 0;
       this.tmpPos.z = -0.54 - closed * 0.04;
       showPiece = false;
+    } else if (this.hint === 'dig-sweep' && this.hasAlt) {
+      // 4-beat sweeping excavation loop: grab scoop -> sweep L->R -> sweep R->L -> lift
+      closed = smooth(u, 0.05, 0.14) * (1 - smooth(u, 0.88, 0.96));
+      if (u < 0.22) {
+        const t = smooth(u, 0.06, 0.22);
+        this.tmpPos.lerpVectors(this.from, this.to, t);
+        this.tmpPos.y += Math.sin(t * Math.PI) * 0.07;
+      } else if (u < 0.56) {
+        const t = smooth(u, 0.22, 0.56);
+        this.tmpPos.lerpVectors(this.to, this.toAlt, t);
+        this.tmpPos.y += Math.abs(Math.sin(t * Math.PI * 3)) * 0.032 - 0.01;
+      } else if (u < 0.88) {
+        const t = smooth(u, 0.56, 0.88);
+        this.tmpPos.lerpVectors(this.toAlt, this.to, t);
+        this.tmpPos.y += Math.abs(Math.sin(t * Math.PI * 3)) * 0.032 - 0.01;
+      } else {
+        const t = smooth(u, 0.88, 1.0);
+        this.tmpPos.lerpVectors(this.to, this.from, t);
+        this.tmpPos.y += Math.sin(t * Math.PI) * 0.06;
+      }
+      showPiece = true;
     } else if (this.hint === 'dish-aim') {
       // Sweep hand gently across orbital target arc with live preview beam
       const t = smooth(u, 0.15, 0.85);

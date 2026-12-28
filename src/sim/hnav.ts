@@ -321,6 +321,8 @@ export class HierarchicalNav {
     if (Math.max(Math.abs(gx - sx), Math.abs(gz - sz)) <= 24) {
       const local = this.findWindowedFine(fineBlocked, sx, sz, gx, gz, 12);
       if (local.length > 0) return local;
+      const wider = this.findWindowedFine(fineBlocked, sx, sz, gx, gz, 24);
+      if (wider.length > 0) return wider;
     }
 
     const cs = this.nearestWalkableCoarse(this.toCoarseX(sx), this.toCoarseZ(sz));
@@ -330,7 +332,7 @@ export class HierarchicalNav {
     if (cs.x === cg.x && cs.z === cg.z) {
       const local = this.findWindowedFine(fineBlocked, sx, sz, gx, gz, 14);
       if (local.length > 0) return local;
-      return Int32Array.of(sx, sz, gx, gz);
+      return this.findWindowedFine(fineBlocked, sx, sz, gx, gz, 24);
     }
 
     const coarse = solveCoarse(cs.x, cs.z, cg.x, cg.z);
@@ -357,17 +359,19 @@ export class HierarchicalNav {
     let nextIdx = lookIdx + 1;
 
     if (firstLeg.length === 0 && lookIdx > 1) {
-      // Fall back to stepping to the immediate next sector anchor.
+      // Fall back to stepping to the immediate next sector anchor with a wider window.
       const ci = coarse[3] * this.coarseW + coarse[2];
       const ax = this.anchorX[ci];
       const az = this.anchorZ[ci];
       firstLeg = this.findWindowedFine(fineBlocked, sx, sz, ax, az, 16);
       if (firstLeg.length === 0) {
-        firstLeg = Int32Array.of(sx, sz, ax, az);
+        firstLeg = this.findWindowedFine(fineBlocked, sx, sz, ax, az, 24);
       }
+      if (firstLeg.length === 0) return new Int32Array(0);
       nextIdx = 2;
     } else if (firstLeg.length === 0) {
-      firstLeg = Int32Array.of(sx, sz, lx, lz);
+      firstLeg = this.findWindowedFine(fineBlocked, sx, sz, lx, lz, 24);
+      if (firstLeg.length === 0) return new Int32Array(0);
     }
 
     const tailPts: number[] = [];
