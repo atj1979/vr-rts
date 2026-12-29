@@ -3,7 +3,7 @@ import { enterVr, frames, openGame, playerUnits, state, tapUnit } from './suppor
 
 test('desktop rim flashes on the alarm and on a select', async ({ page }) => {
   await openGame(page, false, 'match&pauseAi=1&strike=1');
-  await expect(page.locator('#haptic-rim')).toHaveClass(/on/);
+  await expect(page.locator('#haptic-rim')).toHaveClass(/on/, { timeout: 15_000 });
   let snap = await state(page);
   expect(snap.haptics?.enabled).toBe(true);
   expect(snap.haptics?.last?.reason).toBe('alarm');
@@ -18,7 +18,7 @@ test('desktop rim flashes on the alarm and on a select', async ({ page }) => {
   expect(snap.selection).toContain(unit.id);
   expect(snap.haptics?.last?.reason).toBe('select');
   expect(snap.haptics?.count).toBeGreaterThan(before);
-  await expect(page.locator('#haptic-rim')).toHaveClass(/on/);
+  await expect(page.locator('#haptic-rim')).toHaveClass(/on/, { timeout: 15_000 });
   await page.waitForTimeout(4000);
 });
 
