@@ -147,6 +147,7 @@ export class ControlsMenu {
       else if (key === 'pause-train') this.patchSettings({ pauseTraining: input.checked });
       else if (key === 'shoulder-ray') this.patchSettings({ shoulderRay: input.checked });
       else if (key === 'drafting-tilt') this.patchSettings({ draftingTilt: input.checked });
+      else if (key === 'show-fps') this.patchSettings({ showFps: input.checked });
       else if (key === 'swap-mouse') this.patchSettings({ swapMouseButtons: input.checked });
     });
   }
@@ -863,8 +864,11 @@ export class ControlsMenu {
               <label class="slate-toggle"><input type="checkbox" data-menu-toggle="shoulder-ray" data-testid="settings-shoulder-ray" ${settings.shoulderRay ? 'checked' : ''} /> Shoulder ray</label>
             </div>
             <div class="slate-row">
-              <span class="slate-row-label">Table Tilt</span>
-              <label class="slate-toggle"><input type="checkbox" data-menu-toggle="drafting-tilt" data-testid="settings-drafting-tilt" ${settings.draftingTilt ? 'checked' : ''} /> 12° drafting tilt</label>
+              <span class="slate-row-label">Table &amp; HUD</span>
+              <div class="slate-inline">
+                <label class="slate-toggle"><input type="checkbox" data-menu-toggle="drafting-tilt" data-testid="settings-drafting-tilt" ${settings.draftingTilt ? 'checked' : ''} /> 12° drafting tilt</label>
+                <label class="slate-toggle"><input type="checkbox" data-menu-toggle="show-fps" data-testid="settings-show-fps" ${settings.showFps ? 'checked' : ''} /> Show FPS</label>
+              </div>
             </div>
             <div class="slate-row">
               <span class="slate-row-label">Ring Detail</span>

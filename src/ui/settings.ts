@@ -119,6 +119,8 @@ export interface GameSettings {
   swapMouseButtons: boolean;
   /** Floating 3D hover status tip size ('off' | 'compact' | 'standard' | 'large'). */
   hoverTipSize: HoverTipSize;
+  /** Show compact live FPS / frame-time / draw-call readout. */
+  showFps: boolean;
 }
 
 const SETTINGS_KEY = 'glassreach.settings.v1';
@@ -147,6 +149,7 @@ export function defaultSettings(): GameSettings {
     handLayout: 'left-kb',
     swapMouseButtons: false,
     hoverTipSize: 'compact',
+    showFps: true,
   };
 }
 
@@ -213,6 +216,7 @@ export function loadSettings(): GameSettings {
         typeof parsed.hoverTipSize === 'string' && HOVER_TIP_SIZES.includes(parsed.hoverTipSize as HoverTipSize)
           ? (parsed.hoverTipSize as HoverTipSize)
           : fallback.hoverTipSize,
+      showFps: typeof parsed.showFps === 'boolean' ? parsed.showFps : fallback.showFps,
     };
   } catch {
     return fallback;

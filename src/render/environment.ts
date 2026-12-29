@@ -80,6 +80,31 @@ export function resolveLodNear(
 }
 
 /**
+ * Focus-weighted squared distance for LOD selection.
+ * On desktop, elevated zoomed-in cameras stay far from ground entities along Y/back-offset,
+ * so taking min(distToCam, distToFocus * 1.15) ensures zoomed subjects always reach LOD0.
+ * Quest VR keeps strict camera-eye distance to protect headset frame times.
+ */
+export function lodMetricSq(
+  x: number,
+  y: number,
+  z: number,
+  camPos: { x: number; y: number; z: number },
+  focusPos: { x: number; z: number },
+  isVr: boolean,
+): number {
+  const dx = x - camPos.x;
+  const dy = y - camPos.y;
+  const dz = z - camPos.z;
+  const dCamSq = dx * dx + dy * dy + dz * dz;
+  if (isVr) return dCamSq;
+  const fx = x - focusPos.x;
+  const fz = z - focusPos.z;
+  const dFocusSq = (fx * fx + fz * fz) * 1.15;
+  return Math.min(dCamSq, dFocusSq);
+}
+
+/**
  * Pure geometry factory for each shard's hero landmark pair (`lod0` detailed + `lod1` silhouette)
  * plus optional glowing `accent` geometry. Safe to call in Node unit tests.
  */
@@ -1619,9 +1644,9 @@ export class EnvironmentLayer {
       this.propLodState = new Uint8Array(sites.length);
       this.propLodState.fill(1);
     }
-    const boost = focusDist < 18 ? 6 : 0;
-    const nearDist = 22 + boost;
-    const farDist = 27 + boost;
+    const boost = focusDist < 26 ? 14 : 0;
+    const nearDist = 30 + boost;
+    const farDist = 36 + boost;
     let c0 = 0;
     let c1 = 0;
     for (let i = 0; i < sites.length; i++) {

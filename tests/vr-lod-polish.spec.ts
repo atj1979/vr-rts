@@ -9,7 +9,7 @@ import {
   type MapId,
 } from '../src/sim/defs.ts';
 import { buildFeatureModel } from '../src/assets/flora/build.ts';
-import { buildBiomeLandmarkPair, resolveLodNear } from '../src/render/environment.ts';
+import { buildBiomeLandmarkPair, lodMetricSq, resolveLodNear } from '../src/render/environment.ts';
 
 function luminance(hex: string): number {
   const clean = hex.replace('#', '');
@@ -46,6 +46,18 @@ assert.equal(resolveLodNear(20 * 20, false, 26, 31), true, 'inside near threshol
 assert.equal(resolveLodNear(28 * 28, false, 26, 31), false, 'far object entering hysteresis band stays LOD1');
 assert.equal(resolveLodNear(28 * 28, true, 26, 31), true, 'near object inside hysteresis band stays LOD0');
 assert.equal(resolveLodNear(32 * 32, true, 26, 31), false, 'beyond far threshold drops to LOD1');
+
+// 3b. Focus-weighted desktop LOD metric upgrades zoomed subjects even when camera eye is high
+{
+  const highCam = { x: 20, y: 38, z: 54 };
+  const focus = { x: 20, z: 20 };
+  const deskD2 = lodMetricSq(22, 0.5, 22, highCam, focus, false);
+  const vrD2 = lodMetricSq(22, 0.5, 22, highCam, focus, true);
+  assert.ok(Math.sqrt(deskD2) < 5, `desktop focus-weighted distance should be near focus (got ${Math.sqrt(deskD2).toFixed(1)})`);
+  assert.ok(Math.sqrt(vrD2) > 40, `VR distance must remain eye-relative (got ${Math.sqrt(vrD2).toFixed(1)})`);
+  assert.equal(resolveLodNear(deskD2, false, 44, 52), true, 'desktop zoomed subject resolves to LOD0');
+  assert.equal(resolveLodNear(vrD2, false, 20, 25), false, 'VR distant subject stays LOD1');
+}
 
 // 4. Every biome hero landmark has strictly lighter LOD1 geometry and non-degenerate bounds
 const landmarkBiomes: MapId[] = [

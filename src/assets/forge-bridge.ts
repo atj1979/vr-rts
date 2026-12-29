@@ -681,10 +681,20 @@ export function buildForgeGameUnit(kind: RiggedUnitKind): ForgeGameUnit {
     name: string,
     mat: THREE.Material,
     cellSize: number,
+    maxBucketTris = 7000,
   ) => {
     const mergedRaw = safeMerge(geos);
     if (!mergedRaw) return;
-    const merged = cellSize > 0 ? decimateSkinnedGeo(mergedRaw, cellSize) : mergedRaw;
+    let merged = cellSize > 0 ? decimateSkinnedGeo(mergedRaw, cellSize) : mergedRaw;
+    if (cellSize > 0) {
+      let cs = cellSize;
+      while (merged.getAttribute('position').count / 3 > maxBucketTris && cs < 0.034) {
+        merged.dispose();
+        cs += 0.005;
+        merged = decimateSkinnedGeo(mergedRaw, cs);
+      }
+      if (merged !== mergedRaw) mergedRaw.dispose();
+    }
     merged.computeBoundingSphere();
     const sm = new THREE.SkinnedMesh(merged, mat);
     sm.name = name;
@@ -707,7 +717,7 @@ export function buildForgeGameUnit(kind: RiggedUnitKind): ForgeGameUnit {
       ...(heroMapMat?.metalnessMap ? { metalnessMap: heroMapMat.metalnessMap } : {}),
     });
     armorMat.userData = { shared: true, forgePrimaryArmor: true };
-    pushBucket(armorGeos, 'forge_armor', armorMat, 0.026);
+    pushBucket(armorGeos, 'forge_armor', armorMat, 0.016, 5200);
   }
 
   if (hazardGeos.length && hazardMapMat) {
@@ -723,7 +733,7 @@ export function buildForgeGameUnit(kind: RiggedUnitKind): ForgeGameUnit {
       ...(hazardMapMat.metalnessMap ? { metalnessMap: hazardMapMat.metalnessMap } : {}),
     });
     hazardMat.userData = { shared: true, forgePrimaryArmor: false };
-    pushBucket(hazardGeos, 'forge_hazard', hazardMat, 0.026);
+    pushBucket(hazardGeos, 'forge_hazard', hazardMat, 0.018, 1200);
   }
 
   if (metalGeos.length) {
@@ -735,7 +745,7 @@ export function buildForgeGameUnit(kind: RiggedUnitKind): ForgeGameUnit {
       metalness: 0.50,
     });
     metalMat.userData = { shared: true, forgePrimaryArmor: false };
-    pushBucket(metalGeos, 'forge_metal', metalMat, 0.026);
+    pushBucket(metalGeos, 'forge_metal', metalMat, 0.016, 2500);
   }
 
   if (glowGeos.length) {
@@ -745,7 +755,7 @@ export function buildForgeGameUnit(kind: RiggedUnitKind): ForgeGameUnit {
       vertexColors: true,
     });
     glowMat.userData = { shared: true, forgePrimaryArmor: false };
-    pushBucket(glowGeos, 'forge_glow', glowMat, 0.020);
+    pushBucket(glowGeos, 'forge_glow', glowMat, 0.014, 1200);
   }
 
   if (mergedTeamGeo) {
@@ -763,7 +773,7 @@ export function buildForgeGameUnit(kind: RiggedUnitKind): ForgeGameUnit {
   let lod1Tris = 0;
   let lod1Draw = 0;
   const rawLod1Hull = safeMerge(lod1HullGeos);
-  const mergedLod1Hull = rawLod1Hull ? decimateSkinnedGeo(rawLod1Hull, 0.062) : null;
+  const mergedLod1Hull = rawLod1Hull ? decimateSkinnedGeo(rawLod1Hull, 0.074) : null;
   if (mergedLod1Hull) {
     mergedLod1Hull.computeBoundingSphere();
     const hull1Mat = new THREE.MeshStandardMaterial({

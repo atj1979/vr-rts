@@ -65,8 +65,11 @@ class Finger implements TouchFinger {
   }
 
   async tap(x: number, y: number) {
-    await this.down(x, y);
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    await this.up();
+    // Queue the release with the press. Awaiting the press and then pausing lets a
+    // slow SwiftShader frame hold the finger past 420 ms, which cancels placement.
+    const down = this.send('touchStart', [[x, y]]);
+    const up = this.send('touchEnd', []);
+    await down;
+    await up;
   }
 }

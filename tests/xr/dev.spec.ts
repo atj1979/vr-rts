@@ -83,6 +83,9 @@ test('command-slate menu, skirmish setup, quick drop, settings, and dedicated de
   await page.waitForFunction(() => window.__glassreach?.getState?.().mode === 'match');
   await expect(page.getByTestId('trial-objectives')).toBeVisible();
   await expect(page.getByTestId('trial-objectives').locator('li')).toHaveCount(3);
+  await expect(page.getByTestId('trial-objectives')).toContainText('Complete 1 Command Rig workshop job');
+  await expect(page.getByTestId('trial-objectives')).toContainText('Construct an Armory');
+  await expect(page.getByTestId('trial-objectives')).toContainText('Defeat the Varn Brood');
   await expect(page.getByTestId('fps-badge')).toBeVisible();
 
   // Settings Hub -> Audio & Feel / VR & Camera -> corner Dev Tools button
