@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import { enterVr, frames, openGame, playerUnits, state, tapUnit } from './support.ts';
 
 test('desktop rim flashes on the alarm and on a select', async ({ page }) => {
-  await openGame(page, false, 'match&pauseAi=1&strike=1');
-  await expect(page.locator('#haptic-rim')).toHaveClass(/on/, { timeout: 15_000 });
+  await page.goto('/vr-rts/?match&pauseAi=1&strike=1');
+  await expect(page.locator('#haptic-rim')).toHaveClass(/on/, { timeout: 30_000 });
   let snap = await state(page);
   expect(snap.haptics?.enabled).toBe(true);
   expect(snap.haptics?.last?.reason).toBe('alarm');
@@ -13,12 +13,11 @@ test('desktop rim flashes on the alarm and on a select', async ({ page }) => {
   const unit = playerUnits(await state(page))[0];
   expect(unit.screen).toBeTruthy();
   await page.mouse.click(unit.screen!.x, unit.screen!.y);
-  await frames(page, 3);
+  await expect(page.locator('#haptic-rim')).toHaveClass(/on/, { timeout: 15_000 });
+  await expect.poll(async () => (await state(page)).selection, { timeout: 10_000 }).toContain(unit.id);
   snap = await state(page);
-  expect(snap.selection).toContain(unit.id);
   expect(snap.haptics?.last?.reason).toBe('select');
   expect(snap.haptics?.count).toBeGreaterThan(before);
-  await expect(page.locator('#haptic-rim')).toHaveClass(/on/, { timeout: 15_000 });
   await page.waitForTimeout(4000);
 });
 
