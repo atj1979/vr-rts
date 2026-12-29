@@ -124,10 +124,13 @@ export interface GlassState {
 
 export async function openGame(page: Page, harness = false, query = 'match'): Promise<void> {
   await page.goto(harness ? `/vr-rts/tests/xr/harness.html?${query}` : `/vr-rts/?${query}`);
-  await page.waitForFunction(() => {
+  const needTick = !query.includes('paused');
+  await page.waitForFunction((tick) => {
     const probe = (window as unknown as { __glassreach?: { getState: () => GlassState } }).__glassreach;
-    return (probe?.getState().orders.length ?? 0) > 0;
-  });
+    const s = probe?.getState();
+    if (!s || (s.orders?.length ?? 0) === 0) return false;
+    return !tick || (s.simTime ?? 0) > 0;
+  }, needTick);
   await frames(page, 2);
 }
 
