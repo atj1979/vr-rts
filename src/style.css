@@ -2131,6 +2131,18 @@ input[type="range"]:active {
   .relic-alert { padding: 3px 6px; font-size: 10px; }
 
   .help { display: none; }
+  .trial-panel {
+    top: 78px;
+    left: max(6px, env(safe-area-inset-left));
+    max-width: min(220px, calc(100vw - 148px));
+    padding: 6px 8px;
+    font-size: 10.5px;
+  }
+  #hud:has(.trial-panel:not(.hidden)) .coach {
+    top: 168px;
+    max-width: min(220px, calc(100vw - 148px));
+    font-size: 11px;
+  }
   .bottom-bar { bottom: max(6px, env(safe-area-inset-bottom)); gap: 3px; }
   .groups-row { gap: 4px; }
   .group-pill, .group-save { padding: 3px 7px; font-size: 11px; }
@@ -2211,6 +2223,12 @@ input[type="range"]:active {
   color: #f4efe4;
   font: 12px/1.35 system-ui, sans-serif;
   pointer-events: none;
+}
+
+.trial-panel.hidden { display: none; }
+
+#hud:has(.trial-panel:not(.hidden)) .coach {
+  top: 228px;
 }
 
 .menu-head {

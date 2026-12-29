@@ -1557,6 +1557,24 @@ class Match {
       this.sim.players[0].shard = trial.startShard;
     }
     this.note(`${trial.title} — ${trial.blurb}`);
+    this.publishTrialHud(false);
+  }
+
+  private publishTrialHud(announce: boolean): void {
+    if (!this.activeTrial) {
+      this.hud.setTrial(null);
+      return;
+    }
+    const states = evaluateTrial(this.activeTrial, this.sim, this.trialLatched);
+    if (announce) {
+      for (const s of states) {
+        if (s.newlyDone) {
+          this.note(`✓ Objective complete: ${s.label}`);
+          this.sfx.ready();
+        }
+      }
+    }
+    this.hud.setTrial({ title: this.activeTrial.title, objectives: states });
   }
 
   sandboxFrame(dt: number): void {
@@ -1772,18 +1790,7 @@ class Match {
       hoverIntent,
     };
     this.syncCoach();
-    if (this.activeTrial) {
-      const states = evaluateTrial(this.activeTrial, this.sim, this.trialLatched);
-      for (const s of states) {
-        if (s.newlyDone) {
-          this.note(`✓ Objective complete: ${s.label}`);
-          this.sfx.ready();
-        }
-      }
-      this.hud.setTrial({ title: this.activeTrial.title, objectives: states });
-    } else {
-      this.hud.setTrial(null);
-    }
+    this.publishTrialHud(true);
     this.hud.setDoctrinePowerLabel(doctrinePowerShort(this.sim.kilnOf(0)));
     const fieldTarget = this.refreshFieldTarget(dt, presenting);
     const pointedHall = this.refreshPointedHall(dt, presenting);

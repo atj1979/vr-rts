@@ -76,6 +76,7 @@ export class Hud {
   private trainBoxes: { id: string; x: number; y: number; w: number; h: number }[] = [];
   private trialEl!: HTMLElement;
   private lastTrialKey = '';
+  private trialView: { title: string; objectives: { id: string; label: string; done: boolean }[] } | null = null;
   private trainKey = '';
   private toastEl: HTMLElement;
   private readonly toasts: { id: number; text: string; count: number; tone: 'info' | 'good' | 'warn'; expiresAt: number }[] = [];
@@ -497,6 +498,8 @@ export class Hud {
     if (!view) {
       if (this.lastTrialKey !== '') {
         this.lastTrialKey = '';
+        this.trialView = null;
+        this.lastWristKey = '';
         this.trialEl.classList.add('hidden');
         this.trialEl.replaceChildren();
       }
@@ -505,6 +508,8 @@ export class Hud {
     const key = `${view.title}|${view.objectives.map((o) => `${o.id}:${o.done ? 1 : 0}`).join(',')}`;
     if (key === this.lastTrialKey) return;
     this.lastTrialKey = key;
+    this.trialView = view;
+    this.lastWristKey = '';
     this.trialEl.classList.remove('hidden');
     const items = view.objectives
       .map((o) => `<li class="${o.done ? 'done' : 'todo'}">${o.done ? '✓' : '○'} ${o.label}</li>`)
@@ -1388,7 +1393,7 @@ export class Hud {
     }
     const clockSec = Math.floor(sim.time);
     const fieldKey = fieldTarget ? `${fieldTarget.drillId}:${fieldTarget.targetKind}:${fieldTarget.targetId}:${Math.ceil(fieldTarget.cooldown)}` : '';
-    const wristKey = `${backend}|${sim.winner}|${this.matchPaused ? 1 : 0}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${idleCount}:${combatCount}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? `${hall.id}:${Math.ceil(hall.boostCooldown)}` : ''}|${fieldKey}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}`;
+    const wristKey = `${backend}|${sim.winner}|${this.matchPaused ? 1 : 0}|${clockSec}|${Math.floor(stock.shard)}:${Math.floor(stock.flux)}:${Math.floor(stock.cinder)}:${stock.prism}:${stock.geode}:${activeRelics}|${sim.crewUsed(0)}/${sim.crewMax(0)}|${idleCount}:${combatCount}|${ctxView.groups.join(',')}|${ctxView.menu.kind}:${ctxView.menu.title}|${slotsKey}|${hall ? `${hall.id}:${Math.ceil(hall.boostCooldown)}` : ''}|${fieldKey}|${unfinished ? Math.ceil(unfinished.buildLeft) : ''}|${liveBoosts}|${activeQueues}|${this.toastText}|${this.contactLive ? 1 : 0}|${this.coachLive ? 1 : 0}|${ctxView.hoverIntent?.label ?? ''}|${hoverAction ?? ''}|${hoverTrain ?? ''}|${hoverKey}|${selKey}|${this.lastTrialKey}`;
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
@@ -1858,14 +1863,25 @@ export class Hud {
       ctx.font = '700 14px system-ui, sans-serif';
       ctx.fillText('Look Relic', 380, 417);
     }
-    ctx.fillStyle = this.toastText ? '#ffb4b4' : '#c9d0d6';
-    ctx.font = '15px system-ui, sans-serif';
-    const queueLine = hall && (hall.kind === 'foundry' || hall.kind === 'armory') ? wristQueueLine(sim, hall) : '';
-    const text =
-      this.toastText ||
-      queueLine ||
-      (ctxView.hoverIntent ? ctxView.hoverIntent.label : describeSelection(sim, selected).replace(/<[^>]+>/g, ' '));
-    ctx.fillText(text.slice(0, 52), 28, 490);
+    if (this.trialView && sim.winner === null) {
+      ctx.fillStyle = 'rgba(14, 18, 24, 0.92)';
+      roundRect(ctx, 22, 476, 468, 36, 8);
+      ctx.fill();
+      ctx.font = '600 11px system-ui, sans-serif';
+      this.trialView.objectives.slice(0, 3).forEach((objective, index) => {
+        ctx.fillStyle = objective.done ? '#7dff9b' : '#f0c27a';
+        ctx.fillText(`${objective.done ? '✓' : '○'} ${objective.label}`.slice(0, 62), 30, 487 + index * 11);
+      });
+    } else {
+      ctx.fillStyle = this.toastText ? '#ffb4b4' : '#c9d0d6';
+      ctx.font = '15px system-ui, sans-serif';
+      const queueLine = hall && (hall.kind === 'foundry' || hall.kind === 'armory') ? wristQueueLine(sim, hall) : '';
+      const text =
+        this.toastText ||
+        queueLine ||
+        (ctxView.hoverIntent ? ctxView.hoverIntent.label : describeSelection(sim, selected).replace(/<[^>]+>/g, ' '));
+      ctx.fillText(text.slice(0, 52), 28, 490);
+    }
     if (hover) drawCursor(ctx, hover.u * w, (1 - hover.v) * h);
     return true;
   }
