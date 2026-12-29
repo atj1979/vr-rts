@@ -1154,7 +1154,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     }
     renderer.render(scene, camera);
   });
-  dismissBootSplash(harness.enabled);
+  dismissBootSplash(harness.enabled || location.search.length > 0);
 }
 
 class Match {

@@ -14,7 +14,8 @@ test('desktop orbit moves the alarm from one ear toward the other', async ({ pag
   const before = snap.hear!.side;
   await page.waitForTimeout(1600);
   await page.keyboard.down('e');
-  await page.waitForTimeout(1100);
+  await frames(page, 6);
+  await page.waitForTimeout(300);
   await page.keyboard.up('e');
   await frames(page, 3);
   snap = await state(page);
