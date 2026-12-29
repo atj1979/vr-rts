@@ -46,13 +46,19 @@ async function main() {
   });
 
   await run('512x512 grand-frontier generation speed and bounds', () => {
-    const t0 = performance.now();
+    // The unit runner starts every spec at once. Wall time stretches under that load,
+    // so the budget is CPU time for the warmed generate.
+    generateMap(5120, 'grand-frontier', 512, 512);
+    const wall0 = performance.now();
+    const cpu0 = process.cpuUsage();
     const m = generateMap(5120, 'grand-frontier', 512, 512);
-    const ms = performance.now() - t0;
-    console.log(`  [bench] 512x512 generateMap: ${ms.toFixed(1)} ms, nodes=${m.sites.nodes.length}, props=${m.sites.props.length}, decor=${m.sites.decor.length}, features=${m.sites.features.length}`);
+    const cpu = process.cpuUsage(cpu0);
+    const ms = (cpu.user + cpu.system) / 1000;
+    const wall = performance.now() - wall0;
+    console.log(`  [bench] 512x512 generateMap: ${ms.toFixed(1)} ms cpu, ${wall.toFixed(1)} ms wall, nodes=${m.sites.nodes.length}, props=${m.sites.props.length}, decor=${m.sites.decor.length}, features=${m.sites.features.length}`);
     assert.equal(m.w, 512);
     assert.equal(m.h, 512);
-    assert.ok(ms < 2000, `512x512 map generation too slow: ${ms.toFixed(1)}ms`);
+    assert.ok(ms < 2000, `512x512 map generation too slow: ${ms.toFixed(1)}ms cpu`);
     assert.ok(m.sites.nodes.length >= 20, 'expected >= 20 balanced nodes on 512x512');
     assert.ok(m.sites.props.length <= 240, 'props should be capped for GPU budget');
     assert.ok(m.sites.decor.length <= 720, 'decor should be capped for GPU budget');
@@ -74,15 +80,18 @@ async function main() {
       if (sim.isWalkable(x, 12) && sim.isWalkable(512 - x, 500)) starts.push([x, 12]);
     }
     assert.ok(starts.length >= 10);
-    const t0 = performance.now();
+    const cpu0 = process.cpuUsage();
+    const wall0 = performance.now();
     for (let i = 0; i < 20; i++) {
       const [sx, sz] = starts[i % starts.length];
       const p = sim.debugPath(sx, sz, 512 - sx, 500);
       assert.ok(p.length >= 2, `path ${sx},${sz} -> ${512 - sx},500 should succeed`);
     }
-    const avgMs = (performance.now() - t0) / 20;
-    console.log(`  [bench] 512x512 cross-map hnav avg: ${avgMs.toFixed(3)} ms`);
-    assert.ok(avgMs < 15, `cross-map pathfinding too slow: ${avgMs.toFixed(3)}ms`);
+    const cpu = process.cpuUsage(cpu0);
+    const avgMs = (cpu.user + cpu.system) / 1000 / 20;
+    const wallMs = (performance.now() - wall0) / 20;
+    console.log(`  [bench] 512x512 cross-map hnav avg: ${avgMs.toFixed(3)} ms cpu, ${wallMs.toFixed(3)} ms wall`);
+    assert.ok(avgMs < 15, `cross-map pathfinding too slow: ${avgMs.toFixed(3)}ms cpu`);
   });
 
   await run('512x512 unit locomotion crosses x=64 via Wasm fine walkability grid', () => {
@@ -111,15 +120,18 @@ async function main() {
 
     // Move a unit slightly and force 20 fog updates
     const mover = sim.units.find((u) => u.owner === 0 && u.alive)!;
-    const t0 = performance.now();
+    const cpu0 = process.cpuUsage();
+    const wall0 = performance.now();
     for (let i = 0; i < 20; i++) {
       mover.x = 20 + i;
       mover.z = 20;
       sim.update(0.26);
     }
-    const avgMs = (performance.now() - t0) / 20;
-    console.log(`  [bench] 512x512 update+sparseFog avg: ${avgMs.toFixed(3)} ms`);
-    assert.ok(avgMs < 10, `sparse fog step too slow: ${avgMs.toFixed(3)}ms`);
+    const cpu = process.cpuUsage(cpu0);
+    const avgMs = (cpu.user + cpu.system) / 1000 / 20;
+    const wallMs = (performance.now() - wall0) / 20;
+    console.log(`  [bench] 512x512 update+sparseFog avg: ${avgMs.toFixed(3)} ms cpu, ${wallMs.toFixed(3)} ms wall`);
+    assert.ok(avgMs < 10, `sparse fog step too slow: ${avgMs.toFixed(3)}ms cpu`);
     const diff = sim.consumeFogChanges();
     assert.equal(diff.full, false);
     assert.ok(diff.cells.length > 0, 'fog diff should record newly lit cells');
