@@ -340,6 +340,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     desktop.panSpeed = settings.cameraSpeed;
     view.setCurveSmoothness(settings.ringSmoothness ?? 1);
     view.setHoverTipSize(settings.hoverTipSize ?? 'compact');
+    fps.userVisible = settings.showFps;
     applyFoveation();
     session.pauseMatch = settings.pauseTraining;
     session.setAiTemperament(settings.aiTemperament);
@@ -552,10 +553,11 @@ export async function boot(root: HTMLElement): Promise<void> {
     if (next !== 'match') {
       sfx.setTension(0);
       if (stressLab.active) stressLab.setActive(false, renderer.xr.isPresenting);
+      if (next === 'menu') view.setCoach(null);
     }
     controls.inMatch = next === 'match';
     const inMatchDrill = next === 'match' && session.drilling;
-    view.table.visible = next === 'match' && !session.drilling;
+    view.table.visible = (next === 'match' && !session.drilling) || (next === 'menu' && !renderer.xr.isPresenting);
     floor.visible = next !== 'gallery' && next !== 'lod' && next !== 'cemetery' && (next !== 'match' || (renderer.xr.isPresenting && session.mapSpan <= 40));
     hud.root.style.display = next === 'match' || next === 'sandbox' ? '' : 'none';
     hud.setSandbox(next === 'sandbox');
@@ -777,6 +779,16 @@ export async function boot(root: HTMLElement): Promise<void> {
     if (mode !== 'match' || (ctx !== 'battlefield' && ctx !== 'placement')) return;
     emitAction('camera.focus', { x, z });
   };
+  hud.onMinimapOrder = (x, z, attackMove) => {
+    const ctx = session.context();
+    if (mode !== 'match' || ctx !== 'battlefield') return;
+    session.issueMinimapOrder(x, z, attackMove);
+  };
+  hud.onSelectFilter = (kind, exclude) => {
+    if (mode !== 'match') return;
+    session.filterSelection(kind, exclude);
+  };
+  hud.onMainMenu = () => applyMode('menu');
   session.refreshHints();
   if (trainParam) {
     await startSandboxDrill(trainParam, {
@@ -969,9 +981,12 @@ export async function boot(root: HTMLElement): Promise<void> {
   window.addEventListener('pointerdown', () => sfx.resume());
   const resizeView = () => {
     if (renderer.xr.isPresenting) return;
-    camera.aspect = window.innerWidth / window.innerHeight;
+    const vv = window.visualViewport;
+    const w = Math.max(1, Math.round(vv?.width ?? window.innerWidth));
+    const h = Math.max(1, Math.round(vv?.height ?? window.innerHeight));
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(w, h);
   };
   window.addEventListener('resize', resizeView);
   // iOS reports the old size at orientationchange and the new one a beat later.
@@ -1002,6 +1017,7 @@ export async function boot(root: HTMLElement): Promise<void> {
 
   const fps = new FpsIndicator(root, scene);
   fps.harnessEnabled = harness.enabled;
+  fps.userVisible = settings.showFps;
   fps.onQualityChange = (tier) => {
     view.setQualityTier(tier);
     if (!renderer.xr.isPresenting) {
@@ -1084,6 +1100,7 @@ export async function boot(root: HTMLElement): Promise<void> {
   };
 
   let prev = -1;
+  const emptySelection = new Set<number>();
   renderer.setAnimationLoop((time) => {
     if (contextLost) return;
     const dt = prev < 0 ? 0.016 : Math.min(0.05, (time - prev) / 1000);
@@ -1097,9 +1114,13 @@ export async function boot(root: HTMLElement): Promise<void> {
       xr.sample();
       xr.panel.visible = false;
       if (mode === 'menu') {
+        front.group.visible = renderer.xr.isPresenting;
         if (!renderer.xr.isPresenting) {
-          camera.position.set(0, 1.55, 0.55);
-          camera.lookAt(0, 1.25, -1.25);
+          view.table.visible = true;
+          const ang = Math.sin(time * 0.00018) * 0.35;
+          camera.position.set(Math.sin(ang) * 1.45, 1.85 + Math.sin(time * 0.00027) * 0.05, -0.45 + Math.cos(ang) * 1.35);
+          camera.lookAt(0, 0.96, -0.45);
+          view.update(dt, emptySelection, camera);
         }
         if (controls.open) {
           controls.draw();
@@ -1110,7 +1131,8 @@ export async function boot(root: HTMLElement): Promise<void> {
           }
         } else {
           if (front.root.classList.contains('hidden')) front.setVisible(true);
-          front.poke(xr.pointers, xr.indexTips());
+          front.group.visible = renderer.xr.isPresenting;
+          if (renderer.xr.isPresenting) front.poke(xr.pointers, xr.indexTips());
         }
       } else if (mode === 'dev') {
         if (!renderer.xr.isPresenting) {
@@ -1140,6 +1162,7 @@ export async function boot(root: HTMLElement): Promise<void> {
     } else if (vrDiveSphere.visible) {
       vrDiveSphere.visible = false;
     }
+    fps.userVisible = settings.showFps || stressLab.active || mode === 'lod';
     fps.tick(time, renderer);
     if (stressLab.active) {
       stressLab.tick(
@@ -2641,6 +2664,25 @@ class Match {
     }
     this.selected = new Set(pick);
     this.sfx.select(); this.feel('select');
+  }
+
+  filterSelection(kind: UnitKind | null, exclude = false): void {
+    if (!kind) return;
+    const next = new Set<number>();
+    for (const id of this.selected) {
+      const u = this.sim.unitById(id);
+      if (!u || !u.alive) continue;
+      if (exclude ? u.kind !== kind : u.kind === kind) next.add(id);
+    }
+    if (next.size > 0) {
+      this.selected = next;
+      this.sfx.select();
+      this.feel('select');
+    }
+  }
+
+  issueMinimapOrder(x: number, z: number, _attackMove: boolean): void {
+    this.issue({ kind: 'ground', t: 0, x, y: this.sim.sampleHeight(x, z), z }, 'none');
   }
 
   private train(kind: UnitKind): void {

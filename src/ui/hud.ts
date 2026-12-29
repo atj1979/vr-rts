@@ -30,6 +30,7 @@ import {
   type HoverIntent,
   type HudAction,
 } from './context-commands.ts';
+import { actionIconKey, hudIcon, unitIconKey } from './icons.ts';
 
 export type { HudAction };
 
@@ -53,6 +54,9 @@ export class Hud {
   onAction: (id: HudAction) => void = () => {};
   onCancelQueue: (index?: number) => void = () => {};
   onMinimap: (x: number, z: number) => void = () => {};
+  onMinimapOrder: (x: number, z: number, attackMove: boolean) => void = () => {};
+  onSelectFilter: (kind: UnitKind | null, exclude?: boolean) => void = () => {};
+  onMainMenu: () => void = () => {};
   onTrain: (sceneId: string) => void = () => {};
   onTogglePause: () => void = () => {};
   onSceneStart: () => void = () => {};
@@ -102,14 +106,14 @@ export class Hud {
   setDeckFocusLabel(label: string): void {
     this.deckFocusLabel = label;
     const btn = this.root.querySelector<HTMLButtonElement>('#level-focus');
-    if (btn) btn.innerHTML = `${label} <kbd>${this.deckKey}</kbd>`;
+    if (btn) btn.innerHTML = `${hudIcon('deck', 'sf-ico sm')}<span>${label}</span> <kbd>${this.deckKey}</kbd>`;
   }
 
   setDoctrinePowerLabel(label: string): void {
     if (this.doctrinePowerLabel === label) return;
     this.doctrinePowerLabel = label;
     const btn = this.root.querySelector<HTMLButtonElement>('#doctrine-power');
-    if (btn) btn.innerHTML = `${label} <kbd>${this.powerKey}</kbd>`;
+    if (btn) btn.innerHTML = `${hudIcon('power', 'sf-ico sm')}<span>${label}</span> <kbd>${this.powerKey}</kbd>`;
   }
 
   /** Updates every ops button, group pill, lean button, and dock slot kbd badge to match the active profile. */
@@ -154,6 +158,11 @@ export class Hud {
   private bannerShown = false;
   private bannerInspect = false;
   private lastStocksHtml = '';
+  private lastStockInts: { shard: number; flux: number; cinder: number } | null = null;
+  private stockFlash: { shard: number; flux: number; cinder: number } = { shard: 0, flux: 0, cinder: 0 };
+  private lastMatchStatusKey = '';
+  private matchStatusEl!: HTMLElement;
+  private helpCollapsed = true;
   private lastSelectionHtml = '';
   private lastBackendText = '';
   private lastDockKey = '';
@@ -193,35 +202,40 @@ export class Hud {
     this.root.innerHTML = `
       <header class="topbar">
         <div class="crest" aria-hidden="true"></div>
-        <div>
+        <div class="brand-copy">
           <div class="title">Shattered Frontier</div>
           <div class="subtitle">Redline Corps</div>
         </div>
         <div class="stocks" id="stocks"></div>
         <button type="button" id="coach-skip" data-testid="coach-skip" class="hidden">Skip tip</button>
-        <button type="button" id="match-pause" data-testid="match-pause">Pause</button>
-        <button type="button" id="open-controls" data-testid="open-controls">Menu</button>
-        <div class="backend" id="backend"></div>
-        <button type="button" id="pause-match" class="pause">Training pauses match</button>
+        <button type="button" id="match-pause" data-testid="match-pause" title="Pause / Resume">${hudIcon('pause', 'sf-ico sm')} <span>Pause</span></button>
+        <button type="button" id="open-controls" data-testid="open-controls" title="Open Menu">${hudIcon('menu', 'sf-ico sm')} <span>Menu</span></button>
+        <div class="backend hidden" id="backend"></div>
+        <button type="button" id="pause-match" class="pause hidden">Training pauses match</button>
       </header>
       <div id="toast" class="toast"></div>
       <div class="phase2-rail" id="phase2-rail">
-        <button type="button" id="trench-toggle" data-testid="trench-toggle">Trench <kbd>Y</kbd></button>
-        <button type="button" id="ops-toggle" data-testid="ops-toggle" class="ops-toggle" aria-expanded="false">Ops ▾</button>
-        <button type="button" id="beacon-arm" data-testid="beacon-arm" class="ops-secondary">Beacon <kbd>O</kbd></button>
-        <button type="button" id="arc-draw" data-testid="arc-draw" class="ops-secondary">Arc <kbd>U</kbd></button>
-        <button type="button" id="doctrine-lever" data-testid="doctrine-lever" class="ops-secondary">Lever <kbd>K</kbd></button>
-        <button type="button" id="tether-bridge" data-testid="tether-bridge" class="ops-secondary">Bridge <kbd>J</kbd></button>
-        <button type="button" id="level-focus" data-testid="level-focus" class="ops-secondary">Deck <kbd>Tab</kbd></button>
-        <button type="button" id="fp-orbital" data-testid="fp-orbital" class="ops-secondary">Orbital</button>
-        <button type="button" id="fp-laser" data-testid="fp-laser" class="ops-secondary">Laser</button>
-        <button type="button" id="fp-mortar" data-testid="fp-mortar" class="ops-secondary">Mortar</button>
-        <button type="button" id="doctrine-power" data-testid="doctrine-power" class="power-locked">Power <kbd>R</kbd></button>
+        <div class="rail-cluster rail-tools">
+          <button type="button" id="trench-toggle" data-testid="trench-toggle">${hudIcon('trench', 'sf-ico sm')}<span>Trench</span> <kbd>Y</kbd></button>
+          <button type="button" id="ops-toggle" data-testid="ops-toggle" class="ops-toggle" aria-expanded="false">${hudIcon('tools', 'sf-ico sm')}<span>Ops ▾</span></button>
+          <button type="button" id="beacon-arm" data-testid="beacon-arm" class="ops-secondary">${hudIcon('beacon', 'sf-ico sm')}<span>Beacon</span> <kbd>O</kbd></button>
+          <button type="button" id="arc-draw" data-testid="arc-draw" class="ops-secondary">${hudIcon('arc', 'sf-ico sm')}<span>Arc</span> <kbd>U</kbd></button>
+          <button type="button" id="doctrine-lever" data-testid="doctrine-lever" class="ops-secondary">${hudIcon('tools', 'sf-ico sm')}<span>Lever</span> <kbd>K</kbd></button>
+          <button type="button" id="tether-bridge" data-testid="tether-bridge" class="ops-secondary">${hudIcon('bridge', 'sf-ico sm')}<span>Bridge</span> <kbd>J</kbd></button>
+          <button type="button" id="level-focus" data-testid="level-focus" class="ops-secondary">${hudIcon('deck', 'sf-ico sm')}<span>Deck</span> <kbd>Tab</kbd></button>
+        </div>
+        <div class="rail-cluster rail-fp" aria-label="First-person weapons and doctrine power">
+          <button type="button" id="fp-orbital" data-testid="fp-orbital" class="ops-secondary ops-fp">${hudIcon('orbital', 'sf-ico sm')}<span>Orbital</span></button>
+          <button type="button" id="fp-laser" data-testid="fp-laser" class="ops-secondary ops-fp">${hudIcon('laser', 'sf-ico sm')}<span>Laser</span></button>
+          <button type="button" id="fp-mortar" data-testid="fp-mortar" class="ops-secondary ops-fp">${hudIcon('mortar', 'sf-ico sm')}<span>Mortar</span></button>
+          <button type="button" id="doctrine-power" data-testid="doctrine-power" class="power-locked ops-fp">${hudIcon('power', 'sf-ico sm')}<span>Power</span> <kbd>R</kbd></button>
+        </div>
       </div>
       <button type="button" id="alert-look" data-testid="alert-look" class="alert-look hidden">Look — claim under fire <kbd>L</kbd></button>
       <div id="banner" class="banner hidden"></div>
       <aside class="side">
-        <canvas id="minimap" width="168" height="168"></canvas>
+        <div id="match-status" data-testid="match-status" class="match-status"></div>
+        <canvas id="minimap" width="168" height="168" title="Left-click: pan · Right-click: order"></canvas>
         <button type="button" id="lean-step" data-testid="lean-step">Lean <kbd>G</kbd></button>
         <button type="button" id="relic-alert" data-testid="relic-alert" class="relic-alert hidden"></button>
         <div id="selection" class="selection">Select the Command Rig to make a Rigger.</div>
@@ -229,7 +243,10 @@ export class Hud {
           <div id="drillbar"></div>
         </div>
       </aside>
-      <div class="help" id="help"></div>
+      <div class="help-wrap">
+        <button type="button" id="help-toggle" data-testid="help-toggle" class="help-toggle is-collapsed" title="Toggle control hints" aria-expanded="false">${hudIcon('help', 'sf-ico sm')}</button>
+        <div class="help collapsed" id="help"></div>
+      </div>
       <div class="bottom-bar">
         <div id="queue-strip" class="queue-strip hidden" data-testid="queue-strip"></div>
         <div class="intent-pill hidden" id="intent-pill"></div>
@@ -250,6 +267,7 @@ export class Hud {
     this.rimEl.id = 'haptic-rim';
     parent.appendChild(this.rimEl);
     this.toastEl = this.root.querySelector('#toast') as HTMLElement;
+    this.matchStatusEl = this.root.querySelector('#match-status') as HTMLElement;
     this.alertEl = this.root.querySelector('#alert-look') as HTMLButtonElement;
     this.coachEl = this.root.querySelector('#coach') as HTMLElement;
     this.coachSkip = this.root.querySelector('#coach-skip') as HTMLButtonElement;
@@ -269,7 +287,29 @@ export class Hud {
     });
     this.banner = this.root.querySelector('#banner') as HTMLElement;
     this.selectionEl = this.root.querySelector('#selection') as HTMLElement;
+    this.selectionEl.addEventListener('click', (ev) => {
+      const tile = (ev.target as HTMLElement).closest<HTMLElement>('[data-select-kind]');
+      if (!tile) return;
+      ev.stopPropagation();
+      const kind = tile.dataset.selectKind as UnitKind;
+      this.onSelectFilter(kind, ev.shiftKey);
+    });
+    this.root.querySelector('#stocks')?.addEventListener('click', (ev) => {
+      const idleBtn = (ev.target as HTMLElement).closest<HTMLElement>('[data-action="select.idle"]');
+      if (!idleBtn) return;
+      ev.stopPropagation();
+      this.onAction('select.idle');
+    });
     this.helpEl = this.root.querySelector('#help') as HTMLElement;
+    const helpToggle = this.root.querySelector<HTMLButtonElement>('#help-toggle');
+    helpToggle?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      helpToggle.blur();
+      this.helpCollapsed = !this.helpCollapsed;
+      this.helpEl.classList.toggle('collapsed', this.helpCollapsed);
+      helpToggle.classList.toggle('is-collapsed', this.helpCollapsed);
+      helpToggle.setAttribute('aria-expanded', this.helpCollapsed ? 'false' : 'true');
+    });
     this.dockEl = this.root.querySelector('#dock') as HTMLElement;
     this.drillEl = this.root.querySelector('#drillbar') as HTMLElement;
     this.queueEl = this.root.querySelector('#queue-strip') as HTMLElement;
@@ -316,15 +356,19 @@ export class Hud {
     const setOpsOpen = (open: boolean) => {
       phase2Rail?.classList.toggle('ops-open', open);
       if (opsToggle) {
-        opsToggle.textContent = open ? 'Ops ✕' : 'Ops ▾';
+        opsToggle.innerHTML = open
+          ? `${hudIcon('cancel', 'sf-ico sm')}<span>Ops ✕</span>`
+          : `${hudIcon('tools', 'sf-ico sm')}<span>Ops ▾</span>`;
         opsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
       }
     };
-    opsToggle?.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      opsToggle.blur();
-      setOpsOpen(!phase2Rail?.classList.contains('ops-open'));
-    });
+    if (opsToggle) {
+      opsToggle.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        opsToggle.blur();
+        setOpsOpen(!phase2Rail?.classList.contains('ops-open'));
+      });
+    }
     const phase2 = (id: string, action: HudAction, secondary = false) => {
       this.root.querySelector(id)?.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -354,11 +398,18 @@ export class Hud {
       this.freezeBtn.blur();
       this.onAction('match.pause');
     });
+    this.minimap.addEventListener('contextmenu', (ev) => ev.preventDefault());
     this.minimap.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
       const rect = this.minimap.getBoundingClientRect();
-      const u = (ev.clientX - rect.left) / rect.width;
-      const v = (ev.clientY - rect.top) / rect.height;
-      this.onMinimap(u * this.mapW, v * this.mapH);
+      const u = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const v = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+      if (ev.button === 2) {
+        ev.preventDefault();
+        this.onMinimapOrder(u * this.mapW, v * this.mapH, ev.shiftKey);
+      } else {
+        this.onMinimap(u * this.mapW, v * this.mapH);
+      }
     });
     this.relicAlertEl.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -387,7 +438,9 @@ export class Hud {
   setMatchPaused(paused: boolean): void {
     this.matchPaused = paused;
     if (this.freezeBtn) {
-      this.freezeBtn.textContent = paused ? 'Resume (Paused)' : 'Pause';
+      this.freezeBtn.innerHTML = paused
+        ? `${hudIcon('play', 'sf-ico sm')} <span>Resume</span>`
+        : `${hudIcon('pause', 'sf-ico sm')} <span>Pause</span>`;
       this.freezeBtn.classList.toggle('active', paused);
     }
   }
@@ -589,19 +642,49 @@ export class Hud {
     const waveBadge = sim.boardTwist === 'endless-waves'
       ? `<span class="idle-count" data-testid="holdout-wave">Wave ${sim.holdoutWave}</span>`
       : '';
-    const idleBadge = idleCount > 0 ? `<span class="idle-count">${idleCount} idle</span>` : '';
+    const idleBadge = idleCount > 0
+      ? `<button type="button" class="idle-count idle-pulse" data-action="select.idle" title="Click to select idle Riggers">${idleCount} idle</button>`
+      : '';
+    const sShard = Math.floor(stock.shard);
+    const sFlux = Math.floor(stock.flux);
+    const sCinder = Math.floor(stock.cinder);
     const prismVal = Math.floor(stock.prism);
     const geodeVal = Math.floor(stock.geode);
+    const nowMs = performance.now();
+    if (this.lastStockInts) {
+      if (sShard !== this.lastStockInts.shard) this.stockFlash.shard = sShard > this.lastStockInts.shard ? nowMs + 600 : -(nowMs + 600);
+      if (sFlux !== this.lastStockInts.flux) this.stockFlash.flux = sFlux > this.lastStockInts.flux ? nowMs + 600 : -(nowMs + 600);
+      if (sCinder !== this.lastStockInts.cinder) this.stockFlash.cinder = sCinder > this.lastStockInts.cinder ? nowMs + 600 : -(nowMs + 600);
+    }
+    this.lastStockInts = { shard: sShard, flux: sFlux, cinder: sCinder };
+    const flashCls = (ts: number) => {
+      if (ts > nowMs) return ' delta-up';
+      if (ts < -nowMs) return ' delta-down';
+      return '';
+    };
     const stocksHtml = `
-      <span><i class="shard"></i> ${RESOURCE_LABEL.shard} <b>${Math.floor(stock.shard)}</b></span>
-      <span><i class="flux"></i> ${RESOURCE_LABEL.flux} <b>${Math.floor(stock.flux)}</b></span>
-      <span><i class="cinder"></i> ${RESOURCE_LABEL.cinder} <b>${Math.floor(stock.cinder)}</b></span>
-      <span class="${prismVal === 0 ? 'zero-relic' : ''}"><i class="prism"></i> ${RESOURCE_LABEL.prism} <b>${prismVal}</b></span>
-      <span class="${geodeVal === 0 ? 'zero-relic' : ''}"><i class="geode"></i> ${RESOURCE_LABEL.geode} <b>${geodeVal}</b></span>
-      <span title="${capTitle}">Crew <b>${crew}</b></span>${waveBadge}${idleBadge}${boosts}`;
+      <span class="stk stk-shard${flashCls(this.stockFlash.shard)}">${hudIcon('shard', 'sf-ico xs')} ${RESOURCE_LABEL.shard} <b>${sShard}</b></span>
+      <span class="stk stk-flux${flashCls(this.stockFlash.flux)}">${hudIcon('flux', 'sf-ico xs')} ${RESOURCE_LABEL.flux} <b>${sFlux}</b></span>
+      <span class="stk stk-cinder${flashCls(this.stockFlash.cinder)}">${hudIcon('cinder', 'sf-ico xs')} ${RESOURCE_LABEL.cinder} <b>${sCinder}</b></span>
+      <span class="stk stk-prism${prismVal === 0 ? ' zero-relic' : ''}">${hudIcon('prism', 'sf-ico xs')} ${RESOURCE_LABEL.prism} <b>${prismVal}</b></span>
+      <span class="stk stk-geode${geodeVal === 0 ? ' zero-relic' : ''}">${hudIcon('geode', 'sf-ico xs')} ${RESOURCE_LABEL.geode} <b>${geodeVal}</b></span>
+      <span class="stk stk-crew" title="${capTitle}">${hudIcon('crew', 'sf-ico xs')} Crew <b>${crew}</b></span>${waveBadge}${idleBadge}${boosts}`;
     if (stocksHtml !== this.lastStocksHtml) {
       this.lastStocksHtml = stocksHtml;
       (this.root.querySelector('#stocks') as HTMLElement).innerHTML = stocksHtml;
+    }
+    // Center-top Match Timer & Sun Obelisk Control Bar
+    const ob = sim.obelisk;
+    const mMin = Math.floor(sim.time / 60);
+    const mSec = Math.floor(sim.time % 60);
+    const obCharge = Math.max(-100, Math.min(100, Math.round(ob.charge)));
+    const obPct = Math.round((obCharge + 100) / 2);
+    const obOwnerLabel = ob.contested ? 'Contested' : ob.owner === 0 ? 'Yours' : ob.owner === 1 ? 'Rival' : 'Neutral';
+    const obColor = ob.contested ? '#ff7a6b' : ob.owner === 0 ? this.liveryColors[0] : ob.owner === 1 ? this.liveryColors[1] : '#9fb0c4';
+    const statusKey = `${mMin}:${mSec}|${obOwnerLabel}|${Math.round(obPct / 2)}`;
+    if (statusKey !== this.lastMatchStatusKey) {
+      this.lastMatchStatusKey = statusKey;
+      this.matchStatusEl.innerHTML = `<span class="ms-time">${mMin}:${String(mSec).padStart(2, '0')}</span><span class="ms-sep"></span><span class="ms-ob${ob.contested ? ' contested' : ''}" title="Sun Obelisk control">${hudIcon('obelisk', 'sf-ico xs')} <span>${obOwnerLabel}</span><i class="ms-bar"><i style="width:${obPct}%;background:${obColor}"></i></i></span>`;
     }
     let relicCount = 0;
     let latestRelic = null as (typeof sim.nodes)[number] | null;
@@ -639,7 +722,7 @@ export class Hud {
       this.lastSelectionHtml = selectionHtml;
       this.selectionEl.innerHTML = selectionHtml;
     }
-    this.syncDock(ctxView.menu);
+    this.syncDock(ctxView.menu, stock);
     this.syncQueue(sim, selected);
     this.syncGroups(ctxView.groups, selected.size > 0, idleCount, combatCount);
     this.syncIntent(ctxView.hoverIntent);
@@ -691,6 +774,7 @@ export class Hud {
           : '';
       this.banner.innerHTML = `
       <div class="banner-card">
+        <div class="banner-badge ${won ? 'won' : 'lost'}">${won ? 'VICTORY' : 'DEFEAT'}</div>
         <h2>${won ? 'The shard is yours' : 'Command Rig shattered'}</h2>
         <p>${battleTitle} · ${won ? 'The rival claim is broken.' : 'Redline Corps lost the Command Rig.'}</p>
         <div class="banner-stats">
@@ -708,6 +792,7 @@ export class Hud {
           ${nextTrialBtn}
           <button type="button" data-testid="restart" data-action="match.restart">Rematch</button>
           <button type="button" data-testid="next-map" data-action="match.nextMap">Next Map</button>
+          <button type="button" data-testid="banner-main-menu">Main Menu</button>
           <button type="button" data-testid="inspect-board">Inspect Board</button>
           <button type="button" data-testid="copy-seed-link">Copy Link</button>
         </div>
@@ -715,6 +800,7 @@ export class Hud {
       this.banner.querySelector('[data-testid="next-trial"]')?.addEventListener('click', () => this.onNextTrial(), { once: true });
       this.banner.querySelector('[data-action="match.restart"]')?.addEventListener('click', () => this.onAction('match.restart'), { once: true });
       this.banner.querySelector('[data-action="match.nextMap"]')?.addEventListener('click', () => this.onAction('match.nextMap'), { once: true });
+      this.banner.querySelector('[data-testid="banner-main-menu"]')?.addEventListener('click', () => this.onMainMenu(), { once: true });
       this.banner.querySelector('[data-testid="inspect-board"]')?.addEventListener('click', () => {
         this.bannerInspect = true;
         renderBanner();
@@ -880,14 +966,15 @@ export class Hud {
     this.queueEl.innerHTML = parts.join('');
   }
 
-  private syncDock(menu: ContextMenuState): void {
-    const key = menu.slots.map((s) => `${s.id}:${s.label}:${s.sub}:${s.why ?? ''}:${s.key}:${s.enabled}:${s.warn ? 1 : 0}`).join('|');
+  private syncDock(menu: ContextMenuState, stock: Simulation['players'][0]): void {
+    const subSig = menu.slots.map((s) => formatAffordableCost(s.sub, stock)).join('\x1f');
+    const key = menu.slots.map((s) => `${s.id}:${s.label}:${s.why ?? ''}:${s.key}:${s.enabled}:${s.warn ? 1 : 0}`).join('|') + '|' + subSig;
     if (key === this.lastDockKey) return;
     this.lastDockKey = key;
-    this.fillCommands(this.dockEl, menu.slots, 'dock');
+    this.fillCommands(this.dockEl, menu.slots, 'dock', stock);
   }
 
-  private fillCommands(parent: HTMLElement, slots: ContextMenuState['slots'], prefix: string): void {
+  private fillCommands(parent: HTMLElement, slots: ContextMenuState['slots'], prefix: string, stock?: Simulation['players'][0]): void {
     if (prefix === 'dock') parent.replaceChildren();
     slots.forEach((slot, idx) => {
       const el = document.createElement('button');
@@ -902,7 +989,9 @@ export class Hud {
       const hint = this.hints[slot.id] ?? liveSlotKey ?? slot.key;
       const why = slot.why ? `<small class="why">${slot.why}</small>` : '';
       const badge = slot.badge ? `<i class="cmd-badge ${slot.badge.kind}" aria-hidden="true"></i>` : '';
-      el.innerHTML = `<span>${badge}${slot.label}</span><small>${slot.sub}</small>${why}<kbd>${hint}</kbd>`;
+      const subHtml = stock ? formatAffordableCost(slot.sub, stock) : slot.sub;
+      const iconHtml = `<span class="cmd-ico">${hudIcon(actionIconKey(slot.id), 'sf-ico md')}</span>`;
+      el.innerHTML = `${iconHtml}<div class="cmd-body"><span>${badge}${slot.label}</span><small>${subHtml}</small>${why}</div><kbd>${hint}</kbd>`;
       el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -1207,6 +1296,16 @@ export class Hud {
       }
       ctx.setLineDash([]);
     }
+    if (this.activeRelicPos) {
+      const rx = (this.activeRelicPos.x / mw) * w;
+      const rz = (this.activeRelicPos.z / mh) * w;
+      const rPhase = (performance.now() % 1400) / 1400;
+      ctx.strokeStyle = `rgba(255, 224, 102, ${(1 - rPhase) * 0.78})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(rx, rz, 4 + rPhase * 10, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (this.contactMark) {
       const px = (this.contactMark.x / mw) * w;
       const pz = (this.contactMark.z / mh) * w;
@@ -1293,48 +1392,47 @@ export class Hud {
     if (wristKey === this.lastWristKey) return false;
     this.lastWristKey = wristKey;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(16, 18, 24, 0.92)';
-    roundRect(ctx, 8, 8, w - 16, h - 16, 28);
+    ctx.fillStyle = 'rgba(11, 16, 26, 0.94)';
+    roundRect(ctx, 8, 8, w - 16, h - 16, 22);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(227, 155, 58, 0.8)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(110, 240, 226, 0.42)';
+    ctx.lineWidth = 2.5;
     ctx.stroke();
+    // Subtle Frontier amber top accent bar
+    ctx.fillStyle = 'rgba(232, 168, 73, 0.82)';
+    roundRect(ctx, 26, 12, w - 52, 3, 1.5);
+    ctx.fill();
 
-    ctx.fillStyle = '#f4efe4';
-    ctx.font = '600 22px system-ui, sans-serif';
-    ctx.fillText('GLASSREACH', 28, 43);
+    ctx.fillStyle = '#f6f1e6';
+    ctx.font = '700 18px system-ui, sans-serif';
+    ctx.fillText('FRONTIER', 28, 41);
     const cMin = Math.floor(clockSec / 60);
     const cSec = clockSec % 60;
     ctx.fillStyle = '#f0c27a';
-    ctx.font = '600 16px system-ui, sans-serif';
-    ctx.fillText(`${cMin}:${String(cSec).padStart(2, '0')}`, 182, 42);
-    ctx.font = '15px system-ui, sans-serif';
+    ctx.font = '700 14px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(`${cMin}:${String(cSec).padStart(2, '0')}`, 128, 40);
+    // Clean dedicated resource bar (y=55..68) well above phase2 buttons (y=72..96)
+    ctx.font = '600 13px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = '#7ef0e4';
-    ctx.fillText(`${Math.floor(stock.shard)}S`, 28, 72);
+    ctx.fillText(`◆${Math.floor(stock.shard)}`, 28, 66);
     ctx.fillStyle = '#ff9adf';
-    ctx.fillText(`${Math.floor(stock.flux)}F`, 86, 72);
+    ctx.fillText(`●${Math.floor(stock.flux)}`, 92, 66);
     ctx.fillStyle = '#ffb84d';
-    ctx.fillText(`${Math.floor(stock.cinder)}C`, 144, 72);
+    ctx.fillText(`■${Math.floor(stock.cinder)}`, 154, 66);
     ctx.fillStyle = '#7dff9b';
-    ctx.fillText(`P:${stock.prism}`, 202, 72);
+    ctx.fillText(`R:${stock.prism}`, 216, 66);
     ctx.fillStyle = '#b48cff';
-    ctx.fillText(`G:${stock.geode}`, 248, 72);
-    ctx.fillStyle = '#f4efe4';
-    ctx.fillText(`crew ${sim.crewUsed(0)}/${sim.crewMax(0)}`, 304, 72);
+    ctx.fillText(`S:${stock.geode}`, 262, 66);
+    ctx.fillStyle = '#e6eef7';
+    ctx.fillText(`Crew ${sim.crewUsed(0)}/${sim.crewMax(0)}`, 312, 66);
     if (activeRelics > 0) {
-      ctx.save();
-      ctx.translate(422, 67);
-      ctx.rotate(Math.PI / 4);
       ctx.fillStyle = '#ffe066';
-      ctx.fillRect(-4.5, -4.5, 9, 9);
-      ctx.restore();
-      ctx.fillStyle = '#ffe066';
-      ctx.font = '700 14px system-ui, sans-serif';
-      ctx.fillText(`${activeRelics} relic!`, 434, 72);
+      ctx.font = '700 13px system-ui, sans-serif';
+      ctx.fillText(`◆ ${activeRelics} relic!`, 418, 66);
     } else {
-      ctx.fillStyle = '#9aa3ad';
-      ctx.font = '14px system-ui, sans-serif';
-      ctx.fillText(backend === 'wasm' ? 'wasm' : 'js', 432, 72);
+      ctx.fillStyle = '#7c8d9e';
+      ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillText(backend === 'wasm' ? 'WASM' : 'JS', 442, 66);
     }
 
     this.vrButtons = [];
@@ -1431,17 +1529,17 @@ export class Hud {
     ];
     for (const button of phase2) {
       const hot = hoverAction === button.id;
-      this.vrButtons.push({ id: button.id, x: button.x, y: 54, w: 88, h: 28 });
-      ctx.fillStyle = hot ? '#453726' : '#241c14';
-      roundRect(ctx, button.x, 54, 88, 28, 7);
+      this.vrButtons.push({ id: button.id, x: button.x, y: 74, w: 88, h: 26 });
+      ctx.fillStyle = hot ? '#263a4f' : '#151e2c';
+      roundRect(ctx, button.x, 74, 88, 26, 6);
       ctx.fill();
-      ctx.lineWidth = hot ? 3 : 1.5;
-      ctx.strokeStyle = hot ? '#ffffff' : button.id === 'doctrine.power' ? '#ff9f66' : '#e39b3a';
+      ctx.lineWidth = hot ? 2.5 : 1.4;
+      ctx.strokeStyle = hot ? '#ffffff' : button.id === 'doctrine.power' ? '#ff9f66' : 'rgba(232,168,73,0.72)';
       ctx.stroke();
       ctx.fillStyle = '#f4efe4';
-      ctx.font = '13px system-ui, sans-serif';
+      ctx.font = '600 12.5px system-ui, sans-serif';
       const tw = ctx.measureText(button.label).width;
-      ctx.fillText(button.label, button.x + Math.max(6, (88 - tw) / 2), 73);
+      ctx.fillText(button.label, button.x + Math.max(6, (88 - tw) / 2), 91);
     }
 
     if (sim.winner === null) {
@@ -1497,59 +1595,59 @@ export class Hud {
       ctx.fillText('Skip tip', 384, 466);
     }
 
-    // Control group + quick-select pills row (5 x 86px, x=28..482)
+    // Control group + quick-select pills row (5 x 86px, x=28..482, y=104..132)
     ctxView.groups.forEach((count, idx) => {
       const action = `group.smart.${idx + 1}` as HudAction;
       const x = 28 + idx * 92;
-      const y = 88;
+      const y = 104;
       const hot = hoverAction === action;
-      this.vrButtons.push({ id: action, x, y, w: 86, h: 32 });
-      ctx.fillStyle = count > 0 ? (hot ? '#244542' : '#1b2d2b') : (hot ? '#362c20' : '#1f1d19');
-      roundRect(ctx, x, y, 86, 32, 8);
+      this.vrButtons.push({ id: action, x, y, w: 86, h: 28 });
+      ctx.fillStyle = count > 0 ? (hot ? '#244542' : '#182b2e') : (hot ? '#283240' : '#141b26');
+      roundRect(ctx, x, y, 86, 28, 6);
       ctx.fill();
-      ctx.lineWidth = hot ? 3 : 1.5;
-      ctx.strokeStyle = hot ? '#ffffff' : count > 0 ? '#7ef0e4' : '#706858';
+      ctx.lineWidth = hot ? 2.5 : 1.3;
+      ctx.strokeStyle = hot ? '#ffffff' : count > 0 ? '#7ef0e4' : '#536275';
       ctx.stroke();
-      ctx.fillStyle = count > 0 ? '#dffbf8' : '#b8b2a6';
-      ctx.font = '13px system-ui, sans-serif';
-      ctx.fillText(count > 0 ? `G${idx + 1} · ${count}` : `G${idx + 1} +`, x + 12, y + 21);
+      ctx.fillStyle = count > 0 ? '#dffbf8' : '#b2becb';
+      ctx.font = '600 12.5px system-ui, sans-serif';
+      ctx.fillText(count > 0 ? `G${idx + 1} · ${count}` : `G${idx + 1} +`, x + 12, y + 19);
     });
     const idleX = 304;
     const idleHot = hoverAction === 'select.idle';
-    this.vrButtons.push({ id: 'select.idle', x: idleX, y: 88, w: 86, h: 32 });
-    ctx.fillStyle = idleCount > 0 ? (idleHot ? '#4c3a18' : '#312612') : (idleHot ? '#302b24' : '#1f1d19');
-    roundRect(ctx, idleX, 88, 86, 32, 8);
+    this.vrButtons.push({ id: 'select.idle', x: idleX, y: 104, w: 86, h: 28 });
+    ctx.fillStyle = idleCount > 0 ? (idleHot ? '#4c3a18' : '#2d2413') : (idleHot ? '#283240' : '#141b26');
+    roundRect(ctx, idleX, 104, 86, 28, 6);
     ctx.fill();
-    ctx.lineWidth = idleHot ? 3 : 1.5;
-    ctx.strokeStyle = idleHot ? '#ffffff' : idleCount > 0 ? '#ffe066' : '#706858';
+    ctx.lineWidth = idleHot ? 2.5 : 1.3;
+    ctx.strokeStyle = idleHot ? '#ffffff' : idleCount > 0 ? '#ffe066' : '#536275';
     ctx.stroke();
-    ctx.fillStyle = idleCount > 0 ? '#fff1be' : '#9aa3ad';
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText(`Idle ${idleCount}`, idleX + 12, 109);
+    ctx.fillStyle = idleCount > 0 ? '#fff1be' : '#9aa8b8';
+    ctx.font = '600 12.5px system-ui, sans-serif';
+    ctx.fillText(`Idle ${idleCount}`, idleX + 12, 123);
 
     const armyX = 396;
     const armyHot = hoverAction === 'select.combat';
-    this.vrButtons.push({ id: 'select.combat', x: armyX, y: 88, w: 86, h: 32 });
-    ctx.fillStyle = combatCount > 0 ? (armyHot ? '#244542' : '#1b2d2b') : (armyHot ? '#302b24' : '#1f1d19');
-    roundRect(ctx, armyX, 88, 86, 32, 8);
+    this.vrButtons.push({ id: 'select.combat', x: armyX, y: 104, w: 86, h: 28 });
+    ctx.fillStyle = combatCount > 0 ? (armyHot ? '#244542' : '#182b2e') : (armyHot ? '#283240' : '#141b26');
+    roundRect(ctx, armyX, 104, 86, 28, 6);
     ctx.fill();
-    ctx.lineWidth = armyHot ? 3 : 1.5;
-    ctx.strokeStyle = armyHot ? '#ffffff' : combatCount > 0 ? '#7ef0e4' : '#706858';
+    ctx.lineWidth = armyHot ? 2.5 : 1.3;
+    ctx.strokeStyle = armyHot ? '#ffffff' : combatCount > 0 ? '#7ef0e4' : '#536275';
     ctx.stroke();
-    ctx.fillStyle = combatCount > 0 ? '#dffbf8' : '#9aa3ad';
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText(`Army ${combatCount}`, armyX + 10, 109);
+    ctx.fillStyle = combatCount > 0 ? '#dffbf8' : '#9aa8b8';
+    ctx.font = '600 12.5px system-ui, sans-serif';
+    ctx.fillText(`Army ${combatCount}`, armyX + 10, 123);
 
     const producing = hall && (hall.kind === 'foundry' || hall.kind === 'armory');
     const hoverHint = wristActionHint(hoverAction);
     if (hoverHint) {
       ctx.fillStyle = '#7ef0e4';
-      ctx.font = '600 14px system-ui, sans-serif';
-      ctx.fillText(hoverHint.slice(0, 56), 28, 146);
+      ctx.font = '600 13.5px system-ui, sans-serif';
+      ctx.fillText(hoverHint.slice(0, 56), 28, 151);
     } else {
       ctx.fillStyle = '#f0c27a';
-      ctx.font = '17px system-ui, sans-serif';
-      ctx.fillText(producing ? `${ctxView.menu.title} · Make` : hall ? `${ctxView.menu.title} · Drill` : ctxView.menu.title, 28, 146);
+      ctx.font = '700 15px system-ui, sans-serif';
+      ctx.fillText(producing ? `${ctxView.menu.title} · Make` : hall ? `${ctxView.menu.title} · Drill` : ctxView.menu.title, 28, 151);
     }
 
     const slots = ctxView.menu.slots;
@@ -1559,7 +1657,7 @@ export class Hud {
     const compactSlots = (wantDrills || wantField) && slots.length >= 5;
     const slotBtnH = compactSlots ? 52 : 64;
     const slotRowH = compactSlots ? 56 : 68;
-    const slotsY = 154;
+    const slotsY = 158;
     slots.forEach((slot, index) => {
       const col = singleWide ? 0 : index % 2;
       const row = singleWide ? 0 : Math.floor(index / 2);
@@ -1706,6 +1804,26 @@ export class Hud {
         ctx.fillText(`Making: ${summary}`.slice(0, 32), 38, 417);
         ctx.fillStyle = qHot ? '#ffb4b4' : '#9aa3ad';
         ctx.fillText('×', 324, 417);
+      } else {
+        const fpItems: { id: HudAction; label: string; x: number }[] = [
+          { id: 'fp.orbital', label: 'Orbital', x: 28 },
+          { id: 'fp.laser', label: 'Laser', x: 132 },
+          { id: 'fp.mortar', label: 'Mortar', x: 236 },
+        ];
+        for (const fp of fpItems) {
+          const fpHot = hoverAction === fp.id;
+          this.vrButtons.push({ id: fp.id, x: fp.x, y: 400, w: 96, h: 26 });
+          ctx.fillStyle = fpHot ? '#3a2b1d' : '#1b1822';
+          roundRect(ctx, fp.x, 400, 96, 26, 6);
+          ctx.fill();
+          ctx.strokeStyle = fpHot ? '#ffffff' : 'rgba(232,168,73,0.75)';
+          ctx.lineWidth = fpHot ? 2 : 1.2;
+          ctx.stroke();
+          ctx.fillStyle = '#ffe5ba';
+          ctx.font = '600 12px system-ui, sans-serif';
+          const tw = ctx.measureText(fp.label).width;
+          ctx.fillText(fp.label, fp.x + (96 - tw) / 2, 417);
+        }
       }
     }
 
@@ -1774,6 +1892,32 @@ function unitOrderLabel(sim: Simulation, unit: Unit): string {
   return unit.order.attackMove ? 'Attack-moving' : 'Moving';
 }
 
+function hpBarColor(frac: number): string {
+  if (frac > 0.55) return '#5ef09c';
+  if (frac > 0.28) return '#f5c451';
+  return '#ff6454';
+}
+
+function formatAffordableCost(sub: string, stock: Simulation['players'][0]): string {
+  if (!sub || !/\d/.test(sub)) return sub;
+  const rules: { re: RegExp; have: number }[] = [
+    { re: /\b(\d+)\s*(Alloy|Shard)\b/i, have: stock.shard },
+    { re: /\b(\d+)\s*(Fuel|Flux)\b/i, have: stock.flux },
+    { re: /\b(\d+)\s*(Ember|Cinder)\b/i, have: stock.cinder },
+    { re: /\b(\d+)\s*(Rail Core|Prism)\b/i, have: stock.prism },
+    { re: /\b(\d+)\s*(Siege Core|Geode)\b/i, have: stock.geode },
+  ];
+  let out = sub;
+  for (const r of rules) {
+    out = out.replace(new RegExp(r.re.source, 'gi'), (match, qtyRaw: string) => {
+      const qty = Number(qtyRaw);
+      if (Number.isFinite(qty) && r.have < qty) return `<em class="cost-short">${match}</em>`;
+      return match;
+    });
+  }
+  return out;
+}
+
 function describeSelection(sim: Simulation, selected: ReadonlySet<number>): string {
   if (!selected.size) return 'Select the Command Rig to make Riggers.';
   const units: Unit[] = [];
@@ -1787,72 +1931,95 @@ function describeSelection(sim: Simulation, selected: ReadonlySet<number>): stri
     if (feat && selected.size === 1) {
       const stat = MAP_FEATURE_STATS[feat.kind];
       const fStyle = biomeFeatureStyle(sim.map.mapId, feat.kind);
+      const frac = Math.max(0, Math.min(1, feat.hp / Math.max(1, stat.hp)));
       const status = feat.active
-        ? `HP ${Math.ceil(feat.hp)} / ${stat.hp} · Harvest ${feat.harvestLeft.toFixed(1)}s`
+        ? `Harvest ${feat.harvestLeft.toFixed(1)}s`
         : feat.respawnLeft > 0
           ? `Regrowing in ${Math.ceil(feat.respawnLeft)}s`
           : 'Claimed';
-      return `<b>${fStyle.label}</b> · Neutral (${stat.category})<br>${status} · ${stat.blurb}`;
+      return `<div class="sel-card"><div class="sel-head">${hudIcon('obelisk', 'sf-ico sm')}<div><b>${fStyle.label}</b><small>Neutral · ${status}</small></div></div><div class="sel-hp"><i style="width:${Math.round(frac * 100)}%;background:${hpBarColor(frac)}"></i><span>${Math.ceil(feat.hp)} / ${stat.hp}</span></div><div class="sel-blurb">${stat.blurb}</div></div>`;
     }
     const node = !unit && !building && !feat ? sim.nodeById(id) : undefined;
     if (node && node.amount > 0 && selected.size === 1) {
       const workers = sim.units.filter((u) => u.alive && u.owner === 0 && u.order?.type === 'gather' && u.order.nodeId === node.id).length;
       const relic = isRelicKind(node.kind);
-      return `<b>${RESOURCE_LABEL[node.kind]}</b> · ${relic ? '1-Off Relic' : `${Math.ceil(node.amount)} left`}<br>${relic ? 'Send a Rigger to claim' : `${workers}/2 Riggers gathering`}`;
+      return `<div class="sel-card"><div class="sel-head">${hudIcon(node.kind, 'sf-ico sm')}<div><b>${RESOURCE_LABEL[node.kind]}</b><small>${relic ? '1-Off Relic · Send Rigger' : `${Math.ceil(node.amount)} left · ${workers}/2 gathering`}</small></div></div></div>`;
     }
   }
   if (units.length === 1 && !buildings.length) {
     const unit = units[0];
     const stat = UNIT_STATS[unit.kind];
+    const frac = Math.max(0, Math.min(1, unit.hp / Math.max(1, unit.hpMax)));
     const status = unitOrderLabel(sim, unit);
-    const elevated = unit.kind !== 'courier' && sim.sampleHeight(unit.x, unit.z) >= 0.7 ? ' · High ground' : '';
-    return `<b>${stat.label}</b> · ${factionShort(unit.owner, sim.rival)} · ${status}${elevated}<br>${Math.ceil(unit.hp)} / ${Math.ceil(unit.hpMax)} · ${stat.blurb}`;
+    const elevated = unit.kind !== 'courier' && sim.sampleHeight(unit.x, unit.z) >= 0.7 ? ' · High' : '';
+    const chips = [
+      stat.damage > 0 ? `<span>ATK <b>${stat.damage}</b></span>` : '',
+      stat.range > 1.5 ? `<span>RNG <b>${stat.range.toFixed(0)}</b></span>` : '',
+      `<span>SPD <b>${stat.speed.toFixed(1)}</b></span>`,
+    ].filter(Boolean).join('');
+    return `<div class="sel-card"><div class="sel-head">${hudIcon(unitIconKey(unit.kind), 'sf-ico md')}<div><b>${stat.label}</b><small>${factionShort(unit.owner, sim.rival)} · ${status}${elevated}</small></div></div><div class="sel-hp"><i style="width:${Math.round(frac * 100)}%;background:${hpBarColor(frac)}"></i><span>${Math.ceil(unit.hp)} / ${Math.ceil(unit.hpMax)}</span></div><div class="sel-chips">${chips}</div><div class="sel-blurb">${stat.blurb}</div></div>`;
   }
   if (buildings.length === 1 && !units.length) {
     const building = buildings[0];
     const stat = BUILDING_STATS[building.kind];
+    const frac = Math.max(0, Math.min(1, building.hp / Math.max(1, stat.hp)));
     const queue = building.queue
       .map((item) => `${UNIT_STATS[item.kind].label} ${Math.ceil(item.left)}s`)
       .join(', ');
     const assisting = building.buildLeft > 0 ? sim.countAssistants(building) : 0;
     const progress =
       building.buildLeft > 0
-        ? `<br>Raising… ${Math.ceil(building.buildLeft)}s${assisting > 0 ? ` · ${assisting} assisting` : ''}`
+        ? `<div class="sel-note">Raising… ${Math.ceil(building.buildLeft)}s${assisting > 0 ? ` · ${assisting} assisting` : ''}</div>`
         : '';
     const needsArmory =
       building.kind === 'foundry' && building.buildLeft <= 0 && !sim.hasStructure(0, 'armory', false)
-        ? '<br>Rifle Troopers and Bulwarks need an Armory.'
+        ? '<div class="sel-note warn">Build an Armory for Rifle Troopers &amp; Bulwarks.</div>'
         : '';
     const kilnLine =
       building.kind === 'armory' && building.owner === 0 && building.buildLeft <= 0
         ? sim.kilnOf(0) === 'lance'
-          ? '<br>Breach Doctrine. Rifle Troopers and Railgun Marksmen.'
+          ? '<div class="sel-note">Breach Doctrine · Rifles &amp; Railguns.</div>'
           : sim.kilnOf(0) === 'plate'
-            ? '<br>Bulwark Doctrine. Bulwarks and Siege Mechs.'
-            : '<br>Choose a doctrine. One lock for the match.'
+            ? '<div class="sel-note">Bulwark Doctrine · Shields &amp; Siege Mechs.</div>'
+            : '<div class="sel-note warn">Choose a doctrine (one lock per match).</div>'
         : '';
-    const queueLine = queue ? `<br>Queue: ${queue}` : '';
+    const queueLine = queue ? `<div class="sel-note">Queue: ${queue}</div>` : '';
     const boost =
       building.boostLeft > 0
-        ? `<br><i class="glyph ${boostGlyph(building.kind)}"></i> ${effectLine(building.kind, building.boostMag, building.boostStacks)} · ${Math.ceil(building.boostLeft)}s`
+        ? `<div class="sel-note boost"><i class="glyph ${boostGlyph(building.kind)}"></i> ${effectLine(building.kind, building.boostMag, building.boostStacks)} · ${Math.ceil(building.boostLeft)}s</div>`
         : building.boostCooldown > 0
-          ? `<br>Crew resting ${Math.ceil(building.boostCooldown)}s`
+          ? `<div class="sel-note">Crew resting ${Math.ceil(building.boostCooldown)}s</div>`
           : '';
-    return `<b>${stat.label}</b> · ${factionShort(building.owner, sim.rival)}<br>${Math.ceil(building.hp)} / ${stat.hp}${queueLine}${needsArmory}${kilnLine}${progress}${boost}`;
+    return `<div class="sel-card"><div class="sel-head">${hudIcon(building.kind, 'sf-ico md')}<div><b>${stat.label}</b><small>${factionShort(building.owner, sim.rival)}</small></div></div><div class="sel-hp"><i style="width:${Math.round(frac * 100)}%;background:${hpBarColor(frac)}"></i><span>${Math.ceil(building.hp)} / ${stat.hp}</span></div>${queueLine}${needsArmory}${kilnLine}${progress}${boost}</div>`;
   }
-  const counts = new Map<string, number>();
-  for (const unit of units) counts.set(UNIT_STATS[unit.kind].label, (counts.get(UNIT_STATS[unit.kind].label) ?? 0) + 1);
+  const byUnitKind = new Map<UnitKind, { count: number; hpSum: number; maxSum: number }>();
+  for (const unit of units) {
+    const cur = byUnitKind.get(unit.kind) ?? { count: 0, hpSum: 0, maxSum: 0 };
+    cur.count++;
+    cur.hpSum += Math.max(0, unit.hp);
+    cur.maxSum += Math.max(1, unit.hpMax);
+    byUnitKind.set(unit.kind, cur);
+  }
+  const bCounts = new Map<string, number>();
   for (const building of buildings) {
     const label = BUILDING_STATS[building.kind as BuildingKind].label;
-    counts.set(label, (counts.get(label) ?? 0) + 1);
+    bCounts.set(label, (bCounts.get(label) ?? 0) + 1);
   }
   const focus = sim.focusSummary(0);
   const focusNote =
     focus && focus.attackers >= 2
-      ? ` · Focus x${focus.attackers}${focus.combinedArms ? ' +Combined Arms' : ''}`
+      ? ` · Focus ×${focus.attackers}${focus.combinedArms ? ' +CA' : ''}`
       : '';
-  const summary = [...counts.entries()].map(([name, n]) => `${n} ${name}`).join(' · ') || 'Selection empty';
-  return `${summary}${focusNote}`;
+  const tiles = [...byUnitKind.entries()]
+    .map(([kind, info]) => {
+      const frac = Math.max(0, Math.min(1, info.hpSum / Math.max(1, info.maxSum)));
+      return `<button type="button" class="sel-tile" data-select-kind="${kind}" title="${UNIT_STATS[kind].label} (Click: isolate · Shift-click: drop)">${hudIcon(unitIconKey(kind), 'sf-ico sm')}<b>×${info.count}</b><i class="sel-tile-hp"><i style="width:${Math.round(frac * 100)}%;background:${hpBarColor(frac)}"></i></i></button>`;
+    })
+    .join('');
+  const bSummary = [...bCounts.entries()].map(([name, n]) => `${n} ${name}`).join(' · ');
+  if (!tiles && !bSummary) return 'Selection empty';
+  const head = `${units.length + buildings.length} selected${focusNote}`;
+  return `<div class="sel-card"><div class="sel-multi-head"><b>${head}</b></div>${tiles ? `<div class="sel-tiles">${tiles}</div>` : ''}${bSummary ? `<div class="sel-note">${bSummary}</div>` : ''}</div>`;
 }
 
 function soleHall(sim: Simulation, selected: ReadonlySet<number>): Building | null {

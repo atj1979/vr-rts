@@ -19,6 +19,7 @@ import {
   type AiTemperament,
 } from '../sim/ai.ts';
 import {
+  BIOME_THEMES,
   BOARD_TWIST_IDS,
   BOARD_TWIST_LABEL,
   BUILDING_STATS,
@@ -149,6 +150,8 @@ export class FrontMenu {
         this.updateSettings({ draftingTilt: input.checked });
       } else if (input.dataset.action === 'foveated-rendering') {
         this.updateSettings({ foveatedRendering: input.checked });
+      } else if (input.dataset.action === 'show-fps') {
+        this.updateSettings({ showFps: input.checked });
       }
     });
 
@@ -669,6 +672,8 @@ export class FrontMenu {
       const aiOpt = AI_TEMPERAMENTS.find((t) => t.value === this.settings.aiTemperament) ?? AI_TEMPERAMENTS[1];
       const rival = RIVALS[(this.settings.rival ?? 'varn') as RivalId] ?? RIVALS.varn;
       const seedLabel = `#${this.seedOverride ?? map.seed}`;
+      const theme = BIOME_THEMES[map.id];
+      const biomeStyle = `border-left: 3px solid ${theme.propAccent}; background: linear-gradient(90deg, ${theme.skyHorizon}22 0%, rgba(16,24,38,0.85) 55%);`;
       this.root.innerHTML = `
         <div class="slate-card">
           <div class="slate-head">
@@ -676,12 +681,12 @@ export class FrontMenu {
             <button type="button" class="slate-btn" data-action="back" data-testid="maps-back">Back</button>
           </div>
           <div class="slate-steppers">
-            <div class="slate-row">
+            <div class="slate-row" style="${biomeStyle}">
               <span class="slate-row-label">Shard</span>
               <div class="slate-stepper">
                 <button type="button" class="slate-step-btn" data-action="shard-prev" data-testid="skirmish-shard-prev" aria-label="Previous shard">◄</button>
                 <div class="slate-stepper-val">
-                  <strong data-testid="skirmish-shard-value">${map.name}</strong>
+                  <strong data-testid="skirmish-shard-value"><span class="slate-swatch" style="background:${theme.propAccent};"></span>${map.name}</strong>
                   <small>${shortShardTag(map)}</small>
                 </div>
                 <button type="button" class="slate-step-btn" data-action="shard-next" data-testid="skirmish-shard-next" aria-label="Next shard">►</button>
@@ -855,8 +860,9 @@ export class FrontMenu {
           <div class="slate-row">
             <span class="slate-row-label">Comfort &amp; VR</span>
             <div class="slate-inline">
-              <label class="slate-toggle"><input type="checkbox" data-action="drafting-tilt" data-testid="settings-drafting-tilt" ${this.settings.draftingTilt ? 'checked' : ''} /> 12° drafting tilt</label>
+              <label class="slate-toggle"><input type="checkbox" data-action="drafting-tilt" data-testid="settings-drafting-tilt" ${this.settings.draftingTilt ? 'checked' : ''} /> 12° tilt</label>
               <label class="slate-toggle"><input type="checkbox" data-action="foveated-rendering" data-testid="settings-foveated-rendering" ${this.settings.foveatedRendering ? 'checked' : ''} /> Foveated VR</label>
+              <label class="slate-toggle"><input type="checkbox" data-action="show-fps" data-testid="settings-show-fps" ${this.settings.showFps ? 'checked' : ''} /> Show FPS</label>
             </div>
           </div>
           <div class="slate-row">

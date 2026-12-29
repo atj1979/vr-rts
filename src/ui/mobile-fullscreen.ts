@@ -1,13 +1,17 @@
 /**
- * Mobile fullscreen controller with persistent top-left Exit/Enter Fullscreen button.
+ * Mobile fullscreen controller with persistent top-left Fullscreen/Exit button.
  *
- * - Automatically enters fullscreen on the first user gesture on touch/mobile devices
- *   (uses native Fullscreen API with `navigationUI: 'hide'`, falling back to CSS
- *   `html.mobile-fullscreen` + scroll hide on browsers without element fullscreen like iPhone Safari).
- * - Keeps a persistent top-left `#mobile-fullscreen-btn` visible on mobile (hidden on desktop
- *   and during WebXR presentation) so players can always exit or re-enter fullscreen.
- * - Respects explicit exits (button tap or OS Escape/gesture `fullscreenchange`) so subsequent
- *   taps do not hijack the player back into fullscreen.
+ * - On browsers with native element fullscreen (Android Chrome, iPadOS Safari),
+ *   auto-enters fullscreen on the first user gesture and keeps a persistent
+ *   top-left `#mobile-fullscreen-btn` to exit or re-enter.
+ * - On browsers without element fullscreen (iPhone Safari & Chrome on iOS, where
+ *   Apple blocks programmatic address-bar hiding inside browser tabs), keeps
+ *   the button honest (`⛶ Fullscreen`) and opens a compact Add-to-Home-Screen
+ *   guide modal instead of faking an active fullscreen state.
+ * - In standalone PWA mode (`display-mode: standalone` / `navigator.standalone`),
+ *   hides the button because there is no address bar to hide.
+ * - Respects explicit exits (button tap or OS Escape/gesture `fullscreenchange`)
+ *   so subsequent taps do not hijack the player back into fullscreen.
  * - Null-safe / dependency-injectable for headless Node unit tests.
  */
 
@@ -15,6 +19,9 @@ export interface FullscreenState {
   enabled: boolean;
   active: boolean;
   native: boolean;
+  supported: boolean;
+  standalone: boolean;
+  helpOpen: boolean;
   fallback: boolean;
   userExited: boolean;
 }
@@ -31,10 +38,12 @@ export interface ElementLike {
   type?: string;
   className?: string;
   textContent: string | null;
+  innerHTML?: string;
   classList: ClassListLike;
   dataset: Record<string, string | undefined>;
   setAttribute(name: string, value: string): void;
   appendChild?(child: ElementLike): unknown;
+  querySelector?: (selector: string) => ElementLike | null;
   addEventListener(type: string, listener: (ev: EventLike) => void, options?: boolean | AddEventListenerOptions): void;
   requestFullscreen?: (options?: { navigationUI?: 'hide' | 'show' | 'auto' }) => Promise<void> | void;
   webkitRequestFullscreen?: () => Promise<void> | void;
@@ -49,6 +58,7 @@ export interface EventLike {
 
 export interface DocumentLike {
   fullscreenEnabled?: boolean;
+  webkitFullscreenEnabled?: boolean;
   fullscreenElement?: unknown;
   webkitFullscreenElement?: unknown;
   documentElement: ElementLike;
@@ -60,6 +70,7 @@ export interface DocumentLike {
 
 export interface WindowLike {
   scrollTo?: (x: number, y: number) => void;
+  matchMedia?: (query: string) => { matches: boolean };
   addEventListener(type: string, listener: (ev: EventLike) => void, options?: boolean | AddEventListenerOptions): void;
   dispatchEvent?: (ev: Event) => boolean;
 }
@@ -68,23 +79,42 @@ export interface ScreenLike {
   orientation?: { lock?: (mode: string) => Promise<void> };
 }
 
+export interface NavigatorLike {
+  standalone?: boolean;
+  userAgent?: string;
+}
+
 export interface MobileFullscreenEnv {
   doc?: DocumentLike;
   win?: WindowLike;
   screen?: ScreenLike;
+  nav?: NavigatorLike;
 }
 
 const BTN_ID = 'mobile-fullscreen-btn';
+const HELP_ID = 'mobile-fs-help';
+const HELP_CLOSE_ID = 'mobile-fs-help-close';
+
+function isTargetInside(target: EventLike['target'], id: string): boolean {
+  const el = target as ElementLike | null | undefined;
+  if (!el) return false;
+  if (el.id === id) return true;
+  if (typeof el.closest === 'function' && el.closest(`#${id}`)) return true;
+  return false;
+}
 
 export class MobileFullscreenController {
   private readonly doc: DocumentLike | null;
   private readonly win: WindowLike | null;
   private readonly screen: ScreenLike | null;
+  private readonly nav: NavigatorLike | null;
   private readonly btn: ElementLike | null;
+  private readonly helpEl: ElementLike | null;
 
   private enabled: boolean;
   private presenting = false;
-  private immersiveFallback = false;
+  private helpOpen = false;
+  private entering = false;
   private userExited = false;
   private wasNative = false;
   private listenersAttached = false;
@@ -93,6 +123,7 @@ export class MobileFullscreenController {
     this.doc = env.doc ?? (typeof document !== 'undefined' ? (document as unknown as DocumentLike) : null);
     this.win = env.win ?? (typeof window !== 'undefined' ? (window as unknown as WindowLike) : null);
     this.screen = env.screen ?? (typeof screen !== 'undefined' ? (screen as unknown as ScreenLike) : null);
+    this.nav = env.nav ?? (typeof navigator !== 'undefined' ? (navigator as unknown as NavigatorLike) : null);
     this.enabled = enabled;
     this.wasNative = this.isNativeFullscreen();
 
@@ -117,8 +148,38 @@ export class MobileFullscreenController {
 
       (root as ElementLike).appendChild!(btn);
       this.btn = btn;
+
+      const helpEl = this.doc.createElement('div');
+      helpEl.id = HELP_ID;
+      helpEl.className = 'mobile-fs-help hidden';
+      helpEl.dataset.testid = HELP_ID;
+      helpEl.setAttribute('role', 'dialog');
+      helpEl.setAttribute('aria-modal', 'true');
+      helpEl.setAttribute('aria-label', 'Fullscreen on Mobile');
+      helpEl.innerHTML = this.buildHelpMarkup();
+
+      helpEl.addEventListener('pointerdown', swallow, { passive: false });
+      helpEl.addEventListener('touchstart', swallow, { passive: false });
+      helpEl.addEventListener('click', (ev) => {
+        ev.stopPropagation?.();
+        if (ev.target === helpEl) {
+          ev.preventDefault?.();
+          this.closeHelp();
+        }
+      });
+
+      const closeBtn = helpEl.querySelector?.(`#${HELP_CLOSE_ID}`) ?? null;
+      closeBtn?.addEventListener('click', (ev) => {
+        ev.preventDefault?.();
+        ev.stopPropagation?.();
+        this.closeHelp();
+      });
+
+      (root as ElementLike).appendChild!(helpEl);
+      this.helpEl = helpEl;
     } else {
       this.btn = null;
+      this.helpEl = null;
     }
 
     if (this.enabled) {
@@ -127,11 +188,50 @@ export class MobileFullscreenController {
     this.syncUi();
   }
 
+  private buildHelpMarkup(): string {
+    const ua = this.nav?.userAgent ?? '';
+    const isCriOS = /CriOS/i.test(ua);
+    const isIPhone = /iPhone|iPod/i.test(ua);
+    const isIOS = /iPhone|iPod|iPad/i.test(ua);
+
+    const heading = isIPhone ? 'Fullscreen on iPhone' : 'Hide Address Bar';
+    const lead = isIOS
+      ? 'iOS does not allow websites to hide the address bar inside a browser tab.'
+      : 'This browser does not allow websites to hide the address bar inside a tab.';
+    const shareStep = isCriOS
+      ? '<strong>True Fullscreen:</strong> Tap <strong>Share (↑)</strong> at the top right → <strong>Add to Home Screen</strong>, then launch <strong>Shattered Frontier</strong> from your Home Screen.'
+      : '<strong>True Fullscreen:</strong> Tap <strong>Share (↑)</strong> → <strong>Add to Home Screen</strong>, then launch <strong>Shattered Frontier</strong> from your Home Screen.';
+    const safariStep = isCriOS
+      ? ''
+      : '<li><strong>Quick Safari option:</strong> Tap <strong>Page Settings / aA</strong> in the address bar → <strong>Hide Toolbar</strong>.</li>';
+
+    return [
+      '<div class="mobile-fs-help-card">',
+      `<h3>${heading}</h3>`,
+      `<p>${lead}</p>`,
+      '<ol>',
+      `<li>${shareStep}</li>`,
+      safariStep,
+      '</ol>',
+      '<div class="mobile-fs-help-actions">',
+      `<button id="${HELP_CLOSE_ID}" data-testid="${HELP_CLOSE_ID}" type="button" class="mobile-fs-help-close">Got it</button>`,
+      '</div>',
+      '</div>',
+    ].join('');
+  }
+
+  private get isStandalone(): boolean {
+    if (this.nav?.standalone === true) return true;
+    if (this.win?.matchMedia?.('(display-mode: standalone)').matches === true) return true;
+    return false;
+  }
+
   private get nativeSupported(): boolean {
     if (!this.doc) return false;
-    if (this.doc.fullscreenEnabled === false) return false;
     const el = this.doc.documentElement;
-    return typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function';
+    const hasStandard = typeof el.requestFullscreen === 'function' && this.doc.fullscreenEnabled !== false;
+    const hasWebkit = typeof el.webkitRequestFullscreen === 'function' && this.doc.webkitFullscreenEnabled !== false;
+    return hasStandard || hasWebkit;
   }
 
   private isNativeFullscreen(): boolean {
@@ -140,7 +240,7 @@ export class MobileFullscreenController {
   }
 
   get active(): boolean {
-    return this.isNativeFullscreen() || this.immersiveFallback;
+    return this.isNativeFullscreen();
   }
 
   private attachListeners(): void {
@@ -148,11 +248,20 @@ export class MobileFullscreenController {
     this.listenersAttached = true;
 
     const onGesture = (ev: EventLike) => {
-      if (!this.enabled || this.presenting || this.active || this.userExited) return;
-      const target = ev.target as ElementLike | null | undefined;
-      if (target && typeof target.closest === 'function' && target.closest(`#${BTN_ID}`)) return;
-      if (target && target.id === BTN_ID) return;
-      void this.enter();
+      if (
+        !this.enabled ||
+        this.presenting ||
+        this.isStandalone ||
+        !this.nativeSupported ||
+        this.entering ||
+        this.active ||
+        this.userExited ||
+        this.helpOpen
+      ) {
+        return;
+      }
+      if (isTargetInside(ev.target, BTN_ID) || isTargetInside(ev.target, HELP_ID)) return;
+      void this.enter(false);
     };
 
     this.win?.addEventListener('touchend', onGesture, { capture: true, passive: true });
@@ -160,9 +269,13 @@ export class MobileFullscreenController {
 
     const onFsChange = () => {
       const nowNative = this.isNativeFullscreen();
-      if (this.wasNative && !nowNative) {
+      if (nowNative) {
+        this.userExited = false;
+        this.helpOpen = false;
+        this.doc?.documentElement.classList.add('mobile-fullscreen');
+        this.screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
+      } else if (this.wasNative && !nowNative) {
         this.userExited = true;
-        this.immersiveFallback = false;
         this.doc?.documentElement.classList.remove('mobile-fullscreen');
       }
       this.wasNative = nowNative;
@@ -183,14 +296,16 @@ export class MobileFullscreenController {
     }
   }
 
-  private applyFallback(): void {
-    this.immersiveFallback = true;
-    this.doc?.documentElement.classList.add('mobile-fullscreen');
-    try {
-      this.win?.scrollTo?.(0, 1);
-    } catch {
-      /* ignore */
-    }
+  openHelp(): void {
+    if (!this.enabled || this.presenting || this.isStandalone) return;
+    this.helpOpen = true;
+    this.syncUi();
+  }
+
+  closeHelp(): void {
+    if (!this.helpOpen) return;
+    this.helpOpen = false;
+    this.syncUi();
   }
 
   enable(): void {
@@ -201,53 +316,57 @@ export class MobileFullscreenController {
 
   setPresenting(presenting: boolean): void {
     this.presenting = presenting;
+    if (presenting) this.helpOpen = false;
     this.doc?.documentElement.classList.toggle('vr-presenting', presenting);
     this.syncUi();
   }
 
-  async enter(): Promise<boolean> {
-    if (!this.enabled || this.presenting || !this.doc) return false;
-    this.userExited = false;
+  async enter(fromUserButton = true): Promise<boolean> {
+    if (!this.enabled || this.presenting || !this.doc || this.isStandalone) return false;
+    if (!this.nativeSupported) {
+      if (fromUserButton) this.openHelp();
+      return false;
+    }
+    if (this.active || this.entering) return this.active;
+
+    if (fromUserButton) {
+      this.userExited = false;
+      this.helpOpen = false;
+    }
 
     const el = this.doc.documentElement;
-    let enteredNative = false;
-    if (this.nativeSupported) {
-      if (typeof el.requestFullscreen === 'function') {
+    this.entering = true;
+    try {
+      if (typeof el.requestFullscreen === 'function' && this.doc.fullscreenEnabled !== false) {
+        let req: Promise<void> | void;
         try {
-          await el.requestFullscreen({ navigationUI: 'hide' });
-          enteredNative = true;
+          req = el.requestFullscreen({ navigationUI: 'hide' });
         } catch {
-          try {
-            await el.requestFullscreen();
-            enteredNative = true;
-          } catch {
-            enteredNative = false;
-          }
+          req = el.requestFullscreen();
         }
-      } else if (typeof el.webkitRequestFullscreen === 'function') {
-        try {
-          await el.webkitRequestFullscreen();
-          enteredNative = true;
-        } catch {
-          enteredNative = false;
+        await req;
+        this.wasNative = this.isNativeFullscreen();
+        if (this.wasNative) {
+          el.classList.add('mobile-fullscreen');
+          this.screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
+        }
+      } else if (typeof el.webkitRequestFullscreen === 'function' && this.doc.webkitFullscreenEnabled !== false) {
+        const req = el.webkitRequestFullscreen();
+        if (req && typeof (req as Promise<void>).then === 'function') {
+          await req;
+        }
+        if (this.isNativeFullscreen()) {
+          this.wasNative = true;
+          el.classList.add('mobile-fullscreen');
+          this.screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
         }
       }
+    } catch {
+      // Do not mark userExited or fake active fullscreen; a subsequent click or button tap may succeed.
+    } finally {
+      this.entering = false;
     }
 
-    if (enteredNative) {
-      this.wasNative = this.isNativeFullscreen();
-      if (!this.wasNative) {
-        // Some WebViews resolve without actually populating fullscreenElement.
-        this.applyFallback();
-      } else {
-        this.immersiveFallback = false;
-        el.classList.add('mobile-fullscreen');
-      }
-    } else {
-      this.applyFallback();
-    }
-
-    this.screen?.orientation?.lock?.('landscape')?.catch?.(() => {});
     this.syncUi();
     this.notifyResize();
     return this.active;
@@ -255,7 +374,7 @@ export class MobileFullscreenController {
 
   async exit(): Promise<void> {
     this.userExited = true;
-    this.immersiveFallback = false;
+    this.helpOpen = false;
     this.doc?.documentElement.classList.remove('mobile-fullscreen');
 
     if (this.doc && this.isNativeFullscreen()) {
@@ -276,22 +395,37 @@ export class MobileFullscreenController {
   }
 
   async toggle(): Promise<void> {
-    if (this.active) await this.exit();
-    else await this.enter();
+    if (this.active) {
+      await this.exit();
+    } else if (!this.nativeSupported) {
+      if (this.helpOpen) this.closeHelp();
+      else this.openHelp();
+    } else {
+      await this.enter(true);
+    }
   }
 
   private syncUi(): void {
-    if (!this.btn) return;
-    const show = this.enabled && !this.presenting;
-    this.btn.classList.toggle('hidden', !show);
-    if (this.active) {
-      this.btn.textContent = '✕ Exit Fullscreen';
-      this.btn.setAttribute('aria-label', 'Exit Fullscreen');
-      this.btn.dataset.state = 'fullscreen';
-    } else {
-      this.btn.textContent = '⛶ Fullscreen';
-      this.btn.setAttribute('aria-label', 'Enter Fullscreen');
-      this.btn.dataset.state = 'windowed';
+    const standalone = this.isStandalone;
+    this.doc?.documentElement.classList.toggle('pwa-standalone', standalone);
+    const show = this.enabled && !this.presenting && !standalone;
+
+    if (this.btn) {
+      this.btn.classList.toggle('hidden', !show);
+      if (this.active) {
+        this.btn.textContent = '✕ Exit Fullscreen';
+        this.btn.setAttribute('aria-label', 'Exit Fullscreen');
+        this.btn.dataset.state = 'fullscreen';
+      } else {
+        this.btn.textContent = '⛶ Fullscreen';
+        this.btn.setAttribute('aria-label', 'Enter Fullscreen');
+        this.btn.dataset.state = 'windowed';
+      }
+      this.btn.dataset.native = this.nativeSupported ? 'true' : 'false';
+    }
+
+    if (this.helpEl) {
+      this.helpEl.classList.toggle('hidden', !this.helpOpen || !show);
     }
   }
 
@@ -300,7 +434,10 @@ export class MobileFullscreenController {
       enabled: this.enabled,
       active: this.active,
       native: this.isNativeFullscreen(),
-      fallback: this.immersiveFallback,
+      supported: this.nativeSupported,
+      standalone: this.isStandalone,
+      helpOpen: this.helpOpen,
+      fallback: false,
       userExited: this.userExited,
     };
   }

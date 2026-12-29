@@ -131,6 +131,7 @@ export class FpsIndicator {
   private slowWindows = 0;
   private fastWindows = 0;
   harnessEnabled = false;
+  userVisible = true;
   onQualityChange: ((tier: 0 | 1) => void) | null = null;
 
   get summary(): { fps: number; ms: number; p95Ms: number; calls: number; triangles: number } {
@@ -236,10 +237,11 @@ export class FpsIndicator {
       }
     }
 
-    if (this.el.classList.contains('hidden') !== presenting) {
-      this.el.classList.toggle('hidden', presenting);
+    const hideDom = presenting || !this.userVisible;
+    if (this.el.classList.contains('hidden') !== hideDom) {
+      this.el.classList.toggle('hidden', hideDom);
     }
-    this.vrMesh.visible = presenting;
+    this.vrMesh.visible = presenting && this.userVisible;
     if (presenting) {
       const cam = renderer.xr.getCamera();
       cam.getWorldPosition(this.headPos);

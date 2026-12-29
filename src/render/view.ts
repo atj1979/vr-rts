@@ -46,7 +46,7 @@ import { skinForOwner } from '../theme/frontier.ts';
 import { Phase2Fx } from './phase2fx.ts';
 import { Phase3Fx } from './phase3fx.ts';
 import { Phase4Fx } from './phase4fx.ts';
-import { EnvironmentLayer, resolveLodNear } from './environment.ts';
+import { EnvironmentLayer, lodMetricSq, resolveLodNear } from './environment.ts';
 import { attachMicroDetail, getBiomeMesoMaps, setDetailTableScale } from './detail-maps.ts';
 import { getFoliageCanopyPBR, getWoodBarkPBR } from './pbr-surfaces.ts';
 import type { MapPoint } from '../sim/phase2.ts';
@@ -54,10 +54,10 @@ import type { MapPoint } from '../sim/phase2.ts';
 const MAX = 256;
 const SKINNED_CAP_DESKTOP = 48;
 const SKINNED_CAP_VR = 18;
-const UNIT_SKIN_DIST_DESKTOP = 44;
+const UNIT_SKIN_DIST_DESKTOP = 64;
 const UNIT_SKIN_DIST_VR = 26;
-const LOD_NEAR_DIST_DESKTOP = 26;
-const LOD_FAR_DIST_DESKTOP = 31;
+const LOD_NEAR_DIST_DESKTOP = 44;
+const LOD_FAR_DIST_DESKTOP = 52;
 const LOD_NEAR_DIST_VR = 20;
 const LOD_FAR_DIST_VR = 25;
 const TERRAIN_CHUNK = 64;
@@ -425,6 +425,7 @@ export class Battlefield {
   readonly phase3: Phase3Fx;
   readonly phase4: Phase4Fx;
   private lodTimer = 1;
+  private lastFocusDist = 28;
   private lod0Buildings = 0;
   private lod1Buildings = 0;
   private lodOverride: 'auto' | 'lod0' | 'lod1' = 'auto';
@@ -2207,9 +2208,13 @@ export class Battlefield {
       }
     }
     this.env.update(dt, this.sim, this._focusPoint, focusDist);
+    if (Math.abs(focusDist - this.lastFocusDist) > 1.5) {
+      this.lodTimer = 1;
+    }
     this.lodTimer += dt;
     if (this.lodTimer >= 0.1) {
       this.lodTimer = 0;
+      this.lastFocusDist = focusDist;
       this.updateDistanceLod(focusDist);
     }
     if (this.resonantPadMeshes.length) {
@@ -2259,19 +2264,20 @@ export class Battlefield {
     return Math.max(2, Math.hypot(this._camMapPos.x - this.sim.map.w / 2, this._camMapPos.y - 0.5, this._camMapPos.z - this.sim.map.h / 2));
   }
 
-  private updateDistanceLod(focusDist: number): void {
-    const boost = focusDist < 18 ? 6 : 0;
+  private evalLodNear(x: number, y: number, z: number, obj: THREE.Object3D, focusDist: number): boolean {
+    if (this.lodOverride === 'lod0') return true;
+    if (this.lodOverride === 'lod1') return false;
+    const boost = this.vr ? (focusDist < 18 ? 6 : 0) : (focusDist < 28 ? 14 : 0);
     const nearDist = (this.vr ? LOD_NEAR_DIST_VR : LOD_NEAR_DIST_DESKTOP) + boost;
     const farDist = (this.vr ? LOD_FAR_DIST_VR : LOD_FAR_DIST_DESKTOP) + boost;
-    const evalNear = (obj: THREE.Object3D): boolean => {
-      if (this.lodOverride === 'lod0') return true;
-      if (this.lodOverride === 'lod1') return false;
-      const dx = obj.position.x - this._camMapPos.x;
-      const dy = obj.position.y - this._camMapPos.y;
-      const dz = obj.position.z - this._camMapPos.z;
-      const wasNear = obj.userData._lodNear !== false;
-      return resolveLodNear(dx * dx + dy * dy + dz * dz, wasNear, nearDist, farDist);
-    };
+    const d2 = lodMetricSq(x, y, z, this._camMapPos, this._focusPoint, this.vr);
+    const wasNear = obj.userData._lodNear !== false;
+    return resolveLodNear(d2, wasNear, nearDist, farDist);
+  }
+
+  private updateDistanceLod(focusDist: number): void {
+    const evalNear = (obj: THREE.Object3D): boolean =>
+      this.evalLodNear(obj.position.x, obj.position.y, obj.position.z, obj, focusDist);
     let b0 = 0;
     let b1 = 0;
     for (const group of this.buildings.values()) {
@@ -2297,8 +2303,8 @@ export class Battlefield {
 
   private updateTerrainChunkLod(): void {
     if (this.terrainChunks.length === 0) return;
-    const camX = this._camMapPos.x;
-    const camZ = this._camMapPos.z;
+    const refX = this.vr ? this._camMapPos.x : this._focusPoint.x;
+    const refZ = this.vr ? this._camMapPos.z : this._focusPoint.z;
     const lod0Dist = this.vr ? TERRAIN_LOD0_DIST_VR : TERRAIN_LOD0_DIST;
     const lod1Dist = this.vr ? TERRAIN_LOD1_DIST_VR : TERRAIN_LOD1_DIST;
     const lod0Sq = lod0Dist * lod0Dist;
@@ -2306,8 +2312,8 @@ export class Battlefield {
     let built = 0;
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const ch = this.terrainChunks[i];
-      const dx = ch.cx - camX;
-      const dz = ch.cz - camZ;
+      const dx = ch.cx - refX;
+      const dz = ch.cz - refZ;
       const d2 = dx * dx + dz * dz;
       if (d2 <= lod0Sq) {
         if (!ch.lod0Mesh && built < MAX_LOD0_BUILDS_PER_FRAME && this.terrainSharedMat) {
@@ -2857,12 +2863,12 @@ export class Battlefield {
       const skinnedCap = this.vr ? SKINNED_CAP_VR : SKINNED_CAP_DESKTOP;
       const skinDist = this.vr ? UNIT_SKIN_DIST_VR : UNIT_SKIN_DIST_DESKTOP;
       const skinDistSq = skinDist * skinDist;
-      const cx = this._camMapPos.x;
-      const cz = this._camMapPos.z;
+      const refX = this.vr ? this._camMapPos.x : this._focusPoint.x;
+      const refZ = this.vr ? this._camMapPos.z : this._focusPoint.z;
       let skinnedCount = 0;
       if (hasSkinned) {
         if (canInstance) {
-          list.sort((a, b) => (a.x - cx) ** 2 + (a.z - cz) ** 2 - ((b.x - cx) ** 2 + (b.z - cz) ** 2));
+          list.sort((a, b) => (a.x - refX) ** 2 + (a.z - refZ) ** 2 - ((b.x - refX) ** 2 + (b.z - refZ) ** 2));
           const maxSkin = Math.min(count, skinnedCap);
           if (this.lodOverride === 'lod0') {
             skinnedCount = maxSkin;
@@ -2871,7 +2877,7 @@ export class Battlefield {
           } else {
             while (skinnedCount < maxSkin) {
               const u = list[skinnedCount];
-              const d2 = (u.x - cx) ** 2 + (u.z - cz) ** 2;
+              const d2 = lodMetricSq(u.x, this.sim.sampleHeight(u.x, u.z), u.z, this._camMapPos, this._focusPoint, this.vr);
               if (d2 > skinDistSq) break;
               skinnedCount++;
             }
@@ -3163,6 +3169,7 @@ export class Battlefield {
       const recoilPitch = pose ? -pose.recoil * 0.22 : 0;
       const y = this.sim.sampleHeight(unit.x, unit.z);
       const alt = this.unitAltitude(unit);
+      this.applyLodNear(slot.root, this.evalLodNear(unit.x, y + alt, unit.z, slot.root, this.lastFocusDist));
       const fade = unit.alive ? 0 : Math.max(0, Math.min(1, (unit.deathT - 1.38) / 0.42));
       const size = (unit.alive ? 1 : Math.max(0.15, 1 - fade * 0.85)) * unitScaleFor(unit.kind);
       const isFlying = !!UNIT_STATS[unit.kind].flying;
