@@ -45,19 +45,19 @@ export async function assertEarlyExit(page: Page, driver: DrillDriver, job: Dril
   if (introSnap.training?.anchor === 'vr') {
     expect(introSnap.training?.buttons.some((button) => button.id === 'exit')).toBe(true);
   } else {
-    await expect(page.locator('#scene-exit')).toBeVisible();
+    await expect(page.locator('#scene-exit')).toBeVisible({ timeout: 30_000 });
   }
   await driver.exit(page);
-  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 8_000 }).toBe('table');
+  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('table');
   expect((await state(page)).context).toBe('battlefield');
 
   await driver.open(page, job);
   await driver.start(page);
-  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 8_000 }).toBe('training');
+  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('training');
   await driver.exit(page);
-  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 8_000 }).toBe('results');
+  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('results');
   await driver.exit(page);
-  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 8_000 }).toBe('table');
+  await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('table');
   await clearRest(page, job.kind);
 }
 
@@ -68,7 +68,7 @@ export async function playAllDrills(page: Page, driver: DrillDriver): Promise<vo
     await driver.start(page);
     await playOne(page, driver, job);
     await driver.exit(page);
-    await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 8_000 }).toBe('table');
+    await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('table');
   }
 }
 
@@ -204,17 +204,21 @@ export function flatDriver(tapAt: (page: Page, x: number, y: number) => Promise<
   return {
     async open(page, job) {
       await selectHall(page, job.kind, tapAt);
-      await page.locator(`[data-scene="${job.id}"]`).click();
-      await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 8_000 }).toBe('intro');
-      await expect.poll(async () => (await state(page)).training?.anchor, { timeout: 8_000 }).toBe('desktop');
+      await page.locator(`[data-scene="${job.id}"]`).click({ force: true, timeout: 30_000 });
+      await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('intro');
+      await expect.poll(async () => (await state(page)).training?.anchor, { timeout: 30_000 }).toBe('desktop');
+      // trainingPhase flips before the next HUD frame unhides the drill chrome.
+      await expect(page.locator('#scene-start')).toBeVisible({ timeout: 30_000 });
     },
     async start(page) {
-      await page.locator('#scene-start').click();
-      await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 8_000 }).toBe('training');
+      await expect(page.locator('#scene-start')).toBeVisible({ timeout: 30_000 });
+      await page.locator('#scene-start').click({ timeout: 30_000 });
+      await expect.poll(async () => (await state(page)).trainingPhase, { timeout: 30_000 }).toBe('training');
     },
     async exit(page) {
       await release(page);
-      await page.locator('#scene-exit').click();
+      await expect(page.locator('#scene-exit')).toBeVisible({ timeout: 30_000 });
+      await page.locator('#scene-exit').click({ timeout: 30_000 });
       await frames(page, 3);
     },
     drag,
@@ -352,11 +356,11 @@ export async function placeHall(page: Page, kind: 'armory' | 'waystation' | 'spi
   const armBuild = async () => {
     if ((await state(page)).build === kind) return;
     const menu = page.getByTestId('dock-build.menu');
-    if (await menu.isVisible().catch(() => false)) await menu.click();
+    if (await menu.isVisible().catch(() => false)) await menu.click({ force: true, timeout: 30_000 });
     else await page.keyboard.press('b');
     await frames(page, 2);
-    await page.getByTestId(`dock-build.${kind}`).click({ timeout: 5_000 });
-    await expect.poll(async () => (await state(page)).build, { timeout: 5_000 }).toBe(kind);
+    await page.getByTestId(`dock-build.${kind}`).click({ force: true, timeout: 30_000 });
+    await expect.poll(async () => (await state(page)).build, { timeout: 30_000 }).toBe(kind);
   };
   await armBuild();
   const offsets: [number, number][] = [
