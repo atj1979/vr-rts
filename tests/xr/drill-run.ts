@@ -502,7 +502,7 @@ async function calibrate(page: Page, source: 'controller' | 'hand'): Promise<[nu
     ctrl.quaternion.set(0, 0, 0, 1);
     ctrl.position.set(pos[0], pos[1], pos[2]);
   }, { pos: marker, source });
-  await frames(page, 4);
+  await frames(page, 2);
   const hands = (await state(page)).hands ?? [];
   const right = hands.find((hand) => hand.hand === 'right') ?? hands[hands.length - 1];
   expect(right, `no sampled hand while calibrating ${source}`).toBeTruthy();
@@ -616,7 +616,7 @@ export async function pokeWrist(page: Page, id: string, how: 'controller' | 'han
   };
   await aim(page, 'right', { x: button.position[0], y: button.position[1], z: button.position[2] }, eye);
   await tap(page, 'right', 'trigger');
-  await frames(page, 3);
+  await frames(page, 1);
 }
 
 export async function selectHallXr(page: Page, kind: HallKind, how: 'controller' | 'hand'): Promise<void> {
@@ -659,7 +659,7 @@ export async function selectHallXr(page: Page, kind: HallKind, how: 'controller'
         await wait(2);
       }, { at: target });
     }
-    await frames(page, 3);
+    await frames(page, 1);
   }
   const snap = await state(page);
   const building = snap.buildings.find((item) => item.kind === kind && item.owner === 0);
@@ -673,14 +673,14 @@ export function xrDriver(
   return {
     async open(page, job) {
       await selectHallXr(page, job.kind, how);
-      await frames(page, 3);
+      await frames(page, 1);
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if ((await state(page)).trainingPhase !== 'table') {
           await pokeScene(page, 'exit', how);
-          await frames(page, 3);
+          await frames(page, 1);
         }
         await pokeWrist(page, job.id, how);
-        await frames(page, 3);
+        await frames(page, 1);
         const snap = await state(page);
         if (snap.trainingPhase === 'intro' && snap.training?.sceneId === job.id) break;
       }
@@ -699,10 +699,10 @@ export function xrDriver(
       await motion.release(page);
       const before = (await state(page)).trainingPhase;
       await pokeScene(page, 'exit', how);
-      await frames(page, 3);
+      await frames(page, 1);
       if ((await state(page)).trainingPhase === before) {
         await pokeScene(page, 'exit', how);
-        await frames(page, 3);
+        await frames(page, 1);
       }
     },
     drag: motion.drag,

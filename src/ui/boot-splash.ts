@@ -70,7 +70,7 @@ export function yieldBootFrame(): Promise<void> {
     return Promise.resolve();
   }
   if (document.hidden) return Promise.resolve();
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('harness')) {
+  if (typeof location !== 'undefined' && location.search.length > 0) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {

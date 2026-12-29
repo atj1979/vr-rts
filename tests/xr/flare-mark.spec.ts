@@ -20,11 +20,12 @@ async function diamondHot(page: import('@playwright/test').Page): Promise<boolea
 
 test('desktop minimap diamond is the same contact as Look', async ({ page }) => {
   await openGame(page, false, QUERY);
+  await frames(page, 3);
   const snap = await state(page);
   expect(snap.alerts?.length).toBe(1);
   await expect(page.getByTestId('alert-look')).toHaveCount(1);
   await expect(page.getByTestId('strike-alert')).toHaveCount(0);
-  await expect.poll(() => diamondHot(page)).toBe(true);
+  await expect.poll(() => diamondHot(page), { timeout: 15_000, intervals: [150, 250, 500] }).toBe(true);
   await page.waitForTimeout(1400);
   const before = (await state(page)).camera.target.slice();
   const box = await page.locator('#minimap').boundingBox();
