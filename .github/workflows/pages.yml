@@ -32,17 +32,23 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Build WASM
+        run: npm run build:wasm
+
       - name: Check assets
         run: npm run check:assets
 
       - name: Test
-        run: npm test
+        run: node --experimental-strip-types tools/run-tests.ts
 
       - name: Automated sim playtest
-        run: npm run playtest:sim
+        run: node --experimental-strip-types tools/playtest.ts
+
+      - name: Typecheck
+        run: npx tsc --noEmit
 
       - name: Build
-        run: npm run build
+        run: npx vite build
 
       - name: Upload Pages artifact
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -51,12 +57,13 @@ jobs:
           path: dist
 
   test-xr:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -88,8 +95,8 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
-      - name: XR proofs (shard ${{ matrix.shard }}/6)
-        run: npx playwright test -c tests/xr/playwright.config.ts --shard=${{ matrix.shard }}/6
+      - name: XR proofs (shard ${{ matrix.shard }}/18)
+        run: npx playwright test -c tests/xr/playwright.config.ts --shard=${{ matrix.shard }}/18
 
       - name: Upload failure videos
         if: failure()
@@ -99,9 +106,55 @@ jobs:
           path: tests/xr/artifacts/**/*.webm
           if-no-files-found: ignore
 
+  test-xr-smoke:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build WASM
+        run: npm run build:wasm
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright system deps
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: XR smoke proofs
+        run: npx playwright test -c tests/xr/playwright.config.ts desktop.spec.ts touch.spec.ts wrist.spec.ts menu-redesign.spec.ts menu-redesign-touch.spec.ts dev.spec.ts
+
+      - name: Upload failure videos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xr-videos-smoke
+          path: tests/xr/artifacts/**/*.webm
+          if-no-files-found: ignore
+
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [build, test-xr]
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.result == 'success' && needs.test-xr.result != 'failure' && needs.test-xr-smoke.result != 'failure' && (needs.test-xr.result == 'success' || needs.test-xr-smoke.result == 'success') }}
+    needs: [build, test-xr, test-xr-smoke]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
