@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,8 +95,8 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
-      - name: XR proofs (shard ${{ matrix.shard }}/14, non-drill specs)
-        run: npx playwright test -c tests/xr/playwright.config.ts --shard=${{ matrix.shard }}/14 '^(?!.*[\\/]drills-(desktop|hands|touch|vr)\.spec\.ts$).*$'
+      - name: XR proofs (shard ${{ matrix.shard }}/13, non-drill/non-training specs)
+        run: npx playwright test -c tests/xr/playwright.config.ts --shard=${{ matrix.shard }}/13 '^(?!.*[\\/](drills-(desktop|hands|touch|vr)|training)\.spec\.ts$).*$'
 
       - name: Upload failure videos
         if: failure()
@@ -113,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        spec: [drills-desktop, drills-hands, drills-touch, drills-vr]
+        spec: [drills-desktop, drills-hands, drills-touch, drills-vr, training]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -145,7 +145,7 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
-      - name: XR drill proof (${{ matrix.spec }}.spec.ts)
+      - name: XR heavy proof (${{ matrix.spec }}.spec.ts)
         run: npx playwright test -c tests/xr/playwright.config.ts '(?:^|[\\/])${{ matrix.spec }}\.spec\.ts$'
 
       - name: Upload failure videos
@@ -158,12 +158,11 @@ jobs:
 
   test-xr-smoke:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        spec: [desktop, touch, wrist, menu-redesign, menu-redesign-touch]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -195,14 +194,14 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
-      - name: XR smoke proofs (shard ${{ matrix.shard }}/2)
-        run: npx playwright test -c tests/xr/playwright.config.ts --shard=${{ matrix.shard }}/2 '(?:^|[\\/])(desktop|touch|wrist|menu-redesign|menu-redesign-touch|dev)\.spec\.ts$'
+      - name: XR smoke proof (${{ matrix.spec }}.spec.ts)
+        run: npx playwright test -c tests/xr/playwright.config.ts '(?:^|[\\/])${{ matrix.spec }}\.spec\.ts$'
 
       - name: Upload failure videos
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: xr-videos-smoke-${{ matrix.shard }}
+          name: xr-videos-smoke-${{ matrix.spec }}
           path: tests/xr/artifacts/**/*.webm
           if-no-files-found: ignore
 
