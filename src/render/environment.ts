@@ -537,7 +537,7 @@ export class EnvironmentLayer {
   private lastLod0Count = 0;
   private lastLod1Count = 0;
   private propLodState: Uint8Array = new Uint8Array(0);
-  private lodOverride: 'auto' | 'lod0' | 'lod1' = 'auto';
+  private lodOverride: 'auto' | 'lod0' | 'lod1' = 'lod0';
   private passthrough = false;
   private lastFocusKey = '';
 
