@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,8 +95,8 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
-      - name: XR proofs (shard ${{ matrix.shard }}/18)
-        run: npx playwright test -c tests/xr/playwright.config.ts --shard=${{ matrix.shard }}/18
+      - name: XR proofs (shard ${{ matrix.shard }}/14, non-drill specs)
+        run: npx playwright test -c tests/xr/playwright.config.ts --shard=${{ matrix.shard }}/14 '^(?!.*[\\/]drills-(desktop|hands|touch|vr)\.spec\.ts$).*$'
 
       - name: Upload failure videos
         if: failure()
@@ -106,10 +106,14 @@ jobs:
           path: tests/xr/artifacts/**/*.webm
           if-no-files-found: ignore
 
-  test-xr-smoke:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+  test-xr-drills:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: [drills-desktop, drills-hands, drills-touch, drills-vr]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -141,20 +145,70 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
-      - name: XR smoke proofs
-        run: npx playwright test -c tests/xr/playwright.config.ts desktop.spec.ts touch.spec.ts wrist.spec.ts menu-redesign.spec.ts menu-redesign-touch.spec.ts dev.spec.ts
+      - name: XR drill proof (${{ matrix.spec }}.spec.ts)
+        run: npx playwright test -c tests/xr/playwright.config.ts '(?:^|[\\/])${{ matrix.spec }}\.spec\.ts$'
 
       - name: Upload failure videos
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: xr-videos-smoke
+          name: xr-videos-${{ matrix.spec }}
+          path: tests/xr/artifacts/**/*.webm
+          if-no-files-found: ignore
+
+  test-xr-smoke:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build WASM
+        run: npm run build:wasm
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright system deps
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: XR smoke proofs (shard ${{ matrix.shard }}/2)
+        run: npx playwright test -c tests/xr/playwright.config.ts --shard=${{ matrix.shard }}/2 '(?:^|[\\/])(desktop|touch|wrist|menu-redesign|menu-redesign-touch|dev)\.spec\.ts$'
+
+      - name: Upload failure videos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xr-videos-smoke-${{ matrix.shard }}
           path: tests/xr/artifacts/**/*.webm
           if-no-files-found: ignore
 
   deploy:
-    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.result == 'success' && needs.test-xr.result != 'failure' && needs.test-xr-smoke.result != 'failure' && (needs.test-xr.result == 'success' || needs.test-xr-smoke.result == 'success') }}
-    needs: [build, test-xr, test-xr-smoke]
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.result == 'success' && needs.test-xr.result != 'failure' && needs.test-xr-drills.result != 'failure' && needs.test-xr-smoke.result != 'failure' && ((needs.test-xr.result == 'success' && needs.test-xr-drills.result == 'success') || needs.test-xr-smoke.result == 'success') }}
+    needs: [build, test-xr, test-xr-drills, test-xr-smoke]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
