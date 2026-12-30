@@ -569,7 +569,7 @@ export function attachMicroDetail(
   if (material.userData._microTag === cacheTag) return material;
   material.userData._microTag = cacheTag;
   material.userData._microMode = mode;
-  material.customProgramCacheKey = () => `sf-micro-${mode}-${pomTag}-v2`;
+  material.customProgramCacheKey = () => `sf-micro-${mode}-${pomTag}-v3`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTableScale = sharedTableScale;
     shader.uniforms.uDetailFreq = { value: params.freq };
@@ -608,11 +608,11 @@ uniform float uParallaxScale;`
 
     const parallaxSetup = heightMap
       ? `float sfMapDist = length(cameraPosition - vDetailWorldPos) / max(0.005, uTableScale);
-float sfMicroFade = smoothstep(20.0, 5.5, sfMapDist);
+float sfMicroFade = 1.0 - smoothstep(5.5, 20.0, sfMapDist);
 vec2 sfUvOffset = vec2(0.0);
 float sfH0 = 0.5;
 #ifdef USE_MAP
-if (sfMicroFade > 0.02) {
+{
   vec3 sfDp1 = dFdx(vViewPosition);
   vec3 sfDp2 = dFdy(vViewPosition);
   vec2 sfDuv1 = dFdx(vMapUv);
@@ -620,6 +620,7 @@ if (sfMicroFade > 0.02) {
   vec3 sfN = cross(sfDp1, sfDp2);
   float sfNLen = length(sfN);
   float sfDetUv = sfDuv1.x * sfDuv2.y - sfDuv1.y * sfDuv2.x;
+  vec2 sfViewT = vec2(0.0);
   if (sfNLen > 1e-6 && abs(sfDetUv) > 1e-6) {
     sfN /= sfNLen;
     if (!gl_FrontFacing) sfN = -sfN;
@@ -627,18 +628,18 @@ if (sfMicroFade > 0.02) {
     vec3 sfB = normalize((sfDp2 * sfDuv1.x - sfDp1 * sfDuv2.x) / sfDetUv);
     vec3 sfV = normalize(vViewPosition);
     float sfNv = max(0.28, abs(dot(sfN, sfV)));
-    vec2 sfViewT = clamp(vec2(dot(sfV, sfT), dot(sfV, sfB)) / sfNv, vec2(-2.0), vec2(2.0));
-    float sfHInit = texture2D(uHeightMap, vMapUv).r;
-    vec2 sfStep1 = clamp(sfViewT * (sfHInit - 0.5) * uParallaxScale * sfMicroFade, vec2(-0.04), vec2(0.04));
-    float sfHRef = texture2D(uHeightMap, vMapUv + sfStep1).r;
-    sfH0 = mix(sfHInit, sfHRef, 0.65);
-    sfUvOffset = clamp(sfViewT * (sfH0 - 0.5) * uParallaxScale * sfMicroFade, vec2(-0.04), vec2(0.04));
+    sfViewT = clamp(vec2(dot(sfV, sfT), dot(sfV, sfB)) / sfNv, vec2(-2.0), vec2(2.0));
   }
+  float sfHInit = texture2D(uHeightMap, vMapUv).r;
+  vec2 sfStep1 = clamp(sfViewT * (sfHInit - 0.5) * uParallaxScale * sfMicroFade, vec2(-0.04), vec2(0.04));
+  float sfHRef = texture2D(uHeightMap, vMapUv + sfStep1).r;
+  sfH0 = mix(sfHInit, sfHRef, 0.65);
+  sfUvOffset = clamp(sfViewT * (sfH0 - 0.5) * uParallaxScale * sfMicroFade, vec2(-0.04), vec2(0.04));
 }
 #endif
 `
       : `float sfMapDist = length(cameraPosition - vDetailWorldPos) / max(0.005, uTableScale);
-float sfMicroFade = smoothstep(20.0, 5.5, sfMapDist);
+float sfMicroFade = 1.0 - smoothstep(5.5, 20.0, sfMapDist);
 vec2 sfUvOffset = vec2(0.0);
 float sfH0 = 0.5;
 `;
@@ -708,7 +709,7 @@ ${THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D(
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-float sfMicroVal = sfMicroFade > 0.01 ? sfDetail(vec3(vDetailLocalPos.x, vDetailLocalPos.y * uDetailStretchY, vDetailLocalPos.z) * uDetailFreq) : 0.5;
+float sfMicroVal = sfDetail(vec3(vDetailLocalPos.x, vDetailLocalPos.y * uDetailStretchY, vDetailLocalPos.z) * uDetailFreq);
 diffuseColor.rgb *= 1.0 + (sfMicroVal - 0.5) * uDetailGrain * sfMicroFade;
 ${ridgeBoost}`,
       )
@@ -720,16 +721,20 @@ roughnessFactor = clamp(roughnessFactor + (sfMicroVal - 0.5) * uDetailRough * sf
       .replace(
         '#include <normal_fragment_maps>',
         `${normalChunk}
-if (sfMicroFade > 0.01) {
-  float sfH = sfMicroVal * uDetailBump * sfMicroFade;
+{
+  float sfH = (sfMicroVal - 0.5) * uDetailBump * sfMicroFade;
   vec3 sfDpx = dFdx(vViewPosition);
   vec3 sfDpy = dFdy(vViewPosition);
-  vec3 sfR1 = cross(sfDpy, normal);
-  vec3 sfR2 = cross(normal, sfDpx);
-  float sfDet = dot(sfDpx, sfR1);
-  if (abs(sfDet) > 1e-6) {
-    vec3 sfGrad = sign(sfDet) * (dFdx(sfH) * sfR1 + dFdy(sfH) * sfR2);
-    normal = normalize(abs(sfDet) * normal - clamp(sfGrad, -0.35, 0.35));
+  float sfDhx = dFdx(sfH);
+  float sfDhy = dFdy(sfH);
+  if (sfMicroFade > 0.001) {
+    vec3 sfR1 = cross(sfDpy, normal);
+    vec3 sfR2 = cross(normal, sfDpx);
+    float sfDet = dot(sfDpx, sfR1);
+    if (abs(sfDet) > 1e-6) {
+      vec3 sfGrad = sign(sfDet) * (sfDhx * sfR1 + sfDhy * sfR2);
+      normal = normalize(abs(sfDet) * normal - clamp(sfGrad, -0.35, 0.35));
+    }
   }
 }`,
       )
@@ -737,7 +742,7 @@ if (sfMicroFade > 0.01) {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 if (uDetailMagma > 0.5 && sfMicroFade > 0.01) {
-  float sfCrack = smoothstep(0.32, 0.14, sfMicroVal);
+  float sfCrack = 1.0 - smoothstep(0.14, 0.32, sfMicroVal);
   totalEmissiveRadiance += vec3(0.95, 0.28, 0.05) * sfCrack * 0.24 * sfMicroFade;
 }`,
       );
