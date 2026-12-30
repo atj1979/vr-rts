@@ -428,7 +428,7 @@ export class Battlefield {
   private lastFocusDist = 28;
   private lod0Buildings = 0;
   private lod1Buildings = 0;
-  private lodOverride: 'auto' | 'lod0' | 'lod1' = 'auto';
+  private lodOverride: 'auto' | 'lod0' | 'lod1' = 'lod0';
   private readonly _camWorldPos = new THREE.Vector3();
   private readonly _camMapPos = new THREE.Vector3(20, 22, 38);
   private readonly _camForward = new THREE.Vector3();
@@ -2310,13 +2310,15 @@ export class Battlefield {
     const lod0Sq = lod0Dist * lod0Dist;
     const lod1Sq = lod1Dist * lod1Dist;
     let built = 0;
+    const forceLod0 = this.lodOverride === 'lod0';
+    const maxBuilds = forceLod0 ? 4 : MAX_LOD0_BUILDS_PER_FRAME;
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const ch = this.terrainChunks[i];
       const dx = ch.cx - refX;
       const dz = ch.cz - refZ;
       const d2 = dx * dx + dz * dz;
-      if (d2 <= lod0Sq) {
-        if (!ch.lod0Mesh && built < MAX_LOD0_BUILDS_PER_FRAME && this.terrainSharedMat) {
+      if (forceLod0 || d2 <= lod0Sq) {
+        if (!ch.lod0Mesh && built < maxBuilds && this.terrainSharedMat) {
           ch.lod0Mesh = buildTerrainChunkMesh(this.sim, this.terrainSharedMat, ch.x0, ch.z0, ch.cw, ch.ch, ch.cw);
           ch.group.add(ch.lod0Mesh);
           built++;
@@ -2867,12 +2869,12 @@ export class Battlefield {
       const refZ = this.vr ? this._camMapPos.z : this._focusPoint.z;
       let skinnedCount = 0;
       if (hasSkinned) {
-        if (canInstance) {
+        if (this.lodOverride === 'lod0') {
+          skinnedCount = count;
+        } else if (canInstance) {
           list.sort((a, b) => (a.x - refX) ** 2 + (a.z - refZ) ** 2 - ((b.x - refX) ** 2 + (b.z - refZ) ** 2));
           const maxSkin = Math.min(count, skinnedCap);
-          if (this.lodOverride === 'lod0') {
-            skinnedCount = maxSkin;
-          } else if (this.lodOverride === 'lod1') {
+          if (this.lodOverride === 'lod1') {
             skinnedCount = 0;
           } else {
             while (skinnedCount < maxSkin) {
@@ -3111,7 +3113,7 @@ export class Battlefield {
     const template = batch.asset.skinnedTemplate;
     if (!template) return;
     const cap = this.vr ? SKINNED_CAP_VR : SKINNED_CAP_DESKTOP;
-    const activeCount = Math.min(count, cap);
+    const activeCount = this.lodOverride === 'lod0' ? count : Math.min(count, cap);
     const wanted = this.wantedSkinned;
     wanted.clear();
     for (let i = 0; i < activeCount; i++) wanted.add(list[i].id);
@@ -3328,7 +3330,8 @@ export class Battlefield {
   }
 
   private applyLod(root: THREE.Object3D): void {
-    this.applyLodNear(root, !this.vr);
+    const near = this.lodOverride === 'lod0' ? true : this.lodOverride === 'lod1' ? false : !this.vr;
+    this.applyLodNear(root, near);
   }
 
   private getFarBuildingBatch(kind: string) {
